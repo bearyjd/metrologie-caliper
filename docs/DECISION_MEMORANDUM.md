@@ -79,4 +79,4 @@ The full backlog (≈ 100 stories, S/M/L, acceptance criteria, dependencies) is 
 
 ## Questions the owner must answer
 
-Hardware owned (OQ-17); purchase budget for a Sylvac and ESP32 parts (OQ-18); DCO vs CLA (OQ-19); licence confirmation (OQ-20); plate vs shaft priority (OQ-21); sandboxed Google Play on the test Pixel (OQ-22); whether the companion is wanted at all (OQ-29); repository name (`metrologie-caliper` vs brief's `metrologie-android`). Full list: `OPEN_QUESTIONS.md`.
+Hardware owned (OQ-17); purchase budget for a Sylvac and ESP32 parts (OQ-18); DCO vs CLA (OQ-19); licence confirmation (OQ-20); plate vs shaft priority (OQ-21); sandboxed Google Play on the test Pixel (OQ-22); whether the companion is wanted at all (OQ-29); repository name settled by the owner as `metrologie-caliper` (OQ-24); owner already owns a GemRed 6" wireless caliper (OQ-17, partial; protocol unverified). Full list: `OPEN_QUESTIONS.md`.

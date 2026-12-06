@@ -6,14 +6,14 @@ Status: 2026-12-06. Numbered `OQ-n` (OQ-1 is the HID question referenced from `S
 
 | ID | Question | Blocks | Needed by |
 |---|---|---|---|
-| OQ-17 | Which hardware do you already own? | B-0b | Day 0 |
+| OQ-17 | Which hardware do you already own? **Partial 2026-12-06:** a GemRed Wireless Digital Caliper 6" (Amazon listing: "Data Transfer to Excel/Phone/PC"; purchased 2026-12-05; protocol undocumented, probably HID-keyboard like similar models but unverified). Pixel 10 Pro Fold and Snapmaker U1 per brief; everything else still to confirm. | B-0b | Day 0 |
 | OQ-18 | Will you buy a Sylvac and ESP32 parts, and what is the budget? | B-0b | Day 0 |
 | OQ-22 | May a sandboxed Google Play be installed on the test Pixel for the ARCore experiment? | B-0b (Exp 19) | Day 1 |
 | OQ-19 | DCO or CLA? | B-pub | Before first outside contribution |
 | OQ-20 | Confirm the licence set (AGPL-3.0-or-later, section-7 ARCore permission, planner library, fixtures, docs) | B-1 (LICENSE file), B-pub | Before Phase 1 ends |
 | OQ-21 | Priority between plate templates and shaft templates | B-1 (template order) | Before Phase 2 |
 | OQ-23 | Which real parts and which accuracy tier do you need? | B-MVP | Before Phase 3 |
-| OQ-24 | Repo and project name: `metrologie-android` or `metrologie-caliper`? | B-pub | Before first push |
+| OQ-24 | Repo and project name: `metrologie-android` or `metrologie-caliper`? **RESOLVED 2026-12-06: keep `metrologie-caliper`** (owner). Package id and trademark/domain check still open (see detail table). | B-pub | Before first push |
 | OQ-25 | Distribution channels; willing to register with Google if required? | B-pub | Before first release |
 | OQ-26 | Team size and weekly hours; coding agents used? | No (affects estimates) | Phase 1 start |
 
