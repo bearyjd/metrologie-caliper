@@ -6,7 +6,7 @@ Status: 2026-12-06. Numbered `OQ-n` (OQ-1 is the HID question referenced from `S
 
 | ID | Question | Blocks | Needed by |
 |---|---|---|---|
-| OQ-17 | Which hardware do you already own? **Partial 2026-12-06:** a GemRed Wireless Digital Caliper 6" (Amazon listing: "Data Transfer to Excel/Phone/PC"; purchased 2026-12-05; protocol undocumented, probably HID-keyboard like similar models but unverified). Pixel 10 Pro Fold and Snapmaker U1 per brief; everything else still to confirm. | B-0b | Day 0 |
+| OQ-17 | Which hardware do you already own? **Partial 2026-12-06:** a GemRed Wireless Digital Caliper 6" (Amazon listing: "Data Transfer to Excel/Phone/PC"; purchased 2026-12-05; part I-DCB / ASIN B0DF7N6VFF; retailer listings say Bluetooth 5.0, HID direct-connection mode and a vendor app, so it may have both HID and app modes; all unverified, see HARDWARE_COMPATIBILITY addendum). Pixel 10 Pro Fold and Snapmaker U1 per brief; everything else still to confirm. | B-0b | Day 0 |
 | OQ-18 | Will you buy a Sylvac and ESP32 parts, and what is the budget? | B-0b | Day 0 |
 | OQ-22 | May a sandboxed Google Play be installed on the test Pixel for the ARCore experiment? | B-0b (Exp 19) | Day 1 |
 | OQ-19 | DCO or CLA? | B-pub | Before first outside contribution |

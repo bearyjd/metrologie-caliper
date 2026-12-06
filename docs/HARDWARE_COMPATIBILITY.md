@@ -161,3 +161,23 @@ Equipment to have: Pixel 10 Pro Fold on GrapheneOS and a second reference phone 
 - Behaviour on Pixel 10 Pro Fold with GrapheneOS: all of it.
 - Toshi2020/Bluetooth-Digital-Caliper contents; Kable and Nordic library internals; Android-BLE-Monitor; `freecad-instrumentinput`.
 - Sylvac PDF spec text (SDS, SMS, profile specs) not directly read.
+
+---
+
+## Addendum (2026-12-06): owner's caliper — GemRed I-DCB 6" (ASIN B0DF7N6VFF)
+
+Added after Phase 0 research, from the owner's Amazon product-details page and two web searches. **Reliability: low (C)**: search-result summaries and retailer listings only; no manual for the owner's unit was read, nothing was paired or scanned.
+
+| Fact | Source | Label |
+|---|---|---|
+| Brand GemRed; manufacturer Guilin GemRed Sonser Technology Co., Ltd (the App Store publisher is spelled "Guilin GemRed Sensor Technology"); part number I-DCB (6 in = I-DCB150); includes caliper, manual, battery; Amazon US ASIN B0DF7N6VFF; purchased 2026-12-05 | Owner's Amazon page | VERIFIED (owner-supplied) |
+| Retailer lists the I-DCB150 as Bluetooth 5.0, 0.01 mm resolution, ±0.02 mm accuracy, "Bluetooth HID direct connection mode: Excel accessible" | mqs.co.uk listings (see sources/owner-hardware.md) | Vendor claim via retailer; PLAUSIBLE |
+| An I-DCB-150 manual (hmi-basen.dk PDF) says to hold the red data button about 5 s until the wireless symbol appears, and names an "IKONN Controller / myIKONN" app | Search summary of a PDF I did not open | Unverified |
+| GemRed publishes an iPhone app "GemRed Instruments"; no Android version found | App Store listing via search | Unverified |
+
+**Implications (HYPOTHESIS until Exp 1/2/18):**
+- Like the Garant/Hoffmann HCT, the I-DCB may have **two modes**: HID keyboard (what Excel/PC use) and an **app mode** that might expose a GATT characteristic. If an app mode exists, the first caliper we own could be a streaming-capable cheap device, which would change the cheap-caliper conclusion in this document (§6).
+- The ±0.02 mm figure is a vendor claim; Exp 20 against gauge blocks decides the working uncertainty.
+- Android app availability (IKONN/myIKONN, GemRed Instruments) is unknown; sideload-only apps are a known pattern for cheap calipers (one SHAHE review).
+
+**First checks on this unit** (no purchase needed): read the printed manual for mode names and the app; hold the data button ~5 s and watch the wireless symbol; look in Android Bluetooth settings (does it appear as a keyboard?); press the data button in a notes app; scan with nRF Connect for advertised services and GATT table, with and without the app; log what the app, if installable, sends.
