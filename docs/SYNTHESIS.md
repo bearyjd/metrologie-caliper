@@ -81,3 +81,29 @@ The wave-2 documents (architecture, data model, UX, experiments, MVP, roadmap, r
 7. **Companion** staged C0 (file/CLI) → C1 (LAN job service); optional, never required. (ADR-009)
 8. **Tracking ladder:** Levels 1–2 MVP; board fiducials MVP; caliper tag Level 4–6 behind Exp 13. (ADR-006)
 9. **Languages:** Kotlin app; KMP common module for planner/estimator/model; native code only for OpenCV (prebuilt) and anything proven necessary; 16 KB page alignment for any `.so`.
+
+## 7. Wave-2 amendments to the baseline (2026-12-06)
+
+Wave 2 (architecture, UX, planning agents) challenged section 6 with evidence (full text: `ARCHITECTURE.md` and `ROADMAP.md`, "Wave-2 challenges"; `VIEWFINDER_UX.md`, `UX_WORKFLOWS.md`, `GUIDED_METROLOGY.md`). Accepted amendments, which supersede section 6 where they differ:
+
+| # | Amendment | Source |
+|---|---|---|
+| A1 | Phase 0b (2–3 weeks of real measurements) is mandatory before any production code; Phase 0 produced documents with no measurements in them. | ROADMAP #12 |
+| A2 | Experiment order: caliper vs gauge blocks (Exp 20) first, then board (Exp 0), ChArUco photo accuracy (Exp 16), BLE bring-up (Exp 1/2/3), ARCore on GrapheneOS (Exp 19). Exp 9/10 (planner) run as a parallel software track. | ROADMAP #1, EXPERIMENTS |
+| A3 | The MVP is camera-free on its critical path. The board/photo layer is a gated Phase 4 deliverable (needs Exp 0 and 16 to pass; adds a camera-calibration workflow). | ROADMAP #2, ARCH W2-2 |
+| A4 | MVP drivers: Sylvac GATT + HID wedge (conditional on Exp 18) + manual entry. ESP32 only if both cheap paths fail. | ROADMAP #3 |
+| A5 | Planner starts as a plain Kotlin/JVM module written to KMP discipline (pure common code, no `java.*`, no `BigDecimal`); add KMP targets only for a real second consumer. | ROADMAP #4, ARCH W2-3 |
+| A6 | `foss` is the reference flavour; all acceptance tests target `MarkerOnlyPerception`. `ArCoreSdkPerception` and `JetpackXrPerception` are written only after their gates (Exp 19, D-10). | ROADMAP #5, ARCH W2-4 |
+| A7 | MVP claims tiers T2–T3 only. Clearance-fit language is allowed per instrument after Exp 20 shows U ≤ ±0.05 mm. | ROADMAP #6 |
+| A8 | Caliper tag tracking (Exp 13) is a 3-day spike after Exp 0, not a first-five experiment. | ROADMAP #7 |
+| A9 | Patent US 9342743 (Tesa; expiry listed 2035-01-27; claim 1 requires a see-through HMD) is a gate on Phase 8/any AR-glasses mode, not a Phase 1 blocker. Not legal advice; other claims unread. | ROADMAP #8 |
+| A10 | Legal review of the ARCore-in-AGPL-APK question gates the first `arcore` binary release; `foss` is the only artefact promised until then. DCO vs CLA and the §7 permission text are decided before the repository invites contributions. | ROADMAP #11, ARCH W2-5 |
+| A11 | "Prebuilt OpenCV" becomes: pinned source-built or verified AAR with a CI 16 KB-alignment check (F-Droid builds from source). | ARCH W2-6 |
+| A12 | Storage: filesystem directory is the store of record (hash-chained append-only JSONL + SHA-256 manifest, packaged as `.metrologie`); Room only as a rebuildable cache. Single-clock, static-window Bluetooth-to-pose alignment rule. | ARCH W2-7, ADR-0010 |
+| A13 | On-device: scripts, SVG, DXF are the Phase 2 commitment; STL/3MF on device are a goal gated by Exp 12 with a companion STL fallback. | ARCH W2-8 |
+| A14 | The companion is built only after a value test shows STEP/FCStd (or dense reconstruction) matters. | ARCH W2-9 |
+| A15 | Provenance has separate axes: value class (ESTIMATED/MEASURED/INFERRED/ASSUMED), source, confirmation, model status ("determined" ≠ "verified"). Driver families are defined by acquisition semantics (F1 HID wedge, F2 vendor GATT, F3 open profile). | ARCH W2-1, W2-10 |
+| A16 | Prior-art re-check (Reddit, Scholar, GitLab, Codeberg; Hasselt thesis, SPATA, ARCAD) is a pre-publication task; no "first of its kind" claim until done. | ROADMAP #10 |
+| A17 | UX: green is reserved for confirmed instrument readings; stable-reading and voice capture work only on streaming drivers (not HID-wedge); jaw mode must be user-declared; common-mode caliper error is not detectable by redundancy. | VIEWFINDER_UX, GUIDED_METROLOGY |
+
+Unresolved between docs (owner/Phase 0b decides): board layout (picture-frame ring vs full ChArUco under the part), confirmation policy wording, and ordering rule (interpretable-first vs mode-minimal: 3 vs 1 jaw-mode switches on the 4-hole plate). See `OPEN_QUESTIONS.md`.

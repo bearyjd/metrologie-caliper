@@ -22,7 +22,7 @@ What it is **not**: a cloud, an account system, a database of user data, a manda
 
 Three operating modes, in increasing complexity:
 
-0. **Sneakernet / CLI (no network at all)**: export `project.mtl` (zip) from the phone via the share sheet or USB, run `metrologie-companion run project.mtl --job cad_generate`, import the result bundle back. This needs no network permission in the Android app and is the ideal first implementation.
+0. **Sneakernet / CLI (no network at all)**: export a `.metrologie` archive (zip, e.g. `project.metrologie`; format in PROJECT_FORMAT.md §2) from the phone via the share sheet or USB, run `metrologie-companion run project.metrologie --job cad_generate`, import the result bundle back. This needs no network permission in the Android app and is the ideal first implementation.
 1. **LAN service**: pair once, then submit jobs over HTTPS on the local network.
 2. **Remote over a private overlay** (Tailscale / Headscale / WireGuard): same API, different address.
 
@@ -325,7 +325,7 @@ Packaging: `pipx`/`uv` install for the control process; container images for too
 
 ## 12. Minimal viable companion (MVC)
 
-Stage C0 (no network): `metrologie-companion run <project.mtl> --job cad_generate|primitive_fit|scale_align` and import of the result bundle. Proves the declarative model and job types with zero security surface. **Build first.**
+Stage C0 (no network): `metrologie-companion run <project.metrologie> --job cad_generate|primitive_fit|scale_align` and import of the result bundle. Proves the declarative model and job types with zero security surface. **Build first.**
 
 Stage C1 (LAN service): pairing, `capabilities`, manifest diff, resumable upload, job create/status/SSE/cancel, artefact download; jobs: `cad_generate`, `primitive_fit`, `scale_align`, `sfm_sparse`; SQLite queue; Podman CPU image; Tailscale-by-address works with no code change.
 
@@ -374,3 +374,5 @@ Go/no-go: the companion is justified if (a) STEP/FCStd output is judged necessar
 - A NodeODM adapter is only a hypothesis; ODM's handling of close-range, non-geo-referenced captures was not evaluated.
 - The pairing design has not been reviewed by a security specialist; treat as a proposal.
 - Research-environment note: the sandbox disk filled mid-run, so no repositories were cloned and no commit hashes were captured; findings come from GitHub API/raw files and vendor pages.
+
+Changed 2026-12-06: project.mtl renamed to .metrologie to avoid .mtl collision
