@@ -1,0 +1,112 @@
+package io.github.bearyjd.metrologie.perception.fiducial
+
+import io.github.bearyjd.metrologie.core.model.InstrumentId
+import io.github.bearyjd.metrologie.core.model.Uncertainty
+import kotlin.math.abs
+
+/** One printed length the user is asked to measure with the caliper. [nominalMm] is the design value from [BoardLayout]/[BoardSvg]. */
+public data class VerificationTarget(val id: String, val instruction: String, val axis: BoardAxis, val nominalMm: Double)
+
+/** Why a typed/captured value was not stored (the flow state is unchanged). */
+public enum class EntryProblem { NOT_A_NUMBER, NOT_POSITIVE, IMPLAUSIBLE_FOR_TARGET, NO_ACTIVE_TARGET, UNKNOWN_TARGET }
+
+public sealed interface VerificationStep {
+    /** Measure [target] next ([index] is 0-based of [total]). */
+    public data class Measure(val target: VerificationTarget, val index: Int, val total: Int) : VerificationStep
+    /** All readings are in; [BoardVerificationFlow.finish] computes the calibration. */
+    public data object ReadyToFinish : VerificationStep
+    /** [BoardVerificationFlow.finish] produced a result (accepted or rejected). */
+    public data class Finished(val result: ScaleResult) : VerificationStep
+}
+
+/**
+ * Guided "verify printed board size" flow (E8-1): the six reference lengths of a printed [BoardLayout] (scale bar, outer
+ * width and height, bottom-row and right-column marker pitch spans, one marker side), measured with a caliper. Pure,
+ * immutable state machine: every call returns a new flow. Readings are MEASURED values with their [instrument] and the
+ * instrument's [uncertainty] (PLACEHOLDER until Exp 20, which then propagates to [BoardScaleCalibration]).
+ *
+ * Session path: the session's `UserEvent`s are bound to plan items of a project template and these lengths are not plan
+ * items, so this flow cannot yet be fed through `ProjectSession` (see docs/OBJECT_TRACKING.md follow-up). Until a hook
+ * exists the UI hands in the typed or live-captured value; nothing here touches session internals.
+ *
+ * Evidence: DEMONSTRATED on synthetic values only; the flow has not been used with a caliper.
+ */
+public data class BoardVerificationFlow(
+    val layout: BoardLayout,
+    val scaleBarMm: Double,
+    val instrument: InstrumentId,
+    val uncertainty: Uncertainty,
+    val targets: List<VerificationTarget>,
+    val readings: Map<String, Double> = emptyMap(),
+    val finished: ScaleResult? = null,
+    /** Why the last [finish] did not produce a result (an outlier reading was cleared and must be re-measured). */
+    val lastRejection: ScaleRejection? = null,
+) {
+    /** The first target without a reading, else null. */
+    private val nextTarget: VerificationTarget? get() = targets.firstOrNull { it.id !in readings }
+
+    public val step: VerificationStep
+        get() = finished?.let { VerificationStep.Finished(it) }
+            ?: nextTarget?.let { VerificationStep.Measure(it, targets.indexOf(it), targets.size) }
+            ?: VerificationStep.ReadyToFinish
+
+    public val measuredCount: Int get() = readings.size
+
+    public sealed interface Entry {
+        public data class Accepted(val flow: BoardVerificationFlow) : Entry
+        public data class Refused(val problem: EntryProblem, val flow: BoardVerificationFlow) : Entry
+    }
+
+    /** Parses a typed value ("99.87", comma decimal accepted) and submits it for the active target. */
+    public fun submitText(text: String): Entry {
+        val v = text.trim().replace(',', '.').toDoubleOrNull()
+        return if (v == null || !v.isFinite()) Entry.Refused(EntryProblem.NOT_A_NUMBER, this) else submit(v)
+    }
+
+    /** Stores [mm] for the active target. Values further than [PLAUSIBLE_FRACTION] from nominal are refused (likely wrong feature). */
+    public fun submit(mm: Double, targetId: String? = null): Entry {
+        if (finished != null) return Entry.Refused(EntryProblem.NO_ACTIVE_TARGET, this)
+        val t = if (targetId == null) nextTarget else targets.firstOrNull { it.id == targetId }
+        if (t == null) return Entry.Refused(if (targetId == null) EntryProblem.NO_ACTIVE_TARGET else EntryProblem.UNKNOWN_TARGET, this)
+        if (!(mm > 0) || !mm.isFinite()) return Entry.Refused(EntryProblem.NOT_POSITIVE, this)
+        if (abs(mm - t.nominalMm) > PLAUSIBLE_FRACTION * t.nominalMm) return Entry.Refused(EntryProblem.IMPLAUSIBLE_FOR_TARGET, this)
+        return Entry.Accepted(copy(readings = readings + (t.id to mm), finished = null, lastRejection = null))
+    }
+
+    /** Clears the reading of [targetId] so it is measured again (a result already produced is discarded). */
+    public fun redo(targetId: String): BoardVerificationFlow = copy(readings = readings - targetId, finished = null)
+
+    /**
+     * Computes the calibration from all six readings (original reading values preserved). Requires every target measured,
+     * else returns this flow unchanged. A rejected outlier clears that reading so the guide asks for it again.
+     */
+    public fun finish(outlierTol: Double = BoardScaleCalibration.DEFAULT_OUTLIER_TOL, anisotropyTol: Double = BoardScaleCalibration.DEFAULT_ANISOTROPY_TOL): BoardVerificationFlow {
+        if (nextTarget != null) return this
+        val rs = targets.map { ReferenceReading(it.id, it.axis, it.nominalMm, readings.getValue(it.id), instrument, uncertainty) }
+        val res = BoardScaleCalibration.compute(rs, outlierTol, anisotropyTol)
+        val rej = (res as? ScaleResult.Rejected)?.reason
+        return if (rej is ScaleRejection.Outlier) copy(readings = readings - rej.label, finished = null, lastRejection = rej) else copy(finished = res, lastRejection = rej)
+    }
+
+    /** The last result, if accepted. */
+    public val calibration: BoardScaleCalibration? get() = (finished as? ScaleResult.Ok)?.calibration
+
+    public companion object {
+        /** A reading more than this fraction away from nominal is treated as a wrong feature or typo, not a print error. */
+        public const val PLAUSIBLE_FRACTION: Double = 0.2
+
+        public fun start(layout: BoardLayout, scaleBarMm: Double, instrument: InstrumentId, uncertainty: Uncertainty): BoardVerificationFlow {
+            require(layout.cols >= 2 && layout.rows >= 2) { "verification needs at least a 2 x 2 board" }
+            return BoardVerificationFlow(layout, scaleBarMm, instrument, uncertainty, targetsFor(layout, scaleBarMm))
+        }
+
+        public fun targetsFor(l: BoardLayout, scaleBarMm: Double): List<VerificationTarget> = listOf(
+            VerificationTarget("scale-bar", "Printed scale bar, end to end", BoardAxis.X, scaleBarMm),
+            VerificationTarget("board-width", "Board width: left edge of the first marker to right edge of the last marker in the top row", BoardAxis.X, BoardSvg.boardWidthMm(l)),
+            VerificationTarget("board-height", "Board height: top edge of the first marker to bottom edge of the last marker in the left column", BoardAxis.Y, BoardSvg.boardHeightMm(l)),
+            VerificationTarget("pitch-span-x", "Bottom row: left edge of the first marker to left edge of the last marker", BoardAxis.X, (l.cols - 1) * l.pitchMm),
+            VerificationTarget("pitch-span-y", "Right column: top edge of the first marker to top edge of the last marker", BoardAxis.Y, (l.rows - 1) * l.pitchMm),
+            VerificationTarget("marker-side", "Side of the top-left marker (black square, outer edge)", BoardAxis.X, l.markerMm),
+        )
+    }
+}
