@@ -105,7 +105,7 @@ object OverlayModel {
         val mine = captures.filter { it.planItemId == i.id && it.status != CaptureStatus.NEEDS_ASSIGNMENT }
         val accepted = mine.filter { it.status == CaptureStatus.CONFIRMED && it.confirmation.isAccepted }
         fun determinedText(): String? = i.value?.let { v ->
-            accepted.lastOrNull { it.valueMm == v.valueMm }?.valueText ?: v.valueMm.toString()
+            accepted.lastOrNull { it.valueMm == v.valueMm }?.valueText ?: java.math.BigDecimal.valueOf(v.valueMm).toPlainString()
         }
         val (kind, text) = when (i.status) {
             PlanStatus.CONFIRMED -> determinedText()?.let { OverlayValue.MEASURED to it } ?: (OverlayValue.NONE to null)
