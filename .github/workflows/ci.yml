@@ -34,11 +34,11 @@ jobs:
       - name: Unit tests, architecture checks, lint
         run: ./gradlew --no-daemon check :app:assembleFossDebug
 
-      - name: Verify the APK requests no internet or location permission
+      - name: Verify the APK requests no internet, network-state or location permission
         run: |
           AAPT2="$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)"
           "$AAPT2" dump permissions app/build/outputs/apk/foss/debug/app-foss-debug.apk | tee perms.txt
-          if grep -Eq "INTERNET|ACCESS_(FINE|COARSE)_LOCATION" perms.txt; then
+          if grep -Eq "INTERNET|ACCESS_NETWORK_STATE|ACCESS_(FINE|COARSE)_LOCATION" perms.txt; then
             echo "Forbidden permission present in foss APK" >&2; exit 1
           fi
 

@@ -4,7 +4,8 @@
 
     <string name="nav_projects">Projects</string>
     <string name="nav_guided">Measure</string>
-    <string name="nav_instruments">Instruments</string>
+    <string name="nav_camera">Camera</string>
+    <string name="nav_instruments">Devices</string>
     <string name="nav_export">Export</string>
 
     <!-- Bluetooth permission flow. -->

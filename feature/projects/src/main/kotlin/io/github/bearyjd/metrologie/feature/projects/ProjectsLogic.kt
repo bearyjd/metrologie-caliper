@@ -50,8 +50,21 @@ internal data class ProjectRow(
 /** Rows in the session's order (newest first); the open project is marked by id. */
 internal fun projectRows(projects: List<ProjectListItem>, open: ProjectListItem?, templates: List<TemplateOption>): List<ProjectRow> =
     projects.map { p ->
-        ProjectRow(p, isOpen = open?.id == p.id, templateLabel = templates.firstOrNull { it.id == p.templateId }?.label)
+        ProjectRow(p, isOpen = open?.id == p.id, templateLabel = templateLabelFor(p.templateId, templates))
     }
+
+private val variantSuffix = Regex("^(.+)_(\\d+(?:x\\d+)?)$")
+
+/**
+ * Projects store the concrete template id the session resolved (`plate_rect_holes_2x2`, `stepped_shaft_3`), while the
+ * catalogue offers the family id (`plate_rect_holes`) with discrete choices. Exact id first, then the family id.
+ */
+internal fun templateLabelFor(templateId: String?, templates: List<TemplateOption>): String? {
+    if (templateId == null) return null
+    templates.firstOrNull { it.id == templateId }?.let { return it.label }
+    val family = variantSuffix.matchEntire(templateId)?.groupValues?.get(1) ?: return null
+    return templates.firstOrNull { it.id == family }?.label
+}
 
 /** Text of a command outcome for display: rejection reasons verbatim, joined; or the done message. */
 internal fun resultText(r: CommandResult): String? = when (r) {

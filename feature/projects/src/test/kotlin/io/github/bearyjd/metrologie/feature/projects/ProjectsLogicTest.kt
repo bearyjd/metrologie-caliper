@@ -66,6 +66,19 @@ class ProjectsLogicTest {
         assertNull(rows[1].templateLabel)
     }
 
+    @Test fun concreteVariantIdsResolveToTheirFamilyLabel() {
+        val family = TemplateOption("plate_rect_holes", "Rectangular plate with holes", emptyList(), exportable = true)
+        val shaft = TemplateOption("stepped_shaft", "Stepped shaft", emptyList(), exportable = false)
+        val hollow = TemplateOption("cylinder_hollow", "Hollow cylinder", emptyList(), exportable = false)
+        val all = listOf(family, shaft, hollow)
+        assertEquals("Rectangular plate with holes", templateLabelFor("plate_rect_holes_2x2", all))
+        assertEquals("Stepped shaft", templateLabelFor("stepped_shaft_3", all))
+        assertEquals("Hollow cylinder", templateLabelFor("cylinder_hollow", all))
+        assertNull(templateLabelFor("plate_rect_holes_x", all))
+        assertNull(templateLabelFor("unknown_2x2", all))
+        assertNull(templateLabelFor(null, all))
+    }
+
     @Test fun resultTextShowsRejectionReasonsVerbatim() {
         assertEquals("a; b", resultText(CommandResult.Rejected(listOf("a", " ", "b"))))
         assertNull(resultText(CommandResult.Done()))

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vf_title">Camera view</string>
+    <string name="vf_no_project">No project is open. Open or create a project to see its measurements here.</string>
+
+    <string name="vf_perm_title">Camera access</string>
+    <string name="vf_perm_body">The camera shows a live view next to your measurement list. Nothing is recorded, saved or sent anywhere. Measuring works without it.</string>
+    <string name="vf_perm_rationale">Camera access was declined. Allow it to see the live view; you can keep measuring without it.</string>
+    <string name="vf_perm_grant">Allow camera</string>
+    <string name="vf_perm_settings_body">Camera access is turned off for this app. Open app settings to allow it, or keep measuring without it.</string>
+    <string name="vf_perm_settings">Open settings</string>
+    <string name="vf_no_camera">This device has no camera. Measuring works without it.</string>
+    <string name="vf_camera_error">The camera could not be started. Measuring works without it.</string>
+
+    <string name="vf_reg_title">Board</string>
+    <string name="vf_reg_unregistered">Not detected. Board detection is not built yet, so the list below is a schematic over the preview and is not positioned on your part.</string>
+    <string name="vf_reg_acquiring">Searching for the board. The list below is not positioned on your part.</string>
+    <string name="vf_reg_registered">Board registered. Placing dimensions on the image is not built yet; the list below is still a schematic.</string>
+
+    <string name="vf_next">NEXT</string>
+    <string name="vf_jaws">Jaws: %1$s</string>
+    <string name="vf_contacts">Contacts: %1$s</string>
+    <string name="vf_no_reading">No reading yet</string>
+    <string name="vf_measured">Measured</string>
+    <string name="vf_unconfirmed">Reading, not confirmed</string>
+    <string name="vf_conflict">Reading in conflict</string>
+    <string name="vf_value_mm">%1$s mm</string>
+    <string name="vf_pending_more">+%1$d more in the list</string>
+    <string name="vf_row_description">%1$s. %2$s. %3$s</string>
+    <string name="vf_overlay_caption">Readings are shown as captured, from the instrument or typed in by you. The camera adds no measurement.</string>
+</resources>
