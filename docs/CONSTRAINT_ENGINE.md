@@ -153,6 +153,16 @@ Eight readings cover eight parameters; the check `rchk` has no parameter of its 
 - **Complexity:** medium. Dependencies: Experiments 1-2 (instrument), 9, 10, 12.
 - **Go/no-go:** go if criteria hold on the machined plate; if the printed plate shows systematic offsets, investigate technique bias before a no-go.
 
+## Implementation notes (`:core:numerics`)
+
+Deviations from section 5 as built (DEMONSTRATED by unit tests in `core/numerics`, not yet validated on real Jacobians):
+
+- **No normal equations anywhere.** LM steps solve the augmented least-squares problem `[J; sqrt(lambda) D] dx = [-r; 0]` by SVD, and covariance is `V diag(1/s^2) V^T` from singular values of the (equilibrated) whitened Jacobian, not `(J^T J)^-1` or `(J^T W J + F0)^-1`. Prior information enters as ordinary whitened rows.
+- **Rank tolerance.** Single relative tolerance `DEFAULT_RANK_TOLERANCE = 1e-10` (HYPOTHESIS; against the largest pivot or singular value, after column equilibration by Euclidean column norm). Hilbert-6 (cond 1.5e7) is full rank, Hilbert-12 is not. To be tuned in Experiments 9 and 10. The determinacy tolerance (null-space weight per parameter) is left to the Analyzer; the kernel only returns an orthonormal null-space basis.
+- **Rank-deficient solves** return the minimum-norm solution (SVD); the QR "basic" solution is also available. Covariance is then a pseudo-inverse over the identifiable subspace and must be read together with `rank`.
+- **Redundancy** uses hat-matrix leverage from the SVD plus a per-row leave-one-out rank (one pivoted QR per row), rather than the trailing-pivot QR of `J^T` in section 6; the dependent-row coefficient vector is not implemented yet.
+- Huber IRLS and the generic-versus-specific rank re-check at a perturbed point are not in the kernel; they belong to the estimator layer.
+
 ## Recommendations
 
 1. Build a purpose-built estimator and analyser (weighted least squares, Jacobian rank, covariance, redundancy numbers) in Kotlin common code; do not adopt a sketch solver as the planner core.
