@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="projects_title">Projects</string>
+    <string name="projects_empty_title">No projects yet</string>
+    <string name="projects_empty_body">A project holds the readings you take of one part. Start a new project from a template, or import a .metrologie package someone shared with you.</string>
+    <string name="projects_new">New project</string>
+    <string name="projects_import">Import package</string>
+    <string name="projects_import_unavailable">Importing needs a file picker, which this screen was not given.</string>
+    <string name="projects_open">Open</string>
+    <string name="projects_close">Close project</string>
+    <string name="projects_continue_guided">Continue measuring</string>
+    <string name="projects_share">Share package</string>
+    <string name="projects_open_badge">Open</string>
+    <string name="projects_synthetic_badge">Synthetic: made with a simulated instrument</string>
+    <string name="projects_synthetic_short">Simulated</string>
+    <string name="projects_template_unknown">Template unknown</string>
+    <string name="projects_created">Created %1$s</string>
+    <string name="projects_status_label">Model status: %1$s</string>
+    <string name="projects_row_description">Project %1$s, %2$s</string>
+    <string name="projects_row_open_description">Open project %1$s</string>
+    <string name="projects_working">Working</string>
+
+    <string name="projects_new_title">New project</string>
+    <string name="projects_new_name">Part name</string>
+    <string name="projects_new_name_hint">For example: Mounting plate</string>
+    <string name="projects_new_template">Template</string>
+    <string name="projects_new_template_empty">The session offers no templates right now.</string>
+    <string name="projects_new_params">Part parameters (optional)</string>
+    <string name="projects_new_params_note">These only choose how many features the plan will ask you to measure. Dimensions come from your readings, never from here.</string>
+    <string name="projects_new_not_exportable">Guided measuring works for this template, but scripts and meshes cannot be exported for it yet.</string>
+    <string name="projects_new_create">Create</string>
+    <string name="projects_cancel">Cancel</string>
+    <string name="projects_param_decrease">Decrease %1$s</string>
+    <string name="projects_param_increase">Increase %1$s</string>
+    <string name="projects_param_value">%1$s: %2$d</string>
+
+    <string name="projects_share_title">Share package</string>
+    <string name="projects_share_intro">Writes a .metrologie package of the open project. Choose what stays inside it.</string>
+    <string name="projects_share_full">Full (private archive)</string>
+    <string name="projects_share_full_body">Keeps everything: photos with their EXIF data, instrument serial numbers and Bluetooth addresses, and the inspector logs. Use it for your own backup or moving to another device of yours. Do not send it to other people.</string>
+    <string name="projects_share_share">Share</string>
+    <string name="projects_share_share_body">Removes photo EXIF and maker notes, instrument serial numbers, Bluetooth addresses and inspector logs. The package records what was removed, so the provenance of the readings stays honest. Readings and their uncertainty are kept.</string>
+    <string name="projects_share_go">Write package</string>
+    <string name="projects_share_no_destination">No place to write the package was provided by the app.</string>
+    <string name="projects_share_done">Package written with profile %1$s: %2$s</string>
+    <string name="projects_share_removed">Removed: %1$s</string>
+    <string name="projects_share_removed_none">Nothing was removed.</string>
+    <string name="projects_import_done">Import result: %1$s</string>
+    <string name="projects_import_warnings">Warnings: %1$s</string>
+    <string name="projects_import_reason">Reason: %1$s</string>
+    <string name="projects_profile_selected">%1$s, selected</string>
+    <string name="projects_profile_not_selected">%1$s, not selected</string>
+</resources>

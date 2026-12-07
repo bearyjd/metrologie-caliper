@@ -1,0 +1,81 @@
+package io.github.bearyjd.metrologie.feature.projects
+
+import io.github.bearyjd.metrologie.core.model.ExportProfile
+import io.github.bearyjd.metrologie.session.CommandResult
+import io.github.bearyjd.metrologie.session.DiscreteOption
+import io.github.bearyjd.metrologie.session.ProjectListItem
+import io.github.bearyjd.metrologie.session.TemplateOption
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProjectsLogicTest {
+    private val plate = TemplateOption("plate", "Plate", listOf(DiscreteOption("nx", "x", 1, 4, 2), DiscreteOption("ny", "y", 1, 3, 2)), true)
+    private val block = TemplateOption("block", "Block", exportable = true)
+
+    @Test fun nameIsCollapsedAndControlCharsDropped() {
+        assertEquals("A b", normaliseName("  A \t  b\u0000 "))
+        assertEquals(MAX_NAME_LENGTH, normaliseName("x".repeat(500)).length)
+    }
+
+    @Test fun blankNameIsInvalid() {
+        assertFalse(isValidName("   \n"))
+        assertTrue(isValidName(" a "))
+    }
+
+    @Test fun requestNeedsNameAndTemplate() {
+        assertNull(buildRequest("", plate, emptyMap()))
+        assertNull(buildRequest("Part", null, emptyMap()))
+    }
+
+    @Test fun requestClampsDiscreteToTemplateRange() {
+        val r = buildRequest(" Part ", plate, mapOf("nx" to 99, "ny" to 0, "bogus" to 5))!!
+        assertEquals("Part", r.partName)
+        assertEquals("plate", r.templateId)
+        assertEquals(mapOf("nx" to 4, "ny" to 1), r.discrete)
+    }
+
+    @Test fun requestUsesDefaultsWhenNotSet() {
+        assertEquals(mapOf("nx" to 2, "ny" to 2), buildRequest("P", plate, emptyMap())!!.discrete)
+        assertEquals(emptyMap<String, Int>(), buildRequest("P", block, emptyMap())!!.discrete)
+    }
+
+    @Test fun adjustStaysInRange() {
+        val start = initialDiscrete(plate)
+        assertEquals(4, adjustDiscrete(plate, start, "nx", 10)["nx"])
+        assertEquals(1, adjustDiscrete(plate, start, "nx", -10)["nx"])
+        assertEquals(start, adjustDiscrete(plate, start, "unknown", 1))
+    }
+
+    @Test fun selectionKeepsCurrentElseFirst() {
+        val all = listOf(plate, block)
+        assertEquals("block", selectedTemplate(all, "block")?.id)
+        assertEquals("plate", selectedTemplate(all, "gone")?.id)
+        assertNull(selectedTemplate(emptyList(), null))
+    }
+
+    @Test fun rowsMarkOpenAndResolveTemplateLabel() {
+        val a = ProjectListItem("a", "A", "plate", "t", false)
+        val b = ProjectListItem("b", "B", null, "t", true)
+        val rows = projectRows(listOf(a, b), a, listOf(plate))
+        assertEquals(listOf("a", "b"), rows.map { it.project.id })
+        assertEquals(listOf(true, false), rows.map { it.isOpen })
+        assertEquals("Plate", rows[0].templateLabel)
+        assertNull(rows[1].templateLabel)
+    }
+
+    @Test fun resultTextShowsRejectionReasonsVerbatim() {
+        assertEquals("a; b", resultText(CommandResult.Rejected(listOf("a", " ", "b"))))
+        assertNull(resultText(CommandResult.Done()))
+        assertEquals("id", resultText(CommandResult.Done("id")))
+    }
+
+    @Test fun shareOffersOnlyFullAndShareAndShareStripsIdentifiers() {
+        assertEquals(listOf(ExportProfile.FULL, ExportProfile.SHARE), shareProfiles)
+        assertTrue(strippedBy(ExportProfile.FULL).isEmpty())
+        assertTrue("instrument.serial" in strippedBy(ExportProfile.SHARE))
+        assertTrue("photo.exif" in strippedBy(ExportProfile.SHARE))
+    }
+}
