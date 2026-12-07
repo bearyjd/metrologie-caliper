@@ -1,5 +1,5 @@
 plugins {
-    id("metrologie.kmp")
+    id("metrologie.kmp.serialization")
 }
 
 kotlin {

@@ -1,7 +1,5 @@
 package io.github.bearyjd.metrologie.core.model
 
-import kotlin.math.abs
-
 /** The 21 invariants of DATA_MODEL section 11. */
 public enum class Invariant {
     I1_APPEND_ONLY, I2_RAW_FIRST, I3_MEASURED_REQUIRES_CONFIRMED, I4_VISION_NEVER_MEASURED, I5_CANONICAL_UNITS,
@@ -515,6 +513,3 @@ public object ProjectValidator {
         return out
     }
 }
-
-/** Absolute difference helper for tolerance checks in tests and callers. */
-internal fun approxEq(a: Double, b: Double, tol: Double = 1e-9): Boolean = abs(a - b) <= tol
