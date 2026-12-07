@@ -22,8 +22,4 @@
     <string name="demo_project_name">Demo plate (4 holes)</string>
 
     <!-- Placeholder screens (delete with Screens.kt when the feature modules are merged). -->
-    <string name="stub_projects">Projects screen: not merged yet.</string>
-    <string name="stub_instruments">Instruments screen: not merged yet.</string>
-    <string name="stub_export">Export screen: not merged yet.</string>
-    <string name="stub_open_guided">Open measuring screen</string>
 </resources>
