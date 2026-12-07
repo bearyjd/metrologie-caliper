@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Métrologie</string>
+
+    <string name="nav_projects">Projects</string>
+    <string name="nav_guided">Measure</string>
+    <string name="nav_instruments">Instruments</string>
+    <string name="nav_export">Export</string>
+
+    <!-- Bluetooth permission flow. -->
+    <string name="bt_permission_title">Bluetooth access</string>
+    <string name="bt_permission_body">Needed to find and connect a Bluetooth caliper. It is not used for location. A keyboard-style caliper or typed readings work without it.</string>
+    <string name="bt_permission_grant">Allow Bluetooth</string>
+    <string name="bt_permission_settings_body">Bluetooth access was denied. Open app settings to allow \"Nearby devices\".</string>
+    <string name="bt_permission_settings">Open settings</string>
+
+    <!-- Debug demo mode. -->
+    <string name="demo_title">Demo mode (debug build)</string>
+    <string name="demo_start">Start demo project</string>
+    <string name="demo_read">Simulate next reading</string>
+    <string name="demo_note">Simulated readings label the project synthetic.</string>
+    <string name="demo_project_name">Demo plate (4 holes)</string>
+
+    <!-- Placeholder screens (delete with Screens.kt when the feature modules are merged). -->
+    <string name="stub_projects">Projects screen: not merged yet.</string>
+    <string name="stub_instruments">Instruments screen: not merged yet.</string>
+    <string name="stub_export">Export screen: not merged yet.</string>
+    <string name="stub_open_guided">Open measuring screen</string>
+</resources>

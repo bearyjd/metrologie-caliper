@@ -9,4 +9,9 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.core.ktx)
+    debugImplementation(libs.compose.ui.tooling)
+    implementation(libs.compose.ui.tooling.preview)
+    testImplementation(libs.junit)
+    testImplementation(project(":engine:constraints"))
+    testImplementation(kotlin("test"))
 }

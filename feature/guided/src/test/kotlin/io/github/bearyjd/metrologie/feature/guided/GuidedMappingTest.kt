@@ -1,0 +1,118 @@
+package io.github.bearyjd.metrologie.feature.guided
+
+import androidx.compose.ui.geometry.Size
+import io.github.bearyjd.metrologie.core.model.CaptureMethod
+import io.github.bearyjd.metrologie.core.model.Confirmation
+import io.github.bearyjd.metrologie.core.model.InstrumentId
+import io.github.bearyjd.metrologie.core.model.MeasurementId
+import io.github.bearyjd.metrologie.core.model.PlanItemId
+import io.github.bearyjd.metrologie.core.model.TimingQuality
+import io.github.bearyjd.metrologie.engine.constraints.Templates
+import io.github.bearyjd.metrologie.session.Attention
+import io.github.bearyjd.metrologie.session.CaptureId
+import io.github.bearyjd.metrologie.session.CaptureStatus
+import io.github.bearyjd.metrologie.session.CaptureView
+import io.github.bearyjd.metrologie.session.ItemChoice
+import io.github.bearyjd.metrologie.session.SessionViewState
+import io.github.bearyjd.metrologie.session.VerdictView
+import io.github.bearyjd.metrologie.ui.design.DiagramAnchor
+import io.github.bearyjd.metrologie.ui.design.DiagramGeometry
+import io.github.bearyjd.metrologie.ui.design.DiagramShape
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+private fun capture(
+    id: String, status: CaptureStatus, item: String? = null, attention: Attention = Attention.NONE,
+    expected: Double? = null, placeholder: Boolean = true, choices: List<ItemChoice> = emptyList(),
+) = CaptureView(
+    CaptureId(id), MeasurementId("m-$id"), 1, status, attention, VerdictView.PLAUSIBLE, "8.02", 8.02, CaptureMethod.BUTTON_ON_INSTRUMENT,
+    InstrumentId("sim"), item?.let(::PlanItemId), item, choices, expected, Confirmation.PROPOSED, TimingQuality.FINE, placeholder, 0.5, null, null, 0L,
+)
+
+private fun stateWith(rev: Long, vararg caps: CaptureView) = SessionViewState.EMPTY.copy(revision = rev, captures = caps.toList())
+
+class GuidedMappingTest {
+    @Test fun everyBuiltInTechniqueResolvesToAnAnchorTheShapeCanPlace() {
+        // Dimensions the schematic cannot place would silently vanish from the diagram. Check the exportable templates.
+        for ((tid, shape) in listOf(
+            "plate_rect_holes_2x2" to DiagramShape.Plate(2, 2),
+            "plate_rect_holes_3x2" to DiagramShape.Plate(3, 2),
+            "plate_rect_holes_1x1" to DiagramShape.Plate(1, 1),
+            "block" to DiagramShape.Block,
+            "cylinder" to DiagramShape.Cylinder,
+        )) {
+            val layout = DiagramGeometry.layout(shape, Size(600f, 400f), 16f)
+            val t = Templates.byId(tid)!!
+            for (tech in t.techniques) {
+                val anchor = assertNotNull(GuidedMapping.anchorFor(tech.id), "$tid/${tech.id} has no anchor")
+                assertNotNull(DiagramGeometry.segment(layout, anchor), "$tid/${tech.id} -> $anchor not placeable")
+            }
+        }
+    }
+
+    @Test fun shapeFromTemplateId() {
+        assertEquals(DiagramShape.Plate(2, 2), GuidedMapping.shapeFor("plate_rect_holes_2x2", null))
+        assertEquals(DiagramShape.Block, GuidedMapping.shapeFor("block", null))
+        assertEquals(DiagramShape.Cylinder, GuidedMapping.shapeFor("cylinder", null))
+        assertEquals(DiagramShape.Generic, GuidedMapping.shapeFor("l_bracket", null))
+        assertEquals(DiagramShape.Generic, GuidedMapping.shapeFor(null, null))
+    }
+
+    @Test fun anchorMapping() {
+        assertEquals(DiagramAnchor.Length, GuidedMapping.anchorFor("len_L_2"))
+        assertEquals(DiagramAnchor.HoleDia(1, 0), GuidedMapping.anchorFor("dia_1_0"))
+        assertEquals(DiagramAnchor.EdgeX(1, true), GuidedMapping.anchorFor("edge_far_x_1"))
+        assertEquals(DiagramAnchor.PitchY(0, 0, true), GuidedMapping.anchorFor("pitch_span_y_0_0"))
+        assertNull(GuidedMapping.anchorFor("depth_Hb"))
+    }
+
+    @Test fun pendingCapturePrefersAwaitingOverTray() {
+        val tray = capture("a", CaptureStatus.NEEDS_ASSIGNMENT)
+        val waiting = capture("b", CaptureStatus.AWAITING_CONFIRMATION, "pi-1")
+        val done = capture("c", CaptureStatus.CONFIRMED, "pi-2")
+        assertEquals(CaptureId("b"), GuidedMapping.pendingCapture(listOf(done, tray, waiting))?.id)
+        assertEquals(CaptureId("a"), GuidedMapping.pendingCapture(listOf(done, tray))?.id)
+        assertNull(GuidedMapping.pendingCapture(listOf(done)))
+    }
+
+    @Test fun confirmModelFollowsSessionContract() {
+        val plain = GuidedMapping.confirmModel(capture("a", CaptureStatus.AWAITING_CONFIRMATION, "pi-1"), null)
+        assertNull(plain.expectedText, "plausible captures never show the prediction (anchoring policy)")
+        assertTrue(plain.canConfirm)
+        assertTrue(plain.placeholderSigma)
+        assertNull(plain.sigmaText, "no sigma figure is shown while the uncertainty is a placeholder")
+
+        val sus = GuidedMapping.confirmModel(capture("b", CaptureStatus.AWAITING_CONFIRMATION, "pi-1", Attention.SUSPICIOUS, expected = 5.0, placeholder = false), "text")
+        assertEquals("5.00 mm", sus.expectedText)
+        assertNotNull(sus.attentionText)
+        assertEquals("±0.500 mm", sus.sigmaText)
+
+        val tray = GuidedMapping.confirmModel(
+            capture("c", CaptureStatus.NEEDS_ASSIGNMENT, null, Attention.UNASSIGNED, choices = listOf(ItemChoice(PlanItemId("pi-9"), "hole 2", 0.4))),
+            "text",
+        )
+        assertFalse(tray.canConfirm, "a tray capture is assigned before it is confirmed")
+        assertEquals(listOf("pi-9"), tray.choices.map { it.key })
+        assertTrue(GuidedMapping.confirmModel(capture("d", CaptureStatus.CONFIRMED, "pi-1"), null).confirmed)
+    }
+
+    @Test fun feedbackDiff() {
+        val none = stateWith(1)
+        val pending = stateWith(2, capture("a", CaptureStatus.AWAITING_CONFIRMATION, "pi-1"))
+        val confirmed = stateWith(3, capture("a", CaptureStatus.CONFIRMED, "pi-1"))
+        assertEquals(emptyList(), FeedbackDiff.between(null, none))
+        assertEquals(listOf(FeedbackEvent.Captured), FeedbackDiff.between(none, pending))
+        assertEquals(listOf(FeedbackEvent.Confirmed), FeedbackDiff.between(pending, confirmed))
+        assertEquals(emptyList(), FeedbackDiff.between(confirmed, confirmed), "same revision: nothing")
+        assertEquals(emptyList(), FeedbackDiff.between(confirmed, pending), "stale (lower) revision is ignored")
+    }
+
+    @Test fun jawStringsCoverEveryMode() {
+        io.github.bearyjd.metrologie.core.model.ContactMode.entries.forEach { assertTrue(GuidedMapping.jawRes(it) != 0) }
+        assertEquals(4, GuidedMapping.declarableJaws.size)
+    }
+}
