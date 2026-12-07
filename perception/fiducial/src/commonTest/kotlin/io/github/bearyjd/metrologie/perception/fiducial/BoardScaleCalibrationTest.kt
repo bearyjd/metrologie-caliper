@@ -65,7 +65,10 @@ class BoardScaleCalibrationTest {
 
     @Test fun correctionScalesLayoutAndKeepsGrid() {
         val c = ok(BoardScaleCalibration.compute(listOf(r("a", BoardAxis.X, 100.0, 0.98), r("b", BoardAxis.Y, 40.0, 0.98))))
-        val l = c.correction.apply(BoardLayout.PLACEHOLDER)
+        val corrected = c.correction.apply(BoardLayout.PLACEHOLDER)
+        val l = corrected.layout
+        assertTrue(corrected.isPlaceholder); assertEquals(ValueClass.INFERRED, corrected.valueClass)
+        assertEquals(c.scaleUncertainty, corrected.scaleUncertainty); assertEquals(c.readings, corrected.correction.sources)
         assertEquals(BoardLayout.PLACEHOLDER.cols, l.cols)
         assertEquals(30.0 * 0.98, l.markerMm, 1e-9); assertEquals(40.0 * 0.98, l.pitchMm, 1e-9)
     }

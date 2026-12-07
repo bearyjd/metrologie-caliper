@@ -193,6 +193,19 @@ public data class BoardScaleCorrection(
     val isPlaceholder: Boolean,
     val sources: List<ReferenceReading>,
 ) {
-    /** Marker side and pitch scaled to the printed size (cols/rows unchanged). */
-    public fun apply(layout: BoardLayout): BoardLayout = BoardLayout(layout.cols, layout.rows, layout.markerMm * scale, layout.pitchMm * scale)
+    /** Marker side and pitch scaled to the printed size (cols/rows unchanged), with the correction's provenance kept. */
+    public fun apply(layout: BoardLayout): CorrectedBoardLayout =
+        CorrectedBoardLayout(BoardLayout(layout.cols, layout.rows, layout.markerMm * scale, layout.pitchMm * scale), this)
+}
+
+/**
+ * A [BoardLayout] corrected to the printed size, together with the [correction] that produced it. Consumers must not drop it:
+ * [isPlaceholder] stays true while any input uncertainty was PLACEHOLDER (ADR-0001), and the sizes are INFERRED ([valueClass]),
+ * never MEASURED, because they follow from user-entered readings through a fitted scale.
+ */
+public data class CorrectedBoardLayout(val layout: BoardLayout, val correction: BoardScaleCorrection) {
+    public val valueClass: ValueClass get() = correction.valueClass
+    public val isPlaceholder: Boolean get() = correction.isPlaceholder
+    /** Standard uncertainty of the scale factor (dimensionless), not of the scaled lengths. */
+    public val scaleUncertainty: Uncertainty get() = correction.uncertainty
 }
