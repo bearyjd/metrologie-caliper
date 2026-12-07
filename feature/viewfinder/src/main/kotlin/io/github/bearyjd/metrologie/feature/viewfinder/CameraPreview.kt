@@ -50,8 +50,9 @@ fun CameraPreview(onError: () -> Unit, modifier: Modifier = Modifier) {
                 p.unbindAll()
                 val camera = p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview)
                 // Asynchronous failures (camera in use by another app, disconnected, disabled) never throw from bind: they
-                // arrive here. Report the first one so the caller shows the camera-error card instead of a black preview.
-                val obs = Observer<CameraState> { st -> if (st.error != null) currentOnError() }
+                // arrive here. CameraX retries recoverable errors (in use, do-not-disturb) itself while OPENING/PENDING_OPEN, so only
+                // a CLOSED state that carries an error is reported; the caller then shows the camera-error card.
+                val obs = Observer<CameraState> { st -> if (st.type == CameraState.Type.CLOSED && st.error != null) currentOnError() }
                 camera.cameraInfo.cameraState.observe(owner, obs)
                 stateObserver = obs
                 stateLive = camera.cameraInfo.cameraState

@@ -36,8 +36,11 @@ jobs:
 
       - name: Verify the APK requests no internet, network-state or location permission
         run: |
-          AAPT2="$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)"
+          set -o pipefail
+          AAPT2="$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)"
           "$AAPT2" dump permissions app/build/outputs/apk/foss/debug/app-foss-debug.apk | tee perms.txt
+          # An empty dump (aapt2 failure) must not pass: the foss APK is known to request at least CAMERA.
+          grep -q "android.permission.CAMERA" perms.txt || { echo "aapt2 produced no permission list" >&2; exit 1; }
           if grep -Eq "INTERNET|ACCESS_NETWORK_STATE|ACCESS_(FINE|COARSE)_LOCATION" perms.txt; then
             echo "Forbidden permission present in foss APK" >&2; exit 1
           fi
