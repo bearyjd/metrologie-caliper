@@ -137,7 +137,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                             NavigationBarItem(
                                 selected = dest == d, onClick = { dest = d },
                                 icon = { GlyphIcon(d.glyph, androidx.compose.material3.LocalContentColor.current) },
-                                label = { Text(stringResource(d.label)) },
+                                label = { Text(stringResource(d.label), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                             )
                         }
                     }
