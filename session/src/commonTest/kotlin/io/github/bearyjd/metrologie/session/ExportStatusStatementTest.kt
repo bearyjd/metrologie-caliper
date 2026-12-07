@@ -25,6 +25,10 @@ class ExportStatusStatementTest {
         assertTrue("PLACEHOLDERS" in ExportBridge.statusStatement(ModelStatus.DETERMINED_UNVERIFIED, true))
         assertTrue("VERIFIED" in ExportBridge.statusStatement(ModelStatus.VERIFIED, false))
         // ADR-0001: a placeholder uncertainty can never be presented as VERIFIED.
-        assertFalse("Model status VERIFIED" in ExportBridge.statusStatement(ModelStatus.VERIFIED, true))
+        val v = ExportBridge.statusStatement(ModelStatus.VERIFIED, true)
+        assertFalse("Model status VERIFIED" in v, v)
+        assertTrue("determined, unverified" in v && "PLACEHOLDERS" in v, v)
+        val i = ExportBridge.statusStatement(ModelStatus.INCONSISTENT, false)
+        assertTrue("inconsistent" in i && "Not an accuracy claim" in i, i)
     }
 }
