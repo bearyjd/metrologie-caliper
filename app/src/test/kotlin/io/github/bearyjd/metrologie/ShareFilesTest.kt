@@ -58,15 +58,22 @@ class ShareFilesTest {
 }
 
 class BoardSvgShareTest {
-    @Test fun writesBoardSvgIntoSharesAndReplacesEarlierCopyAndRejectsUnsafeNames() {
+    @Test fun writesUniqueNamePerShareAndPrunesOldBoardsAndRejectsUnsafeNames() {
         val cache = kotlin.io.path.createTempDirectory("boardshare").toFile()
         val svg = io.github.bearyjd.metrologie.perception.fiducial.BoardSvg.render(io.github.bearyjd.metrologie.perception.fiducial.BoardLayout.PLACEHOLDER, io.github.bearyjd.metrologie.perception.fiducial.PageSize.LETTER)
-        val f = ShareFiles.writeBoardSvg(cache, "Letter", svg)
-        assertEquals(File(cache, "shares/metrologie-board-letter.svg"), f)
+        val now = 10_000_000_000L
+        val f = ShareFiles.writeBoardSvg(cache, "Letter", svg, now)
+        assertEquals(File(cache, "shares/metrologie-board-letter-$now.svg"), f)
         assertTrue(f.readText().startsWith("<?xml"))
         assertEquals("image/svg+xml", ShareFiles.mimeFor(f.name))
-        ShareFiles.writeBoardSvg(cache, "Letter", "<svg/>")
-        assertEquals("<svg/>", f.readText())
-        assertTrue(runCatching { ShareFiles.writeBoardSvg(cache, "../x", svg) }.isFailure)
+        // a second share within retention gets another name and does not overwrite the first (a receiver may still hold it)
+        val g = ShareFiles.writeBoardSvg(cache, "Letter", "<svg/>", now + 1000)
+        assertTrue(f != g); assertEquals(svg, f.readText()); assertEquals("<svg/>", g.readText())
+        // an old board copy is pruned; unrelated files are left alone
+        f.setLastModified(now - ShareFiles.BOARD_RETENTION_MS - 1)
+        val other = File(cache, "shares/project-1.metrologie").also { it.writeText("x"); it.setLastModified(now - ShareFiles.BOARD_RETENTION_MS - 1) }
+        val h = ShareFiles.writeBoardSvg(cache, "A4", "<svg/>", now + 2000)
+        assertTrue(!f.exists() && g.exists() && h.exists() && other.exists())
+        assertTrue(runCatching { ShareFiles.writeBoardSvg(cache, "../x", svg, now) }.isFailure)
     }
 }

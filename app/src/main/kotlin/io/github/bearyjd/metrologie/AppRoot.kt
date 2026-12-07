@@ -124,7 +124,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
 
         val shareBoardSvg: (io.github.bearyjd.metrologie.perception.fiducial.PageSize) -> Unit = { page ->
             val svg = io.github.bearyjd.metrologie.perception.fiducial.BoardSvg.render(io.github.bearyjd.metrologie.perception.fiducial.BoardLayout.PLACEHOLDER, page)
-            val file = ShareFiles.writeBoardSvg(vm.cacheDir, page.name, svg)
+            val file = ShareFiles.writeBoardSvg(vm.cacheDir, page.name, svg, System.currentTimeMillis())
             context.startActivity(ShareFiles.sendIntent(context, file, ShareFiles.mimeFor(file.name), chooserBoard))
         }
         val shareExportFile: (ExportFileView) -> Unit = { f ->
