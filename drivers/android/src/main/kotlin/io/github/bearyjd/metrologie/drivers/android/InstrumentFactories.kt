@@ -37,23 +37,24 @@ import kotlinx.coroutines.launch
  * of the diagnostic log).
  */
 object BleOffers {
-    const val ID_PREFIX = "ble:"
+    /** Path-safe (no colon): the id is used verbatim as a raw-directory segment and must extract on Windows/FAT. */
+    const val ID_PREFIX = "ble-"
     const val INSPECTOR_DRIVER = "ble-inspector"
     const val UNKNOWN_LABEL = "Unknown BLE device — open inspector"
 
     /** Path-safe, address-free key: 16 hex digits of SHA-256(salt + address). Never the address itself. */
     fun keyFor(address: String, salt: String = ""): String = Sha256.hex(salt + address).take(16)
 
-    fun idFor(address: String) = InstrumentId(ID_PREFIX + address)
-    fun addressOf(id: InstrumentId): String? = id.v.takeIf { it.startsWith(ID_PREFIX) }?.removePrefix(ID_PREFIX)
+    /** Instrument id: `ble-<keyFor(address, salt)>`. The address is not recoverable from it; resolve via the scan table. */
+    fun idFor(address: String, salt: String = "") = InstrumentId(ID_PREFIX + keyFor(address, salt))
 
     /** The registry entry driving [advert], or null when it is not a known GATT instrument. Needs at least a name match. */
     fun knownDriver(advert: Advert, registry: DriverRegistry) =
         registry.candidates(advert).firstOrNull { it.entry.transport == TransportKind.BLE_GATT && it.confidence >= 2 }?.entry
 
     /** Null when the advert is not offerable. */
-    fun offerFor(advert: Advert, registry: DriverRegistry): InstrumentOffer? {
-        val id = idFor(advert.address)
+    fun offerFor(advert: Advert, registry: DriverRegistry, salt: String = ""): InstrumentOffer? {
+        val id = idFor(advert.address, salt)
         val known = knownDriver(advert, registry)
         if (known != null) {
             val label = listOfNotNull(known.make, advert.name?.takeIf { !it.startsWith(known.make ?: "\u0000") }).joinToString(" ").ifBlank { known.driverId } + " (BLE)"
@@ -69,15 +70,15 @@ object BleOffers {
      */
     fun offers(
         entries: Collection<DeviceTable.Entry>, registry: DriverRegistry, nowNanos: Long, maxAgeNanos: Long,
-        keep: Set<InstrumentId> = emptySet(), maxUnknown: Int = 6,
+        keep: Set<InstrumentId> = emptySet(), maxUnknown: Int = 6, salt: String = "",
     ): List<InstrumentOffer> {
-        val live = entries.filter { idFor(it.advert.address) in keep || nowNanos - it.lastSeenNanos <= maxAgeNanos }
+        val live = entries.filter { idFor(it.advert.address, salt) in keep || nowNanos - it.lastSeenNanos <= maxAgeNanos }
         val known = live.filter { knownDriver(it.advert, registry) != null }.sortedBy { it.advert.address }
         val unknown = live.filter { knownDriver(it.advert, registry) == null }
             .sortedByDescending { it.advert.rssi ?: -127 }
-        val unknownKept = unknown.filter { idFor(it.advert.address) in keep } +
-            unknown.filter { idFor(it.advert.address) !in keep }.take(maxUnknown)
-        return (known + unknownKept).mapNotNull { offerFor(it.advert, registry) }.distinctBy { it.id }
+        val unknownKept = unknown.filter { idFor(it.advert.address, salt) in keep } +
+            unknown.filter { idFor(it.advert.address, salt) !in keep }.take(maxUnknown)
+        return (known + unknownKept).mapNotNull { offerFor(it.advert, registry, salt) }.distinctBy { it.id }
     }
 }
 
@@ -135,6 +136,8 @@ class BleInstrumentFactory(
     private val scanScope: CoroutineScope,
     private val canScan: () -> Boolean,
     private val maxAgeNanos: Long = 30_000_000_000L,
+    /** Per-install secret mixed into instrument ids so they cannot be brute-forced back to a MAC. */
+    private val idSalt: String = "",
 ) : InstrumentFactory {
     private val table = DeviceTable()
     private val connected = LinkedHashSet<InstrumentId>()
@@ -167,15 +170,15 @@ class BleInstrumentFactory(
     override fun offers(): List<InstrumentOffer> {
         ensureScanning()
         val now = clock.now().bootNanos
-        return BleOffers.offers(table.entries.value, registry, now, maxAgeNanos, synchronized(this) { connected.toSet() })
+        return BleOffers.offers(table.entries.value, registry, now, maxAgeNanos, synchronized(this) { connected.toSet() }, salt = idSalt)
     }
 
     override fun create(id: InstrumentId, recorder: RawFrameRecorder, scope: CoroutineScope): Instrument? {
-        val address = BleOffers.addressOf(id) ?: return null
-        val advert = table.entries.value.firstOrNull { it.advert.address == address }?.advert ?: return null
+        val advert = table.entries.value.firstOrNull { BleOffers.idFor(it.advert.address, idSalt) == id }?.advert ?: return null
+        val address = advert.address
         val entry = BleOffers.knownDriver(advert, registry)
         val label = advert.name ?: address
-        val session = "ble-" + BleOffers.keyFor(address) + "-" + clock.now().wall.toEpochMilliseconds()
+        val session = "ble-" + BleOffers.keyFor(address, idSalt) + "-" + clock.now().wall.toEpochMilliseconds()
         val inspectorMode = entry == null
         val raw = BleGattTransport.forAddress(address, scope, clock, session, id, subscribeAll = inspectorMode)
         var linkJob: Job? = null
