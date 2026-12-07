@@ -12,11 +12,11 @@ android {
     }
     flavorDimensions += "spatial"
     productFlavors {
-        create("foss") { dimension = "spatial" }
+        create("foss") { dimension = "spatial"; buildConfigField("String", "FLAVOUR", "\"foss\"") }
         // ARCore provider is added only after Exp 19 and legal review (ADR-0002, ADR-0008).
-        create("arcore") { dimension = "spatial"; applicationIdSuffix = ".arcore" }
+        create("arcore") { dimension = "spatial"; applicationIdSuffix = ".arcore"; buildConfigField("String", "FLAVOUR", "\"arcore\"") }
     }
-    buildFeatures { compose = true }
+    buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }
 dependencies {
