@@ -282,7 +282,11 @@ class BleGattTransport internal constructor(
     override suspend fun close() {
         closing = true
         supervisor?.cancel(); supervisor = null
+        // Kable 0.46 (checked on the AAR's class signatures; no sources/docs in the cache): Peripheral is AutoCloseable and
+        // exposes its own `scope`. close() is the documented way to release it (it also cancels that scope, which
+        // disconnect() alone does not); a closed Peripheral cannot be reused, and open() builds a new one.
         runCatching { peripheral?.disconnect() }
+        runCatching { peripheral?.close() }
         peripheral = null
         state.value = LinkState.Closed
     }
