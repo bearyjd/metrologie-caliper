@@ -1,2 +1,10 @@
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/
+
+# Build outputs and local config
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+.kotlin/

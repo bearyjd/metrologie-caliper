@@ -1,0 +1,21 @@
+pluginManagement {
+    includeBuild("build-logic")
+    repositories { google(); mavenCentral(); gradlePluginPortal() }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories { google(); mavenCentral() }
+}
+rootProject.name = "metrologie-caliper"
+
+// KMP domain (jvm() target only; ADR-0004)
+include(":core:model", ":core:numerics")
+include(":engine:constraints", ":engine:planner")
+include(":drivers:api", ":drivers:decoders")
+include(":project", ":session", ":geometry", ":export")
+include(":testing:fixtures")
+// Android
+include(":drivers:android")
+include(":ui:design")
+include(":feature:projects", ":feature:instruments", ":feature:guided", ":feature:export")
+include(":app")

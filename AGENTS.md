@@ -4,7 +4,16 @@ Guidance for coding agents and contributors working in this repository.
 
 ## State of the project
 
-Phase 0 (research and architecture). There is **no production code**. Do not start application implementation until the owner has reviewed `docs/DECISION_MEMORANDUM.md` and approved Phase 0b (`docs/EXPERIMENTS.md`). Small disposable feasibility prototypes are allowed if they follow an experiment in `docs/EXPERIMENTS.md` and live outside any production module.
+Phase 0 research is complete (`docs/DECISION_MEMORANDUM.md`). **On 2026-12-07 the owner approved building the application ahead of the Phase 0b hardware experiments** (the caliper arrives Thursday 2026-12-10). Implementation follows `docs/BACKLOG.md` and `docs/ARCHITECTURE.md`; throwaway spikes still live in `/spikes/`, not in app modules. Everything built before the experiments uses *placeholder* uncertainties and must say so (`PLACEHOLDER` uncertainty class, ADR-0001); no accuracy claim until Exp 20 has run.
+
+### Build
+
+```sh
+. scripts/env.sh                       # local JDK 17 + Android SDK paths (machine-specific)
+./gradlew check :app:assembleFossDebug # all unit tests, architecture checks, debug APK
+```
+
+Gradle 9.4.1, AGP 9.2.0, Kotlin 2.4.21, compileSdk 37.1, minSdk 31. Domain modules are Kotlin Multiplatform with only the `jvm()` target and convention plugin `metrologie.kmp` (fails `check` if `commonMain` imports `android.`, `java.` or `javax.`). Android modules use `metrologie.android.library|compose`. Kotlin package root: `io.github.bearyjd.metrologie` (provisional application id, OQ-24).
 
 ## Read before working
 
