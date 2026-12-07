@@ -74,7 +74,7 @@ fun DemoBar(demo: DemoRig, state: SessionViewState, send: suspend (UserEvent) ->
     val name = stringResource(R.string.demo_project_name)
     Surface(modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.tertiaryContainer) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(stringResource(R.string.demo_title), style = MaterialTheme.typography.labelLarge)
+            Text(stringResource(R.string.demo_title) + " · " + stringResource(R.string.demo_note), style = MaterialTheme.typography.labelSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton({ scope.launch { if (demo.start(send, name).ok) onStarted() } }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.demo_start)) }
                 OutlinedButton(
@@ -82,7 +82,6 @@ fun DemoBar(demo: DemoRig, state: SessionViewState, send: suspend (UserEvent) ->
                     enabled = state.guidance?.active != null && state.instruments.any { it.id == demo.instrumentId && it.connected },
                 ) { Text(stringResource(R.string.demo_read)) }
             }
-            Text(stringResource(R.string.demo_note), style = MaterialTheme.typography.bodySmall)
         }
     }
 }
