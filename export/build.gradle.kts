@@ -1,15 +1,15 @@
 plugins {
-    id("metrologie.kmp.serialization")
+    id("metrologie.kmp")
 }
 
 kotlin {
     sourceSets {
         commonMain.dependencies {
-                api(project(":core:model"))
-                implementation(project(":core:numerics"))
-                implementation(project(":engine:constraints"))
-                implementation(project(":geometry"))
-                api(libs.kotlinx.serialization.json)
+            api(project(":core:model"))
+            api(project(":geometry"))
+        }
+        commonTest.dependencies {
+            implementation(project(":testing:fixtures"))
         }
     }
 }
