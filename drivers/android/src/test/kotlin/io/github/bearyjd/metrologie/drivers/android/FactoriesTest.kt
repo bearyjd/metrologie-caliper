@@ -158,5 +158,7 @@ class FactoriesTest {
         assertFalse(LostLinkPolicy.shouldReattempt(LinkState.Reconnecting(1, 1), true, 100, null))
         assertFalse(LostLinkPolicy.shouldReattempt(lost, true, 100 + iv - 1, 100))        // rate limited
         assertTrue(LostLinkPolicy.shouldReattempt(lost, true, 100 + iv, 100))
+        // Device absent (no recent advert): a refresh must not restart a connect cycle.
+        assertFalse(LostLinkPolicy.shouldReattempt(lost, true, 100, null, advertisedRecently = false))
     }
 }
