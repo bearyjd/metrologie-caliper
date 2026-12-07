@@ -1,0 +1,118 @@
+package io.github.bearyjd.metrologie.project
+
+import io.github.bearyjd.metrologie.core.model.ExportProfile
+import io.github.bearyjd.metrologie.core.model.Invariant
+import io.github.bearyjd.metrologie.core.model.LedgerEntry
+import io.github.bearyjd.metrologie.core.model.ModelJson
+import io.github.bearyjd.metrologie.core.model.ProjectValidator
+import io.github.bearyjd.metrologie.core.model.RawFrame
+import io.github.bearyjd.metrologie.core.model.Sha256
+import kotlinx.serialization.json.JsonObject
+import okio.FileSystem
+import okio.Path
+
+/** Disk-based verification (PROJECT_FORMAT section 6). Reads files fresh; never writes, never repairs. */
+internal object Verifier {
+    fun verify(fs: FileSystem, root: Path, migrations: Migrations, includeInvariants: Boolean): List<Problem> {
+        val out = mutableListOf<Problem>()
+        val read = try { Disk.readManifest(fs, root) } catch (e: ProjectException) { return e.problems.ifEmpty { listOf(Problem.ManifestUnreadable(e.message ?: "unreadable")) } }
+        val manifest = read.manifest
+
+        // 1. manifest hash against the sidecar
+        val sidecar = root / ProjectPaths.MANIFEST_SHA256
+        if (!fs.exists(sidecar)) out += Problem.ManifestSidecarMissing()
+        else {
+            val expected = fs.readBytes(sidecar).decodeToString().trim()
+            if (expected != read.sha256) out += Problem.ManifestHashMismatch(expected, read.sha256)
+        }
+        Disk.versionProblem(manifest)?.let { out += Problem.UnsupportedFormat(it) }
+
+        // 2. file table
+        val listed = manifest.files.map { it.path }.toSet()
+        manifest.files.forEach { f ->
+            ProjectPaths.problem(f.path)?.let { out += Problem.UnsafePath(f.path, it); return@forEach }
+            val p = root / f.path
+            if (!fs.exists(p)) { out += Problem.MissingFile(f.path); return@forEach }
+            val bytes = fs.readBytes(p)
+            if (bytes.size.toLong() != f.size) out += Problem.SizeMismatch(f.path, f.size, bytes.size.toLong())
+            val h = Sha256.hex(bytes)
+            if (h != f.sha256) out += Problem.HashMismatch(f.path, f.sha256, h)
+        }
+        ProjectPaths.caseCollisions(listed + fs.allFiles(root)).forEach { out += Problem.CaseCollision(it) }
+        fs.allFiles(root).forEach { rel ->
+            if (rel == ProjectPaths.MANIFEST || rel == ProjectPaths.MANIFEST_SHA256 || rel.startsWith("${ProjectPaths.LEDGER_DIR}/") || rel in listed) return@forEach
+            ProjectPaths.problem(rel)?.let { out += Problem.UnsafePath(rel, it) } ?: run { out += Problem.UnlistedFile(rel) }
+        }
+
+        // 3. ledgers: chain, then checkpoints
+        val excused = Disk.excusedLines(fs, root)
+        val scanned = Disk.ledgerFiles(fs, root).associateWith { Disk.scanLedger(fs, root, it) }
+        scanned.forEach { (rel, sf) -> out += chainProblems(rel, sf, excused) }
+        manifest.ledgers.forEach { (name, cp) ->
+            val rel = cp.file
+            val sf = scanned[rel]
+            if (sf == null) { if (cp.entries > 0) out += Problem.MissingFile(rel); return@forEach }
+            val entries = sf.entries
+            when {
+                entries.size < cp.entries -> out += Problem.CheckpointMismatch(rel, "ledger has ${entries.size} entries, manifest checkpoint recorded ${cp.entries}")
+                cp.headSeq >= 0 && entries.getOrNull(cp.headSeq.toInt())?.hash != cp.headHash ->
+                    out += Problem.CheckpointMismatch(rel, "entry ${cp.headSeq} hash does not match manifest headHash")
+            }
+        }
+
+        // 4. raw segment continuity
+        out += rawProblems(fs, root, excused)
+
+        // 5. invariants
+        if (includeInvariants) {
+            val fold = Folder.fold(fs, root, migrations)
+            out += fold.quarantined
+            var violations = ProjectValidator.validate(fold.state)
+            if (fold.state.exportProfile == ExportProfile.DATA_ONLY)   // raw frames are removed by definition (I-21)
+                violations = violations.filterNot { it.invariant == Invariant.I2_RAW_FIRST && it.message.startsWith("raw frame ") }
+            out += violations.map { Problem.InvariantViolated(it) }
+            val envelopes = scanned.values.flatMap { sf -> sf.entries.mapNotNull { e ->
+                try { ModelJson.json.decodeFromJsonElement(LedgerEntry.serializer(JsonObject.serializer()), e.json) } catch (_: Exception) { null }
+            } }
+            out += ProjectValidator.checkDerivedNeverOverwrites(envelopes).map { Problem.InvariantViolated(it) }
+        }
+        return out
+    }
+
+    /** Chain: seq counts up from 0 over entry lines; `prev` is the hash of the previous entry line. Excused torn lines are skipped. */
+    fun chainProblems(rel: String, sf: ScannedFile, excused: Set<String>): List<Problem> {
+        val out = mutableListOf<Problem>()
+        var prevLine: String? = null
+        var expectedSeq = 0L
+        for (l in sf.lines) {
+            val e = l.entry
+            if (e == null) {
+                if ("$rel#${l.index}" !in excused) out += Problem.LedgerUnparseable(rel, l.index)
+                continue
+            }
+            if (e.seq != expectedSeq) out += Problem.LedgerSeqGap(rel, l.index, expectedSeq, e.seq)
+            if (e.prev != prevLine?.let { io.github.bearyjd.metrologie.core.model.LedgerChain.hashLine(it) }) out += Problem.ChainBroken(rel, l.index)
+            expectedSeq = e.seq + 1
+            prevLine = l.text
+        }
+        return out
+    }
+
+    private fun rawProblems(fs: FileSystem, root: Path, excused: Set<String>): List<Problem> {
+        val out = mutableListOf<Problem>()
+        val byInstrument = fs.filesUnder(root, ProjectPaths.RAW_DIR).filter { it.endsWith(".jsonl") }.groupBy { it.substringBeforeLast('/') }
+        for ((_, files) in byInstrument) {
+            val next = HashMap<String, Long>()
+            for (rel in files.sorted()) {
+                for (l in ScannedFile.scan(fs.readBytes(root / rel)).lines) {
+                    if (l.text.isBlank() || "$rel#${l.index}" in excused) continue
+                    val f = try { ModelJson.json.decodeFromString(RawFrame.serializer(), l.text) } catch (_: Exception) { continue }
+                    val exp = next[f.session]
+                    if (exp != null && f.seq != exp) out += Problem.RawSequenceGap(rel, f.session, exp, f.seq)
+                    next[f.session] = f.seq + 1
+                }
+            }
+        }
+        return out
+    }
+}
