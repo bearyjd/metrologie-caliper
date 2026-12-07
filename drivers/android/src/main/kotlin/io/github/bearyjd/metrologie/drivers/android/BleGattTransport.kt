@@ -52,6 +52,20 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
+/** Counts consecutive failed connection attempts; `autoConnect=true` is used only after [threshold] of them in a row. */
+internal class AutoConnectGate(private val threshold: Int) {
+    @Volatile var failures = 0
+        private set
+    fun onState(s: LinkState) {
+        when (s) {
+            is LinkState.Reconnecting -> failures = s.attempt
+            LinkState.Ready -> failures = 0   // a successful link ends the failure streak
+            else -> Unit
+        }
+    }
+    fun autoConnect(): Boolean = failures >= threshold
+}
+
 /**
  * Kable-backed BLE GATT [Transport] (ADR-0007 section 4: Kable first, raw `BluetoothGatt` kept as reference).
  * Kable types appear only in `internal` members (architecture rule 12); build instances with [forAddress].
@@ -89,7 +103,7 @@ class BleGattTransport internal constructor(
     private val seqLock = Mutex()
     private var peripheral: Peripheral? = null
     private var supervisor: Job? = null
-    private var failures = 0
+    private val gate = AutoConnectGate(AUTO_CONNECT_AFTER)
     private var snapshotCache: GattSnapshot? = null
     @Volatile private var closing = false
 
@@ -124,7 +138,7 @@ class BleGattTransport internal constructor(
         supervisor = scope.launch {
             ReconnectLoop(backoff).run(
                 onState = { s ->
-                    if (s is LinkState.Reconnecting) failures = s.attempt
+                    gate.onState(s)
                     state.value = s
                 },
             ) { onReady -> runSession(plan, onReady) }
@@ -140,7 +154,7 @@ class BleGattTransport internal constructor(
     }
 
     private suspend fun runSession(plan: SetupPlan, onReady: () -> Unit) {
-        val p = peripheral ?: newPeripheral { failures >= AUTO_CONNECT_AFTER }.also { peripheral = it }
+        val p = peripheral ?: newPeripheral { gate.autoConnect() }.also { peripheral = it }
         p.connect()
         state.value = LinkState.SettingUp
         val services = p.services.filterNotNull().first()
