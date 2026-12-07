@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="guided_title">Guided measurement</string>
+    <string name="guided_no_project">No project is open. Open or create a project to start measuring.</string>
+
+    <!-- Jaw modes. -->
+    <string name="jaw_outside">Outside</string>
+    <string name="jaw_inside">Inside</string>
+    <string name="jaw_depth">Depth</string>
+    <string name="jaw_step">Step</string>
+    <string name="jaw_none">Not applicable</string>
+    <string name="jaw_unspecified">Unspecified</string>
+    <string name="mode_strip_title">Jaw mode order</string>
+    <string name="mode_strip_description">Jaw modes in order: %1$s</string>
+    <string name="mode_strip_group">%1$s ×%2$d</string>
+    <string name="mode_strip_separator"> › </string>
+
+    <!-- Completeness. -->
+    <string name="completeness_detail">%1$d unconfirmed · %2$d conflicts · %3$d waived · %4$d assumptions active</string>
+    <string name="verified_blockers_title">Why not verified yet</string>
+
+    <!-- Active item. -->
+    <string name="active_title">Next measurement</string>
+    <string name="active_none">Nothing is waiting for a reading.</string>
+    <string name="active_contacts">Contacts: %1$s</string>
+    <string name="active_why">Why this item</string>
+    <string name="active_pinned">Pinned</string>
+    <string name="active_settling">Settling. Take the next reading in a moment.</string>
+    <string name="jaw_needed">Jaw mode needed: %1$s</string>
+    <string name="jaw_declared">Declared: %1$s</string>
+    <string name="jaw_not_declared">Jaw mode not declared</string>
+    <string name="jaw_mismatch">Declared %1$s, but this item needs %2$s</string>
+    <string name="jaw_declare">Declare jaw mode</string>
+    <string name="jaw_declare_hint">The caliper cannot report its jaw mode. Tell the app which one you are using.</string>
+    <string name="role_required">Required</string>
+    <string name="role_refinement">Refinement</string>
+    <string name="role_check">Check</string>
+    <string name="role_assumption_test">Assumption test</string>
+
+    <!-- Capture. -->
+    <string name="capture_attention_contested">The active item changed just before this reading. Choose which item it belongs to.</string>
+    <string name="capture_attention_unassigned">No item was waiting for this reading. Assign it to an item.</string>
+    <string name="capture_attention_mode_mismatch">The declared jaw mode differs from this item\'s. Bind it anyway or choose another item.</string>
+    <string name="capture_attention_other_pending">Another reading is still waiting for confirmation.</string>
+    <string name="capture_attention_instrument_mismatch">This reading comes from a different kind of instrument than the item needs.</string>
+    <string name="capture_attention_suspicious">This reading is unusual for this item. Check it before confirming.</string>
+    <string name="capture_attention_implausible">This reading is very unlikely for this item. Retake it or correct it.</string>
+    <string name="capture_attention_instrument_mode">The instrument is in a hold or min/max mode. Confirming declares that mode.</string>
+
+    <!-- Manual entry. -->
+    <string name="manual_title">Type a reading</string>
+    <string name="manual_hint">Reading (mm)</string>
+    <string name="manual_enter">Enter</string>
+
+    <!-- Queue. -->
+    <string name="queue_title">Up next</string>
+    <string name="queue_empty">No further readings are planned.</string>
+    <string name="queue_pin">Pin</string>
+    <string name="queue_item_description">%1$s, %2$s. Tap to measure this next.</string>
+    <string name="completed_title">Done</string>
+
+    <!-- Conflicts and assumptions. -->
+    <string name="conflicts_title">Conflicts</string>
+    <string name="conflict_retake">Retake reading</string>
+    <string name="conflict_relax">Relax assumption</string>
+    <string name="assumptions_title">Assumptions</string>
+    <string name="assumption_test_untested">Not tested</string>
+    <string name="assumption_test_passed">Test passed</string>
+    <string name="assumption_test_failed">Test failed</string>
+    <string name="assumption_test_waived">Test waived</string>
+    <string name="assumption_state">%1$s: %2$s</string>
+
+    <!-- Undo, feedback. -->
+    <string name="undo">Undo</string>
+    <string name="undo_labelled">Undo: %1$s</string>
+    <string name="undo_none">Nothing to undo</string>
+    <string name="audible_title">Audible cues</string>
+    <string name="audible_description">Speak the next item and play a tone on capture</string>
+    <string name="spoken_captured">Captured. Confirm.</string>
+    <string name="spoken_confirmed">Confirmed.</string>
+    <string name="spoken_conflict">Conflict.</string>
+
+    <!-- Command results. -->
+    <string name="rejected_title">Not done</string>
+    <string name="rejected_dismiss">Dismiss</string>
+    <string name="notice_title">Notice</string>
+</resources>
