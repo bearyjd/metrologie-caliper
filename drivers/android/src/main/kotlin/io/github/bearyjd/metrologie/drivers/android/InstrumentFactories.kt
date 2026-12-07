@@ -92,8 +92,14 @@ object LostLinkPolicy {
     /** At most one re-attempt per device per 30 s. */
     const val MIN_INTERVAL_NANOS = 30_000_000_000L
 
-    fun shouldReattempt(link: LinkState, foreground: Boolean, nowNanos: Long, lastAttemptNanos: Long?, minIntervalNanos: Long = MIN_INTERVAL_NANOS): Boolean =
-        link is LinkState.Lost && foreground && (lastAttemptNanos == null || nowNanos - lastAttemptNanos >= minIntervalNanos)
+    fun shouldReattempt(
+        link: LinkState, foreground: Boolean, nowNanos: Long, lastAttemptNanos: Long?,
+        minIntervalNanos: Long = MIN_INTERVAL_NANOS,
+        /** The address advertised recently (or was just seen): a refresh alone must not restart a connect for an absent device. */
+        advertisedRecently: Boolean = true,
+    ): Boolean =
+        link is LinkState.Lost && foreground && advertisedRecently &&
+            (lastAttemptNanos == null || nowNanos - lastAttemptNanos >= minIntervalNanos)
 }
 
 /** Decodes nothing: the generic GATT inspector keeps raw frames and produces no readings (decoding disabled). */
@@ -163,12 +169,18 @@ class BleInstrumentFactory(
     private val transports = HashMap<InstrumentId, BleGattTransport>()
     private val lastReattempt = HashMap<InstrumentId, Long>()
 
-    /** Re-opens a Lost link for [id] (no duplicate connection: the transport refuses while supervision is active). */
-    private fun maybeReattempt(id: InstrumentId, now: Long) {
+    /**
+     * Re-opens a Lost link for [id] (no duplicate connection: the transport refuses while supervision is active).
+     * [advertisedRecently] is true when the trigger is an advert for that address or the table holds a recent one.
+     * The throttle timestamp is recorded only when a restart was actually launched.
+     */
+    private fun maybeReattempt(id: InstrumentId, now: Long, advertisedRecently: Boolean) {
         val (t, fg, last) = synchronized(this) { Triple(transports[id], foreground, lastReattempt[id]) }
-        if (t == null || !LostLinkPolicy.shouldReattempt(t.link.value, fg, now, last)) return
-        synchronized(this) { lastReattempt[id] = now }
-        if (t.resumeIfLost()) log.note("link re-attempt after Lost")
+        if (t == null || !LostLinkPolicy.shouldReattempt(t.link.value, fg, now, last, advertisedRecently = advertisedRecently)) return
+        if (t.resumeIfLost()) {
+            synchronized(this) { lastReattempt[id] = now }
+            log.note("link re-attempt after Lost")
+        }
     }
 
     /** Table entries live [TABLE_RETENTION] times the offer window, so a briefly silent device keeps its history. */
@@ -180,6 +192,7 @@ class BleInstrumentFactory(
     /** The app is visible. Scanning runs only then (battery, and Android throttles background scans). */
     @Synchronized fun setForeground(value: Boolean) {
         foreground = value
+        transports.values.forEach { it.setForeground(value) }   // park/resume retries of established links
         if (!value) { scanJob?.cancel(); scanJob = null }
     }
 
@@ -195,7 +208,7 @@ class BleInstrumentFactory(
                         if (lastPrune.let { it == null || now - it >= maxAgeNanos }) { lastPrune = now; pruneLocked(now) }
                     }
                     log.advert(a)
-                    maybeReattempt(BleOffers.idFor(a.address, idSalt), now)   // device seen again after a Lost link
+                    maybeReattempt(BleOffers.idFor(a.address, idSalt), now, advertisedRecently = true)   // device seen again after a Lost link
                 }
             } catch (c: CancellationException) {
                 throw c
@@ -208,8 +221,10 @@ class BleInstrumentFactory(
     override fun offers(): List<InstrumentOffer> {
         ensureScanning()
         val now = clock.now().bootNanos
-        synchronized(this) { transports.keys.toList() }.forEach { maybeReattempt(it, now) }   // RefreshInstruments
         val snapshot = synchronized(table) { pruneLocked(now); table.flush(); table.entries.value }
+        // RefreshInstruments: re-attempt only for devices with a recent advert in the table (not for an absent device).
+        val recent = snapshot.filter { now - it.lastSeenNanos <= maxAgeNanos }.map { BleOffers.idFor(it.advert.address, idSalt) }.toSet()
+        synchronized(this) { transports.keys.toList() }.forEach { maybeReattempt(it, now, advertisedRecently = it in recent) }
         return BleOffers.offers(snapshot, registry, now, maxAgeNanos, synchronized(this) { connected.toSet() }, salt = idSalt)
     }
 
@@ -221,19 +236,23 @@ class BleInstrumentFactory(
         val session = "ble-" + BleOffers.keyFor(address, idSalt) + "-" + clock.now().wall.toEpochMilliseconds()
         val inspectorMode = entry == null
         val raw = BleGattTransport.forAddress(address, scope, clock, session, id, subscribeAll = inspectorMode, note = { log.note("$label: $it") })
-        synchronized(this) { transports[id] = raw }
+        raw.setForeground(synchronized(this) { foreground })
         var linkJob: Job? = null
         var frameLogJob: Job? = null
         val transport = HookedTransport(
             raw,
             onOpened = { snap ->
-                synchronized(this) { connected += id }
+                // Registered only once opened: a created-but-never-opened transport is not tracked (no leak).
+                synchronized(this) { connected += id; transports[id] = raw }
                 if (snap != null) {
                     log.gatt(label, snap)
                     if (entry != null && !registry.confirm(entry, snap)) log.note("$label: GATT table does not match the '${entry.driverId}' fingerprint")
                 }
             },
-            onOpenFailed = { log.note("$label: open failed: ${it.message}") },
+            onOpenFailed = {
+                synchronized(this) { transports.remove(id); lastReattempt.remove(id) }
+                log.note("$label: open failed: ${it.message}")
+            },
             onClosed = { synchronized(this) { connected -= id; transports.remove(id); lastReattempt.remove(id) }; linkJob?.cancel(); frameLogJob?.cancel(); log.note("$label: closed") },
         )
         linkJob = scope.launch(start = CoroutineStart.UNDISPATCHED) { raw.link.collect { log.note("$label link: $it") } }
