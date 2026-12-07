@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only these two roots can ever be handed out through the FileProvider (not exported; read grants per share). -->
+<paths>
+    <files-path name="projects" path="projects/" />
+    <cache-path name="shares" path="shares/" />
+</paths>

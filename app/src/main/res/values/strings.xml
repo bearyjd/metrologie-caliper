@@ -14,6 +14,12 @@
     <string name="bt_permission_settings_body">Bluetooth access was denied. Open app settings to allow \"Nearby devices\".</string>
     <string name="bt_permission_settings">Open settings</string>
 
+    <!-- Share and import. -->
+    <string name="share_chooser_package">Share project package</string>
+    <string name="share_chooser_file">Share export file</string>
+    <string name="share_file_missing">That export file could not be found.</string>
+    <string name="import_read_failed">Could not read the selected file.</string>
+
     <!-- Debug demo mode. -->
     <string name="demo_title">Demo mode (debug build)</string>
     <string name="demo_start">Start demo project</string>

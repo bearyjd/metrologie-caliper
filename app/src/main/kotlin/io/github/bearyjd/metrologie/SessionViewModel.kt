@@ -6,7 +6,15 @@ import android.os.Build
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import io.github.bearyjd.metrologie.core.model.ToolInfo
+import io.github.bearyjd.metrologie.drivers.android.BleInstrumentFactory
+import io.github.bearyjd.metrologie.drivers.android.BlePermissions
+import io.github.bearyjd.metrologie.drivers.android.BleScanner
 import io.github.bearyjd.metrologie.drivers.android.ElapsedRealtimeClock
+import io.github.bearyjd.metrologie.drivers.android.HidDeviceFilter
+import io.github.bearyjd.metrologie.drivers.android.HidKeySink
+import io.github.bearyjd.metrologie.drivers.android.HidWedgeInstrumentFactory
+import io.github.bearyjd.metrologie.drivers.android.RawInputLog
+import io.github.bearyjd.metrologie.drivers.decoders.DriverRegistry
 import io.github.bearyjd.metrologie.project.ZipArchiveCodec
 import io.github.bearyjd.metrologie.session.CommandResult
 import io.github.bearyjd.metrologie.session.InstrumentFactory
@@ -28,10 +36,10 @@ import okio.Path.Companion.toOkioPath
  * Owns the one [ProjectSession] for the process's UI lifetime (survives configuration changes). Android pieces are
  * wired here: Okio system file system rooted at `filesDir/projects`, the boot-time clock, the archive codec.
  *
- * Instrument factories: the simulator exists in debuggable builds only (the demo mode). Real BLE GATT and HID
- * factories are NOT wired yet: `:drivers:android` has transports (`BleGattTransport`, `HidKeyTransport`, `BleScanner`)
- * but no `InstrumentFactory`. TODO(integration): add a factory in `:app` that turns scanned adverts into
- * `InstrumentOffer`s and builds `DecodingInstrument`s. Until then the app works with typed readings and the demo.
+ * Instrument factories: the real BLE GATT and HID-wedge factories (from `:drivers:android`) are present in every
+ * build; the simulator exists in debuggable builds only (the demo mode). All of the real path is UNVERIFIED on
+ * hardware. Bluetooth scanning runs only while the app is visible ([setForeground]) and the Nearby devices
+ * permission is held; the HID sink gets its key events from `MainActivity.dispatchKeyEvent` ([onKeyEvent]).
  */
 class SessionViewModel(app: Application) : AndroidViewModel(app) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -43,9 +51,33 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     /** Present only in debuggable builds. */
     val demo: DemoRig? = if (debuggable) DemoRig(clock, scope) else null
 
+    /** Diagnostic log shown on the Instruments screen: HID key events, adverts, GATT tables, notify bytes. */
+    val rawLog = RawInputLog(clock)
+    private val hidSink = HidKeySink(HidDeviceFilter(), clock, rawLog)
+    private val registry = DriverRegistry.default()
+    private val bleFactory = BleInstrumentFactory(
+        BleScanner(), registry, clock, rawLog, scope,
+        canScan = { BlePermissions.missing(BlePermissions.grantedNow(app)).isEmpty() },
+    )
+    private val hidFactory = HidWedgeInstrumentFactory(hidSink, registry, clock, rawLog)
+
+    /** From `Activity.dispatchKeyEvent`; true when the event came from the instrument keyboard and is consumed. */
+    fun onKeyEvent(event: android.view.KeyEvent): Boolean = hidSink.onKeyEvent(event)
+
+    /** Scanning and key capture are foreground-only. */
+    fun setForeground(visible: Boolean) = bleFactory.setForeground(visible)
+
+    val filesDir: java.io.File = app.filesDir
+    val cacheDir: java.io.File = app.cacheDir
+
+    /** Archive path handed out by the share destination; the share sheet opens when the session reports it written. */
+    @Volatile var pendingShareArchive: String? = null
+
     val session: ProjectSession = run {
         val root = app.filesDir.resolve("projects").also { it.mkdirs() }.toOkioPath()
         val factories = ArrayList<InstrumentFactory>()
+        factories += hidFactory
+        factories += bleFactory
         demo?.let { factories += it.factory }
         val version = runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull()
         ProjectSession.create(

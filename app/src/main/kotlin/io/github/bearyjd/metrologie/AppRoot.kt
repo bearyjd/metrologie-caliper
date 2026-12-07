@@ -1,6 +1,21 @@
 package io.github.bearyjd.metrologie
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import io.github.bearyjd.metrologie.session.ExportFileView
+import io.github.bearyjd.metrologie.session.UserEvent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okio.Path
+import okio.Path.Companion.toOkioPath
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -48,6 +63,57 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
         var dest by rememberSaveable { mutableStateOf(Dest.PROJECTS) }
         BackHandler(enabled = dest != Dest.PROJECTS) { dest = Dest.PROJECTS }
         val send: suspend (io.github.bearyjd.metrologie.session.UserEvent) -> io.github.bearyjd.metrologie.session.CommandResult = vm::send
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        val chooserPackage = stringResource(R.string.share_chooser_package)
+        val chooserFile = stringResource(R.string.share_chooser_file)
+
+        // Instruments screen: re-read the offers every 2 s while it is visible (this also starts the BLE scan once the
+        // Nearby devices permission is held).
+        LaunchedEffect(dest) {
+            if (dest == Dest.INSTRUMENTS) while (true) { vm.send(UserEvent.RefreshInstruments); delay(2_000) }
+        }
+
+        // Share: the session writes the package to the destination we handed out; then open the share sheet once.
+        val lastShare = state.export.lastShare
+        LaunchedEffect(lastShare) {
+            val pending = vm.pendingShareArchive
+            if (lastShare != null && pending != null && lastShare.archive == pending) {
+                vm.pendingShareArchive = null
+                val f = java.io.File(pending)
+                if (f.isFile) context.startActivity(ShareFiles.sendIntent(context, f, "application/octet-stream", chooserPackage))
+            }
+        }
+        val shareDestination: () -> Path? = {
+            ShareFiles.newShareDestination(vm.cacheDir, System.currentTimeMillis()).toOkioPath().also { vm.pendingShareArchive = it.toString() }
+        }
+
+        // Import: system document picker (no storage permission), copied into the cache before the session reads it.
+        var onPicked by remember { mutableStateOf<((Path) -> Unit)?>(null) }
+        val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            val callback = onPicked
+            onPicked = null
+            if (uri != null && callback != null) scope.launch {
+                val copy = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val target = ShareFiles.newImportCopy(vm.cacheDir, System.currentTimeMillis())
+                        val input = context.contentResolver.openInputStream(uri) ?: error("cannot open $uri")
+                        ShareFiles.copy(input, target)
+                        target
+                    }.getOrNull()
+                }
+                if (copy == null) Toast.makeText(context, R.string.import_read_failed, Toast.LENGTH_LONG).show() else callback(copy.toOkioPath())
+            }
+        }
+        val pickImportArchive: (onPicked: (Path) -> Unit) -> Unit = { cb -> onPicked = cb; picker.launch(arrayOf("*/*")) }
+
+        val shareExportFile: (ExportFileView) -> Unit = { f ->
+            val file = state.project?.id?.let { pid ->
+                state.export.last?.exportId?.let { eid -> ShareFiles.resolveExportFile(java.io.File(vm.filesDir, "projects"), pid, eid, f.path) }
+            }
+            if (file == null) Toast.makeText(context, R.string.share_file_missing, Toast.LENGTH_LONG).show()
+            else context.startActivity(ShareFiles.sendIntent(context, file, ShareFiles.mimeFor(file.name), chooserFile))
+        }
 
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val rail = maxWidth >= RailWidth
@@ -79,10 +145,10 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                         vm.demo?.let { DemoBar(it, state, send, onStarted = { dest = Dest.GUIDED }) }
                         val body = Modifier.weight(1f).fillMaxSize()
                         when (dest) {
-                            Dest.PROJECTS -> ProjectsScreen(state, send, onOpenGuided = { dest = Dest.GUIDED }, modifier = body)
+                            Dest.PROJECTS -> ProjectsScreen(state, send, onOpenGuided = { dest = Dest.GUIDED }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive)
                             Dest.GUIDED -> GuidedScreen(state, send, modifier = body)
-                            Dest.INSTRUMENTS -> InstrumentsScreen(state, send, modifier = body)
-                            Dest.EXPORT -> ExportScreen(state, send, modifier = body)
+                            Dest.INSTRUMENTS -> InstrumentsScreen(state, send, modifier = body, rawLog = vm.rawLog.lines, onClearRawLog = vm.rawLog::clear)
+                            Dest.EXPORT -> ExportScreen(state, send, modifier = body, onShare = shareExportFile)
                         }
                     }
                 }
