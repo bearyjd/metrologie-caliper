@@ -150,7 +150,8 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                         }
                     }
                     Column(Modifier.weight(1f).fillMaxSize()) {
-                        BluetoothPermissionBanner()
+                        // Not on the guided screen: it would take ~40% of a phone screen while measuring (seen on a Pixel 10 Pro Fold).
+                        if (dest != Dest.GUIDED) BluetoothPermissionBanner()
                         vm.demo?.let { DemoBar(it, state, send, onStarted = { dest = Dest.GUIDED }) }
                         val body = Modifier.weight(1f).fillMaxSize()
                         when (dest) {
