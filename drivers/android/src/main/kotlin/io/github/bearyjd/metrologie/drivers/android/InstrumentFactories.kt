@@ -196,6 +196,7 @@ class BleInstrumentFactory(
         val inspectorMode = entry == null
         val raw = BleGattTransport.forAddress(address, scope, clock, session, id, subscribeAll = inspectorMode, note = { log.note("$label: $it") })
         var linkJob: Job? = null
+        var frameLogJob: Job? = null
         val transport = HookedTransport(
             raw,
             onOpened = { snap ->
@@ -206,7 +207,7 @@ class BleInstrumentFactory(
                 }
             },
             onOpenFailed = { log.note("$label: open failed: ${it.message}") },
-            onClosed = { synchronized(this) { connected -= id }; linkJob?.cancel(); log.note("$label: closed") },
+            onClosed = { synchronized(this) { connected -= id }; linkJob?.cancel(); frameLogJob?.cancel(); log.note("$label: closed") },
         )
         linkJob = scope.launch(start = CoroutineStart.UNDISPATCHED) { raw.link.collect { log.note("$label link: $it") } }
         val instrument: Instrument = if (entry != null) {
@@ -221,7 +222,7 @@ class BleInstrumentFactory(
                 transport, RawPassThroughDecoder, clock, scope, emptySet(), recorder,
             )
         }
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        frameLogJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
             instrument.events.filterIsInstance<AcquisitionEvent.Frame>().collect { log.frame(label, it.frame) }
         }
         return instrument
