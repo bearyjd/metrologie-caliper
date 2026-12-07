@@ -139,10 +139,19 @@ class BleInstrumentFactory(
     /** Per-install secret mixed into instrument ids so they cannot be brute-forced back to a MAC. */
     private val idSalt: String = "",
 ) : InstrumentFactory {
+    private companion object { const val TABLE_RETENTION = 4 }
+
     private val table = DeviceTable()
     private val connected = LinkedHashSet<InstrumentId>()
     private var scanJob: Job? = null
     private var foreground = false
+    private var lastPrune = Long.MIN_VALUE
+
+    /** Table entries live [TABLE_RETENTION] times the offer window, so a briefly silent device keeps its history. */
+    private fun pruneLocked(now: Long) {
+        val keepAddresses = synchronized(this) { connected.toSet() }.let { c -> table.entries.value.map { it.advert.address }.filter { BleOffers.idFor(it, idSalt) in c }.toSet() }
+        table.prune(now, maxAgeNanos * TABLE_RETENTION, keepAddresses)
+    }
 
     /** The app is visible. Scanning runs only then (battery, and Android throttles background scans). */
     @Synchronized fun setForeground(value: Boolean) {
@@ -156,7 +165,11 @@ class BleInstrumentFactory(
             try {
                 log.note("BLE scan started (unfiltered)")
                 scanner.scan(emptyList()).collect { a ->
-                    table.update(a, clock.now().bootNanos)
+                    val now = clock.now().bootNanos
+                    synchronized(table) {
+                        table.update(a, now)
+                        if (now - lastPrune >= maxAgeNanos) { lastPrune = now; pruneLocked(now) }
+                    }
                     log.advert(a)
                 }
             } catch (c: CancellationException) {
@@ -170,11 +183,12 @@ class BleInstrumentFactory(
     override fun offers(): List<InstrumentOffer> {
         ensureScanning()
         val now = clock.now().bootNanos
-        return BleOffers.offers(table.entries.value, registry, now, maxAgeNanos, synchronized(this) { connected.toSet() }, salt = idSalt)
+        val snapshot = synchronized(table) { pruneLocked(now); table.flush(); table.entries.value }
+        return BleOffers.offers(snapshot, registry, now, maxAgeNanos, synchronized(this) { connected.toSet() }, salt = idSalt)
     }
 
     override fun create(id: InstrumentId, recorder: RawFrameRecorder, scope: CoroutineScope): Instrument? {
-        val advert = table.entries.value.firstOrNull { BleOffers.idFor(it.advert.address, idSalt) == id }?.advert ?: return null
+        val advert = synchronized(table) { table.flush(); table.entries.value }.firstOrNull { BleOffers.idFor(it.advert.address, idSalt) == id }?.advert ?: return null
         val address = advert.address
         val entry = BleOffers.knownDriver(advert, registry)
         val label = advert.name ?: address

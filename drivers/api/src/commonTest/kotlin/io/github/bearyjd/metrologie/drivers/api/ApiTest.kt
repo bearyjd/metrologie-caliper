@@ -189,7 +189,7 @@ class ApiTest {
     }
 
     @Test fun deviceTableMergesAdverts() {
-        val t = DeviceTable()
+        val t = DeviceTable(publishIntervalNanos = 0)
         t.update(Advert("AA", "SY123", serviceUuids = setOf("5000")), 1)
         t.update(Advert("AA", null, serviceDataHex = mapOf("5000" to "e8230300")), 5)
         val e = t.entries.value.single()
@@ -197,6 +197,23 @@ class ApiTest {
         assertTrue(AdvertMatcher.NamePrefix("SY").matches(e.advert))
         assertTrue(AdvertMatcher.ServiceData("0x5000").matches(e.advert))
         t.prune(1000, 10); assertTrue(t.entries.value.isEmpty())
+    }
+
+    @Test fun deviceTableThrottlesPublishingAndPrunesStaleEntriesExceptKept() {
+        val t = DeviceTable(publishIntervalNanos = 1_000)
+        t.update(Advert("A", "x"), 0); t.update(Advert("B", "y"), 1); t.update(Advert("C", "z"), 2)   // new addresses publish at once
+        assertEquals(3, t.entries.value.size)
+        val before = t.entries.value
+        repeat(500) { t.update(Advert("A", null, rssi = -it), 10L + it) }                               // inside the interval: no new list
+        assertTrue(t.entries.value === before)
+        assertEquals(1, before.first { it.advert.address == "A" }.count)
+        t.flush()
+        assertEquals(501, t.entries.value.first { it.advert.address == "A" }.count)
+        t.update(Advert("A", null), 5_000)                                                              // interval elapsed: published
+        assertEquals(502, t.entries.value.first { it.advert.address == "A" }.count)
+        t.prune(100_000, 10_000, keep = setOf("B"))
+        assertEquals(listOf("B"), t.entries.value.map { it.advert.address })
+        assertEquals(1, t.size)
     }
 
     @Test fun terminalFailureStopsTheReconnectLoopImmediately() = runTest {
