@@ -93,16 +93,19 @@ public class BoardDetector(
             var sp = 0
             stack[sp++] = start; seen[start] = true
             var area = 0
+            var touchesBorder = false
             while (sp > 0) {
                 val p = stack[--sp]
                 val x = p % w; val y = p / w
+                if (x == 0 || y == 0 || x == w - 1 || y == h - 1) touchesBorder = true
                 members[area++] = p
                 if (x > 0 && dark[p - 1] && !seen[p - 1]) { seen[p - 1] = true; stack[sp++] = p - 1 }
                 if (x < w - 1 && dark[p + 1] && !seen[p + 1]) { seen[p + 1] = true; stack[sp++] = p + 1 }
                 if (y > 0 && dark[p - w] && !seen[p - w]) { seen[p - w] = true; stack[sp++] = p - w }
                 if (y < h - 1 && dark[p + w] && !seen[p + w]) { seen[p + w] = true; stack[sp++] = p + w }
             }
-            if (area < MIN_AREA) continue
+            // A blob cut by the frame edge has no true outline: its "corners" are clip points, so it must never decode.
+            if (area < MIN_AREA || touchesBorder) continue
             val c = corners(members, area, w)
             if (!plausibleQuad(c, area)) continue
             out.add(c)

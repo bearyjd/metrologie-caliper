@@ -165,4 +165,28 @@ class BoardDetectorTest {
         val wrong = BoardDetector(layout, 1.6).detect(v.image)!!
         assertTrue(wrong.residualPx > right.residualPx)
     }
+
+    @Test fun markersCutByTheFrameEdgeNeverDecode() {
+        val v = SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(0.0, 0.0, 0.0), 330.0)
+        val det = BoardDetector(layout)
+        val ref = det.detectMarkers(v.image)
+        assertTrue(ref.isNotEmpty())
+        // Slide the board across the left edge (then the top edge) one pixel at a time: clipped markers must not decode.
+        val left = ref.minOf { m -> m.cornersPx.minOf { it[0] } }.toInt()
+        for (shift in (left - 6)..(left + 48)) {
+            val px = ByteArray(w * h) { 110.toByte() }
+            for (y in 0 until h) for (x in 0 until w - shift) if (x + shift in 0 until w) px[y * w + x] = v.image.pixels[y * w + x + shift]
+            for (m in det.detectMarkers(GrayImage(w, h, px))) for (c in m.cornersPx) {
+                assertTrue(c[0] >= 1 && c[0] <= w - 2 && c[1] >= 1 && c[1] <= h - 2, "shift=$shift id=${m.id} corner at edge ${c[0]},${c[1]}")
+            }
+        }
+        val top = ref.minOf { m -> m.cornersPx.minOf { it[1] } }.toInt()
+        for (shift in (top - 6)..(top + 48)) {
+            val px = ByteArray(w * h) { 110.toByte() }
+            for (y in 0 until h - shift) for (x in 0 until w) if (y + shift in 0 until h) px[y * w + x] = v.image.pixels[(y + shift) * w + x]
+            for (m in det.detectMarkers(GrayImage(w, h, px))) for (c in m.cornersPx) {
+                assertTrue(c[1] >= 1 && c[1] <= h - 2 && c[0] >= 1 && c[0] <= w - 2, "row shift=$shift id=${m.id}")
+            }
+        }
+    }
 }
