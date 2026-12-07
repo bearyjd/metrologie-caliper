@@ -7,7 +7,7 @@ kotlin {
         commonMain.dependencies {
                 api(project(":core:model"))
                 implementation(project(":core:numerics"))
-                implementation(project(":engine:constraints"))
+                api(project(":engine:constraints"))
         }
     }
 }
