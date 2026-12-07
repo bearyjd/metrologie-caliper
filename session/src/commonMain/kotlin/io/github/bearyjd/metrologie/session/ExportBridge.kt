@@ -52,7 +52,11 @@ internal object ExportBridge {
 
     fun statusStatement(status: ModelStatus, placeholder: Boolean): String = when {
         status == ModelStatus.VERIFIED && !placeholder -> "Model status VERIFIED: self-consistent within the stated uncertainty. Not an accuracy claim."
+        status == ModelStatus.UNDER_CONSTRAINED -> "Model status: under-constrained, so not every dimension is determined." + placeholderTail(placeholder)
+        status == ModelStatus.INCONSISTENT -> "Model status: inconsistent: the readings disagree beyond their stated uncertainty." + placeholderTail(placeholder)
         placeholder -> "Model status: determined, unverified. Uncertainties are PLACEHOLDERS; exports are labelled and make no accuracy claim."
         else -> "Model status: determined, unverified (not an accuracy claim)."
     }
+
+    private fun placeholderTail(placeholder: Boolean) = if (placeholder) " Uncertainties are PLACEHOLDERS; no accuracy is claimed." else " Not an accuracy claim."
 }
