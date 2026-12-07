@@ -1,0 +1,232 @@
+package io.github.bearyjd.metrologie.session
+
+import io.github.bearyjd.metrologie.core.model.CaptureMethod
+import io.github.bearyjd.metrologie.core.model.ClockStamp
+import io.github.bearyjd.metrologie.core.model.ContactMode
+import io.github.bearyjd.metrologie.core.model.Decimal
+import io.github.bearyjd.metrologie.core.model.DisplayFormat
+import io.github.bearyjd.metrologie.core.model.InstrumentCapability
+import io.github.bearyjd.metrologie.core.model.Magnitude
+import io.github.bearyjd.metrologie.core.model.Quantity
+import io.github.bearyjd.metrologie.core.model.RawFrame
+import io.github.bearyjd.metrologie.core.model.RawFrameRef
+import io.github.bearyjd.metrologie.core.model.TransportKind
+import io.github.bearyjd.metrologie.drivers.api.AcquisitionEvent
+import io.github.bearyjd.metrologie.drivers.api.DecodedEvent
+import io.github.bearyjd.metrologie.drivers.api.DiagLevel
+import io.github.bearyjd.metrologie.drivers.api.Instrument
+import io.github.bearyjd.metrologie.drivers.api.LinkState
+import io.github.bearyjd.metrologie.drivers.api.MeasureMode
+import io.github.bearyjd.metrologie.drivers.api.RawFrameRecorder
+import io.github.bearyjd.metrologie.drivers.api.ReadingKind
+import io.github.bearyjd.metrologie.drivers.decoders.StableContext
+import io.github.bearyjd.metrologie.drivers.decoders.StableOutput
+import io.github.bearyjd.metrologie.drivers.decoders.StableReadingDetector
+import io.github.bearyjd.metrologie.drivers.decoders.StableSample
+import io.github.bearyjd.metrologie.drivers.decoders.StableState
+import io.github.bearyjd.metrologie.project.ProjectStore
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** A decoded reading on its way to association: everything the capture needs, nothing about the plan. */
+internal class IncomingReading(
+    val runtime: InstrumentRuntime,
+    val value: Decimal,
+    val method: CaptureMethod,
+    val receivedAt: ClockStamp,
+    val frames: List<RawFrameRef>,
+    val rawText: String?,
+    val display: DisplayFormat?,
+    val resolution: Quantity?,
+    val mode: MeasureMode?,
+    val assumptions: List<String>,
+    /** Provenance of the capture rule (stable-reading parameters), stored in the measurement's notes. */
+    val note: String?,
+)
+
+/**
+ * Persists raw frames of one instrument into the open project. [append] is what `DecodingInstrument` calls before it
+ * decodes, so a frame is in the recorder (and buffered for the next flush) before any decoded event can exist. The
+ * buffer is flushed every [flushMs] and always before a measurement is written ([ensurePersisted]), which keeps I-2:
+ * a measurement never refers to a frame that is not on disk.
+ */
+internal class SessionRecorder(
+    private val key: String,
+    private val store: () -> ProjectStore?,
+    private val now: () -> ClockStamp,
+    private val flushMs: Long,
+) : RawFrameRecorder {
+    private val mutex = Mutex()
+    private val buffer = ArrayList<RawFrame>()
+    private val seen = HashSet<Pair<String, Long>>()
+    private val persisted = HashSet<Pair<String, Long>>()
+    private var lastFlushNanos: Long? = null
+    private var lastFlushBoot: String? = null
+
+    override suspend fun append(frame: RawFrame) {
+        mutex.withLock {
+            if (store() == null) return
+            if (!seen.add(frame.session to frame.seq)) return
+            buffer += frame
+            val t = now()
+            val due = lastFlushNanos == null || lastFlushBoot != t.bootId || t.bootNanos - lastFlushNanos!! >= flushMs * 1_000_000
+            if (due) flushLocked()
+        }
+    }
+
+    override suspend fun flush() { mutex.withLock { flushLocked() } }
+
+    private suspend fun flushLocked() {
+        val s = store()
+        if (s != null && buffer.isNotEmpty()) {
+            s.appendRawFrames(key, buffer.toList())
+            buffer.forEach { persisted += it.session to it.seq }
+            buffer.clear()
+        }
+        val t = now()
+        lastFlushNanos = t.bootNanos
+        lastFlushBoot = t.bootId
+    }
+
+    /** Flushes and reports whether every frame in [refs] is on disk. */
+    suspend fun ensurePersisted(refs: List<RawFrameRef>): Boolean = mutex.withLock {
+        flushLocked()
+        refs.all { (it.session to it.seq) in persisted }
+    }
+
+    suspend fun reset() { mutex.withLock { flushLocked(); buffer.clear(); seen.clear(); persisted.clear() } }
+}
+
+/** One connected instrument with its collectors, live value, declared jaw mode and stable-reading state. */
+internal class InstrumentRuntime(
+    val offer: InstrumentOffer,
+    val instrument: Instrument,
+    val recorder: SessionRecorder,
+) {
+    val jobs = ArrayList<Job>()
+    var live: LiveSample? = null
+    var declaredJaw: ContactMode? = null
+    var link: LinkState = LinkState.Idle
+    var battery: Int? = null
+    var detector: StableReadingDetector? = null
+    var detectorStep: Double = 0.0
+    var stable: StableState = StableState()
+    val recentFrames = ArrayDeque<Pair<Long, List<RawFrameRef>>>()
+
+    val simulated: Boolean get() = instrument.transportKind == TransportKind.SIMULATED || instrument.driver.driverId == "sim"
+    val streams: Boolean get() = InstrumentCapability.LIVE_STREAM in instrument.capabilities
+}
+
+internal class LiveSample(
+    val value: Decimal?, val display: DisplayFormat?, val resolution: Quantity?, val mode: MeasureMode?,
+    val at: ClockStamp, val frames: List<RawFrameRef>, val kind: ReadingKind, val valid: Boolean,
+)
+
+/** What the pipeline needs from the session (all calls happen under the session lock). */
+internal interface PipelineHost {
+    val options: SessionOptions
+    val hasOpenProject: Boolean
+    fun notice(level: NoticeLevel, text: String)
+    /** Called for every instrument reading that is a capture candidate. */
+    suspend fun ingest(incoming: IncomingReading)
+    /** Plausibility of a streaming value against the active item (S8). */
+    fun plausibleLive(valueMm: Double): Boolean
+    fun publish()
+}
+
+/**
+ * Instrument events to capture candidates (ARCHITECTURE 7.5). It owns the live values and the stable-reading rule;
+ * the association, confirmation and writes belong to the session. Raw frames are recorded here before anything is
+ * decoded into a capture; a reading whose frames are not on disk is dropped with a notice, never stored (I-2).
+ */
+internal class AcquisitionPipeline(private val host: PipelineHost) {
+
+    suspend fun onEvent(rt: InstrumentRuntime, e: AcquisitionEvent) {
+        when (e) {
+            is AcquisitionEvent.Frame -> rt.recorder.append(e.frame)
+            is AcquisitionEvent.Link -> { rt.link = e.state; host.publish() }
+            is AcquisitionEvent.Decoded -> onDecoded(rt, e)
+        }
+    }
+
+    private suspend fun onDecoded(rt: InstrumentRuntime, e: AcquisitionEvent.Decoded) {
+        when (val d = e.event) {
+            is DecodedEvent.Reading -> onReading(rt, d)
+            is DecodedEvent.Status -> { d.battery?.let { rt.battery = it }; host.publish() }
+            is DecodedEvent.Diagnostic -> if (d.level != DiagLevel.INFO) {
+                host.notice(if (d.level == DiagLevel.ERROR) NoticeLevel.ERROR else NoticeLevel.WARN, "${rt.offer.label}: ${d.message}")
+                host.publish()
+            }
+            else -> {}
+        }
+    }
+
+    private suspend fun onReading(rt: InstrumentRuntime, r: DecodedEvent.Reading) {
+        val exact = (r.value?.magnitude as? Magnitude.Exact)?.d
+        val sample = LiveSample(exact, r.display, r.resolution, r.mode, r.at, r.frames, r.kind, r.valid)
+        if (r.kind == ReadingKind.LIVE) {
+            rt.live = sample
+            host.publish()
+            if (host.hasOpenProject && host.options.autoStableCapture && rt.streams) feedStable(rt, r, sample)
+            return
+        }
+        rt.live = sample
+        if (!host.hasOpenProject) { host.publish(); return }
+        if (!r.valid || r.value == null) { host.notice(NoticeLevel.WARN, "${rt.offer.label}: the instrument reported no valid reading"); host.publish(); return }
+        if (exact == null || r.value!!.dimension != io.github.bearyjd.metrologie.core.model.Dimension.LENGTH) {
+            host.notice(NoticeLevel.WARN, "${rt.offer.label}: only exact length readings are captured; ignored (kept in the raw log)")
+            host.publish(); return
+        }
+        val method = when {
+            r.kind == ReadingKind.TYPED -> CaptureMethod.MANUAL_ENTRY
+            rt.instrument.transportKind == TransportKind.BLE_HID_KEYS || rt.instrument.driver.protocolId.startsWith("hid") -> CaptureMethod.HID_WEDGE
+            r.kind == ReadingKind.TRIGGERED -> CaptureMethod.APP_TRIGGER
+            else -> CaptureMethod.BUTTON_ON_INSTRUMENT
+        }
+        deliver(rt, IncomingReading(rt, exact, method, r.at, r.frames, r.rawText, r.display, r.resolution, r.mode, r.assumptions, null))
+    }
+
+    /** I-2: the frames must be on disk before the measurement that cites them. */
+    private suspend fun deliver(rt: InstrumentRuntime, inc: IncomingReading) {
+        if (inc.frames.isNotEmpty() && !rt.recorder.ensurePersisted(inc.frames)) {
+            host.notice(NoticeLevel.ERROR, "${rt.offer.label}: reading dropped because its raw frame was not recorded")
+            host.publish(); return
+        }
+        host.ingest(inc)
+    }
+
+    // ---- stable-reading rule (streaming drivers only; GUIDED_METROLOGY 5.1)
+
+    private suspend fun feedStable(rt: InstrumentRuntime, r: DecodedEvent.Reading, s: LiveSample) {
+        val p = host.options.stable
+        val step = (r.resolution?.magnitude?.asDouble ?: 0.01).takeIf { it > 0.0 } ?: 0.01
+        if (rt.detector == null || rt.detectorStep != step) {
+            rt.detector = StableReadingDetector(p, step); rt.detectorStep = step; rt.stable = StableState()
+        }
+        val sample = StableSample.of(r) ?: return
+        rt.recentFrames.addLast(r.at.bootNanos to r.frames)
+        val horizon = r.at.bootNanos - 2 * p.windowNanos
+        while (rt.recentFrames.isNotEmpty() && rt.recentFrames.first().first < horizon) rt.recentFrames.removeFirst()
+        val plausible = sample.mm?.let { host.plausibleLive(it) } ?: true
+        val out = rt.detector!!.onSample(rt.stable, sample, StableContext(plausible = plausible))
+        rt.stable = out.state
+        when (val o = out.output) {
+            is StableOutput.Captured -> {
+                val exact = o.exact ?: return
+                val frames = rt.recentFrames.filter { it.first >= o.timeNanos - p.windowNanos }.flatMap { it.second }.distinct()
+                val note = "stable-reading rule ${o.parameters.ruleVersion}: W=${o.parameters.windowNanos / 1_000_000} ms, k=${o.parameters.kCounts}, " +
+                    "nMin=${o.parameters.nMin}, R=${o.parameters.rearmMm} mm, ${o.samplesInWindow} samples, median ${o.medianMm} mm" +
+                    (o.modeNote?.let { "; $it" } ?: "")
+                deliver(rt, IncomingReading(rt, exact, CaptureMethod.STREAM_STABLE_AUTO, r.at, frames, null, s.display, s.resolution, o.mode, r.assumptions, note))
+            }
+            is StableOutput.Discarded -> { host.notice(NoticeLevel.INFO, "${rt.offer.label}: ${o.mm} mm is stable but implausible; not captured (kept in the raw log)"); host.publish() }
+            null -> {}
+        }
+    }
+
+    /** Active item changed: every detector re-arms (S5). */
+    fun itemChanged(runtimes: Collection<InstrumentRuntime>) {
+        for (rt in runtimes) { val d = rt.detector; if (d != null) rt.stable = d.onItemChanged(rt.stable) }
+    }
+}
