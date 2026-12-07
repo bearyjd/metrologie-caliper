@@ -18,7 +18,10 @@ import okio.fakefilesystem.FakeFileSystem
 private class FlakyFileSystem(delegate: FileSystem) : ForwardingFileSystem(delegate) {
     @Volatile var failWrites = false
     @Volatile var message = "No space left on device"
-    private fun check() { if (failWrites) throw IOException(message) }
+    /** Appends a changing number to every failure, as a path or byte count would. */
+    @Volatile var varying = false
+    private var n = 0
+    private fun check() { if (failWrites) throw IOException(if (varying) "$message (${n++})" else message) }
     override fun sink(file: Path, mustCreate: Boolean): Sink { check(); return super.sink(file, mustCreate) }
     override fun appendingSink(file: Path, mustExist: Boolean): Sink { check(); return super.appendingSink(file, mustExist) }
     override fun openReadWrite(file: Path, mustCreate: Boolean, mustExist: Boolean): okio.FileHandle { check(); return super.openReadWrite(file, mustCreate, mustExist) }
@@ -79,7 +82,32 @@ class CommandFailureTest {
         // a different error still surfaces as its own notice
         flaky.message = "Input/output error"
         rig.press(99.0, gapMs = 2000)
+        rig.tick(1_500)   // same source: the latest message replaces the old one, published by the trailing flush
         assertTrue(rig.state.notices.any { it.level == NoticeLevel.ERROR && "Input/output error" in it.text }, "a different error surfaces")
+        flaky.failWrites = false
+    }
+
+    @Test
+    fun varyingAndIntermittentFailuresOfOneSourceStillCollapseAndTheFinalCountIsFlushed() = runTest {
+        val fs = FakeFileSystem().also { it.createDirectories("/".toPath()) }
+        val flaky = FlakyFileSystem(fs)
+        val rig = Rig(this, fs = fs, sessionFs = flaky)
+        rig.createPlate()
+        rig.connect()
+        flaky.varying = true
+        repeat(200) {
+            flaky.failWrites = it % 3 != 0   // failures interleaved with successes, each with different text
+            rig.press(10.0 + it * 0.01, gapMs = 10)
+        }
+        flaky.failWrites = true
+        rig.press(50.0, gapMs = 10)
+        val errors = rig.state.notices.filter { it.level == NoticeLevel.ERROR }
+        assertTrue(errors.size <= 4, "one source collapses despite varying text and successes: ${errors.map { it.text }}")
+        val before = rig.state.notices.joinToString { it.text }
+        rig.press(51.0, gapMs = 10)
+        rig.press(52.0, gapMs = 10)
+        rig.tick(2_000)   // the trailing publish flushes the count the rate limit held back
+        assertTrue(rig.state.notices.joinToString { it.text } != before, "the displayed count is not left stale")
         flaky.failWrites = false
     }
 
