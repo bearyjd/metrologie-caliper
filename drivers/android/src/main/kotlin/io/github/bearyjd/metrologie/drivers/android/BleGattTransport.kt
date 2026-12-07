@@ -111,11 +111,19 @@ class BleGattTransport internal constructor(
     private val gate = AutoConnectGate(AUTO_CONNECT_AFTER)
     private var snapshotCache: GattSnapshot? = null
     @Volatile private var closing = false
+    @Volatile private var everReady = false
+    @Volatile private var terminalLost = false
+    private var openPlan: SetupPlan? = null
 
     companion object {
         const val AUTO_CONNECT_AFTER = 3
 
-        /** Default give-up point for reconnects (about 9 minutes at the 30 s back-off cap). */
+        /**
+         * Give-up point for a device that has NEVER connected (about 9 minutes at the 30 s back-off cap), so a wrong
+         * address does not retry forever. A link that reached Ready once is not capped (see [ReconnectLoop]); its
+         * retry delay is capped at [BackoffPolicy.maxMs] = 30 s, i.e. at most 2 connect attempts a minute while
+         * the device is away (battery bound; UNVERIFIED on hardware).
+         */
         const val DEFAULT_MAX_ATTEMPTS = 20
 
         /** Transport for the device at [address] (a scan result's address). */
@@ -144,14 +152,8 @@ class BleGattTransport internal constructor(
     override suspend fun open(plan: SetupPlan) {
         if (supervisor != null) throw TransportException("already open")
         closing = false
-        supervisor = scope.launch {
-            ReconnectLoop(backoff).run(
-                onState = { s ->
-                    gate.onState(s)
-                    state.value = s
-                },
-            ) { onReady -> runSession(plan, onReady) }
-        }
+        openPlan = plan
+        launchSupervisor(plan)
         val first = withTimeoutOrNull(openTimeoutMs) {
             state.first { it is LinkState.Ready || it is LinkState.Reconnecting || it is LinkState.Lost || it is LinkState.Closed }
         }
@@ -160,6 +162,32 @@ class BleGattTransport internal constructor(
             state.value = LinkState.Lost("initial connection failed: ${first ?: "timeout"}")
             throw TransportException("could not open BLE link: ${first ?: "timeout after $openTimeoutMs ms"}")
         }
+    }
+
+    private fun launchSupervisor(plan: SetupPlan) {
+        supervisor = scope.launch {
+            ReconnectLoop(backoff, retryForeverOnceEstablished = true).run(
+                onState = { s ->
+                    if (s is LinkState.Ready) everReady = true
+                    gate.onState(s)
+                    state.value = s
+                },
+                established = everReady,
+            ) { onReady -> runSession(plan, onReady) }
+        }
+    }
+
+    /**
+     * Restarts supervision after the link ended in [LinkState.Lost] (never connected links that gave up, or a
+     * terminal failure, are not restarted: [terminalLost]). No-op while supervision is active, after [close], or
+     * before [open] succeeded, so it cannot create a second connection. Returns true when a restart was launched.
+     */
+    @Synchronized fun resumeIfLost(): Boolean {
+        val plan = openPlan ?: return false
+        val sup = supervisor ?: return false
+        if (closing || terminalLost || sup.isActive || state.value !is LinkState.Lost) return false
+        launchSupervisor(plan)
+        return true
     }
 
     private suspend fun runSession(plan: SetupPlan, onReady: () -> Unit) {
@@ -196,6 +224,7 @@ class BleGattTransport internal constructor(
         val check = checkSubscriptions(plan, snap, extra)
         if (check.missingRequired.isNotEmpty()) {
             // Retrying cannot add a characteristic: stop with a terminal state instead of reconnecting forever.
+            terminalLost = true
             runCatching { p.disconnect() }   // do not hold a link to a device we declared unsupported
             throw TerminalTransportException("not a supported device: required characteristic(s) missing: " +
                 check.missingRequired.joinToString { it.characteristic })

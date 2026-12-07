@@ -14,6 +14,7 @@ import io.github.bearyjd.metrologie.drivers.api.DeviceScanner
 import io.github.bearyjd.metrologie.drivers.api.DeviceTable
 import io.github.bearyjd.metrologie.drivers.api.GattSnapshot
 import io.github.bearyjd.metrologie.drivers.api.Instrument
+import io.github.bearyjd.metrologie.drivers.api.LinkState
 import io.github.bearyjd.metrologie.drivers.api.ProtocolDecoder
 import io.github.bearyjd.metrologie.drivers.api.RawFrameRecorder
 import io.github.bearyjd.metrologie.drivers.api.StampClock
@@ -82,6 +83,19 @@ object BleOffers {
     }
 }
 
+/**
+ * Pure decision for re-opening a link that ended in [LinkState.Lost]. Re-attempt only while the app is foreground, and
+ * at most once per [minIntervalNanos] (battery: no tight loop even if the device advertises continuously).
+ * Triggers (the caller decides which applies): the device advertised again, or an explicit refresh.
+ */
+object LostLinkPolicy {
+    /** At most one re-attempt per device per 30 s. */
+    const val MIN_INTERVAL_NANOS = 30_000_000_000L
+
+    fun shouldReattempt(link: LinkState, foreground: Boolean, nowNanos: Long, lastAttemptNanos: Long?, minIntervalNanos: Long = MIN_INTERVAL_NANOS): Boolean =
+        link is LinkState.Lost && foreground && (lastAttemptNanos == null || nowNanos - lastAttemptNanos >= minIntervalNanos)
+}
+
 /** Decodes nothing: the generic GATT inspector keeps raw frames and produces no readings (decoding disabled). */
 internal object RawPassThroughDecoder : ProtocolDecoder<Unit> {
     override val protocolId = "inspector.raw/1"
@@ -146,6 +160,16 @@ class BleInstrumentFactory(
     private var scanJob: Job? = null
     private var foreground = false
     private var lastPrune: Long? = null
+    private val transports = HashMap<InstrumentId, BleGattTransport>()
+    private val lastReattempt = HashMap<InstrumentId, Long>()
+
+    /** Re-opens a Lost link for [id] (no duplicate connection: the transport refuses while supervision is active). */
+    private fun maybeReattempt(id: InstrumentId, now: Long) {
+        val (t, fg, last) = synchronized(this) { Triple(transports[id], foreground, lastReattempt[id]) }
+        if (t == null || !LostLinkPolicy.shouldReattempt(t.link.value, fg, now, last)) return
+        synchronized(this) { lastReattempt[id] = now }
+        if (t.resumeIfLost()) log.note("link re-attempt after Lost")
+    }
 
     /** Table entries live [TABLE_RETENTION] times the offer window, so a briefly silent device keeps its history. */
     private fun pruneLocked(now: Long) {
@@ -171,6 +195,7 @@ class BleInstrumentFactory(
                         if (lastPrune.let { it == null || now - it >= maxAgeNanos }) { lastPrune = now; pruneLocked(now) }
                     }
                     log.advert(a)
+                    maybeReattempt(BleOffers.idFor(a.address, idSalt), now)   // device seen again after a Lost link
                 }
             } catch (c: CancellationException) {
                 throw c
@@ -183,6 +208,7 @@ class BleInstrumentFactory(
     override fun offers(): List<InstrumentOffer> {
         ensureScanning()
         val now = clock.now().bootNanos
+        synchronized(this) { transports.keys.toList() }.forEach { maybeReattempt(it, now) }   // RefreshInstruments
         val snapshot = synchronized(table) { pruneLocked(now); table.flush(); table.entries.value }
         return BleOffers.offers(snapshot, registry, now, maxAgeNanos, synchronized(this) { connected.toSet() }, salt = idSalt)
     }
@@ -195,6 +221,7 @@ class BleInstrumentFactory(
         val session = "ble-" + BleOffers.keyFor(address, idSalt) + "-" + clock.now().wall.toEpochMilliseconds()
         val inspectorMode = entry == null
         val raw = BleGattTransport.forAddress(address, scope, clock, session, id, subscribeAll = inspectorMode, note = { log.note("$label: $it") })
+        synchronized(this) { transports[id] = raw }
         var linkJob: Job? = null
         var frameLogJob: Job? = null
         val transport = HookedTransport(
@@ -207,7 +234,7 @@ class BleInstrumentFactory(
                 }
             },
             onOpenFailed = { log.note("$label: open failed: ${it.message}") },
-            onClosed = { synchronized(this) { connected -= id }; linkJob?.cancel(); frameLogJob?.cancel(); log.note("$label: closed") },
+            onClosed = { synchronized(this) { connected -= id; transports.remove(id); lastReattempt.remove(id) }; linkJob?.cancel(); frameLogJob?.cancel(); log.note("$label: closed") },
         )
         linkJob = scope.launch(start = CoroutineStart.UNDISPATCHED) { raw.link.collect { log.note("$label link: $it") } }
         val instrument: Instrument = if (entry != null) {
