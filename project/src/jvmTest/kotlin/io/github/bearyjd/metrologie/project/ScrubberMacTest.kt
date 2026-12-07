@@ -32,4 +32,12 @@ class ScrubberMacTest {
         assertTrue(!macLike.containsMatchIn(e.toString()), e.toString())
         assertTrue(!macLike.containsMatchIn(rw.mapPath("raw/ble-A1B2C3D4E5F6-99/000.bin")))
     }
+
+    @Test fun rawFramePayloadsAndTimestampsOfTwelveHexDigitsAreNotRewritten() {
+        val rw = RedactionRewrite(ExportOptions(ExportProfile.SHARE), Instant.fromEpochMilliseconds(0))
+        // A 6-byte notification payload and a 12-digit stamp look exactly like an unseparated MAC; they must survive.
+        val e = rw.entry("raw", JsonObject(mapOf("hex" to JsonPrimitive("a1b2c3d4e5f6"), "stamp" to JsonPrimitive("202612071201"))))
+        assertEquals(JsonPrimitive("a1b2c3d4e5f6"), e["hex"])
+        assertEquals(JsonPrimitive("202612071201"), e["stamp"])
+    }
 }

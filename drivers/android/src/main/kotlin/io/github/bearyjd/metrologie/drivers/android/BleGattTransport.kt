@@ -188,6 +188,19 @@ class BleGattTransport internal constructor(
         })
         snapshotCache = snap
 
+        // Decide support BEFORE any setup read/write is issued to the device.
+        val extra = if (subscribeAll) {
+            val planned = plan.subscribe.map { Uuids.normalize(it.characteristic) }.toSet()
+            Inspector.subscribable(snap).filter { it.characteristic !in planned }
+        } else emptyList()
+        val check = checkSubscriptions(plan, snap, extra)
+        if (check.missingRequired.isNotEmpty()) {
+            // Retrying cannot add a characteristic: stop with a terminal state instead of reconnecting forever.
+            runCatching { p.disconnect() }   // do not hold a link to a device we declared unsupported
+            throw TerminalTransportException("not a supported device: required characteristic(s) missing: " +
+                check.missingRequired.joinToString { it.characteristic })
+        }
+
         for (d in plan.descriptorReads) {
             val svc = serviceFor(snap, d.service, d.characteristic)
             val bytes = p.read(descD(svc, Uuids.normalize(d.characteristic), Uuids.normalize(d.descriptor)))
@@ -207,16 +220,6 @@ class BleGattTransport internal constructor(
             p.write(charC(svc, Uuids.normalize(w.channel.characteristic)), data, if (w.withResponse) WriteType.WithResponse else WriteType.WithoutResponse)
         }
 
-        val extra = if (subscribeAll) {
-            val planned = plan.subscribe.map { Uuids.normalize(it.characteristic) }.toSet()
-            Inspector.subscribable(snap).filter { it.characteristic !in planned }
-        } else emptyList()
-        val check = checkSubscriptions(plan, snap, extra)
-        if (check.missingRequired.isNotEmpty()) {
-            // Retrying cannot add a characteristic: stop with a terminal state instead of reconnecting forever.
-            throw TerminalTransportException("not a supported device: required characteristic(s) missing: " +
-                check.missingRequired.joinToString { it.characteristic })
-        }
         check.skippedOptional.forEach { note("optional characteristic ${it.characteristic} not present on device; not subscribed") }
         coroutineScope {
             for (s in check.present) {

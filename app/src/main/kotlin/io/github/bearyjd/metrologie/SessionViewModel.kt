@@ -113,6 +113,8 @@ private fun installSalt(dir: java.io.File): String {
     if (f.isFile) f.readText().trim().takeIf { it.length >= 32 }?.let { return it }
     val bytes = ByteArray(24).also { java.security.SecureRandom().nextBytes(it) }
     val salt = bytes.joinToString("") { "%02x".format(it) }
-    f.writeText(salt)
+    val tmp = java.io.File(dir, "instrument-id-salt.tmp")
+    tmp.writeText(salt)
+    if (!tmp.renameTo(f)) { f.writeText(salt); tmp.delete() }
     return salt
 }

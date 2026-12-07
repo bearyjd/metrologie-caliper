@@ -145,7 +145,7 @@ class BleInstrumentFactory(
     private val connected = LinkedHashSet<InstrumentId>()
     private var scanJob: Job? = null
     private var foreground = false
-    private var lastPrune = Long.MIN_VALUE
+    private var lastPrune: Long? = null
 
     /** Table entries live [TABLE_RETENTION] times the offer window, so a briefly silent device keeps its history. */
     private fun pruneLocked(now: Long) {
@@ -168,7 +168,7 @@ class BleInstrumentFactory(
                     val now = clock.now().bootNanos
                     synchronized(table) {
                         table.update(a, now)
-                        if (now - lastPrune >= maxAgeNanos) { lastPrune = now; pruneLocked(now) }
+                        if (lastPrune.let { it == null || now - it >= maxAgeNanos }) { lastPrune = now; pruneLocked(now) }
                     }
                     log.advert(a)
                 }
