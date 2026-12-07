@@ -667,3 +667,22 @@ Enforced in the `:session` command handlers and re-checked by a validator on imp
 - Free-form (non-template) geometry: `GeometricRelation` and sketch-style constraints are FUTURE and untested; the model reserves the shape but nothing exercises it.
 - Whether companion-derived primitives (`primitive_fit`) should be `ESTIMATED` or `INFERRED`; this sketch says ESTIMATED unless the estimator derives them from measured evidence.
 - Interplay of `exif: ExifPolicy` with Share export of originals: originals are never rewritten in place, so a stripped copy is a new blob (PROJECT_FORMAT §9).
+
+---
+
+## Implementation notes (`:core:model`, `:testing:fixtures`)
+
+Status: IMPLEMENTED (unit-tested only; no device evidence). Deviations from the sketches above, recorded here so the sketch is not silently contradicted:
+
+- **Arrays are lists.** `covariance`, camera `k` and `coeffs` are `List<Double>` (data-class equality, KMP-friendly). Covariance must have exactly 21 values (I-12).
+- **MANUAL_ENTRY keeps `raw`.** Sections 6.2 and I-2 disagree about where typed text lives. Implemented: `raw` is non-null for INSTRUMENT and MANUAL_ENTRY; manual entries have no `frameRefs` and carry the typed text in `raw.rawText`. HID readings are INSTRUMENT with `rawText` and no frames.
+- **`RawFrame.deviceId` is nullable**, because the PROJECT_FORMAT 8.2 line omits it (the instrument id is the directory name).
+- **`UncertaintyBasis` order** is weakest to strongest (`PLACEHOLDER` < `MODEL_DEFAULT` < `USER_ASSERTED` < `DATASHEET_MPE` < `REPEATABILITY_SAMPLE` < `GAUGE_BLOCK_CHECK`), so it is comparable. `Uncertainty.isPlaceholder` also treats any term whose `source` starts with `PLACEHOLDER` as a placeholder.
+- **Additions:** `PlannedMeasurement.targets` and `PlanSnapshot.templateHash` (needed to re-derive the stable `PlanItemId`, I-19); `ModelIR.accuracyTargetsMet` (I-8); concrete `RedundancySummary` and `EvidenceRef` shapes; `DerivedArtifact.inputsLedgerHeads` (staleness); `AccuracyClass` names ROUGH, HOBBY_CAD, FUNCTIONAL_PRINT, MECHANICAL_REPLACEMENT (names only, no numeric targets).
+- **SPECULATIVE helper types** (`TechniqueRef`, `ContactGeometry`, `FunctionalRef`, `InstrumentRec`, `Dependency`, `ScoreBreakdown`, `Instructions`, `AlternativeStrategy`, `JigSpec`) are minimal placeholders for the unfinished template DSL. They are public because `PlannedMeasurement` exposes them; treat as unstable.
+- **Not implemented:** `Photo`, `CaptureMetadata`, `DepthCapture`, `Annotation` (no consumer yet).
+- **Instrument-side `Capability`** is `InstrumentCapability` (X-4), an enum used by the declarative `InstrumentProfile`; the runtime Flow-based capability interfaces belong to the driver module.
+- **Unknown enum values are not coerced to `UNKNOWN`** (PROJECT_FORMAT 5.1): decoding fails. Unknown fields are ignored but **not preserved** on rewrite (5.2 rule 2). Both need a design decision before ledger folding is written.
+- **Conventions chosen where the sketch is silent:** an I-17 "declaration" is a live `USER_ASSIGNED` association with a plan item plus `modeDeclaredBy == USER`; I-21 requires SHARE to name `photo.exif`, `instrument.serial`, `ble.mac` and DATA_ONLY to name `photo.exif`, `raw.frames` (a design choice, not from the source docs), and serials in a SHARE archive must look like `instrument-N`. I-1 over raw bytes is `LedgerChain.verify` and `ProjectValidator.checkAppendOnly`; on folded state it checks id reuse, revision monotonicity and raw-frame sequence gaps.
+- **Wire format:** class discriminator `type` for sealed types (`FrameRef`, `FeatureGeometry`, `Constraint`, `CalibrationRecord`); ids are plain strings; `Decimal` is a string; `Quantity` is `{dimension, exact|approx}`; nulls are written explicitly. Golden tests round-trip the PROJECT_FORMAT section 13 and 8.2 examples (null and absent compare equal).
+- SHA-256 is implemented in common code (`Sha256`) so hash chains need no `java.security`; checked against FIPS test vectors including one million `a`.
