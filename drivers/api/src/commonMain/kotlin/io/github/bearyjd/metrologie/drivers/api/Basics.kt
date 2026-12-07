@@ -91,3 +91,6 @@ class FrameSequencer(
 
 /** Bytes of a [RawFrame]; empty when `bytesHex` is not valid hex (never throws). */
 val RawFrame.bytes: ByteArray get() = Hex.decode(bytesHex) ?: ByteArray(0)
+
+/** Channel name for a descriptor read frame (`DESCRIPTOR_READ`): `<characteristic uuid>/<descriptor short hex>`. */
+fun descriptorChannel(characteristic: String, descriptorShort: String = "2904"): String = "${Uuids.normalize(characteristic)}/$descriptorShort"
