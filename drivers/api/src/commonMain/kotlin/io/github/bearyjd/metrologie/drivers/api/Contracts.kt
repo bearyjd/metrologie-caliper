@@ -64,8 +64,27 @@ data class SetupPlan(
     val reads: List<ChannelRef> = emptyList(),
     val subscribe: List<ChannelRef> = emptyList(),
     val writes: List<WriteStep> = emptyList(),
+    /** Normalized UUIDs of [subscribe] entries the device may legitimately lack; a missing one is skipped, not fatal. */
+    val optionalSubscribe: Set<String> = emptySet(),
 ) {
     companion object { val EMPTY = SetupPlan() }
+}
+
+/** Outcome of checking a plan's subscriptions against the device's GATT table. */
+data class SubscriptionCheck(val present: List<ChannelRef>, val skippedOptional: List<ChannelRef>, val missingRequired: List<ChannelRef>)
+
+/** Splits [plan]'s subscriptions plus [extra] (always optional) by whether [gatt] has the characteristic. */
+fun checkSubscriptions(plan: SetupPlan, gatt: GattSnapshot, extra: List<ChannelRef> = emptyList()): SubscriptionCheck {
+    val present = ArrayList<ChannelRef>(); val skipped = ArrayList<ChannelRef>(); val missing = ArrayList<ChannelRef>()
+    for (s in plan.subscribe + extra) {
+        val ch = Uuids.normalize(s.characteristic)
+        when {
+            gatt.hasCharacteristic(ch) -> present += s
+            ch in plan.optionalSubscribe || s in extra -> skipped += s
+            else -> missing += s
+        }
+    }
+    return SubscriptionCheck(present, skipped, missing)
 }
 
 // ---------------------------------------------------------------- transport
@@ -90,6 +109,9 @@ interface Transport {
 }
 
 class TransportException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/** A failure retrying cannot fix (e.g. the device lacks a required characteristic): the reconnect loop stops at once. */
+class TerminalTransportException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 // ---------------------------------------------------------------- decoded events
 

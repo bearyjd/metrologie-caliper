@@ -50,13 +50,22 @@ interface DeviceScanner {
     fun scan(matchers: List<AdvertMatcher> = emptyList()): Flow<Advert>
 }
 
-/** Latest advert per address with first/last seen (monotonic nanos), for the add-instrument list. */
-class DeviceTable {
+/**
+ * Latest advert per address with first/last seen (monotonic nanos), for the add-instrument list.
+ *
+ * Not thread-safe: callers serialise [update], [prune] and [flush]. [entries] publishes an immutable list, but at most
+ * once per [publishIntervalNanos] (and at once when a new address appears), so a busy scan costs O(1) per advert
+ * instead of an O(n) list copy; call [flush] before reading [entries] when an up-to-date view is needed.
+ */
+class DeviceTable(private val publishIntervalNanos: Long = 200_000_000L) {
     data class Entry(val advert: Advert, val firstSeenNanos: Long, val lastSeenNanos: Long, val count: Int)
 
     private val map = LinkedHashMap<String, Entry>()
     private val state = MutableStateFlow<List<Entry>>(emptyList())
+    private var lastPublishNanos = Long.MIN_VALUE
+    private var dirty = false
     val entries: StateFlow<List<Entry>> get() = state
+    val size: Int get() = map.size
 
     fun update(advert: Advert, nowNanos: Long) {
         val old = map[advert.address]
@@ -68,13 +77,23 @@ class DeviceTable {
             manufacturerDataHex = old.advert.manufacturerDataHex + advert.manufacturerDataHex,
         )
         map[advert.address] = Entry(merged, old?.firstSeenNanos ?: nowNanos, nowNanos, (old?.count ?: 0) + 1)
-        state.value = map.values.toList()
+        dirty = true
+        if (old == null || nowNanos - lastPublishNanos >= publishIntervalNanos) publish(nowNanos)
     }
 
-    /** Drops entries not seen for [maxAgeNanos]. */
-    fun prune(nowNanos: Long, maxAgeNanos: Long) {
-        map.entries.removeAll { nowNanos - it.value.lastSeenNanos > maxAgeNanos }
+    /** Drops entries not seen for [maxAgeNanos], except addresses in [keep] (e.g. connected devices that stopped advertising). */
+    fun prune(nowNanos: Long, maxAgeNanos: Long, keep: Set<String> = emptySet()) {
+        if (map.entries.removeAll { it.key !in keep && nowNanos - it.value.lastSeenNanos > maxAgeNanos }) dirty = true
+        flush()
+    }
+
+    /** Publishes any pending change to [entries]. */
+    fun flush() { if (dirty) publish(lastPublishNanos) }
+
+    private fun publish(nowNanos: Long) {
         state.value = map.values.toList()
+        lastPublishNanos = nowNanos
+        dirty = false
     }
 }
 
@@ -116,6 +135,9 @@ class ReconnectLoop(private val policy: BackoffPolicy = BackoffPolicy(), private
                 reason = "link closed"
             } catch (c: CancellationException) {
                 throw c
+            } catch (t: TerminalTransportException) {
+                onState(LinkState.Lost(t.message ?: "terminal failure"))
+                return
             } catch (t: Throwable) {
                 reason = t.message ?: t::class.simpleName
             }
