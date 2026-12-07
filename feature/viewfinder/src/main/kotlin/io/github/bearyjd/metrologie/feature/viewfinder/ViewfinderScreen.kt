@@ -29,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +50,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.core.content.ContextCompat
 import io.github.bearyjd.metrologie.perception.Registration
 import io.github.bearyjd.metrologie.perception.fiducial.BoardDetector
+import io.github.bearyjd.metrologie.perception.markeronly.RegistrationPolicy
 import io.github.bearyjd.metrologie.session.SessionViewState
 import io.github.bearyjd.metrologie.ui.design.PlaceholderBanner
 import io.github.bearyjd.metrologie.ui.design.StatusChip
@@ -99,7 +99,8 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
         shouldShowRationale = context.findActivity()?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) ?: false,
     )
     val overlay = OverlayModel.of(state, registration)
-    var detecting by rememberSaveable { mutableStateOf(false) }
+    // Plain remember, not rememberSaveable: the label says detection is off by default, so it must not restore ON after process death.
+    var detecting by remember { mutableStateOf(false) }
     val hooks = rememberUpdatedState(detection)
     val cameraUp = access == CameraAccess.Granted && !cameraFailed
     val analyzing = detecting && cameraUp && detection != null
@@ -198,7 +199,7 @@ Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), ve
         )
         if (registration.markerCount > 0) {
             Text(
-                stringResource(R.string.vf_reg_quality, registration.markerCount, registration.residualPx?.let { ((it * 10).toInt() / 10.0).toString() } ?: "?"),
+                stringResource(R.string.vf_reg_quality, registration.markerCount, ResidualText.of(registration.residualPx, RegistrationPolicy().maxResidualPx)),
                 style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("registration_quality"),
             )
         }

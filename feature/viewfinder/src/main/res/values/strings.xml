@@ -29,5 +29,5 @@
     <string name="vf_row_description">%1$s. %2$s. %3$s</string>
     <string name="vf_overlay_caption">Readings are shown as captured, from the instrument or typed in by you. The camera adds no measurement.</string>
     <string name="vf_detect_label">Detect board (experimental)</string>
-    <string name="vf_reg_quality">%1$d markers, corner residual %2$s px under an assumed camera model. This is a consistency check, not an accuracy.</string>
+    <string name="vf_reg_quality">%1$d markers, corner residual %2$s under an assumed camera model. This is a consistency check, not an accuracy.</string>
 </resources>

@@ -65,17 +65,17 @@ internal class BoardFrameAnalyzer(
     fun deactivate() = gate.deactivate()
 
     override fun analyze(image: ImageProxy) {
+        val w = image.width; val h = image.height
         try {
             val plane = image.planes[0]
-            val w = image.width; val h = image.height
             if (luma.size != w * h) luma = ByteArray(w * h)
             LumaCopy.copy(plane.buffer, plane.rowStride, plane.pixelStride, w, h, luma)
         } catch (e: Exception) {
-            image.close()
             return
+        } finally {
+            // Always release the camera buffer (also on an Error such as OOM) before the slower detection runs.
+            image.close()
         }
-        val w = image.width; val h = image.height
-        image.close() // release the camera buffer before the (slower) detection runs
         try {
             detector.observe(GrayImage(w, h, luma), TimeNs(SystemClock.elapsedRealtimeNanos()))?.let(gate::deliver)
         } catch (e: Exception) {
