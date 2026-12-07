@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="instruments_title">Instruments</string>
+    <string name="instruments_refresh">Search again</string>
+    <string name="instruments_empty_title">No instruments found</string>
+    <string name="instruments_empty_body">Switch the caliper on and press Search again. You can always type a reading by hand during a project. Bluetooth permission is only used to talk to your instrument and never to find your location.</string>
+    <string name="instruments_open_project_note">Instruments connect only while a project is open, and are disconnected when it is closed.</string>
+    <string name="instruments_connect">Connect</string>
+    <string name="instruments_disconnect">Disconnect</string>
+    <string name="instruments_connect_description">Connect %1$s</string>
+    <string name="instruments_disconnect_description">Disconnect %1$s</string>
+    <string name="instruments_refresh_description">Search for instruments again</string>
+
+    <string name="instruments_link_idle">Not connected</string>
+    <string name="instruments_link_connecting">Connecting</string>
+    <string name="instruments_link_bonding">Pairing</string>
+    <string name="instruments_link_setting_up">Setting up</string>
+    <string name="instruments_link_ready">Ready</string>
+    <string name="instruments_link_reconnecting">Reconnecting</string>
+    <string name="instruments_link_lost">Connection lost</string>
+    <string name="instruments_link_closed">Closed</string>
+    <string name="instruments_link_line">Link: %1$s</string>
+    <string name="instruments_link_detail">%1$s (%2$s)</string>
+
+    <string name="instruments_transport_ble_gatt">Bluetooth LE (vendor protocol)</string>
+    <string name="instruments_transport_hid">Bluetooth keyboard (HID)</string>
+    <string name="instruments_transport_classic">Bluetooth classic</string>
+    <string name="instruments_transport_usb">USB serial</string>
+    <string name="instruments_transport_replay">Replay of a recording</string>
+    <string name="instruments_transport_simulated">Simulated</string>
+    <string name="instruments_simulated_badge">Simulated instrument: readings make the project synthetic</string>
+
+    <string name="instruments_battery">Battery %1$d%%</string>
+    <string name="instruments_battery_low">Battery low, %1$d%%</string>
+    <string name="instruments_battery_unknown">Battery not reported</string>
+
+    <string name="instruments_live_label">Live value, not a capture</string>
+    <string name="instruments_live_note">It becomes evidence only when you capture and confirm it in the measuring screen.</string>
+    <string name="instruments_live_waiting">Waiting for a value from the instrument</string>
+    <string name="instruments_live_button_only">This caliper sends a value when you press its data button. There is no live value to show.</string>
+    <string name="instruments_live_description">Live value %1$s %2$s, not a capture</string>
+
+    <string name="instruments_jaw_title">Jaw mode in use</string>
+    <string name="instruments_jaw_body">The caliper cannot tell the app which jaws you are using. Tell it here whenever you change them.</string>
+    <string name="instruments_jaw_required">Choose the jaw mode before taking readings with this instrument.</string>
+    <string name="instruments_jaw_outside">Outside</string>
+    <string name="instruments_jaw_inside">Inside</string>
+    <string name="instruments_jaw_depth">Depth</string>
+    <string name="instruments_jaw_step">Step</string>
+    <string name="instruments_jaw_selected">%1$s jaws, selected</string>
+    <string name="instruments_jaw_not_selected">%1$s jaws</string>
+
+    <string name="instruments_policy_title">Confirmation policy</string>
+    <string name="instruments_policy_strict">Strict (default)</string>
+    <string name="instruments_policy_strict_body">Every reading waits for you to confirm it with a tap or your voice.</string>
+    <string name="instruments_policy_timed">Timed</string>
+    <string name="instruments_policy_timed_body">A plausible reading from the instrument button is confirmed automatically after a short delay unless you retake it. Readings from a keyboard caliper, stable-auto readings and any suspicious or implausible reading always need an explicit confirmation.</string>
+    <string name="instruments_policy_selected">%1$s, selected</string>
+    <string name="instruments_policy_not_selected">%1$s</string>
+
+    <string name="instruments_hid_title">Keyboard calipers (HID)</string>
+    <string name="instruments_hid_body">Some calipers pair with the phone as a Bluetooth keyboard and type each value when you press the data button.</string>
+    <string name="instruments_hid_step_pair">Pair the caliper in Android Bluetooth settings first, as a keyboard.</string>
+    <string name="instruments_hid_step_press">Press the data button on the caliper to send a value. There is no live value for these calipers.</string>
+    <string name="instruments_hid_step_foreground">Keys are captured only while this app is in the foreground. If you switch away, presses are not recorded.</string>
+    <string name="instruments_hid_step_confirm">A keyboard reading always waits for your confirmation, because a stray key press cannot be told from a measurement.</string>
+    <string name="instruments_hid_unverified">Whether the GemRed I-DCB caliper acts as a keyboard or needs its own app mode has not been verified. Try it and see which behaviour you get.</string>
+
+    <string name="instruments_manual_title">Typing a reading</string>
+    <string name="instruments_manual_body">Manual entry always works, with or without an instrument. A typed reading is recorded as typed, not as an instrument reading.</string>
+
+    <string name="instruments_sim_title">Simulated instruments</string>
+    <string name="instruments_sim_body">Simulated instruments produce made-up readings for trying the app. A project that uses one is marked synthetic and must not be used to claim a measurement.</string>
+    <string name="instruments_sim_show">Show simulated instruments</string>
+
+    <string name="instruments_inspector_title">Raw frame inspector</string>
+    <string name="instruments_inspector_body">The inspector arrives with the hardware experiments. Raw frames are already stored with every reading before they are decoded; they are just not shown here yet.</string>
+</resources>
