@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="instruments_title">Instruments</string>
+    <string name="instruments_title">Devices</string>
     <string name="instruments_refresh">Search again</string>
     <string name="instruments_empty_title">No instruments found</string>
     <string name="instruments_empty_body">Switch the caliper on and press Search again. You can always type a reading by hand during a project. Bluetooth permission is only used to talk to your instrument and never to find your location.</string>
