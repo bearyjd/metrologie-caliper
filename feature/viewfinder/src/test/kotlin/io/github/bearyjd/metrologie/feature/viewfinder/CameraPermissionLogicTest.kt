@@ -21,4 +21,20 @@ class CameraPermissionLogicTest {
     @Test fun askedAndNoRationaleMeansPermanentlyDenied() = assertEquals(CameraAccess.PermanentlyDenied, d(asked = true, rationale = false))
 
     @Test fun grantedViaSettingsAfterPermanentDenialIsGranted() = assertEquals(CameraAccess.Granted, d(granted = true, asked = true, rationale = false))
+
+    @Test fun sequenceAskDenyAskAgainWhereSystemSkipsTheDialogIsPermanentlyDenied() {
+        // 1. never asked
+        assertEquals(CameraAccess.NeedsRequest(false), d())
+        // 2. user denied once: the system now reports a rationale is due
+        assertEquals(CameraAccess.NeedsRequest(true), d(asked = true, rationale = true))
+        // 3. asked again; the system skips the dialog (second denial / don't ask again): callback denied, no rationale
+        assertEquals(CameraAccess.PermanentlyDenied, d(granted = false, asked = true, rationale = false))
+    }
+
+    @Test fun permanentDenialStaysPermanentAcrossRecompositionsUntilGranted() {
+        repeat(3) { assertEquals(CameraAccess.PermanentlyDenied, d(asked = true, rationale = false)) }
+        assertEquals(CameraAccess.Granted, d(granted = true, asked = true))
+    }
+
+    @Test fun rationaleBeforeFirstAskIsStillAFirstAsk() = assertEquals(CameraAccess.NeedsRequest(false), d(asked = false, rationale = true))
 }

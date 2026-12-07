@@ -27,5 +27,5 @@
     <string name="vf_value_mm">%1$s mm</string>
     <string name="vf_pending_more">+%1$d more in the list</string>
     <string name="vf_row_description">%1$s. %2$s. %3$s</string>
-    <string name="vf_overlay_caption">Values come from the instrument only. The camera adds no measurement.</string>
+    <string name="vf_overlay_caption">Readings are shown as captured, from the instrument or typed in by you. The camera adds no measurement.</string>
 </resources>
