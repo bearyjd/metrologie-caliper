@@ -77,10 +77,44 @@ class SessionRecorderTest {
             rec.closeSessions()
         }
         assertTrue(rec.retainedSeqCount() <= 8, "closed sessions are evicted, retained ${rec.retainedSeqCount()}")
-        rec.append(frame(clock, 1, "s1"))   // replay of an evicted session is refused, not re-recorded
-        rec.flush()
-        assertEquals(200, recordedCount("k", 1), "each session's seq 1 once; the replay of s1 is not recorded again")
         assertFalse(rec.ensurePersisted(listOf(RawFrameRef("s1", 1))), "an evicted session fails closed")
+    }
+
+    @Test
+    fun replayOfAnEvictedSessionInTheSameConnectionIsRefusedWithOneNotice() = runTest {
+        val clock = ManualStampClock()
+        val s = store(clock)
+        val rec = SessionRecorder("k", { s }, { clock.now() }, flushMs = 250, maxSessions = 2, hardMaxSessions = 4)
+        for (n in 1..8) { clock.advanceMs(10); rec.append(frame(clock, 1, "s$n")); rec.flush() }   // no link end: hard cap evicts s1
+        rec.append(frame(clock, 1, "s1")); rec.append(frame(clock, 1, "s1")); rec.flush()
+        assertEquals(8, recordedCount("k", 1), "the replay is not recorded again")
+        assertEquals(1, rec.takeRefusals().size, "one notice per session")
+        assertTrue(rec.takeRefusals().isEmpty())
+    }
+
+    @Test
+    fun aRestartedSequenceInANewConnectionIsAccepted() = runTest {
+        val clock = ManualStampClock()
+        val s = store(clock)
+        val rec = SessionRecorder("k", { s }, { clock.now() }, flushMs = 250, maxSessions = 2)
+        for (n in 1..5) { clock.advanceMs(10); rec.append(frame(clock, 1, "s$n")); rec.flush() }
+        rec.closeSessions()   // the link ended: a new connection begins
+        rec.append(frame(clock, 1, "s1"))
+        rec.flush()
+        assertEquals(6, recordedCount("k", 1))
+        assertTrue(rec.takeRefusals().isEmpty())
+        assertTrue(rec.ensurePersisted(listOf(RawFrameRef("s1", 1))))
+    }
+
+    @Test
+    fun aWindowJustCreatedIsNeverEvictedEvenBeyondTheHardCap() = runTest {
+        val clock = ManualStampClock()
+        val s = store(clock)
+        val rec = SessionRecorder("k", { s }, { clock.now() }, flushMs = 250)
+        rec.flush()   // arms the flush interval so the frames below stay buffered
+        for (n in 1..70) rec.append(frame(clock, 1, "s$n"))   // all stay buffered: none is evictable
+        assertTrue(rec.ensurePersisted((1..70).map { RawFrameRef("s$it", 1) }))
+        assertEquals(70, recordedCount("k", 1))
     }
 
     /** Lines in the raw logs of [key] whose frame has sequence number [seq]. */
