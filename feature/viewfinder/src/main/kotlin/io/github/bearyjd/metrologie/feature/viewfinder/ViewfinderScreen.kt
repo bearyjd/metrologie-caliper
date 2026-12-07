@@ -1,0 +1,185 @@
+package io.github.bearyjd.metrologie.feature.viewfinder
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.core.content.ContextCompat
+import io.github.bearyjd.metrologie.perception.Registration
+import io.github.bearyjd.metrologie.session.SessionViewState
+import io.github.bearyjd.metrologie.ui.design.PlaceholderBanner
+import io.github.bearyjd.metrologie.ui.design.StatusChip
+import io.github.bearyjd.metrologie.ui.design.StatusKind
+
+private const val PREFS = "camera_permission"
+private const val ASKED = "asked"
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/**
+ * Optional camera panel: live preview with the guided session's annotations over it. Renders [state] and
+ * [registration] only; it sends nothing and reaches no session internals (the guided screen owns every UserEvent).
+ * The camera is never required: every non-granted state shows a card, and the rest of the app is unaffected.
+ *
+ * UNVERIFIED on device: preview, permission dialogs, overlay legibility over a real image.
+ */
+@Composable
+fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+    val hasCamera = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
+    fun granted() = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    var isGranted by remember { mutableStateOf(granted()) }
+    var asked by remember { mutableStateOf(prefs.getBoolean(ASKED, false)) }
+    var cameraFailed by remember { mutableStateOf(false) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        isGranted = ok
+        asked = true
+        prefs.edit().putBoolean(ASKED, true).apply()
+    }
+    // Returning from the system settings page changes the grant without a result callback.
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val obs = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) isGranted = granted() }
+        owner.lifecycle.addObserver(obs)
+        onDispose { owner.lifecycle.removeObserver(obs) }
+    }
+    val access = CameraPermissionLogic.decide(
+        hasCamera = hasCamera, granted = isGranted, askedBefore = asked,
+        shouldShowRationale = context.findActivity()?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) ?: false,
+    )
+    val overlay = OverlayModel.of(state, registration)
+
+    Box(modifier.fillMaxSize().testTag("viewfinder")) {
+        if (access == CameraAccess.Granted && !cameraFailed) {
+            CameraPreview(onError = { cameraFailed = true }, modifier = Modifier.fillMaxSize())
+        } else {
+            PermissionCard(access, cameraFailed, onRequest = { launcher.launch(Manifest.permission.CAMERA) }, onSettings = {
+                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+            }, modifier = Modifier.align(Alignment.TopCenter))
+        }
+        OverlayLayer(overlay, registration, Modifier.align(Alignment.BottomCenter))
+    }
+}
+
+@Composable
+private fun PermissionCard(access: CameraAccess, failed: Boolean, onRequest: () -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(modifier.fillMaxWidth().padding(12.dp).testTag("camera_card"), color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.vf_perm_title), style = MaterialTheme.typography.titleSmall)
+            when {
+                failed -> Text(stringResource(R.string.vf_camera_error), style = MaterialTheme.typography.bodyMedium)
+                access == CameraAccess.NoCamera -> Text(stringResource(R.string.vf_no_camera), style = MaterialTheme.typography.bodyMedium)
+                access == CameraAccess.PermanentlyDenied -> {
+                    Text(stringResource(R.string.vf_perm_settings_body), style = MaterialTheme.typography.bodyMedium)
+                    Button(onSettings, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_perm_settings)) }
+                }
+                access is CameraAccess.NeedsRequest -> {
+                    Text(stringResource(if (access.showRationale) R.string.vf_perm_rationale else R.string.vf_perm_body), style = MaterialTheme.typography.bodyMedium)
+                    Button(onRequest, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.vf_perm_grant)) }
+                }
+                else -> Unit
+            }
+        }
+    }
+}
+
+/** Overlay rows sit on an opaque-ish panel (the halo of VIEWFINDER_UX 3.4 rule 3) so they stay legible over any image. */
+@Composable
+private fun OverlayLayer(overlay: ViewfinderOverlay, registration: Registration, modifier: Modifier = Modifier) {
+    Surface(modifier.fillMaxWidth().testTag("overlay"), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)) {
+        Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            overlay.banner?.let { PlaceholderBanner(it) }
+            if (!overlay.projectOpen) {
+                Text(stringResource(R.string.vf_no_project), style = MaterialTheme.typography.bodyMedium)
+                return@Column
+            }
+            Text(
+                stringResource(R.string.vf_reg_title) + ": " + stringResource(
+                    when (overlay.placement) {
+                        PlacementNote.SCHEMATIC_NOT_REGISTERED -> R.string.vf_reg_unregistered
+                        PlacementNote.SCHEMATIC_ACQUIRING -> R.string.vf_reg_acquiring
+                        PlacementNote.REGISTERED_NOT_YET_PROJECTED -> R.string.vf_reg_registered
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("registration_note"),
+            )
+            overlay.rows.forEach { OverlayRowView(it) }
+            Text(stringResource(R.string.vf_overlay_caption), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+private fun jawText(m: io.github.bearyjd.metrologie.core.model.ContactMode) = m.name.lowercase().replace('_', ' ')
+
+@Composable
+private fun OverlayRowView(row: OverlayRow) {
+    if (row.role == OverlayRole.PENDING_SUMMARY) {
+        Text(stringResource(R.string.vf_pending_more, row.pendingCount), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    val kind = row.status?.let { StatusKind.of(it) } ?: StatusKind.PENDING
+    val active = row.role == OverlayRole.ACTIVE
+    val valueLine = when (row.value) {
+        OverlayValue.NONE -> stringResource(R.string.vf_no_reading)
+        OverlayValue.MEASURED -> stringResource(R.string.vf_value_mm, row.valueText.orEmpty()) + " · " + stringResource(R.string.vf_measured)
+        OverlayValue.UNCONFIRMED -> stringResource(R.string.vf_value_mm, row.valueText.orEmpty()) + " ? · " + stringResource(R.string.vf_unconfirmed)
+        OverlayValue.CONFLICTING -> "! " + stringResource(R.string.vf_value_mm, row.valueText.orEmpty()) + " · " + stringResource(R.string.vf_conflict)
+    }
+    val desc = stringResource(R.string.vf_row_description, row.label, stringResource(kind.label), valueLine)
+    Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = desc }) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatusChip(kind)
+            if (active) Text(stringResource(R.string.vf_next), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+            Text(row.label, style = MaterialTheme.typography.bodyMedium, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+        }
+        Text(valueLine, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+        if (active) {
+            row.jaw?.let { Text(stringResource(R.string.vf_jaws, jawText(it)), style = MaterialTheme.typography.bodySmall) }
+            if (row.contacts.isNotEmpty()) Text(stringResource(R.string.vf_contacts, row.contacts.joinToString(", ")), style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}

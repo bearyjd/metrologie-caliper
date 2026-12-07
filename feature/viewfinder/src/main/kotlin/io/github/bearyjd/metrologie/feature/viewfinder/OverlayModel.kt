@@ -1,0 +1,107 @@
+package io.github.bearyjd.metrologie.feature.viewfinder
+
+import io.github.bearyjd.metrologie.core.model.ContactMode
+import io.github.bearyjd.metrologie.core.model.PlanItemId
+import io.github.bearyjd.metrologie.core.model.PlanStatus
+import io.github.bearyjd.metrologie.core.model.isAccepted
+import io.github.bearyjd.metrologie.perception.Registration
+import io.github.bearyjd.metrologie.perception.RegistrationState
+import io.github.bearyjd.metrologie.session.CaptureView
+import io.github.bearyjd.metrologie.session.GuidanceItem
+import io.github.bearyjd.metrologie.session.SessionViewState
+
+/** What kind of number (if any) an overlay row carries. Never an estimate: priors are not shown on the camera view. */
+enum class OverlayValue {
+    /** No reading exists for this item. */
+    NONE,
+
+    /** A confirmed instrument (or typed) reading: ValueClass MEASURED. */
+    MEASURED,
+
+    /** A reading bound to the item but not yet confirmed. Not evidence. */
+    UNCONFIRMED,
+
+    /** A reading the estimator flags as conflicting. */
+    CONFLICTING,
+}
+
+enum class OverlayRole { ACTIVE, DONE, PENDING_SUMMARY }
+
+data class OverlayRow(
+    val role: OverlayRole,
+    val itemId: PlanItemId?,
+    val label: String,
+    val status: PlanStatus?,
+    val jaw: ContactMode?,
+    /** Contact surfaces to touch (A, B) for the active item. */
+    val contacts: List<String>,
+    val value: OverlayValue,
+    /** Exact capture text in mm (never re-rounded), null when [value] is NONE. */
+    val valueText: String?,
+    /** For PENDING_SUMMARY: the number of items collapsed into it. */
+    val pendingCount: Int = 0,
+)
+
+/** Why the overlay is or is not positioned on the image. */
+enum class PlacementNote {
+    /** No registration: the rows are a schematic list over the preview, not drawn at positions on the part. */
+    SCHEMATIC_NOT_REGISTERED,
+
+    /** Marker detector is acquiring or lost the board: still not positioned. */
+    SCHEMATIC_ACQUIRING,
+
+    /** Registered. Positioning in the image is FUTURE (needs the board-frame annotation ledger, BACKLOG E8-6). */
+    REGISTERED_NOT_YET_PROJECTED,
+}
+
+data class ViewfinderOverlay(
+    val rows: List<OverlayRow>,
+    val placement: PlacementNote,
+    /** ADR-0001 banner text from the session; non-null while any uncertainty is a PLACEHOLDER. Always shown when present. */
+    val banner: String?,
+    val projectOpen: Boolean,
+)
+
+/**
+ * Pure mapping from [SessionViewState] and [Registration] to the camera overlay. Computes no status, no geometry, no
+ * accuracy: the session decided those (VIEWFINDER_UX section 1, point 4; D9). Overlay position error is not
+ * measurement error and no value here is derived from the image.
+ */
+object OverlayModel {
+    /** Cap on completed rows drawn (VIEWFINDER_UX 3.5: one active, six confirmed, the rest collapsed). */
+    const val MAX_DONE = 6
+
+    fun of(state: SessionViewState, registration: Registration): ViewfinderOverlay {
+        val placement = placement(registration)
+        val g = state.guidance ?: return ViewfinderOverlay(emptyList(), placement, null, projectOpen = false)
+        val rows = buildList {
+            g.active?.let { add(activeRow(it)) }
+            val notWaived = g.completed.filter { it.status != PlanStatus.WAIVED }
+            val done = notWaived.takeLast(MAX_DONE)
+            done.forEach { add(doneRow(it, state.captures)) }
+            val collapsed = g.queue.size + (notWaived.size - done.size)
+            if (collapsed > 0) add(OverlayRow(OverlayRole.PENDING_SUMMARY, null, "", null, null, emptyList(), OverlayValue.NONE, null, collapsed))
+        }
+        return ViewfinderOverlay(rows, placement, g.banner, projectOpen = true)
+    }
+
+    fun placement(r: Registration): PlacementNote = when (r.state) {
+        RegistrationState.UNREGISTERED -> PlacementNote.SCHEMATIC_NOT_REGISTERED
+        RegistrationState.REGISTERED, RegistrationState.BRIDGED -> PlacementNote.REGISTERED_NOT_YET_PROJECTED
+        else -> PlacementNote.SCHEMATIC_ACQUIRING
+    }
+
+    private fun activeRow(i: GuidanceItem) =
+        OverlayRow(OverlayRole.ACTIVE, i.id, i.label, i.status, i.jaw, i.contacts, OverlayValue.NONE, null)
+
+    private fun doneRow(i: GuidanceItem, captures: List<CaptureView>): OverlayRow {
+        val mine = captures.filter { it.planItemId == i.id }
+        val (kind, text) = when (i.status) {
+            PlanStatus.CONFIRMED -> mine.lastOrNull { it.confirmation.isAccepted }?.let { OverlayValue.MEASURED to it.valueText } ?: (OverlayValue.NONE to null)
+            PlanStatus.CAPTURED -> mine.lastOrNull()?.let { OverlayValue.UNCONFIRMED to it.valueText } ?: (OverlayValue.NONE to null)
+            PlanStatus.CONFLICT -> mine.lastOrNull()?.let { OverlayValue.CONFLICTING to it.valueText } ?: (OverlayValue.NONE to null)
+            else -> OverlayValue.NONE to null
+        }
+        return OverlayRow(OverlayRole.DONE, i.id, i.label, i.status, i.jaw, emptyList(), kind, text)
+    }
+}

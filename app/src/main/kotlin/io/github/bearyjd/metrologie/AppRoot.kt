@@ -44,6 +44,9 @@ import io.github.bearyjd.metrologie.feature.export.ExportScreen
 import io.github.bearyjd.metrologie.feature.guided.GuidedScreen
 import io.github.bearyjd.metrologie.feature.instruments.InstrumentsScreen
 import io.github.bearyjd.metrologie.feature.projects.ProjectsScreen
+import io.github.bearyjd.metrologie.feature.viewfinder.ViewfinderScreen
+import io.github.bearyjd.metrologie.perception.PerceptionConfig
+import io.github.bearyjd.metrologie.perception.markeronly.MarkerOnlyPerception
 import io.github.bearyjd.metrologie.ui.design.Glyph
 import io.github.bearyjd.metrologie.ui.design.GlyphIcon
 import io.github.bearyjd.metrologie.ui.design.MetrologieTheme
@@ -52,6 +55,7 @@ import io.github.bearyjd.metrologie.ui.design.MetrologieTheme
 private enum class Dest(val label: Int, val glyph: Glyph) {
     PROJECTS(R.string.nav_projects, Glyph.EMPTY_CIRCLE),
     GUIDED(R.string.nav_guided, Glyph.PLAY),
+    CAMERA(R.string.nav_camera, Glyph.HALF_CIRCLE),
     INSTRUMENTS(R.string.nav_instruments, Glyph.FX),
     EXPORT(R.string.nav_export, Glyph.SHIELD_CHECK),
 }
@@ -157,6 +161,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                         when (dest) {
                             Dest.PROJECTS -> ProjectsScreen(state, send, onOpenGuided = { dest = Dest.GUIDED }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive)
                             Dest.GUIDED -> GuidedScreen(state, send, modifier = body)
+                            Dest.CAMERA -> CameraDestination(state, body)
                             Dest.INSTRUMENTS -> InstrumentsScreen(state, send, modifier = body, rawLog = vm.rawLog.lines, onClearRawLog = vm.rawLog::clear)
                             Dest.EXPORT -> ExportScreen(state, send, modifier = body, onShare = shareExportFile)
                         }
@@ -165,4 +170,18 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
             }
         }
     }
+}
+
+/**
+ * Optional camera destination (its own tab, so the guided content is never shrunk). The marker-only provider has no
+ * detector wired yet, so registration stays UNREGISTERED and the overlay says it is a schematic. The provider only
+ * exists while this tab is shown.
+ */
+@Composable
+private fun CameraDestination(state: io.github.bearyjd.metrologie.session.SessionViewState, modifier: Modifier) {
+    val perception = remember { MarkerOnlyPerception() }
+    LaunchedEffect(perception) { perception.start(PerceptionConfig()) }
+    androidx.compose.runtime.DisposableEffect(perception) { onDispose { perception.close() } }
+    val registration by perception.registration.collectAsStateWithLifecycle()
+    ViewfinderScreen(state, registration, modifier)
 }
