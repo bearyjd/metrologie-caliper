@@ -223,7 +223,7 @@ public class BoardDetector(
 
     // ---- pose ------------------------------------------------------------------------------------------------------
 
-    private fun estimatePose(w: Int, hgt: Int, markers: List<DetectedMarker>): BoardDetection? {
+    internal fun estimatePose(w: Int, hgt: Int, markers: List<DetectedMarker>): BoardDetection? {
         if (markers.size < 2) return null
         val sx = ArrayList<Double>(); val sy = ArrayList<Double>(); val dx = ArrayList<Double>(); val dy = ArrayList<Double>()
         for (m in markers) for (k in 0 until 4) {
@@ -237,10 +237,11 @@ public class BoardDetector(
         fun col(c: Int) = doubleArrayOf((hm[c] - cx * hm[6 + c]) / f, (hm[3 + c] - cy * hm[6 + c]) / f, hm[6 + c])
         val m1 = col(0); val m2 = col(1); val m3 = col(2)
         val lambda = 2.0 / (norm(m1) + norm(m2))
+        if (!lambda.isFinite() || lambda <= 0.0) return null
         var r1 = m1.map { it * lambda }.toDoubleArray(); var r2 = m2.map { it * lambda }.toDoubleArray()
         var t = m3.map { it * lambda }.toDoubleArray()
         if (t[2] < 0) { r1 = neg(r1); r2 = neg(r2); t = neg(t) } // board must be in front of the camera
-        if (t[2] <= 0) return null
+        if (!(t[2] > 0) || !t.all { it.isFinite() }) return null // also rejects NaN
         r1 = scale(r1, 1 / norm(r1))
         val d = dot(r1, r2)
         r2 = r2.indices.map { r2[it] - d * r1[it] }.toDoubleArray()
@@ -255,6 +256,8 @@ public class BoardDetector(
         }
         val rms = sqrt(sse / sx.size)
         val q = quaternion(r1, r2, r3)
+        val nums = doubleArrayOf(rms, f, cx, cy, t[0], t[1], t[2], q[0], q[1], q[2], q[3])
+        if (!nums.all { it.isFinite() }) return null // never emit a NaN/Inf pose or residual
         val pose = Pose3(t[0] / 1000.0, t[1] / 1000.0, t[2] / 1000.0, q[0], q[1], q[2], q[3])
         val cam = CameraModel(w, hgt, f, f, cx, cy, calibrated = false, cameraId = cameraId)
         return BoardDetection(markers, cam, PoseEstimate(pose, PoseSource.MARKER_PNP, sigma = null), rms)

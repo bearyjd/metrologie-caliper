@@ -189,4 +189,37 @@ class BoardDetectorTest {
             }
         }
     }
+
+    private fun marker(id: Int, pts: List<DoubleArray>) = DetectedMarker(id, pts, 0)
+
+    @Test fun degenerateMarkerGeometryYieldsNoPoseRatherThanNaN() {
+        val det = BoardDetector(layout)
+        fun p(x: Double, y: Double) = doubleArrayOf(x, y)
+        val cases = mapOf(
+            "all corners identical" to listOf(marker(0, List(4) { p(100.0, 100.0) }), marker(1, List(4) { p(100.0, 100.0) })),
+            "collinear corners" to listOf(
+                marker(0, listOf(p(10.0, 50.0), p(20.0, 50.0), p(30.0, 50.0), p(40.0, 50.0))),
+                marker(1, listOf(p(50.0, 50.0), p(60.0, 50.0), p(70.0, 50.0), p(80.0, 50.0))),
+            ),
+            "NaN corner" to listOf(marker(0, listOf(p(Double.NaN, 1.0), p(2.0, 3.0), p(4.0, 5.0), p(6.0, 7.0))), marker(1, List(4) { p(9.0, 9.0) })),
+            "infinite corner" to listOf(marker(0, listOf(p(Double.POSITIVE_INFINITY, 1.0), p(2.0, 3.0), p(4.0, 5.0), p(6.0, 7.0))), marker(1, List(4) { p(9.0, 9.0) })),
+        )
+        for ((name, ms) in cases) {
+            val d = det.estimatePose(w, h, ms)
+            if (d != null) {
+                val q = d.pose.pose
+                assertTrue(listOf(d.residualPx, q.tx, q.ty, q.tz, q.qx, q.qy, q.qz, q.qw).all { it.isFinite() } && q.tz > 0, "$name produced a non-finite or behind-camera pose")
+            }
+        }
+        // The explicit pathological ones must be rejected outright.
+        assertNull(det.estimatePose(w, h, cases.getValue("NaN corner")))
+        assertNull(det.estimatePose(w, h, cases.getValue("infinite corner")))
+        assertNull(det.estimatePose(w, h, cases.getValue("all corners identical")))
+    }
+
+    @Test fun ordinaryDetectionsAreAlwaysFinite() {
+        val d = BoardDetector(layout).detect(SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(20.0, 10.0, 5.0), 340.0).image)!!
+        val q = d.pose.pose
+        assertTrue(listOf(d.residualPx, q.tx, q.ty, q.tz, q.qx, q.qy, q.qz, q.qw).all { it.isFinite() })
+    }
 }
