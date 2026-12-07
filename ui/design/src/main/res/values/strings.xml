@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Item status (plan item workflow state). -->
+    <string name="status_confirmed">Confirmed</string>
+    <string name="status_next">Next</string>
+    <string name="status_captured">Captured, unconfirmed</string>
+    <string name="status_pending">Pending</string>
+    <string name="status_conflict">Conflict</string>
+    <string name="status_unverified">Unverified</string>
+    <string name="status_waived">Waived</string>
+
+    <!-- Provenance (what the number is). -->
+    <string name="prov_estimated">Estimated</string>
+    <string name="prov_measured">Measured</string>
+    <string name="prov_inferred">Inferred</string>
+    <string name="prov_assumed">Assumed</string>
+    <string name="prov_estimated_hint">Visual prior only; no reading supports it</string>
+    <string name="prov_measured_hint">Confirmed instrument reading</string>
+    <string name="prov_inferred_hint">Determined from several readings</string>
+    <string name="prov_assumed_hint">Fixed by an assumption you accepted</string>
+
+    <!-- Model status line (four states). -->
+    <string name="model_under_constrained">Under-constrained</string>
+    <string name="model_determined_unverified">Determined, not verified</string>
+    <string name="model_verified">Verified</string>
+    <string name="model_inconsistent">Inconsistent</string>
+    <string name="status_line_description">Model status: %1$s. %2$s</string>
+
+    <!-- Live reading card. -->
+    <string name="live_title">Live reading</string>
+    <string name="live_not_a_capture">Live value, not a capture</string>
+    <string name="live_none">No live value</string>
+    <string name="live_resolution">Display resolution %1$s</string>
+    <string name="live_resolution_unknown">Display resolution unknown</string>
+    <string name="live_uncertainty_none">Uncertainty not established. Display resolution is not accuracy.</string>
+    <string name="live_capture">Capture now</string>
+    <string name="live_settling">Settling: readings go to the tray, not to this item</string>
+    <string name="live_card_description">Live reading %1$s. Not a capture.</string>
+
+    <!-- Confirm sheet. -->
+    <string name="confirm_title">Confirm reading</string>
+    <string name="confirm_for_item">For: %1$s</string>
+    <string name="confirm_tray">Not assigned to an item</string>
+    <string name="confirm_expected">Expected about %1$s</string>
+    <string name="confirm_confirm">Confirm</string>
+    <string name="confirm_correct">Correct</string>
+    <string name="confirm_retake">Retake</string>
+    <string name="confirm_assign">Assign to item</string>
+    <string name="confirm_correct_hint">Typed value (mm)</string>
+    <string name="confirm_correct_apply">Apply</string>
+    <string name="confirm_cancel">Cancel</string>
+    <string name="confirm_auto_in">Auto-confirms in %1$d ms unless retaken</string>
+    <string name="confirm_placeholder_sigma">Uncertainty is a placeholder</string>
+    <string name="confirm_sigma">Uncertainty used: %1$s</string>
+
+    <!-- Conflict card and banner. -->
+    <string name="conflict_title">Conflict</string>
+    <string name="banner_title">Placeholder uncertainty</string>
+    <string name="banner_description">Banner: %1$s</string>
+
+    <!-- Diagram. -->
+    <string name="diagram_description">Part diagram. %1$s</string>
+    <string name="diagram_active">Active: %1$s</string>
+    <string name="diagram_confirmed_count">%1$d confirmed</string>
+    <string name="diagram_pending_count">%1$d pending</string>
+    <string name="diagram_none_active">No active dimension</string>
+</resources>
