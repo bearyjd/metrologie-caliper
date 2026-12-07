@@ -48,7 +48,7 @@ internal const val PLACEHOLDER_CALIPER_SIGMA_MM = 0.05
 internal const val SCALE_BAR_MM = 100.0
 
 /**
- * Collapsed "Verify printed board size" section: guides the six caliper measurements ([BoardVerificationFlow]) and shows the
+ * Collapsed "Check printed board size" section: guides the six caliper measurements ([BoardVerificationFlow]) and shows the
  * resulting printed-scale factor. A result describes the print only; it is not a camera accuracy and, with a PLACEHOLDER
  * uncertainty, not a verification. Persisting a `BoardScaleCalibration` needs a session hook (follow-up). UNVERIFIED on device.
  */

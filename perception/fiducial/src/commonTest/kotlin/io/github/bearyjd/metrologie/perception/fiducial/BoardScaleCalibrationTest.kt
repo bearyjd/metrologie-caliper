@@ -90,4 +90,16 @@ class BoardScaleCalibrationTest {
         val rs = listOf(r("a", BoardAxis.X, 100.0, 0.995), r("b", BoardAxis.X, 80.0, 0.995), r("bad", BoardAxis.Y, 40.0, 1.05))
         assertEquals(listOf("bad"), ok(BoardScaleCalibration.compute(rs, anisotropyTol = 1.0, skipOutlierCheck = true)).acceptedOutliers)
     }
+
+    @Test fun correlatedInstrumentTermWeightsByNominalLength() {
+        // u_corr = sum(L_i / sum(L^2) * u_i) for s = sum(L m) / sum(L^2): unequal lengths and unequal sigmas make the weights matter.
+        val rs = listOf(r("long", BoardAxis.X, 100.0, 1.0, sigma = 0.02), r("short", BoardAxis.X, 20.0, 1.0, sigma = 0.08))
+        val c = ok(BoardScaleCalibration.compute(rs))
+        val expected = (100.0 * 0.02 + 20.0 * 0.08) / (100.0 * 100.0 + 20.0 * 20.0)
+        val term = c.scaleUncertainty.terms.first { it.name.startsWith("instrument") }
+        assertEquals(expected, term.standard, 1e-12)
+        // zero scatter here, so the total equals the correlated term; an equal-weight 1/n average of u_i/L_i would differ
+        assertEquals(expected, c.scaleUncertainty.standard, 1e-12)
+        assertTrue(abs(expected - (0.02 / 100.0 + 0.08 / 20.0) / 2) > 1e-4)
+    }
 }
