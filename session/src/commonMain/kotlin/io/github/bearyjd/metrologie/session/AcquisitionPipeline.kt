@@ -60,16 +60,24 @@ internal class SessionRecorder(
     /** Per frame session: how many of the newest sequence numbers are remembered (bounds memory for the whole connection). */
     private val windowFrames: Int = DEFAULT_WINDOW,
     private val maxSessions: Int = 8,
+    /** Absolute ceiling on windows even when none was reported closed (a driver that never reports its link). */
+    private val hardMaxSessions: Int = 64,
 ) : RawFrameRecorder {
     private val mutex = Mutex()
     private val buffer = ArrayList<RawFrame>()
+    /** Insertion order is least-recent-use order: [window] re-inserts a session each time it is touched. */
     private val windows = LinkedHashMap<String, SeqWindow>()
+    /** Sessions the driver reported ended (link lost or closed). Only these may be evicted below [hardMaxSessions]. */
+    private val closedSessions = HashSet<String>()
+    /** Highest sequence number of each evicted session: replays at or below it are refused, never re-recorded. */
+    private val evicted = LinkedHashMap<String, Long>()
     private var lastFlushNanos: Long? = null
     private var lastFlushBoot: String? = null
 
     override suspend fun append(frame: RawFrame) {
         mutex.withLock {
             if (store() == null) return
+            if (evicted[frame.session]?.let { frame.seq <= it } == true) return   // replay of an evicted session
             if (!window(frame.session).markSeen(frame.seq)) return
             buffer += frame
             val t = now()
@@ -84,8 +92,9 @@ internal class SessionRecorder(
         val s = store()
         if (s != null && buffer.isNotEmpty()) {
             s.appendRawFrames(key, buffer.toList())
-            buffer.forEach { window(it.session).markPersisted(it.seq) }
-            buffer.clear()
+            val flushed = buffer.toList()
+            buffer.clear()   // frames are on disk now; their sessions become evictable
+            flushed.forEach { window(it.session, reopen = false).markPersisted(it.seq) }
         }
         val t = now()
         lastFlushNanos = t.bootNanos
@@ -98,14 +107,43 @@ internal class SessionRecorder(
         refs.all { r -> windows[r.session]?.isPersisted(r.seq) == true }
     }
 
-    suspend fun reset() { mutex.withLock { flushLocked(); buffer.clear(); windows.clear() } }
+    suspend fun reset() { mutex.withLock { flushLocked(); buffer.clear(); windows.clear(); closedSessions.clear(); evicted.clear() } }
+
+    /** The link ended: every frame session seen so far is finished and may be evicted (least recently used first). */
+    suspend fun closeSessions() { mutex.withLock { closedSessions.addAll(windows.keys); trim() } }
 
     internal fun retainedSeqCount(): Int = windows.values.sumOf { it.retained() }
 
-    private fun window(session: String): SeqWindow {
-        windows[session]?.let { return it }
-        while (windows.size >= maxSessions) windows.remove(windows.keys.first())   // oldest frame session first
-        return SeqWindow(windowFrames).also { windows[session] = it }
+    private fun window(session: String, reopen: Boolean = true): SeqWindow {
+        val existing = windows.remove(session)
+        if (existing != null) { windows[session] = existing; if (reopen) closedSessions.remove(session); return existing }   // touch: most recent
+        val w = SeqWindow(windowFrames)
+        windows[session] = w
+        trim()
+        return w
+    }
+
+    /**
+     * Evicts least-recently-used sessions beyond [maxSessions], but never one with frames in [buffer] and (below
+     * [hardMaxSessions]) never one that is still open: its window is the only thing preventing a replayed frame from
+     * being recorded twice and holding the persisted flags that [ensurePersisted] relies on. An evicted session
+     * leaves a tombstone so a late replay is refused rather than accepted into a fresh window.
+     */
+    private fun trim() {
+        if (windows.size <= maxSessions) return
+        val buffered = buffer.mapTo(HashSet()) { it.session }
+        for (pass in 0..1) {
+            val it = windows.entries.iterator()
+            while (windows.size > (if (pass == 0) maxSessions else hardMaxSessions) && it.hasNext()) {
+                val (id, w) = it.next()
+                if (id in buffered) continue
+                if (pass == 0 && id !in closedSessions) continue
+                evicted[id] = w.highest()
+                closedSessions.remove(id)
+                it.remove()
+            }
+        }
+        while (evicted.size > MAX_TOMBSTONES) evicted.remove(evicted.keys.first())
     }
 
     /**
@@ -126,6 +164,7 @@ internal class SessionRecorder(
             return true
         }
 
+        fun highest(): Long = max
         fun retained(): Int = seen.size
         fun markPersisted(seq: Long) { persisted += seq }
         fun isPersisted(seq: Long) = seq in persisted
@@ -137,7 +176,7 @@ internal class SessionRecorder(
         }
     }
 
-    companion object { const val DEFAULT_WINDOW = 32_768 }
+    companion object { const val DEFAULT_WINDOW = 32_768; const val MAX_TOMBSTONES = 1_024 }
 }
 
 /** One connected instrument with its collectors, live value, declared jaw mode and stable-reading state. */
@@ -191,7 +230,11 @@ internal class AcquisitionPipeline(private val host: PipelineHost) {
     suspend fun onEvent(rt: InstrumentRuntime, e: AcquisitionEvent) {
         when (e) {
             is AcquisitionEvent.Frame -> rt.recorder.append(e.frame)
-            is AcquisitionEvent.Link -> { rt.link = e.state; host.publish() }
+            is AcquisitionEvent.Link -> {
+                rt.link = e.state
+                if (e.state is LinkState.Lost || e.state is LinkState.Reconnecting || e.state == LinkState.Closed || e.state == LinkState.Idle) rt.recorder.closeSessions()
+                host.publish()
+            }
             is AcquisitionEvent.Decoded -> onDecoded(rt, e)
         }
     }

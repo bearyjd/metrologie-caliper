@@ -103,6 +103,9 @@ private class MData(
     val simulated: Boolean,
 )
 
+/** Minimum spacing of state publishes caused by one repeating collector failure. */
+private const val FAILURE_PUBLISH_MS = 1_000L
+
 internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSession, PipelineHost {
     private val mutex = Mutex()
     private val flow = MutableStateFlow(SessionViewState.EMPTY)
@@ -173,15 +176,45 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         return CommandResult.Rejected(text)
     }
 
-    /** Runs one collector step under the lock; a failure becomes a Notice instead of killing the collector or the app. */
+    /** Repeated-failure state of one collector source: the latest text, how often it repeated, and when it last published. */
+    private class FailureRun(val text: String, var count: Int, var lastPublishNanos: Long, var notice: Notice)
+    private val failures = HashMap<String, FailureRun>()
+
+    /**
+     * Runs one collector step under the lock; a failure becomes a Notice instead of killing the collector or the app.
+     * Identical consecutive failures of one source collapse into a single Notice ("repeated N times", latest time), and
+     * their publishes are rate-limited to one per [FAILURE_PUBLISH_MS], so a persistent fault (disk full under a 10 Hz
+     * stream) costs neither a Notice nor a state publish per event.
+     */
     private suspend fun collectorStep(what: String, block: suspend () -> Unit) {
         mutex.withLock {
+            var failed: String? = null
             try {
                 block()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                notice(NoticeLevel.ERROR, "$what: ${e.message?.takeIf { it.isNotBlank() } ?: e::class.simpleName}")
+                failed = "$what: ${e.message?.takeIf { it.isNotBlank() } ?: e::class.simpleName}"
+            }
+            if (failed == null) {
+                failures.remove(what)
+                publish()
+                return@withLock
+            }
+            val now = cfg.clock.now().bootNanos
+            val run = failures[what]
+            if (run != null && run.text == failed) {
+                run.count++
+                val merged = Notice(NoticeLevel.ERROR, "$failed (repeated ${run.count} times)", now)
+                val i = notices.indexOfFirst { it === run.notice }
+                if (i >= 0) notices[i] = merged else addNotice(merged)   // already rolled out of the list: show it again
+                run.notice = merged
+                if (now - run.lastPublishNanos < FAILURE_PUBLISH_MS * 1_000_000 && now >= run.lastPublishNanos) return@withLock
+                run.lastPublishNanos = now
+            } else {
+                val n = Notice(NoticeLevel.ERROR, failed, now)
+                addNotice(n)
+                failures[what] = FailureRun(failed, 1, now, n)
             }
             publish()
         }
@@ -229,7 +262,11 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     // ============================================================ notices, publish
 
     override fun notice(level: NoticeLevel, text: String) {
-        notices += Notice(level, text, cfg.clock.now().bootNanos)
+        addNotice(Notice(level, text, cfg.clock.now().bootNanos))
+    }
+
+    private fun addNotice(n: Notice) {
+        notices += n
         while (notices.size > opts.maxNotices) notices.removeAt(0)
     }
 

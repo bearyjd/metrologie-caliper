@@ -47,6 +47,42 @@ class SessionRecorderTest {
         assertTrue(rec.retainedSeqCount() <= 2 * 100 + 1, "dedupe state is bounded, was ${rec.retainedSeqCount()}")
     }
 
+    @Test
+    fun liveSessionSurvivesManyReconnectSessionsWithoutReacceptanceOrLostPersistedFlags() = runTest {
+        val clock = ManualStampClock()
+        val s = store(clock)
+        val rec = SessionRecorder("k", { s }, { clock.now() }, flushMs = 250, maxSessions = 8)
+        for (seq in 1L..5L) rec.append(frame(clock, seq, "early"))
+        rec.flush()
+        for (n in 1..20) {   // a reconnect storm: many other sessions open while "early" is still live
+            clock.advanceMs(10)
+            rec.append(frame(clock, 1, "s$n"))
+            rec.flush()
+        }
+        rec.append(frame(clock, 3, "early"))   // replay of an already recorded frame
+        rec.flush()
+        assertEquals(1, recordedCount("k", 3), "frame 3 of the live session is recorded once")
+        assertTrue(rec.ensurePersisted(listOf(RawFrameRef("early", 3), RawFrameRef("early", 5))))
+    }
+
+    @Test
+    fun closedSessionsAreEvictedMemoryStaysBoundedAndReplaysAreRefused() = runTest {
+        val clock = ManualStampClock()
+        val s = store(clock)
+        val rec = SessionRecorder("k", { s }, { clock.now() }, flushMs = 250, maxSessions = 8)
+        for (n in 1..200) {
+            clock.advanceMs(10)
+            rec.append(frame(clock, 1, "s$n"))
+            rec.flush()
+            rec.closeSessions()
+        }
+        assertTrue(rec.retainedSeqCount() <= 8, "closed sessions are evicted, retained ${rec.retainedSeqCount()}")
+        rec.append(frame(clock, 1, "s1"))   // replay of an evicted session is refused, not re-recorded
+        rec.flush()
+        assertEquals(200, recordedCount("k", 1), "each session's seq 1 once; the replay of s1 is not recorded again")
+        assertFalse(rec.ensurePersisted(listOf(RawFrameRef("s1", 1))), "an evicted session fails closed")
+    }
+
     /** Lines in the raw logs of [key] whose frame has sequence number [seq]. */
     private fun recordedCount(key: String, seq: Long): Int =
         fs.listRecursively("/p/raw/$key".toPath()).filter { it.name.endsWith(".jsonl") }
