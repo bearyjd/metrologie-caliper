@@ -18,7 +18,13 @@ class Lcg(seed: Long) {
 }
 
 /** Ground truth for a synthetic view: camera-from-board rotation (row-major) and translation in mm. */
-class SyntheticView(val image: GrayImage, val r: DoubleArray, val tMm: DoubleArray, val f: Double)
+class SyntheticView(val image: GrayImage, val r: DoubleArray, val tMm: DoubleArray, val f: Double) {
+    /** Ground-truth continuous pixel position (pixel centre of index p is p + 0.5) of a board point (x, y) in mm. */
+    fun project(xMm: Double, yMm: Double): DoubleArray {
+        val x = r[0] * xMm + r[1] * yMm + tMm[0]; val y = r[3] * xMm + r[4] * yMm + tMm[1]; val z = r[6] * xMm + r[7] * yMm + tMm[2]
+        return doubleArrayOf(f * x / z + image.width / 2.0, f * y / z + image.height / 2.0)
+    }
+}
 
 /**
  * Renders a printed board with a pinhole camera of focal length [f] px (principal point at the image centre) by inverse
@@ -35,7 +41,7 @@ object SyntheticBoard {
 
     fun render(
         layout: BoardLayout, w: Int, h: Int, f: Double, rot: DoubleArray, distMm: Double,
-        noiseSigma: Double = 0.0, seed: Long = 1, blur: Boolean = false,
+        noiseSigma: Double = 0.0, seed: Long = 1, blur: Boolean = false, ids: IntArray? = null,
     ): SyntheticView {
         val cxB = ((layout.cols - 1) * layout.pitchMm + layout.markerMm) / 2
         val cyB = ((layout.rows - 1) * layout.pitchMm + layout.markerMm) / 2
@@ -59,7 +65,7 @@ object SyntheticBoard {
             for (sy in 0 until ss) for (sx in 0 until ss) {
                 val u = x + (sx + 0.5) / ss; val v = y + (sy + 0.5) / ss
                 val wz = inv[6] * u + inv[7] * v + inv[8]
-                acc += shade(layout, (inv[0] * u + inv[1] * v + inv[2]) / wz, (inv[3] * u + inv[4] * v + inv[5]) / wz)
+                acc += shade(layout, ids, (inv[0] * u + inv[1] * v + inv[2]) / wz, (inv[3] * u + inv[4] * v + inv[5]) / wz)
             }
             px[y * w + x] = acc / (ss * ss)
         }
@@ -76,7 +82,7 @@ object SyntheticBoard {
         return SyntheticView(GrayImage(w, h, bytes), rot, t, f)
     }
 
-    private fun shade(layout: BoardLayout, bx: Double, by: Double): Double {
+    private fun shade(layout: BoardLayout, ids: IntArray?, bx: Double, by: Double): Double {
         val margin = 12.0
         val bw = (layout.cols - 1) * layout.pitchMm + layout.markerMm
         val bh = (layout.rows - 1) * layout.pitchMm + layout.markerMm
@@ -88,7 +94,7 @@ object SyntheticBoard {
         val cell = layout.markerMm / 7
         val j = (lx / cell).toInt().coerceIn(0, 6); val i = (ly / cell).toInt().coerceIn(0, 6)
         if (i == 0 || j == 0 || i == 6 || j == 6) return 25.0
-        val code = MarkerDictionary.codes[row * layout.cols + col]
+        val code = MarkerDictionary.codes[ids?.get(row * layout.cols + col) ?: (row * layout.cols + col)]
         return if (MarkerDictionary.bit(code, i - 1, j - 1) == 1) 232.0 else 25.0
     }
 

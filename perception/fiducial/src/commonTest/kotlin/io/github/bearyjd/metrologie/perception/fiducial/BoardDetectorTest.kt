@@ -153,6 +153,28 @@ class BoardDetectorTest {
         }
     }
 
+    @Test fun largeBusyRandomTextureGivesNoAcceptedMarkersAtAnyScale() {
+        // Binary random block textures whose cell sizes span the whole scale range (a marker's 7x7 grid spans 7 cells, so
+        // 12..80 px cells look like markers of ~84..560 px) at two resolutions, all scales active. Deterministic seeds: this
+        // is a SYNTHETIC check that these particular images yield 0 accepted markers (and that candidates do get generated),
+        // not a measured false-positive rate; chance dictionary hits grow with candidates x scales (see detectMarkers).
+        var candidates = 0
+        var accepted = 0
+        for ((fw, fh) in listOf(640 to 480, 1280 to 720)) {
+            val det = BoardDetector(anyIdLayout)
+            for (seed in 1L..4L) for (cell in listOf(8, 12, 20, 32, 48, 80)) {
+                val rng = Lcg(seed * 100 + cell)
+                val bw = (fw + cell - 1) / cell; val bh = (fh + cell - 1) / cell
+                val blocks = BooleanArray(bw * bh) { rng.nextInt(2) == 1 }
+                val img = GrayImage(fw, fh, ByteArray(fw * fh) { val x = it % fw; val y = it / fw; (if (blocks[(y / cell) * bw + x / cell]) 235 else 20).toByte() })
+                accepted += det.detectMarkers(img).size
+                candidates += det.lastCandidateCount
+            }
+        }
+        assertTrue(candidates > 0, "the textures must actually produce quad candidates, otherwise this test proves nothing")
+        assertEquals(0, accepted, "accepted markers in random texture ($candidates candidates)")
+    }
+
     @Test fun plainAndEmptyImagesGiveNothing() {
         val det = BoardDetector(layout)
         assertNull(det.detect(GrayImage(w, h, ByteArray(w * h) { 128.toByte() })))
@@ -393,6 +415,115 @@ class BoardDetectorTest {
                 y += 14
             }
             assertEquals(0, det.detectMarkers(GrayImage(w, h, px)).size, "seed $seed")
+        }
+    }
+
+    // ---- scale robustness (synthetic only; HYPOTHESIS for real cameras, no device result) ------------------------------
+
+    private val darkestId = MarkerDictionary.codes.indices.minByOrNull { MarkerDictionary.whiteWeight(MarkerDictionary.codes[it]) }!!
+    private val CORNER_TOL_PX = 2.5 // pixel-level corners of a rendered quad; generous vs. ~1 px expected
+    private val anyIdLayout = BoardLayout(4, 4, 30.0, 40.0) // only lets the detector accept ids 0..15
+
+    /** One marker of dictionary id [id] whose side is about [sidePx] pixels (frontal), centred in a [fw] x [fh] frame. */
+    private fun single(sidePx: Double, id: Int, fw: Int, fh: Int, yaw: Double = 0.0, pitch: Double = 0.0, roll: Double = 0.0, noise: Double = 0.0): GrayImage =
+        singleView(sidePx, id, fw, fh, yaw, pitch, roll, noise).image
+
+    private fun singleView(sidePx: Double, id: Int, fw: Int, fh: Int, yaw: Double = 0.0, pitch: Double = 0.0, roll: Double = 0.0, noise: Double = 0.0): SyntheticView {
+        val one = BoardLayout(1, 1, 30.0, 30.0)
+        val fl = 0.8 * fw
+        return SyntheticBoard.render(one, fw, fh, fl, SyntheticBoard.rot(yaw, pitch, roll), fl * 30.0 / sidePx, noiseSigma = noise, seed = 5, ids = intArrayOf(id))
+    }
+
+    /** Max distance (px) between the detected canonical corners of the single marker and the ground-truth projection of the 30 mm square. */
+    private fun maxCornerErrorPx(view: SyntheticView, m: DetectedMarker): Double {
+        val truth = listOf(0.0 to 0.0, 30.0 to 0.0, 30.0 to 30.0, 0.0 to 30.0).map { view.project(it.first, it.second) }
+        return (0 until 4).maxOf { k -> val dx = m.cornersPx[k][0] + 0.5 - truth[k][0]; val dy = m.cornersPx[k][1] + 0.5 - truth[k][1]; kotlin.math.sqrt(dx * dx + dy * dy) }
+    }
+
+    @Test fun darkPayloadMarkerIsReallyMostlyDark() {
+        assertTrue(MarkerDictionary.whiteWeight(MarkerDictionary.codes[darkestId]) <= 8)
+    }
+
+    @Test fun markersFromTinyToHugeDecodeAtAnyScale() {
+        val det = BoardDetector(anyIdLayout)
+        for ((fw, fh) in listOf(640 to 480, 1280 to 720)) {
+            // 0.6 * fw only fits a 4:3 frame (384 px in 480); at 1280x720 it would be 768 px > the 720 px height, so the largest
+            // square that fits (85% of the height) is tested instead and nothing is silently filtered out.
+            val sizes = listOf(24.0, 32.0, 48.0, 64.0, 100.0, 160.0, 240.0, 0.4 * fw, minOf(0.6 * fw, 0.85 * fh))
+            assertTrue(sizes.all { it < fh }, "every tested marker must fit the frame")
+            for (id in listOf(darkestId, 0, 7)) for (side in sizes) {
+                val view = singleView(side, id, fw, fh)
+                val found = det.detectMarkers(view.image)
+                assertEquals(listOf(id), found.map { it.id }, "id=$id side=$side frame=${fw}x$fh")
+                assertTrue(maxCornerErrorPx(view, found[0]) < CORNER_TOL_PX, "corners id=$id side=$side frame=${fw}x$fh err=${maxCornerErrorPx(view, found[0])}")
+            }
+        }
+    }
+
+    @Test fun largeDarkMarkersDecodeUnderPerspectiveRollAndNoise() {
+        val det = BoardDetector(anyIdLayout)
+        for (side in listOf(40.0, 90.0, 180.0, 280.0)) for ((yaw, pitch, roll) in listOf(Triple(25.0, 0.0, 33.0), Triple(0.0, 30.0, 200.0), Triple(-20.0, 20.0, 90.0))) {
+            val view = singleView(side, darkestId, 640, 480, yaw, pitch, roll, noise = 6.0)
+            val found = det.detectMarkers(view.image)
+            assertEquals(listOf(darkestId), found.map { it.id }, "side=$side yaw=$yaw pitch=$pitch roll=$roll")
+            assertTrue(maxCornerErrorPx(view, found[0]) < CORNER_TOL_PX, "corners side=$side yaw=$yaw pitch=$pitch roll=$roll err=${maxCornerErrorPx(view, found[0])}")
+        }
+    }
+
+    @Test fun duplicateDecodeKeepsFewerErrorsThenLargerQuad() {
+        val det = BoardDetector(anyIdLayout)
+        fun sq(x0: Double, side: Double, errs: Int, id: Int = 3) = DetectedMarker(id, listOf(
+            doubleArrayOf(x0, x0), doubleArrayOf(x0 + side, x0), doubleArrayOf(x0 + side, x0 + side), doubleArrayOf(x0, x0 + side)), errs)
+        // smaller-scale decode first (inward corners, 1 corrected bit), larger-scale decode later (outline, exact)
+        val inner = sq(10.0, 100.0, 1); val outer = sq(8.0, 104.0, 0)
+        for (order in listOf(listOf(inner, outer), listOf(outer, inner))) {
+            val l = ArrayList<DetectedMarker>(); order.forEach { det.mergeInto(l, it) }
+            assertEquals(1, l.size); assertTrue(l[0] === outer, "fewer hamming errors wins regardless of order")
+        }
+        // equal errors: the larger quad wins
+        val a = sq(10.0, 100.0, 0); val b = sq(8.0, 104.0, 0)
+        for (order in listOf(listOf(a, b), listOf(b, a))) {
+            val l = ArrayList<DetectedMarker>(); order.forEach { det.mergeInto(l, it) }
+            assertTrue(l.single() === b, "larger quad wins at equal errors")
+        }
+        // a different marker (same id far away, or other id) is kept separately
+        val l = ArrayList<DetectedMarker>(); det.mergeInto(l, a); det.mergeInto(l, sq(300.0, 100.0, 0)); det.mergeInto(l, sq(10.0, 100.0, 0, id = 4))
+        assertEquals(3, l.size)
+    }
+
+    @Test fun fullBoardStillGivesEachIdExactlyOnceAtSeveralScales() {
+        // Multi-scale candidates must not report one marker twice (a repeated id is dropped as ambiguous).
+        for (dist in listOf(180.0, 330.0, 600.0)) {
+            val view = SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(10.0, 5.0, 20.0), dist)
+            val d = BoardDetector(layout).detectMarkers(view.image)
+            val ids = d.map { it.id }
+            assertEquals(ids.distinct().size, ids.size, "no id twice, dist=$dist: $ids")
+            assertTrue(ids.all { it in 0 until 12 }, "dist=$dist: $ids")
+            // at 180 mm the board overflows the frame, so only those that are fully visible and decodable are expected
+            if (dist >= 330.0) assertEquals((0 until 12).toList(), ids.sorted(), "dist=$dist") else assertTrue(ids.isNotEmpty(), "dist=$dist")
+            for (m in d) for (k in 0 until 4) {
+                val c = layout.corner(m.id, k)!!
+                val t = view.project(c[0], c[1])
+                val err = kotlin.math.hypot(m.cornersPx[k][0] + 0.5 - t[0], m.cornersPx[k][1] + 0.5 - t[1])
+                assertTrue(err < CORNER_TOL_PX, "dist=$dist marker ${m.id} corner $k off by $err px")
+            }
+        }
+    }
+
+    @Test fun perFrameCostSanityOnHostJvmCatchesOnlyGrossRegressions() {
+        // HOST-JVM SANITY CHECK ONLY: the 1500 ms bound is ~25x the measured cost on purpose (shared CI hosts are noisy), so this
+        // fails only on a gross regression (e.g. quadratic behaviour). It is not a performance requirement and not a device number.
+        // Measured once on the dev host (5 scales, warm JIT): ~22 ms at 640x480, ~58 ms at 1280x720 (single-scale was ~7 / ~15 ms).
+        for ((fw, fh) in listOf(640 to 480, 1280 to 720)) {
+            val img = SyntheticBoard.render(layout, fw, fh, 0.8 * fw, SyntheticBoard.rot(10.0, 5.0, 20.0), 330.0).image
+            val det = BoardDetector(layout)
+            repeat(3) { det.detect(img) } // warm-up
+            val t0 = kotlin.time.TimeSource.Monotonic.markNow()
+            val n = 5
+            repeat(n) { det.detect(img) }
+            val ms = t0.elapsedNow().inWholeMilliseconds / n
+            println("fiducial detect ${fw}x$fh host-JVM: $ms ms/frame")
+            assertTrue(ms < 1500, "$ms ms/frame at ${fw}x$fh")
         }
     }
 }
