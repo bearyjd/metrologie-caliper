@@ -13,9 +13,9 @@
     <string name="vf_camera_error">The camera could not be started. Measuring works without it.</string>
 
     <string name="vf_reg_title">Board</string>
-    <string name="vf_reg_unregistered">Not detected. Board detection is not built yet, so the list below is a schematic over the preview and is not positioned on your part.</string>
+    <string name="vf_reg_unregistered">Not detected. The list below is a schematic over the preview and is not positioned on your part. Board detection is experimental and off until you turn it on.</string>
     <string name="vf_reg_acquiring">Searching for the board. The list below is not positioned on your part.</string>
-    <string name="vf_reg_registered">Board registered. Placing dimensions on the image is not built yet; the list below is still a schematic.</string>
+    <string name="vf_reg_registered">Board seen (estimated pose from an assumed camera, not a measurement). Placing dimensions on the image is not built yet; the list below is still a schematic.</string>
 
     <string name="vf_next">NEXT</string>
     <string name="vf_jaws">Jaws: %1$s</string>
@@ -28,4 +28,6 @@
     <string name="vf_pending_more">+%1$d more in the list</string>
     <string name="vf_row_description">%1$s. %2$s. %3$s</string>
     <string name="vf_overlay_caption">Readings are shown as captured, from the instrument or typed in by you. The camera adds no measurement.</string>
+    <string name="vf_detect_label">Detect board (experimental)</string>
+    <string name="vf_reg_quality">%1$d markers, corner residual %2$s px under an assumed camera model. This is a consistency check, not an accuracy.</string>
 </resources>

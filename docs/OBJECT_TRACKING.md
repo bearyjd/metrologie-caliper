@@ -137,3 +137,12 @@ sequenceDiagram
 - ChArUco vs AprilTag multi-tag boards: expected accuracy and print robustness were not compared in a source I could read. The only marker-accuracy evidence was via search snippets [S57][S58].
 - Pixel main camera optical stabilisation (OIS) effect on a fixed intrinsic model during marker PnP. Untested.
 - ARCore behaviour when tags occlude much of the field of view while depth and plane finding run.
+
+## Implementation note: first marker-only detector (2026-12-07)
+
+`:perception:fiducial` (pure Kotlin, KMP discipline) detects a printed grid of fiducials from luma frames and publishes `BoardObservation`s to `MarkerOnlyPerception`. Status, per the evidence labels:
+
+- **Marker family (deviation).** Not AprilTag/ArUco: an own 5x5-bit, 16-entry dictionary generated in code (min Hamming distance 6 over rotations, 1-bit correction). Reason: no OpenCV/AprilTag packaging was verified and the family had to be testable with synthetic images. The decision above (AprilTag-family board) is not overturned; this is a stand-in until E8-4 verifies OpenCV or an AprilTag port. The board generator (E8-1) must print this dictionary. DEMONSTRATED on synthetic images only (rotation, perspective, noise, blur, random-noise false-positive tests).
+- **Pose.** Planar homography plus an ASSUMED pinhole camera (focal length 0.8 x image width, centred principal point, `calibrated = false`). ESTIMATED, no covariance, pixel-level corners (no sub-pixel refinement). The residual is a reprojection RMS under that assumed camera: a consistency indicator, not an error bound. Board dimensions are nominal PLACEHOLDERs until the E8-1 scale verification.
+- **UNVERIFIED on device:** CameraX analysis stream, luma plane handling, frame rate, lighting robustness, sensor orientation handling (pose is in the analysis image's own orientation), battery cost.
+- **Follow-ups:** sub-pixel corner refinement, real intrinsics (E8-3), robust outlier-marker rejection, AprilTag/OpenCV comparison (E8-4, E7-B), 12 MP still plus >= 1080p analysis (E8-2).
