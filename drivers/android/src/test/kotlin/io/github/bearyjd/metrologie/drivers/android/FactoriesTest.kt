@@ -8,6 +8,7 @@ import io.github.bearyjd.metrologie.drivers.api.GattProperty
 import io.github.bearyjd.metrologie.drivers.api.GattService
 import io.github.bearyjd.metrologie.drivers.api.GattSnapshot
 import io.github.bearyjd.metrologie.drivers.api.HidDeviceInfo
+import io.github.bearyjd.metrologie.drivers.api.LinkState
 import io.github.bearyjd.metrologie.drivers.api.ManualStampClock
 import io.github.bearyjd.metrologie.drivers.decoders.DriverRegistry
 import io.github.bearyjd.metrologie.drivers.decoders.KeyInput
@@ -146,5 +147,16 @@ class FactoriesTest {
         assertTrue(log.render().any { "Named  A" in it && "n=2" in it })
         log.clear()
         assertTrue(log.render().all { !it.contains("keyCode=") })
+    }
+
+    @Test fun lostLinkReattemptDecision() {
+        val lost = LinkState.Lost("x")
+        val iv = LostLinkPolicy.MIN_INTERVAL_NANOS
+        assertTrue(LostLinkPolicy.shouldReattempt(lost, true, 100, null))
+        assertFalse(LostLinkPolicy.shouldReattempt(lost, false, 100, null))              // background
+        assertFalse(LostLinkPolicy.shouldReattempt(LinkState.Ready, true, 100, null))     // not lost
+        assertFalse(LostLinkPolicy.shouldReattempt(LinkState.Reconnecting(1, 1), true, 100, null))
+        assertFalse(LostLinkPolicy.shouldReattempt(lost, true, 100 + iv - 1, 100))        // rate limited
+        assertTrue(LostLinkPolicy.shouldReattempt(lost, true, 100 + iv, 100))
     }
 }

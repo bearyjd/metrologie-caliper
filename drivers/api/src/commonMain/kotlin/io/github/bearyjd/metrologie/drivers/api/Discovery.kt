@@ -120,18 +120,29 @@ data class BackoffPolicy(
  * BLUETOOTH_PROTOCOLS section 7 policy: direct connect first, exponential back-off; the platform-specific
  * "autoConnect fallback" is the transport's concern.
  */
-class ReconnectLoop(private val policy: BackoffPolicy = BackoffPolicy(), private val wait: suspend (Long) -> Unit = { delay(it) }) {
+class ReconnectLoop(
+    private val policy: BackoffPolicy = BackoffPolicy(),
+    private val wait: suspend (Long) -> Unit = { delay(it) },
+    /**
+     * When true, a link that has been Ready at least once (or [run]'s `established`) never gives up on a plain
+     * failure: it keeps retrying at the policy's capped delay ([BackoffPolicy.maxMs]) until cancelled or a
+     * [TerminalTransportException]. A never-connected link still honours [BackoffPolicy.maxAttempts], so a wrong
+     * address does not loop forever. Calipers auto power off, so an established link must outlive long sleeps.
+     */
+    private val retryForeverOnceEstablished: Boolean = false,
+) {
     /**
      * [session] connects and suspends while the link is up; it calls `onReady` once usable and returns or throws
      * when the link is lost. Cancellation ends the loop. State changes are reported through [onState].
      */
-    suspend fun run(onState: (LinkState) -> Unit, session: suspend (onReady: () -> Unit) -> Unit) {
+    suspend fun run(onState: (LinkState) -> Unit, established: Boolean = false, session: suspend (onReady: () -> Unit) -> Unit) {
         var attempt = 0
+        var everReady = established
         onState(LinkState.Connecting)
         while (true) {
             var reason: String? = null
             try {
-                session { attempt = 0; onState(LinkState.Ready) }
+                session { attempt = 0; everReady = true; onState(LinkState.Ready) }
                 reason = "link closed"
             } catch (c: CancellationException) {
                 throw c
@@ -142,7 +153,8 @@ class ReconnectLoop(private val policy: BackoffPolicy = BackoffPolicy(), private
                 reason = t.message ?: t::class.simpleName
             }
             attempt++
-            if (policy.exhausted(attempt)) {
+            if (attempt == Int.MAX_VALUE) attempt = Int.MAX_VALUE / 2   // delayMs is capped; avoid overflow on very long runs
+            if (!(retryForeverOnceEstablished && everReady) && policy.exhausted(attempt)) {
                 onState(LinkState.Lost("gave up after ${attempt - 1} attempts: $reason"))
                 return
             }
