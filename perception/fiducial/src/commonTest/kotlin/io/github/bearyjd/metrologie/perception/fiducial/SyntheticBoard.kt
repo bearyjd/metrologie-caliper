@@ -35,7 +35,7 @@ object SyntheticBoard {
 
     fun render(
         layout: BoardLayout, w: Int, h: Int, f: Double, rot: DoubleArray, distMm: Double,
-        noiseSigma: Double = 0.0, seed: Long = 1, blur: Boolean = false,
+        noiseSigma: Double = 0.0, seed: Long = 1, blur: Boolean = false, ids: IntArray? = null,
     ): SyntheticView {
         val cxB = ((layout.cols - 1) * layout.pitchMm + layout.markerMm) / 2
         val cyB = ((layout.rows - 1) * layout.pitchMm + layout.markerMm) / 2
@@ -59,7 +59,7 @@ object SyntheticBoard {
             for (sy in 0 until ss) for (sx in 0 until ss) {
                 val u = x + (sx + 0.5) / ss; val v = y + (sy + 0.5) / ss
                 val wz = inv[6] * u + inv[7] * v + inv[8]
-                acc += shade(layout, (inv[0] * u + inv[1] * v + inv[2]) / wz, (inv[3] * u + inv[4] * v + inv[5]) / wz)
+                acc += shade(layout, ids, (inv[0] * u + inv[1] * v + inv[2]) / wz, (inv[3] * u + inv[4] * v + inv[5]) / wz)
             }
             px[y * w + x] = acc / (ss * ss)
         }
@@ -76,7 +76,7 @@ object SyntheticBoard {
         return SyntheticView(GrayImage(w, h, bytes), rot, t, f)
     }
 
-    private fun shade(layout: BoardLayout, bx: Double, by: Double): Double {
+    private fun shade(layout: BoardLayout, ids: IntArray?, bx: Double, by: Double): Double {
         val margin = 12.0
         val bw = (layout.cols - 1) * layout.pitchMm + layout.markerMm
         val bh = (layout.rows - 1) * layout.pitchMm + layout.markerMm
@@ -88,7 +88,7 @@ object SyntheticBoard {
         val cell = layout.markerMm / 7
         val j = (lx / cell).toInt().coerceIn(0, 6); val i = (ly / cell).toInt().coerceIn(0, 6)
         if (i == 0 || j == 0 || i == 6 || j == 6) return 25.0
-        val code = MarkerDictionary.codes[row * layout.cols + col]
+        val code = MarkerDictionary.codes[ids?.get(row * layout.cols + col) ?: (row * layout.cols + col)]
         return if (MarkerDictionary.bit(code, i - 1, j - 1) == 1) 232.0 else 25.0
     }
 

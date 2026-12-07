@@ -395,4 +395,64 @@ class BoardDetectorTest {
             assertEquals(0, det.detectMarkers(GrayImage(w, h, px)).size, "seed $seed")
         }
     }
+
+    // ---- scale robustness (synthetic only; HYPOTHESIS for real cameras, no device result) ------------------------------
+
+    private val darkestId = MarkerDictionary.codes.indices.minByOrNull { MarkerDictionary.whiteWeight(MarkerDictionary.codes[it]) }!!
+    private val anyIdLayout = BoardLayout(4, 4, 30.0, 40.0) // only lets the detector accept ids 0..15
+
+    /** One marker of dictionary id [id] whose side is about [sidePx] pixels (frontal), centred in a [fw] x [fh] frame. */
+    private fun single(sidePx: Double, id: Int, fw: Int, fh: Int, yaw: Double = 0.0, pitch: Double = 0.0, roll: Double = 0.0, noise: Double = 0.0): GrayImage {
+        val one = BoardLayout(1, 1, 30.0, 30.0)
+        val fl = 0.8 * fw
+        return SyntheticBoard.render(one, fw, fh, fl, SyntheticBoard.rot(yaw, pitch, roll), fl * 30.0 / sidePx, noiseSigma = noise, seed = 5, ids = intArrayOf(id)).image
+    }
+
+    @Test fun darkPayloadMarkerIsReallyMostlyDark() {
+        assertTrue(MarkerDictionary.whiteWeight(MarkerDictionary.codes[darkestId]) <= 8)
+    }
+
+    @Test fun markersFromTinyToHugeDecodeAtAnyScale() {
+        val det = BoardDetector(anyIdLayout)
+        for ((fw, fh) in listOf(640 to 480, 1280 to 720)) {
+            val sizes = listOf(24.0, 32.0, 48.0, 64.0, 100.0, 160.0, 240.0, 0.4 * fw, 0.6 * fw).filter { it < fh * 0.9 }
+            for (id in listOf(darkestId, 0, 7)) for (side in sizes) {
+                val found = det.detectMarkers(single(side, id, fw, fh))
+                assertEquals(listOf(id), found.map { it.id }, "id=$id side=$side frame=${fw}x$fh")
+            }
+        }
+    }
+
+    @Test fun largeDarkMarkersDecodeUnderPerspectiveRollAndNoise() {
+        val det = BoardDetector(anyIdLayout)
+        for (side in listOf(40.0, 90.0, 180.0, 280.0)) for ((yaw, pitch, roll) in listOf(Triple(25.0, 0.0, 33.0), Triple(0.0, 30.0, 200.0), Triple(-20.0, 20.0, 90.0))) {
+            val found = det.detectMarkers(single(side, darkestId, 640, 480, yaw, pitch, roll, noise = 6.0))
+            assertEquals(listOf(darkestId), found.map { it.id }, "side=$side yaw=$yaw pitch=$pitch roll=$roll")
+        }
+    }
+
+    @Test fun fullBoardStillGivesEachIdExactlyOnceAtSeveralScales() {
+        // Multi-scale candidates must not report one marker twice (a repeated id is dropped as ambiguous).
+        for (dist in listOf(180.0, 330.0, 600.0)) {
+            val d = BoardDetector(layout).detectMarkers(SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(10.0, 5.0, 20.0), dist).image)
+            assertEquals(d.map { it.id }.toSet().size, d.size)
+            if (dist >= 330.0) assertEquals(12, d.size, "dist=$dist")
+        }
+    }
+
+    @Test fun perFrameCostIsReasonableOnHostJvm() {
+        // HOST-JVM timing sanity only (not a device number); the bound is deliberately generous.
+        // Measured once on the dev host (4 scales, warm JIT): ~22 ms at 640x480, ~58 ms at 1280x720 (single-scale was ~7 / ~15 ms).
+        for ((fw, fh) in listOf(640 to 480, 1280 to 720)) {
+            val img = SyntheticBoard.render(layout, fw, fh, 0.8 * fw, SyntheticBoard.rot(10.0, 5.0, 20.0), 330.0).image
+            val det = BoardDetector(layout)
+            repeat(3) { det.detect(img) } // warm-up
+            val t0 = kotlin.time.TimeSource.Monotonic.markNow()
+            val n = 5
+            repeat(n) { det.detect(img) }
+            val ms = t0.elapsedNow().inWholeMilliseconds / n
+            println("fiducial detect ${fw}x$fh host-JVM: $ms ms/frame")
+            assertTrue(ms < 1500, "$ms ms/frame at ${fw}x$fh")
+        }
+    }
 }

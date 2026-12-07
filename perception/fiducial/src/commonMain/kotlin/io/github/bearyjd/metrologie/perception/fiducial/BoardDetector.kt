@@ -70,20 +70,42 @@ public class BoardDetector(
     }
 
     public fun detectMarkers(image: GrayImage): List<DetectedMarker> {
-        val quads = findQuads(image)
-        lastCandidateCount = quads.size
+        val integral = integralImage(image)
+        val w = image.width; val h = image.height
+        // Multi-scale: the adaptive-threshold window must be larger than a marker's border strip, so one window size only
+        // suits one marker size. Every scale yields candidates; the strict decoder (border, contrast, dictionary distance)
+        // is what rejects false ones, so extra scales add cost but not accepted detections of non-markers.
+        var candidates = 0
         val found = ArrayList<DetectedMarker>()
-        for (q in quads) decode(image, q)?.let { found.add(it) }
+        var r = max(MIN_RADIUS, max(w, h) / 40)
+        val rMax = max(w, h) / 4
+        while (true) {
+            val quads = findQuads(image, darkMask(image, integral, r))
+            candidates += quads.size
+            for (q in quads) decode(image, q)?.let { m -> if (found.none { sameMarker(it, m) }) found.add(m) }
+            if (r >= rMax) break
+            r = minOf(r * 2, rMax)
+        }
+        lastCandidateCount = candidates
         // A repeated id is ambiguous (reflection, or a false positive): drop all copies rather than guess.
         val dup = found.groupBy { it.id }.filterValues { it.size > 1 }.keys
         return found.filter { it.id !in dup && it.id < layout.cols * layout.rows }
     }
 
+    /** The same physical marker seen at two scales: same id and centres closer than a quarter of its side. */
+    private fun sameMarker(a: DetectedMarker, b: DetectedMarker): Boolean {
+        if (a.id != b.id) return false
+        fun cx(m: DetectedMarker) = m.cornersPx.sumOf { it[0] } / 4
+        fun cy(m: DetectedMarker) = m.cornersPx.sumOf { it[1] } / 4
+        val sx = a.cornersPx[1][0] - a.cornersPx[0][0]; val sy = a.cornersPx[1][1] - a.cornersPx[0][1]
+        val dx = cx(a) - cx(b); val dy = cy(a) - cy(b)
+        return sqrt(dx * dx + dy * dy) < sqrt(sx * sx + sy * sy) / 4
+    }
+
     // ---- quad candidates -------------------------------------------------------------------------------------------
 
-    private fun findQuads(img: GrayImage): List<Array<DoubleArray>> {
+    private fun findQuads(img: GrayImage, dark: BooleanArray): List<Array<DoubleArray>> {
         val w = img.width; val h = img.height
-        val dark = darkMask(img)
         val seen = BooleanArray(w * h)
         val stack = IntArray(w * h)
         val members = IntArray(w * h)
@@ -167,8 +189,7 @@ public class BoardDetector(
         return fill in 0.3..1.05
     }
 
-    /** Local-mean adaptive threshold via an integral image. */
-    private fun darkMask(img: GrayImage): BooleanArray {
+    private fun integralImage(img: GrayImage): LongArray {
         val w = img.width; val h = img.height
         val integral = LongArray((w + 1) * (h + 1))
         for (y in 0 until h) {
@@ -178,7 +199,12 @@ public class BoardDetector(
                 integral[(y + 1) * (w + 1) + x + 1] = integral[y * (w + 1) + x + 1] + row
             }
         }
-        val r = max(4, max(w, h) / 40)
+        return integral
+    }
+
+    /** Local-mean adaptive threshold (window half-size [r] px) over the [integral] image. */
+    private fun darkMask(img: GrayImage, integral: LongArray, r: Int): BooleanArray {
+        val w = img.width; val h = img.height
         val mask = BooleanArray(w * h)
         for (y in 0 until h) {
             val y0 = max(0, y - r); val y1 = minOf(h, y + r + 1)
@@ -284,6 +310,7 @@ public class BoardDetector(
     }
 
     private companion object {
+        const val MIN_RADIUS = 4
         const val MIN_AREA = 120
         const val MIN_SIDE_PX = 20.0
         const val THRESH_OFFSET = 8.0
