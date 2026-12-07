@@ -1,0 +1,72 @@
+package io.github.bearyjd.metrologie.perception.fiducial
+
+import io.github.bearyjd.metrologie.core.model.InstrumentId
+import io.github.bearyjd.metrologie.core.model.Uncertainty
+import io.github.bearyjd.metrologie.core.model.ValueClass
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class BoardScaleCalibrationTest {
+    private val id = InstrumentId("caliper-1")
+    private fun r(label: String, axis: BoardAxis, nominal: Double, scale: Double, sigma: Double = 0.03, placeholder: Boolean = true) =
+        ReferenceReading(label, axis, nominal, nominal * scale, id,
+            if (placeholder) Uncertainty.placeholder(sigma, "caliper") else Uncertainty(sigma, null, emptyList(), io.github.bearyjd.metrologie.core.model.UncertaintyBasis.GAUGE_BLOCK_CHECK, "t"))
+
+    private fun ok(res: ScaleResult) = assertIs<ScaleResult.Ok>(res).calibration
+
+    @Test fun recoversKnownScaleAndPreservesReadings() {
+        val rs = listOf(r("bar", BoardAxis.X, 100.0, 0.99), r("pitch-x", BoardAxis.X, 40.0, 0.99), r("pitch-y", BoardAxis.Y, 40.0, 0.99))
+        val c = ok(BoardScaleCalibration.compute(rs))
+        assertTrue(abs(c.scale - 0.99) < 1e-12)
+        assertEquals(rs, c.readings)
+        assertEquals(ValueClass.INFERRED, c.valueClass)
+        assertTrue(c.maxResidualMm < 1e-9)
+    }
+
+    @Test fun placeholderPropagatesAndBlocksVerified() {
+        val c = ok(BoardScaleCalibration.compute(listOf(r("a", BoardAxis.X, 100.0, 1.0), r("b", BoardAxis.Y, 80.0, 1.0))))
+        assertTrue(c.isPlaceholder); assertTrue(c.scaleUncertainty.isPlaceholder)
+        assertFalse(c.canSupportVerifiedClaim)
+        assertTrue(c.statusText.contains("PLACEHOLDER")); assertTrue(c.statusText.contains("not camera pose accuracy", ignoreCase = true) || c.statusText.contains("not camera pose"))
+        assertTrue(c.correction.isPlaceholder)
+    }
+
+    @Test fun nonPlaceholderInputsAreNotPlaceholder() {
+        val c = ok(BoardScaleCalibration.compute(listOf(r("a", BoardAxis.X, 100.0, 1.0, placeholder = false), r("b", BoardAxis.Y, 80.0, 1.0, placeholder = false))))
+        assertTrue(c.canSupportVerifiedClaim)
+    }
+
+    @Test fun uncertaintyIsNotReducedByAveragingAndGrowsWithScatter() {
+        val one = ok(BoardScaleCalibration.compute(listOf(r("a", BoardAxis.X, 100.0, 1.0), r("b", BoardAxis.X, 100.0, 1.0))))
+        assertEquals(0.03 / 100.0, one.scaleUncertainty.standard, 1e-9) // fully correlated: same as a single 100 mm reading
+        val scattered = ok(BoardScaleCalibration.compute(listOf(r("a", BoardAxis.X, 100.0, 1.001), r("b", BoardAxis.X, 100.0, 0.999))))
+        assertTrue(scattered.scaleUncertainty.standard > one.scaleUncertainty.standard)
+    }
+
+    @Test fun rejectsTooFew() {
+        assertEquals(ScaleRejection.TooFewReadings(1), assertIs<ScaleResult.Rejected>(BoardScaleCalibration.compute(listOf(r("a", BoardAxis.X, 100.0, 1.0)))).reason)
+        assertIs<ScaleResult.Rejected>(BoardScaleCalibration.compute(emptyList()))
+    }
+
+    @Test fun rejectsOutlier() {
+        val res = BoardScaleCalibration.compute(listOf(r("a", BoardAxis.X, 100.0, 0.995), r("b", BoardAxis.X, 80.0, 0.995), r("bad", BoardAxis.Y, 40.0, 1.05)))
+        assertEquals("bad", assertIs<ScaleRejection.Outlier>(assertIs<ScaleResult.Rejected>(res).reason).label)
+    }
+
+    @Test fun rejectsAnisotropicBeyondToleranceButAcceptsWithin() {
+        val rs = listOf(r("x", BoardAxis.X, 100.0, 0.998), r("y", BoardAxis.Y, 100.0, 1.002))
+        assertIs<ScaleRejection.Anisotropic>(assertIs<ScaleResult.Rejected>(BoardScaleCalibration.compute(rs)).reason)
+        ok(BoardScaleCalibration.compute(rs, anisotropyTol = 0.01))
+    }
+
+    @Test fun correctionScalesLayoutAndKeepsGrid() {
+        val c = ok(BoardScaleCalibration.compute(listOf(r("a", BoardAxis.X, 100.0, 0.98), r("b", BoardAxis.Y, 40.0, 0.98))))
+        val l = c.correction.apply(BoardLayout.PLACEHOLDER)
+        assertEquals(BoardLayout.PLACEHOLDER.cols, l.cols)
+        assertEquals(30.0 * 0.98, l.markerMm, 1e-9); assertEquals(40.0 * 0.98, l.pitchMm, 1e-9)
+    }
+}
