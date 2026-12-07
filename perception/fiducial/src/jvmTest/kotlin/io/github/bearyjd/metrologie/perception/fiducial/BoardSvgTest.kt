@@ -112,14 +112,16 @@ class BoardSvgTest {
         }
     }
 
-    @Test fun writeSampleBoardsToBuildDirectory() {
-        // Gradle-free-ish way to get a printable file: ./gradlew :perception:fiducial:jvmTest, then print
-        // perception/fiducial/build/boards/*.svg at 100% (see the README note in docs/OBJECT_TRACKING.md).
-        val dir = File("build/boards").also { it.mkdirs() }
-        for (page in listOf(PageSize.A4, PageSize.LETTER)) {
-            val f = File(dir, "metrologie-board-${page.name.lowercase()}.svg")
-            f.writeText(BoardSvg.render(BoardLayout.PLACEHOLDER, page))
-            assertTrue(f.length() > 1000)
-        }
+    @Test fun writeBoardSvgsToolWritesBothPages() {
+        // The entry point behind ./gradlew :perception:fiducial:writeBoardSvgs, run against a temp directory.
+        val dir = kotlin.io.path.createTempDirectory("boards").toFile()
+        try {
+            WriteBoardSvgs.main(arrayOf(dir.absolutePath))
+            for (name in listOf("a4", "letter")) {
+                val f = File(dir, "metrologie-board-$name.svg")
+                assertTrue(f.length() > 1000, name)
+                parse(f.readText())
+            }
+        } finally { dir.deleteRecursively() }
     }
 }
