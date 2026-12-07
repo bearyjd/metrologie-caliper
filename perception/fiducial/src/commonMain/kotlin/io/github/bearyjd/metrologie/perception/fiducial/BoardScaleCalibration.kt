@@ -41,6 +41,10 @@ public sealed interface ScaleRejection {
     public data class Outlier(val label: String, val ratio: Double, val medianRatio: Double) : ScaleRejection {
         override val text: String get() = "reading '$label' disagrees with the others (ratio ${r6(ratio)} vs median ${r6(medianRatio)}); re-measure it"
     }
+    /** Exactly two readings disagree: with no third reading it cannot be determined which one is wrong. */
+    public data class AmbiguousPair(val labelA: String, val labelB: String, val ratioA: Double, val ratioB: Double) : ScaleRejection {
+        override val text: String get() = "readings '$labelA' and '$labelB' disagree (ratio ${r6(ratioA)} vs ${r6(ratioB)}); with only two readings which one is the outlier cannot be determined: add a third reading"
+    }
     public data class Anisotropic(val scaleX: Double, val scaleY: Double) : ScaleRejection {
         override val text: String get() = "x and y scale differ (${r6(scaleX)} vs ${r6(scaleY)}): the print is anisotropic; check printer scaling settings and reprint"
     }
@@ -73,6 +77,8 @@ public data class BoardScaleCalibration(
     val readings: List<ReferenceReading>,
     /** Largest |measured - scale * nominal| over the readings, mm: a consistency indicator, not an error bound. */
     val maxResidualMm: Double,
+    /** Labels of readings that failed the outlier test but were kept because the user chose "accept anyway": the result is marked. */
+    val acceptedOutliers: List<String> = emptyList(),
 ) {
     public val valueClass: ValueClass get() = ValueClass.INFERRED
     public val isPlaceholder: Boolean get() = scaleUncertainty.isPlaceholder
@@ -81,6 +87,7 @@ public data class BoardScaleCalibration(
     public val statusText: String
         get() = "Printed scale ${r6(scale)} x design (u = ${r6(scaleUncertainty.standard)}). " +
             (if (isPlaceholder) "PLACEHOLDER uncertainty: not verified. " else "") +
+            (if (acceptedOutliers.isNotEmpty()) "Accepted despite disagreeing readings (${acceptedOutliers.joinToString()}): marked, treat with suspicion. " else "") +
             "Describes the print only, not camera pose accuracy."
 
     /** The correction as a typed value consumers apply to a layout. */
@@ -89,19 +96,49 @@ public data class BoardScaleCalibration(
     public companion object {
         public const val MODEL_VERSION: String = "board-scale-1"
 
-        /** Default tolerances (design choices, not measured limits): outlier distance from the median ratio, x/y disagreement. */
+        /**
+         * Default tolerances (design choices, not measured limits). [DEFAULT_OUTLIER_TOL] is the FLOOR of the outlier threshold
+         * on the ratio (measured / nominal); [DEFAULT_OUTLIER_K] scales the combined reading uncertainty (a choice, not
+         * derived from a distribution). [DEFAULT_ANISOTROPY_TOL] is the largest x/y scale disagreement.
+         */
         public const val DEFAULT_OUTLIER_TOL: Double = 0.005
+        public const val DEFAULT_OUTLIER_K: Double = 3.0
         public const val DEFAULT_ANISOTROPY_TOL: Double = 0.003
 
+        /**
+         * Readings failing `|r_i - median| > max(floor, k * sqrt(u_i^2 + u_med^2))`, with r = measured / nominal, u = reading
+         * uncertainty / nominal and u_med the median of the u_i; each paired with its excess over threshold (worst first).
+         */
+        private fun outliers(readings: List<ReferenceReading>, ratios: List<Double>, med: Double, floor: Double, k: Double): List<Pair<Int, Double>> {
+            val us = readings.map { it.uncertainty.standard / it.nominalMm }
+            val uMed = median(us)
+            return ratios.indices.mapNotNull { i ->
+                val threshold = maxOf(floor, k * sqrt(us[i] * us[i] + uMed * uMed))
+                val excess = abs(ratios[i] - med) / threshold
+                if (excess > 1.0) i to excess else null
+            }.sortedByDescending { it.second }
+        }
+
+        /**
+         * [skipOutlierCheck] is the user's explicit "accept anyway": the readings that would have been flagged are kept and
+         * listed in [BoardScaleCalibration.acceptedOutliers].
+         */
         public fun compute(
             readings: List<ReferenceReading>,
             outlierTol: Double = DEFAULT_OUTLIER_TOL,
             anisotropyTol: Double = DEFAULT_ANISOTROPY_TOL,
+            outlierK: Double = DEFAULT_OUTLIER_K,
+            skipOutlierCheck: Boolean = false,
         ): ScaleResult {
             if (readings.size < 2) return ScaleResult.Rejected(ScaleRejection.TooFewReadings(readings.size))
             val ratios = readings.map { it.measuredMm / it.nominalMm }
             val med = median(ratios)
-            for ((i, r) in ratios.withIndex()) if (abs(r - med) > outlierTol) return ScaleResult.Rejected(ScaleRejection.Outlier(readings[i].label, r, med))
+            val flagged = outliers(readings, ratios, med, outlierTol, outlierK)
+            if (flagged.isNotEmpty() && !skipOutlierCheck) {
+                if (readings.size == 2) return ScaleResult.Rejected(ScaleRejection.AmbiguousPair(readings[0].label, readings[1].label, ratios[0], ratios[1]))
+                val worst = flagged.first().first
+                return ScaleResult.Rejected(ScaleRejection.Outlier(readings[worst].label, ratios[worst], med))
+            }
 
             val s = fit(readings)
             if (s < 0.5 || s > 2.0) return ScaleResult.Rejected(ScaleRejection.ImplausibleScale(s))
@@ -126,7 +163,7 @@ public data class BoardScaleCalibration(
                 modelVersion = MODEL_VERSION,
             )
             // A degenerate zero-scatter, zero-instrument case cannot occur: reading uncertainties are required > 0.
-            return ScaleResult.Ok(BoardScaleCalibration(s, sx, sy, unc, readings, resid.maxOf { abs(it) }))
+            return ScaleResult.Ok(BoardScaleCalibration(s, sx, sy, unc, readings, resid.maxOf { abs(it) }, if (skipOutlierCheck) flagged.map { readings[it.first].label } else emptyList()))
         }
 
         private fun fit(r: List<ReferenceReading>): Double = r.sumOf { it.nominalMm * it.measuredMm } / r.sumOf { it.nominalMm * it.nominalMm }

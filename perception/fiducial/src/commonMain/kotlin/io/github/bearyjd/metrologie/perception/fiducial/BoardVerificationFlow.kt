@@ -41,6 +41,8 @@ public data class BoardVerificationFlow(
     val finished: ScaleResult? = null,
     /** Why the last [finish] did not produce a result (an outlier reading was cleared and must be re-measured). */
     val lastRejection: ScaleRejection? = null,
+    /** How many times an outlier reading was cleared and re-asked; capped at [MAX_OUTLIER_REASKS] so the flow always terminates. */
+    val outlierReasks: Int = 0,
 ) {
     /** The first target without a reading, else null. */
     private val nextTarget: VerificationTarget? get() = targets.firstOrNull { it.id !in readings }
@@ -82,17 +84,37 @@ public data class BoardVerificationFlow(
      */
     public fun finish(outlierTol: Double = BoardScaleCalibration.DEFAULT_OUTLIER_TOL, anisotropyTol: Double = BoardScaleCalibration.DEFAULT_ANISOTROPY_TOL): BoardVerificationFlow {
         if (nextTarget != null) return this
-        val rs = targets.map { ReferenceReading(it.id, it.axis, it.nominalMm, readings.getValue(it.id), instrument, uncertainty) }
-        val res = BoardScaleCalibration.compute(rs, outlierTol, anisotropyTol)
+        val res = BoardScaleCalibration.compute(referenceReadings(), outlierTol, anisotropyTol)
         val rej = (res as? ScaleResult.Rejected)?.reason
-        return if (rej is ScaleRejection.Outlier) copy(readings = readings - rej.label, finished = null, lastRejection = rej) else copy(finished = res, lastRejection = rej)
+        // The worst outlier is cleared and re-asked at most MAX_OUTLIER_REASKS times; after that the rejection stands and the
+        // user chooses acceptAnyway() (marked) or stop(), so repeated bad entries can never loop forever.
+        return if (rej is ScaleRejection.Outlier && outlierReasks < MAX_OUTLIER_REASKS) {
+            copy(readings = readings - rej.label, finished = null, lastRejection = rej, outlierReasks = outlierReasks + 1)
+        } else copy(finished = res, lastRejection = null)
     }
+
+    private fun referenceReadings(): List<ReferenceReading> = targets.map { ReferenceReading(it.id, it.axis, it.nominalMm, readings.getValue(it.id), instrument, uncertainty) }
+
+    /** True when the last result is an outlier rejection with no re-asks left: the user may [acceptAnyway] or [stop]. */
+    public val canAcceptOutlier: Boolean get() = (finished as? ScaleResult.Rejected)?.reason is ScaleRejection.Outlier
+
+    /** Computes the result keeping the disagreeing readings; the calibration lists them in `acceptedOutliers` (marked). */
+    public fun acceptAnyway(anisotropyTol: Double = BoardScaleCalibration.DEFAULT_ANISOTROPY_TOL): BoardVerificationFlow {
+        if (!canAcceptOutlier) return this
+        return copy(finished = BoardScaleCalibration.compute(referenceReadings(), anisotropyTol = anisotropyTol, skipOutlierCheck = true), lastRejection = null)
+    }
+
+    /** Leaves the rejected result without accepting it: readings are kept and nothing is computed until the user acts again. */
+    public fun stop(): BoardVerificationFlow = copy(finished = null, lastRejection = null)
 
     /** The last result, if accepted. */
     public val calibration: BoardScaleCalibration? get() = (finished as? ScaleResult.Ok)?.calibration
 
     public companion object {
         /** A reading more than this fraction away from nominal is treated as a wrong feature or typo, not a print error. */
+        /** Re-asks of an outlier reading before the user is offered accept-anyway / stop (a design choice, not a measured value). */
+        public const val MAX_OUTLIER_REASKS: Int = 2
+
         public const val PLAUSIBLE_FRACTION: Double = 0.2
 
         public fun start(layout: BoardLayout, scaleBarMm: Double, instrument: InstrumentId, uncertainty: Uncertainty): BoardVerificationFlow {

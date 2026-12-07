@@ -79,4 +79,32 @@ class BoardVerificationFlowTest {
         assertNull(r.calibration)
         assertEquals("scale-bar", assertIs<VerificationStep.Measure>(r.step).target.id)
     }
+
+    @Test fun repeatedOutlierTerminatesThenOffersAcceptAnywayOrStop() {
+        val bad = mapOf("pitch-span-y" to 80.0 * 1.04)
+        var f = fillAll(start, 0.995, bad).finish()
+        for (n in 1..BoardVerificationFlow.MAX_OUTLIER_REASKS) {
+            assertEquals(n, f.outlierReasks)
+            assertEquals("pitch-span-y", assertIs<VerificationStep.Measure>(f.step).target.id)
+            f = f.accept(80.0 * 1.04).finish()
+        }
+        // re-asks exhausted: no more clearing, a standing rejection
+        assertEquals(BoardVerificationFlow.MAX_OUTLIER_REASKS, f.outlierReasks)
+        assertTrue(f.canAcceptOutlier)
+        assertIs<ScaleRejection.Outlier>(assertIs<ScaleResult.Rejected>(f.finished).reason)
+        assertEquals(6, f.measuredCount)
+        val accepted = f.acceptAnyway(anisotropyTol = 1.0) // the 4% reading also skews y vs x
+        val c = assertNotNull(accepted.calibration)
+        assertEquals(listOf("pitch-span-y"), c.acceptedOutliers)
+        assertTrue(c.statusText.contains("Accepted despite"))
+        val stopped = f.stop()
+        assertNull(stopped.calibration); assertEquals(6, stopped.measuredCount)
+        assertEquals(VerificationStep.ReadyToFinish, stopped.step)
+    }
+
+    @Test fun worstReadingIsFlaggedNotFirstInListOrder() {
+        // 'scale-bar' (first) is mildly off, 'marker-side' (last) is far off: the far one must be the one re-asked.
+        val f = fillAll(start, 1.0, mapOf("scale-bar" to 100.0 * 1.012, "marker-side" to 30.0 * 1.15)).finish()
+        assertEquals("marker-side", assertIs<ScaleRejection.Outlier>(f.lastRejection).label)
+    }
 }

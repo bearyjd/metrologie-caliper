@@ -69,4 +69,22 @@ class BoardScaleCalibrationTest {
         assertEquals(BoardLayout.PLACEHOLDER.cols, l.cols)
         assertEquals(30.0 * 0.98, l.markerMm, 1e-9); assertEquals(40.0 * 0.98, l.pitchMm, 1e-9)
     }
+
+    @Test fun twoDisagreeingReadingsCannotSayWhichIsTheOutlier() {
+        val res = BoardScaleCalibration.compute(listOf(r("a", BoardAxis.X, 100.0, 1.0), r("b", BoardAxis.Y, 100.0, 1.05)))
+        val rej = assertIs<ScaleRejection.AmbiguousPair>(assertIs<ScaleResult.Rejected>(res).reason)
+        assertTrue(rej.text.contains("cannot be determined") && rej.text.contains("third"))
+    }
+
+    @Test fun outlierThresholdUsesUncertaintyWithFloor() {
+        // 0.8% off: flagged with a small budget, tolerated with a large one (threshold grows with uncertainty).
+        fun set(sigma: Double) = listOf(r("a", BoardAxis.X, 40.0, 1.0, sigma), r("b", BoardAxis.X, 40.0, 1.0, sigma), r("c", BoardAxis.Y, 40.0, 1.008, sigma))
+        assertIs<ScaleRejection.Outlier>(assertIs<ScaleResult.Rejected>(BoardScaleCalibration.compute(set(0.01))).reason)
+        ok(BoardScaleCalibration.compute(set(0.2), anisotropyTol = 1.0))
+    }
+
+    @Test fun skipOutlierCheckKeepsAndMarksTheReading() {
+        val rs = listOf(r("a", BoardAxis.X, 100.0, 0.995), r("b", BoardAxis.X, 80.0, 0.995), r("bad", BoardAxis.Y, 40.0, 1.05))
+        assertEquals(listOf("bad"), ok(BoardScaleCalibration.compute(rs, anisotropyTol = 1.0, skipOutlierCheck = true)).acceptedOutliers)
+    }
 }
