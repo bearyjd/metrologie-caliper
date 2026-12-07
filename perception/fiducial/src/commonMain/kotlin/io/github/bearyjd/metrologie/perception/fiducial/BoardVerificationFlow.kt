@@ -8,7 +8,7 @@ import kotlin.math.abs
 public data class VerificationTarget(val id: String, val instruction: String, val axis: BoardAxis, val nominalMm: Double)
 
 /** Why a typed/captured value was not stored (the flow state is unchanged). */
-public enum class EntryProblem { NOT_A_NUMBER, NOT_POSITIVE, IMPLAUSIBLE_FOR_TARGET, NO_ACTIVE_TARGET, UNKNOWN_TARGET }
+public enum class EntryProblem { NOT_A_NUMBER, NOT_POSITIVE, NO_ACTIVE_TARGET, UNKNOWN_TARGET }
 
 public sealed interface VerificationStep {
     /** Measure [target] next ([index] is 0-based of [total]). */
@@ -44,6 +44,10 @@ public data class BoardVerificationFlow(
     /** How many times an outlier reading was cleared and re-asked; capped at [MAX_OUTLIER_REASKS] so the flow always terminates. */
     val outlierReasks: Int = 0,
 ) {
+    /** Targets whose reading is more than [FAR_FRACTION] from nominal: shown as a warning, never refused. */
+    public val farFromNominal: List<String>
+        get() = targets.filter { t -> readings[t.id]?.let { abs(it - t.nominalMm) > FAR_FRACTION * t.nominalMm } == true }.map { it.id }
+
     /** The first target without a reading, else null. */
     private val nextTarget: VerificationTarget? get() = targets.firstOrNull { it.id !in readings }
 
@@ -65,13 +69,12 @@ public data class BoardVerificationFlow(
         return if (v == null || !v.isFinite()) Entry.Refused(EntryProblem.NOT_A_NUMBER, this) else submit(v)
     }
 
-    /** Stores [mm] for the active target. Values further than [PLAUSIBLE_FRACTION] from nominal are refused (likely wrong feature). */
+    /** Stores [mm] for the active target. Any positive value is stored: a badly misprinted board (e.g. 'fit to page' at 0.75) must stay enterable. Values further than [FAR_FRACTION] from nominal are listed in [farFromNominal] (flagged, not refused); a consistent very wrong scale ends in a 'reprint at 100%' result and a wrong-feature typo is caught by the outlier test. */
     public fun submit(mm: Double, targetId: String? = null): Entry {
         if (finished != null) return Entry.Refused(EntryProblem.NO_ACTIVE_TARGET, this)
         val t = if (targetId == null) nextTarget else targets.firstOrNull { it.id == targetId }
         if (t == null) return Entry.Refused(if (targetId == null) EntryProblem.NO_ACTIVE_TARGET else EntryProblem.UNKNOWN_TARGET, this)
         if (!(mm > 0) || !mm.isFinite()) return Entry.Refused(EntryProblem.NOT_POSITIVE, this)
-        if (abs(mm - t.nominalMm) > PLAUSIBLE_FRACTION * t.nominalMm) return Entry.Refused(EntryProblem.IMPLAUSIBLE_FOR_TARGET, this)
         return Entry.Accepted(copy(readings = readings + (t.id to mm), finished = null, lastRejection = null))
     }
 
@@ -111,11 +114,11 @@ public data class BoardVerificationFlow(
     public val calibration: BoardScaleCalibration? get() = (finished as? ScaleResult.Ok)?.calibration
 
     public companion object {
-        /** A reading more than this fraction away from nominal is treated as a wrong feature or typo, not a print error. */
+        /** A reading more than this fraction from nominal is flagged (wrong feature, typo or a badly misprinted board); a design choice. */
+        public const val FAR_FRACTION: Double = 0.2
+
         /** Re-asks of an outlier reading before the user is offered accept-anyway / stop (a design choice, not a measured value). */
         public const val MAX_OUTLIER_REASKS: Int = 2
-
-        public const val PLAUSIBLE_FRACTION: Double = 0.2
 
         public fun start(layout: BoardLayout, scaleBarMm: Double, instrument: InstrumentId, uncertainty: Uncertainty): BoardVerificationFlow {
             require(layout.cols >= 2 && layout.rows >= 2) { "verification needs at least a 2 x 2 board" }

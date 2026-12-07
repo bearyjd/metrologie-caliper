@@ -43,7 +43,7 @@ class BoardVerificationFlowTest {
     }
 
     @Test fun refusesBadEntriesAndLeavesStateUnchanged() {
-        for ((text, p) in listOf("abc" to EntryProblem.NOT_A_NUMBER, "-3" to EntryProblem.NOT_POSITIVE, "0" to EntryProblem.NOT_POSITIVE, "5" to EntryProblem.IMPLAUSIBLE_FOR_TARGET)) {
+        for ((text, p) in listOf("abc" to EntryProblem.NOT_A_NUMBER, "-3" to EntryProblem.NOT_POSITIVE, "0" to EntryProblem.NOT_POSITIVE)) {
             val r = assertIs<BoardVerificationFlow.Entry.Refused>(start.submitText(text))
             assertEquals(p, r.problem); assertEquals(start, r.flow)
         }
@@ -108,5 +108,31 @@ class BoardVerificationFlowTest {
         // 'scale-bar' (first) is mildly off, 'marker-side' (last) is far off: the far one must be the one re-asked.
         val f = fillAll(start, 1.0, mapOf("scale-bar" to 100.0 * 1.012, "marker-side" to 30.0 * 1.15)).finish()
         assertEquals("marker-side", assertIs<ScaleRejection.Outlier>(f.lastRejection).label)
+    }
+
+    @Test fun badlyMisprintedBoardIsEnterableFlaggedAndGivesReprintResult() {
+        // 'fit to page' at 0.75: every reading is 25% off nominal; each must be accepted, flagged, and the result a clear reprint message.
+        var f = start
+        for (t in start.targets) f = f.accept(t.nominalMm * 0.75)
+        assertEquals(6, f.farFromNominal.size)
+        val c = assertNotNull(f.finish().calibration)
+        assertTrue(abs(c.scale - 0.75) < 1e-12)
+        assertTrue(c.statusText.contains("75.0% of nominal: reprint at 100%"), c.statusText)
+    }
+
+    @Test fun absurdScaleGivesReprintRejectionNotRefusalOfEntry() {
+        var f = start
+        for (t in start.targets) f = f.accept(t.nominalMm * 0.3)
+        val rej = assertIs<ScaleRejection.ImplausibleScale>(assertIs<ScaleResult.Rejected>(f.finish().finished).reason)
+        assertTrue(rej.text.contains("30.0% of nominal: reprint at 100%"), rej.text)
+    }
+
+    @Test fun rejectionKeepsReadingsAndRedoRecomputes() {
+        var f = start
+        for (t in start.targets) f = f.accept(t.nominalMm * if (t.axis == BoardAxis.X) 0.998 else 1.002)
+        val done = f.finish()
+        assertEquals(6, done.measuredCount)
+        val redone = done.redo("board-height").accept(40.0 * 0 + start.targets[2].nominalMm * 0.998).finish()
+        assertEquals(6, redone.measuredCount)
     }
 }

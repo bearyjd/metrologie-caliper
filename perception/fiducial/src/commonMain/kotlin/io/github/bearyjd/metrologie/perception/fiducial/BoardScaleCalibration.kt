@@ -48,10 +48,11 @@ public sealed interface ScaleRejection {
     public data class Anisotropic(val scaleX: Double, val scaleY: Double) : ScaleRejection {
         override val text: String get() = "x and y scale differ (${r6(scaleX)} vs ${r6(scaleY)}): the print is anisotropic; check printer scaling settings and reprint"
     }
-    public data class ImplausibleScale(val scale: Double) : ScaleRejection { override val text: String get() = "scale ${r6(scale)} is outside the plausible print range" }
+    public data class ImplausibleScale(val scale: Double) : ScaleRejection { override val text: String get() = "printed at ${pct(scale)}% of nominal: reprint at 100% (turn off 'fit to page' / scaling in the print dialog)" }
 }
 
 private fun r6(v: Double): Double = round(v * 1e6) / 1e6
+private fun pct(scale: Double): Double = round(scale * 1000) / 10
 
 /** Success or a [ScaleRejection]. */
 public sealed interface ScaleResult {
@@ -87,6 +88,7 @@ public data class BoardScaleCalibration(
     public val statusText: String
         get() = "Printed scale ${r6(scale)} x design (u = ${r6(scaleUncertainty.standard)}). " +
             (if (isPlaceholder) "PLACEHOLDER uncertainty: not verified. " else "") +
+            (if (abs(scale - 1.0) > REPRINT_DEVIATION) "Printed at ${pct(scale)}% of nominal: reprint at 100% scale. " else "") +
             (if (acceptedOutliers.isNotEmpty()) "Accepted despite disagreeing readings (${acceptedOutliers.joinToString()}): marked, treat with suspicion. " else "") +
             "Describes the print only, not camera pose accuracy."
 
@@ -104,6 +106,8 @@ public data class BoardScaleCalibration(
         public const val DEFAULT_OUTLIER_TOL: Double = 0.005
         public const val DEFAULT_OUTLIER_K: Double = 3.0
         public const val DEFAULT_ANISOTROPY_TOL: Double = 0.003
+        /** Scale deviation from 1 beyond which the status advises reprinting at 100% (a design choice, not a measured limit). */
+        public const val REPRINT_DEVIATION: Double = 0.05
 
         /**
          * Readings failing `|r_i - median| > max(floor, k * sqrt(u_i^2 + u_med^2))`, with r = measured / nominal, u = reading

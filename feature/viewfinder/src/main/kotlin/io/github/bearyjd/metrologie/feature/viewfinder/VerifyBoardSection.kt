@@ -2,6 +2,7 @@ package io.github.bearyjd.metrologie.feature.viewfinder
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -83,11 +85,25 @@ internal fun VerifyBoardSection(modifier: Modifier = Modifier, layout: BoardLayo
                         Text(r.calibration.statusText, Modifier.testTag("verify_result"))
                         Text(stringResource(R.string.vf_verify_not_stored), style = MaterialTheme.typography.labelSmall)
                     }
-                    is ScaleResult.Rejected -> Text(r.reason.text, Modifier.testTag("verify_rejected"))
+                    is ScaleResult.Rejected -> {
+                        Text(r.reason.text, Modifier.testTag("verify_rejected"))
+                        if (flow.canAcceptOutlier) {
+                            Button({ flow = flow.acceptAnyway() }, Modifier.heightIn(min = 48.dp).testTag("verify_accept_anyway")) { Text(stringResource(R.string.vf_verify_accept_anyway)) }
+                            TextButton({ flow = flow.stop() }, Modifier.heightIn(min = 48.dp).testTag("verify_stop")) { Text(stringResource(R.string.vf_verify_stop)) }
+                        }
+                    }
                 }
             }
             // A final rejection is rendered once, by the Finished branch above; lastRejection is only the re-ask reason of an outlier.
             if (flow.step is VerificationStep.Measure) flow.lastRejection?.let { Text(it.text, Modifier.testTag("verify_rejected")) }
+            // Per-target redo keeps every other reading (also after a rejection); far-from-design readings are flagged, not refused.
+            for ((i, t) in flow.targets.withIndex()) flow.readings[t.id]?.let { mm ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    val far = if (t.id in flow.farFromNominal) " (" + stringResource(R.string.vf_verify_far) + ")" else ""
+                    Text(stringResource(R.string.vf_verify_row, i + 1, BoardSvg.num(mm)) + far, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                    TextButton({ flow = flow.redo(t.id); text = ""; problem = null }, Modifier.heightIn(min = 48.dp).testTag("verify_redo_" + t.id)) { Text(stringResource(R.string.vf_verify_redo)) }
+                }
+            }
             if (flow.measuredCount > 0 || flow.finished != null) TextButton({ flow = fresh(); text = ""; problem = null }) { Text(stringResource(R.string.vf_verify_restart)) }
         }
     }
@@ -96,5 +112,4 @@ internal fun VerifyBoardSection(modifier: Modifier = Modifier, layout: BoardLayo
 private fun problemText(p: EntryProblem): Int = when (p) {
     EntryProblem.NOT_A_NUMBER, EntryProblem.NO_ACTIVE_TARGET, EntryProblem.UNKNOWN_TARGET -> R.string.vf_verify_err_number
     EntryProblem.NOT_POSITIVE -> R.string.vf_verify_err_positive
-    EntryProblem.IMPLAUSIBLE_FOR_TARGET -> R.string.vf_verify_err_implausible
 }
