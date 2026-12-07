@@ -1,0 +1,133 @@
+package io.github.bearyjd.metrologie.drivers.api
+
+import io.github.bearyjd.metrologie.core.model.TransportKind
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * One advertisement as seen by a scanner. Byte payloads are lower-case hex so the type has value equality and
+ * is trivially serialisable. [address] may rotate (private addresses); do not treat it as identity.
+ */
+data class Advert(
+    val address: String,
+    val name: String?,
+    val flags: Int? = null,
+    val serviceUuids: Set<String> = emptySet(),
+    val serviceDataHex: Map<String, String> = emptyMap(),
+    val manufacturerDataHex: Map<Int, String> = emptyMap(),
+    val rssi: Int? = null,
+    val connectable: Boolean? = null,
+    val transport: TransportKind = TransportKind.BLE_GATT,
+)
+
+/** Advert-level match rule used both for scan filters and registry lookup. */
+sealed interface AdvertMatcher {
+    fun matches(advert: Advert): Boolean
+
+    data class NamePrefix(val prefix: String) : AdvertMatcher {
+        override fun matches(advert: Advert) = advert.name?.startsWith(prefix) == true
+    }
+
+    data class NameContains(val text: String, val ignoreCase: Boolean = true) : AdvertMatcher {
+        override fun matches(advert: Advert) = advert.name?.contains(text, ignoreCase) == true
+    }
+
+    data class ServiceUuid(val uuid: String) : AdvertMatcher {
+        override fun matches(advert: Advert) = Uuids.normalize(uuid) in advert.serviceUuids.map { Uuids.normalize(it) }
+    }
+
+    data class ServiceData(val uuid: String) : AdvertMatcher {
+        override fun matches(advert: Advert) = advert.serviceDataHex.keys.any { Uuids.normalize(it) == Uuids.normalize(uuid) }
+    }
+}
+
+/** Platform scanner. Implementations must not require location permission (BLE `neverForLocation`). */
+interface DeviceScanner {
+    /** Hot scan until the collector cancels. Empty [matchers] means unfiltered (inspector use). */
+    fun scan(matchers: List<AdvertMatcher> = emptyList()): Flow<Advert>
+}
+
+/** Latest advert per address with first/last seen (monotonic nanos), for the add-instrument list. */
+class DeviceTable {
+    data class Entry(val advert: Advert, val firstSeenNanos: Long, val lastSeenNanos: Long, val count: Int)
+
+    private val map = LinkedHashMap<String, Entry>()
+    private val state = MutableStateFlow<List<Entry>>(emptyList())
+    val entries: StateFlow<List<Entry>> get() = state
+
+    fun update(advert: Advert, nowNanos: Long) {
+        val old = map[advert.address]
+        // Keep the richer earlier name/service data when a later (scan-response-less) advert omits it.
+        val merged = if (old == null) advert else advert.copy(
+            name = advert.name ?: old.advert.name,
+            serviceUuids = old.advert.serviceUuids + advert.serviceUuids,
+            serviceDataHex = old.advert.serviceDataHex + advert.serviceDataHex,
+            manufacturerDataHex = old.advert.manufacturerDataHex + advert.manufacturerDataHex,
+        )
+        map[advert.address] = Entry(merged, old?.firstSeenNanos ?: nowNanos, nowNanos, (old?.count ?: 0) + 1)
+        state.value = map.values.toList()
+    }
+
+    /** Drops entries not seen for [maxAgeNanos]. */
+    fun prune(nowNanos: Long, maxAgeNanos: Long) {
+        map.entries.removeAll { nowNanos - it.value.lastSeenNanos > maxAgeNanos }
+        state.value = map.values.toList()
+    }
+}
+
+/** Exponential back-off without jitter (deterministic, testable). Attempts count from 1. */
+data class BackoffPolicy(
+    val initialMs: Long = 500,
+    val factor: Double = 2.0,
+    val maxMs: Long = 30_000,
+    val maxAttempts: Int? = null,
+) {
+    init { require(initialMs > 0 && factor >= 1.0 && maxMs >= initialMs) }
+
+    fun delayMs(attempt: Int): Long {
+        var d = initialMs.toDouble()
+        repeat((attempt - 1).coerceAtLeast(0)) { d = (d * factor).coerceAtMost(maxMs.toDouble()) }
+        return d.toLong().coerceAtMost(maxMs)
+    }
+
+    fun exhausted(attempt: Int): Boolean = maxAttempts != null && attempt > maxAttempts
+}
+
+/**
+ * Reconnect supervision shared by every transport: connect, wait until the link drops, back off, repeat.
+ * BLUETOOTH_PROTOCOLS section 7 policy: direct connect first, exponential back-off; the platform-specific
+ * "autoConnect fallback" is the transport's concern.
+ */
+class ReconnectLoop(private val policy: BackoffPolicy = BackoffPolicy(), private val wait: suspend (Long) -> Unit = { delay(it) }) {
+    /**
+     * [session] connects and suspends while the link is up; it calls `onReady` once usable and returns or throws
+     * when the link is lost. Cancellation ends the loop. State changes are reported through [onState].
+     */
+    suspend fun run(onState: (LinkState) -> Unit, session: suspend (onReady: () -> Unit) -> Unit) {
+        var attempt = 0
+        onState(LinkState.Connecting)
+        while (true) {
+            var reason: String? = null
+            try {
+                session { attempt = 0; onState(LinkState.Ready) }
+                reason = "link closed"
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                reason = t.message ?: t::class.simpleName
+            }
+            attempt++
+            if (policy.exhausted(attempt)) {
+                onState(LinkState.Lost("gave up after ${attempt - 1} attempts: $reason"))
+                return
+            }
+            val d = policy.delayMs(attempt)
+            onState(LinkState.Reconnecting(attempt, d))
+            wait(d)
+            onState(LinkState.Connecting)
+        }
+    }
+}
