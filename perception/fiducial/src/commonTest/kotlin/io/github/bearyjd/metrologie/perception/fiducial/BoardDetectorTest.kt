@@ -491,9 +491,19 @@ class BoardDetectorTest {
     @Test fun fullBoardStillGivesEachIdExactlyOnceAtSeveralScales() {
         // Multi-scale candidates must not report one marker twice (a repeated id is dropped as ambiguous).
         for (dist in listOf(180.0, 330.0, 600.0)) {
-            val d = BoardDetector(layout).detectMarkers(SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(10.0, 5.0, 20.0), dist).image)
-            assertEquals(d.map { it.id }.toSet().size, d.size)
-            if (dist >= 330.0) assertEquals(12, d.size, "dist=$dist")
+            val view = SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(10.0, 5.0, 20.0), dist)
+            val d = BoardDetector(layout).detectMarkers(view.image)
+            val ids = d.map { it.id }
+            assertEquals(ids.distinct().size, ids.size, "no id twice, dist=$dist: $ids")
+            assertTrue(ids.all { it in 0 until 12 }, "dist=$dist: $ids")
+            // at 180 mm the board overflows the frame, so only those that are fully visible and decodable are expected
+            if (dist >= 330.0) assertEquals((0 until 12).toList(), ids.sorted(), "dist=$dist") else assertTrue(ids.isNotEmpty(), "dist=$dist")
+            for (m in d) for (k in 0 until 4) {
+                val c = layout.corner(m.id, k)!!
+                val t = view.project(c[0], c[1])
+                val err = kotlin.math.hypot(m.cornersPx[k][0] + 0.5 - t[0], m.cornersPx[k][1] + 0.5 - t[1])
+                assertTrue(err < CORNER_TOL_PX, "dist=$dist marker ${m.id} corner $k off by $err px")
+            }
         }
     }
 
