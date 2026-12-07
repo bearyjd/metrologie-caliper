@@ -33,6 +33,18 @@ Measure the same steel object (a gauge block if you have it; otherwise a drill s
 ## 5. Pixel/GrapheneOS observations (Exp 3; 10 min)
 Note: GrapheneOS release number; whether Nearby-devices permission prompts normally; whether scanning works with the screen on; whether keys still arrive when the screen is dimmed; battery drain after 10 min connected; any crash (the app should show a Notice, not die).
 
+## 5b. Camera and printed board (optional, 15 min)
+
+Evidence: everything here is HYPOTHESIS until observed. The detector has only run on synthetic images.
+
+1. Produce the board: `./gradlew :perception:fiducial:writeBoardSvgs` writes `perception/fiducial/build/boards/metrologie-board-a4.svg` (and `-letter`). Print at 100% (no "fit to page"). Measure the printed 120 mm scale bar with the caliper and write the reading down; a printer that rescales invalidates the board.
+2. Install the debug APK, open the Camera tab, allow the camera. Note whether the preview renders (the first on-device test showed a black preview, cause unknown: lens facing a dark surface, or a rendering problem).
+3. Turn on "Detect board (experimental)". Hold the board 20 to 60 cm away, roughly square-on, under normal room light. Record: markers seen, the residual text, the registration state (UNREGISTERED / ACQUIRING / REGISTERED), and whether it flickers.
+4. Try: tilt 30 degrees, rotate 90 degrees, cover half the board, dim the light, move the phone closer until the markers fill the frame. Note where detection drops out.
+5. Send back: those notes, the measured scale bar, and `adb logcat -d` filtered for the app (confirms nothing logs frame data).
+
+What it decides: whether the own 5x5 dictionary (ADR-0011) is workable on a real camera or the AprilTag/ArUco comparison (E8-4) moves up. Nothing here establishes accuracy; pose uses an assumed camera.
+
 ## 6. What to send back
 - The copied raw log(s) (redacted), photos of the label and manual, the 10 readings, and a short note on anything surprising.
 - With those results the next steps are: set the real HID/GATT decoder for the GemRed, replace placeholder σ with measured values, and decide the cheap-caliper path (HID key sink vs GATT vs ESP32 adapter).
