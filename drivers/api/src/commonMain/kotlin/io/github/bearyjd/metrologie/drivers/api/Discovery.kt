@@ -1,5 +1,6 @@
 package io.github.bearyjd.metrologie.drivers.api
 
+import kotlin.math.pow
 import io.github.bearyjd.metrologie.core.model.TransportKind
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.delay
@@ -107,9 +108,10 @@ data class BackoffPolicy(
     init { require(initialMs > 0 && factor >= 1.0 && maxMs >= initialMs) }
 
     fun delayMs(attempt: Int): Long {
-        var d = initialMs.toDouble()
-        repeat((attempt - 1).coerceAtLeast(0)) { d = (d * factor).coerceAtMost(maxMs.toDouble()) }
-        return d.toLong().coerceAtMost(maxMs)
+        // O(1): the exponent is clamped (factor^64 with factor >= 1 already exceeds any cap); Infinity clamps to maxMs.
+        val exp = attempt.coerceIn(1, 65) - 1   // no Int overflow for any attempt
+        val d = initialMs.toDouble() * factor.pow(exp)
+        return d.coerceAtMost(maxMs.toDouble()).toLong().coerceAtMost(maxMs)
     }
 
     fun exhausted(attempt: Int): Boolean = maxAttempts != null && attempt > maxAttempts
@@ -152,8 +154,7 @@ class ReconnectLoop(
             } catch (t: Throwable) {
                 reason = t.message ?: t::class.simpleName
             }
-            attempt++
-            if (attempt == Int.MAX_VALUE) attempt = Int.MAX_VALUE / 2   // delayMs is capped; avoid overflow on very long runs
+            if (attempt < Int.MAX_VALUE) attempt++   // saturate: delayMs is O(1) and capped
             if (!(retryForeverOnceEstablished && everReady) && policy.exhausted(attempt)) {
                 onState(LinkState.Lost("gave up after ${attempt - 1} attempts: $reason"))
                 return

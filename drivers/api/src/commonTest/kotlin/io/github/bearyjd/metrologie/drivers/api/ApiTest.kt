@@ -63,6 +63,15 @@ class ApiTest {
         assertEquals("c1b25010-caaf-6d0e-4c33-7dae30052840", Uuids.sylvacSms(0x5010))
     }
 
+    @Test fun backoffDelayIsConstantTimeAndCappedForHugeAttempts() {
+        val p = BackoffPolicy(initialMs = 500, factor = 2.0, maxMs = 3000)
+        assertEquals(3000L, p.delayMs(Int.MAX_VALUE))
+        assertEquals(3000L, p.delayMs(1_000_000_000))
+        assertEquals(500L, p.delayMs(Int.MIN_VALUE))
+        assertEquals(700L, BackoffPolicy(700, 1.0, 5000).delayMs(Int.MAX_VALUE))   // factor 1: no growth
+        assertEquals(3000L, BackoffPolicy(500, 1e300, 3000).delayMs(Int.MAX_VALUE))  // Infinity clamps
+    }
+
     @Test fun backoffGrowsAndCaps() {
         val p = BackoffPolicy(initialMs = 500, factor = 2.0, maxMs = 3000, maxAttempts = 5)
         assertEquals(listOf(500L, 1000L, 2000L, 3000L, 3000L), (1..5).map { p.delayMs(it) })
