@@ -85,7 +85,7 @@ public object BoardSvg {
             sb.append("<rect x=\"${num(bx + x)}\" y=\"${num(barY)}\" width=\"${num(seg)}\" height=\"3\" fill=\"${if (k % 2 == 0) "#000000" else "#ffffff"}\"/>\n")
             k++; x += seg
         }
-        sb.append("<rect x=\"${num(bx)}\" y=\"${num(barY)}\" width=\"${num(scaleBarMm)}\" height=\"3\" fill=\"none\" stroke=\"#000000\" stroke-width=\"0.2\"/>\n")
+        sb.append("<rect x=\"${num(bx + 0.1)}\" y=\"${num(barY + 0.1)}\" width=\"${num(scaleBarMm - 0.2)}\" height=\"2.8\" fill=\"none\" stroke=\"#000000\" stroke-width=\"0.2\"/>\n") // inset by half the stroke: the OUTER extent is exactly scaleBarMm
         sb.append("<text x=\"${num(bx)}\" y=\"${num(barY - 2)}\" font-size=\"3\" font-family=\"sans-serif\" fill=\"#000000\">0</text>\n")
         sb.append("<text x=\"${num(bx + scaleBarMm)}\" y=\"${num(barY - 2)}\" font-size=\"3\" font-family=\"sans-serif\" text-anchor=\"end\" fill=\"#000000\">${num(scaleBarMm)} mm</text>\n")
         sb.append("</g>\n")

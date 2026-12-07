@@ -74,9 +74,18 @@ class BoardSvgTest {
         }
         // quiet zone: nothing but the page background within quietMm of any edge, including the board itself
         assertTrue(o[0] >= 12.0 && o[0] + bw <= 210.0 - 12.0 && o[1] >= 12.0)
-        // the scale bar outline is exactly the requested length
-        val outline = rects(root).single { it.getAttribute("fill") == "none" }
-        assertEquals(120.0, outline.getAttribute("width").toDouble(), 1e-9)
+        // The drawn extent of the scale bar, computed from the SVG alone (fill and stroke of every rect in the group), is exactly the length.
+        val bar = (0 until root.getElementsByTagName("g").length).map { root.getElementsByTagName("g").item(it) as Element }.first { it.getAttribute("id") == "scale-bar" }
+        var minX = Double.MAX_VALUE; var maxX = -Double.MAX_VALUE
+        val bars = bar.getElementsByTagName("rect")
+        for (i in 0 until bars.length) {
+            val r = bars.item(i) as Element
+            val half = if (r.getAttribute("stroke").let { it.isNotEmpty() && it != "none" }) r.getAttribute("stroke-width").toDouble() / 2 else 0.0
+            val x = r.getAttribute("x").toDouble()
+            minX = minOf(minX, x - half); maxX = maxOf(maxX, x + r.getAttribute("width").toDouble() + half)
+        }
+        assertEquals(120.0, maxX - minX, 1e-6)
+        assertEquals((210.0 - 120.0) / 2, minX, 1e-6, "centred on the page")
         val texts = root.textContent
         assertTrue("120 mm" in texts)
     }
