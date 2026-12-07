@@ -1,0 +1,46 @@
+# Thursday runbook: first hardware session (GemRed I-DCB + Pixel 10 Pro Fold)
+
+Status: 2026-12-07. Evidence labels per AGENTS.md: every behaviour described below is HYPOTHESIS until observed on the hardware; the point of the session is to find out. Maps to Exp 1/2/3/18/20 in [EXPERIMENTS.md](EXPERIMENTS.md). Budget about 1–2 hours. Write results into `docs/results/` (one file per run) so the plan's placeholder numbers can be replaced.
+
+## 0. Install
+```sh
+. scripts/env.sh && ./gradlew :app:assembleFossDebug
+adb install -r app/build/outputs/apk/foss/debug/app-foss-debug.apk
+```
+The debug build shows the demo bar (simulated caliper). Grant **Nearby devices** when asked. No internet or location permission is requested.
+
+## 1. Identify the caliper (10 min, no app needed)
+1. Read the printed manual in the case: note model, mode names, app names (IKONN / myIKONN / GemRed Instruments?).
+2. Insert the battery; switch on; hold the red data button about 5 s until the wireless symbol shows.
+3. Android Settings → Bluetooth → pair. **Does it appear as a keyboard?** Note the device name exactly. Photograph the label and the manual page.
+
+## 2. Raw input log (Exp 18 and Exp 1; 20 min)
+App → Instruments → *Show raw input log*. Press the caliper's data button 5 times at different readings (0.00, 25.40, 100.00 mm, inch mode once).
+- **HID lines appear?** Record: key codes, scan codes (is F24 = scan 194 seen?), device name/descriptor, whether digits arrive as characters, the terminator (Enter?), the delay between keys, decimal separator.
+- **Ignored lines?** The log states why (e.g. "internal key source"). That means the keyboard-eligibility heuristic excluded it; copy the lines, it is the bug report.
+- **Nothing at all?** Unpair, switch the caliper to its app/GATT mode (manual), then watch *BLE adverts* for its name and service UUIDs.
+- Tap **Copy** and save the text. It contains BLE addresses; redact before sharing.
+
+## 3. Capture into a project (Exp 2; 20 min)
+1. Create a project: *Plate with holes* (2×2). Open Instruments → connect **Keyboard-type caliper** (or the BLE entry).
+2. Declare jaw mode (*Outside*), measure a 25 mm gauge block or any known stock; the capture should appear as *pending, needs confirmation* (HID is never auto-confirmed). Confirm it.
+3. Check: value, unit, the "not a capture" live label, the placeholder banner (it must stay: uncertainties are placeholders).
+4. Disconnect/power off the caliper, reconnect; repeat. Note whether the app recovers without restart.
+
+## 4. Quick repeatability (Exp 20 preview; 15 min)
+Measure the same steel object (a gauge block if you have it; otherwise a drill shank) 10 times, re-seating the jaws each time, same pressure. Write down every reading and the object's nominal size. This is a first look at repeatability, not a calibration (needs gauge blocks across the range for that).
+
+## 5. Pixel/GrapheneOS observations (Exp 3; 10 min)
+Note: GrapheneOS release number; whether Nearby-devices permission prompts normally; whether scanning works with the screen on; whether keys still arrive when the screen is dimmed; battery drain after 10 min connected; any crash (the app should show a Notice, not die).
+
+## 6. What to send back
+- The copied raw log(s) (redacted), photos of the label and manual, the 10 readings, and a short note on anything surprising.
+- With those results the next steps are: set the real HID/GATT decoder for the GemRed, replace placeholder σ with measured values, and decide the cheap-caliper path (HID key sink vs GATT vs ESP32 adapter).
+
+## Decision table
+| Observation | Consequence (all HYPOTHESIS until observed) |
+|---|---|
+| HID keyboard, digits + Enter arrive, F24 absent | Cheap path = key-sink capture; user-confirm every reading; no streaming features |
+| HID but keys ignored | Fix the eligibility heuristic using the logged device name/ids |
+| GATT/app mode exposes a notify characteristic | Write a decoder; this caliper becomes streaming-capable |
+| Neither works | ESP32 adapter on a wired port, or use the Sylvac as reference |

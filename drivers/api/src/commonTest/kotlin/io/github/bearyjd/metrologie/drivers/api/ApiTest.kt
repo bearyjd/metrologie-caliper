@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
 /** Toy int32-LE-in-micrometres decoder, enough to drive the generic pipeline. */
@@ -60,6 +61,15 @@ class ApiTest {
         assertEquals("00005020-0000-1000-8000-00805f9b34fb", Uuids.normalize("0x5020"))
         assertEquals("00005020-0000-1000-8000-00805f9b34fb", Uuids.sig(0x5020))
         assertEquals("c1b25010-caaf-6d0e-4c33-7dae30052840", Uuids.sylvacSms(0x5010))
+    }
+
+    @Test fun backoffDelayIsConstantTimeAndCappedForHugeAttempts() {
+        val p = BackoffPolicy(initialMs = 500, factor = 2.0, maxMs = 3000)
+        assertEquals(3000L, p.delayMs(Int.MAX_VALUE))
+        assertEquals(3000L, p.delayMs(1_000_000_000))
+        assertEquals(500L, p.delayMs(Int.MIN_VALUE))
+        assertEquals(700L, BackoffPolicy(700, 1.0, 5000).delayMs(Int.MAX_VALUE))   // factor 1: no growth
+        assertEquals(3000L, BackoffPolicy(500, 1e300, 3000).delayMs(Int.MAX_VALUE))  // Infinity clamps
     }
 
     @Test fun backoffGrowsAndCaps() {
@@ -245,5 +255,57 @@ class ApiTest {
         ReconnectLoop(BackoffPolicy(10, 2.0, 100, maxAttempts = 20)).run({ states += it }) { _ -> throw IllegalStateException("no") }
         assertEquals(20, states.count { it is LinkState.Reconnecting })
         assertTrue(states.last() is LinkState.Lost)
+    }
+
+    @Test fun establishedLinkNeverGivesUp() = runTest {
+        val states = ArrayList<LinkState>()
+        var calls = 0
+        val loop = ReconnectLoop(BackoffPolicy(100, 2.0, 1000, maxAttempts = 3), retryForeverOnceEstablished = true)
+        val job = launch {
+            loop.run({ states += it }) { ready ->
+                calls++
+                if (calls == 1) { ready(); throw IllegalStateException("dropped") }
+                throw IllegalStateException("asleep")
+            }
+        }
+        advanceTimeBy(60_000); runCurrent()
+        assertTrue(calls > 50, "calls=$calls")
+        assertTrue(states.none { it is LinkState.Lost })
+        assertEquals(1000L, states.filterIsInstance<LinkState.Reconnecting>().last().delayMs)   // delay capped at maxMs
+        job.cancel()   // remains cancellable
+        job.join()
+        assertTrue(job.isCancelled)
+    }
+
+    @Test fun neverConnectedGivesUpAtCapEvenWithRetryForever() = runTest {
+        val states = ArrayList<LinkState>()
+        var calls = 0
+        ReconnectLoop(BackoffPolicy(100, 2.0, 1000, maxAttempts = 3), retryForeverOnceEstablished = true).run({ states += it }) { _ ->
+            calls++; throw IllegalStateException("nope")
+        }
+        assertEquals(4, calls)
+        assertTrue(states.last() is LinkState.Lost)
+    }
+
+    @Test fun establishedFlagFromEarlierSessionCountsAsEstablished() = runTest {
+        var calls = 0
+        val job = launch {
+            ReconnectLoop(BackoffPolicy(100, 2.0, 1000, maxAttempts = 2), retryForeverOnceEstablished = true)
+                .run({ }, established = true) { _ -> calls++; throw IllegalStateException("x") }
+        }
+        advanceTimeBy(30_000); runCurrent()
+        assertTrue(calls > 10); job.cancel()
+    }
+
+    @Test fun terminalStopsEstablishedLink() = runTest {
+        val states = ArrayList<LinkState>()
+        var calls = 0
+        ReconnectLoop(BackoffPolicy(100, 2.0, 1000), retryForeverOnceEstablished = true).run({ states += it }) { ready ->
+            calls++
+            if (calls == 1) { ready(); throw IllegalStateException("dropped") }
+            throw TerminalTransportException("not a supported device")
+        }
+        assertEquals(2, calls)
+        assertEquals(LinkState.Lost("not a supported device"), states.last())
     }
 }

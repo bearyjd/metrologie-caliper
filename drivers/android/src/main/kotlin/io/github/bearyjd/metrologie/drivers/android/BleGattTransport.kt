@@ -43,6 +43,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,6 +68,40 @@ internal class AutoConnectGate(private val threshold: Int) {
         }
     }
     fun autoConnect(): Boolean = failures >= threshold
+}
+
+/**
+ * Pure restart semantics for [BleGattTransport.resumeIfLost] (JVM-tested without a radio).
+ *
+ * A restart (re-running the kept open plan) is allowed only when supervision has ended in [LinkState.Lost] and:
+ *  - an [open] was attempted (a plan exists), which covers a failed initial open and a never-connected give-up;
+ *  - the transport was not closed;
+ *  - no terminal failure occurred ([terminal]: unsupported device; retrying cannot help);
+ *  - no supervisor is active (never a second connection).
+ */
+internal class RestartGate {
+    @Volatile var closing = false
+        private set
+    @Volatile var terminal = false
+        private set
+    private var plan: SetupPlan? = null
+
+    /** An explicit open() starts a new life: clears closed/terminal, keeps [plan] for later restarts. */
+    @Synchronized fun onOpen(plan: SetupPlan) { closing = false; terminal = false; this.plan = plan }
+    @Synchronized fun onTerminal() { terminal = true }
+    @Synchronized fun onClose() { closing = true }
+
+    /** The plan to restart with, or null when a restart is not allowed in this state. */
+    @Synchronized fun planForRestart(link: LinkState, supervisorActive: Boolean): SetupPlan? =
+        plan.takeIf { it != null && !closing && !terminal && !supervisorActive && link is LinkState.Lost }
+}
+
+/** Foreground flag for the reconnect pause: an established link does not retry while the app is backgrounded. */
+internal class ForegroundGate(initial: Boolean = true) {
+    private val flow = MutableStateFlow(initial)
+    fun set(value: Boolean) { flow.value = value }
+    val isForeground: Boolean get() = flow.value
+    suspend fun awaitForeground() { flow.first { it } }
 }
 
 /**
@@ -106,16 +141,31 @@ class BleGattTransport internal constructor(
 
     private val sequencer = FrameSequencer(session, deviceId, clock)
     private val seqLock = Mutex()
-    private var peripheral: Peripheral? = null
-    private var supervisor: Job? = null
+    @Volatile private var peripheral: Peripheral? = null   // writes guarded by [lock]
+    @Volatile private var supervisor: Job? = null           // writes guarded by [lock]
     private val gate = AutoConnectGate(AUTO_CONNECT_AFTER)
     private var snapshotCache: GattSnapshot? = null
-    @Volatile private var closing = false
+    private val restart = RestartGate()
+    private val fg = ForegroundGate()
+    /** Guards [supervisor] and [peripheral] so open/close/resume cannot interleave (never held across a suspension). */
+    private val lock = Any()
+    @Volatile private var everReady = false
+
+    /**
+     * The app is visible. While not, an established link that dropped does not keep retrying (battery): the loop
+     * parks before its next attempt and carries on when this becomes true. The UI retry counter does not move.
+     */
+    fun setForeground(value: Boolean) = fg.set(value)
 
     companion object {
         const val AUTO_CONNECT_AFTER = 3
 
-        /** Default give-up point for reconnects (about 9 minutes at the 30 s back-off cap). */
+        /**
+         * Give-up point for a device that has NEVER connected (about 9 minutes at the 30 s back-off cap), so a wrong
+         * address does not retry forever. A link that reached Ready once is not capped (see [ReconnectLoop]); its
+         * retry delay is capped at [BackoffPolicy.maxMs] = 30 s, i.e. at most 2 connect attempts a minute while
+         * the device is away (battery bound; UNVERIFIED on hardware).
+         */
         const val DEFAULT_MAX_ATTEMPTS = 20
 
         /** Transport for the device at [address] (a scan result's address). */
@@ -142,28 +192,63 @@ class BleGattTransport internal constructor(
     }
 
     override suspend fun open(plan: SetupPlan) {
-        if (supervisor != null) throw TransportException("already open")
-        closing = false
-        supervisor = scope.launch {
-            ReconnectLoop(backoff).run(
-                onState = { s ->
-                    gate.onState(s)
-                    state.value = s
-                },
-            ) { onReady -> runSession(plan, onReady) }
+        val launched = synchronized(lock) {
+            if (supervisor != null) throw TransportException("already open")
+            restart.onOpen(plan)
+            launchSupervisor(plan)
+            supervisor
         }
         val first = withTimeoutOrNull(openTimeoutMs) {
             state.first { it is LinkState.Ready || it is LinkState.Reconnecting || it is LinkState.Lost || it is LinkState.Closed }
         }
         if (first !is LinkState.Ready) {
-            supervisor?.cancel(); supervisor = null
-            state.value = LinkState.Lost("initial connection failed: ${first ?: "timeout"}")
+            synchronized(lock) {
+                // A close() that raced this open already tore everything down: do not resurrect state.
+                if (supervisor === launched) {
+                    launched?.cancel(); supervisor = null
+                    // Lost + kept plan: resumeIfLost() may restart this (failed initial open); never after close/terminal.
+                    state.value = LinkState.Lost("initial connection failed: ${first ?: "timeout"}")
+                }
+            }
             throw TransportException("could not open BLE link: ${first ?: "timeout after $openTimeoutMs ms"}")
         }
     }
 
+    private fun launchSupervisor(plan: SetupPlan) {
+        supervisor = scope.launch {
+            ReconnectLoop(backoff, wait = { d ->
+                if (everReady) fg.awaitForeground()   // park (do not retry) while backgrounded
+                delay(d)
+            }, retryForeverOnceEstablished = true).run(
+                onState = { s ->
+                    if (s is LinkState.Ready) everReady = true
+                    gate.onState(s)
+                    state.value = s
+                },
+                established = everReady,
+            ) { onReady -> runSession(plan, onReady) }
+        }
+    }
+
+    /**
+     * Restarts supervision after it ended in [LinkState.Lost], re-running the plan kept from [open]. Allowed after a
+     * failed initial [open] and after a never-connected give-up; never after a terminal failure (unsupported device)
+     * or [close] (see [RestartGate]). No-op while supervision is active, so it cannot create a second connection.
+     * Returns true when a restart was launched. Safe against a racing [close]: both run under one lock and a close
+     * wins.
+     */
+    fun resumeIfLost(): Boolean = synchronized(lock) {
+        val plan = restart.planForRestart(state.value, supervisor?.isActive == true) ?: return false
+        supervisor = null
+        launchSupervisor(plan)
+        true
+    }
+
     private suspend fun runSession(plan: SetupPlan, onReady: () -> Unit) {
-        val p = peripheral ?: newPeripheral { gate.autoConnect() }.also { peripheral = it }
+        val p = synchronized(lock) {
+            if (restart.closing) throw CancellationException("closed")   // a racing close() must not leave a live peripheral
+            peripheral ?: newPeripheral { gate.autoConnect() }.also { peripheral = it }
+        }
         p.connect()
         state.value = LinkState.SettingUp
         val services = p.services.filterNotNull().first()
@@ -196,6 +281,7 @@ class BleGattTransport internal constructor(
         val check = checkSubscriptions(plan, snap, extra)
         if (check.missingRequired.isNotEmpty()) {
             // Retrying cannot add a characteristic: stop with a terminal state instead of reconnecting forever.
+            restart.onTerminal()
             runCatching { p.disconnect() }   // do not hold a link to a device we declared unsupported
             throw TerminalTransportException("not a supported device: required characteristic(s) missing: " +
                 check.missingRequired.joinToString { it.characteristic })
@@ -243,7 +329,7 @@ class BleGattTransport internal constructor(
             }
             onReady()
             p.state.first { it is State.Disconnected }
-            if (!closing) throw TransportException("link lost")
+            if (!restart.closing) throw TransportException("link lost")
         }
     }
 
@@ -283,14 +369,18 @@ class BleGattTransport internal constructor(
     override suspend fun snapshot(): GattSnapshot? = snapshotCache
 
     override suspend fun close() {
-        closing = true
-        supervisor?.cancel(); supervisor = null
+        val (sup, per) = synchronized(lock) {
+            restart.onClose()
+            val r = supervisor to peripheral
+            supervisor = null; peripheral = null
+            r
+        }
+        sup?.cancel()
         // Kable 0.46 (checked on the AAR's class signatures; no sources/docs in the cache): Peripheral is AutoCloseable and
         // exposes its own `scope`. close() is the documented way to release it (it also cancels that scope, which
         // disconnect() alone does not); a closed Peripheral cannot be reused, and open() builds a new one.
-        runCatching { peripheral?.disconnect() }
-        runCatching { peripheral?.close() }
-        peripheral = null
+        runCatching { per?.disconnect() }
+        runCatching { per?.close() }
         state.value = LinkState.Closed
     }
 }

@@ -103,6 +103,10 @@ private class MData(
     val simulated: Boolean,
 )
 
+/** Minimum spacing of state publishes caused by one repeating collector failure. */
+private const val FAILURE_PUBLISH_MS = 1_000L
+private const val FAILURE_QUIET_MS = 60_000L
+
 internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSession, PipelineHost {
     private val mutex = Mutex()
     private val flow = MutableStateFlow(SessionViewState.EMPTY)
@@ -173,15 +177,69 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         return CommandResult.Rejected(text)
     }
 
-    /** Runs one collector step under the lock; a failure becomes a Notice instead of killing the collector or the app. */
+    /**
+     * Repeated-failure state of one collector source: how often it failed, its Notice (showing the latest message), when
+     * it last published, whether a count is still unpublished and the trailing publish that will flush it.
+     */
+    private class FailureRun(var count: Int, var lastFailNanos: Long, var lastPublishNanos: Long, var notice: Notice) {
+        var dirty = false
+        var trailing: Job? = null
+    }
+    private val failures = HashMap<String, FailureRun>()
+
+    private fun clearFailures() {
+        failures.values.forEach { it.trailing?.cancel() }
+        failures.clear()
+    }
+
+    /**
+     * Runs one collector step under the lock; a failure becomes a Notice instead of killing the collector or the app.
+     * Failures are keyed on the source ([what]), not on their text: however the message varies (path, byte count,
+     * sequence) and however successes interleave, one source shows one Notice ("repeated N times", latest message,
+     * latest time). Publishes are rate-limited per source to one per [FAILURE_PUBLISH_MS]; a skipped publish is flushed by
+     * a trailing publish so the displayed count never stays stale. A source quiet for [FAILURE_QUIET_MS] starts afresh.
+     */
     private suspend fun collectorStep(what: String, block: suspend () -> Unit) {
         mutex.withLock {
+            var failed: String? = null
             try {
                 block()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                notice(NoticeLevel.ERROR, "$what: ${e.message?.takeIf { it.isNotBlank() } ?: e::class.simpleName}")
+                failed = "$what: ${e.message?.takeIf { it.isNotBlank() } ?: e::class.simpleName}"
+            }
+            if (failed == null) {
+                publish()
+                return@withLock
+            }
+            val now = cfg.clock.now().bootNanos
+            val run = failures[what]?.takeIf { now < it.lastFailNanos || now - it.lastFailNanos < FAILURE_QUIET_MS * 1_000_000 }
+            if (run != null) {
+                run.count++
+                run.lastFailNanos = now
+                val merged = Notice(NoticeLevel.ERROR, "$failed (repeated ${run.count} times)", now)
+                val i = notices.indexOfFirst { it === run.notice }
+                if (i >= 0) notices[i] = merged else addNotice(merged)   // already rolled out of the list: show it again
+                run.notice = merged
+                if (now - run.lastPublishNanos < FAILURE_PUBLISH_MS * 1_000_000 && now >= run.lastPublishNanos) {
+                    run.dirty = true
+                    if (run.trailing == null) run.trailing = cfg.scope.launch {
+                        delay(FAILURE_PUBLISH_MS)
+                        mutex.withLock {
+                            if (failures[what] === run && run.dirty) { run.dirty = false; run.lastPublishNanos = cfg.clock.now().bootNanos; publish() }
+                            run.trailing = null
+                        }
+                    }
+                    return@withLock
+                }
+                run.lastPublishNanos = now
+                run.dirty = false
+            } else {
+                failures[what]?.trailing?.cancel()
+                val n = Notice(NoticeLevel.ERROR, failed, now)
+                addNotice(n)
+                failures[what] = FailureRun(1, now, now, n)
             }
             publish()
         }
@@ -189,6 +247,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
 
     override suspend fun shutdown() {
         mutex.withLock {
+            clearFailures()
             if (doc != null) closeProject()
             publish()
         }
@@ -229,7 +288,11 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     // ============================================================ notices, publish
 
     override fun notice(level: NoticeLevel, text: String) {
-        notices += Notice(level, text, cfg.clock.now().bootNanos)
+        addNotice(Notice(level, text, cfg.clock.now().bootNanos))
+    }
+
+    private fun addNotice(n: Notice) {
+        notices += n
         while (notices.size > opts.maxNotices) notices.removeAt(0)
     }
 
@@ -401,6 +464,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     }
 
     private suspend fun closeProject(): CommandResult {
+        clearFailures()
         val d = doc ?: return CommandResult.Done()
         timers.values.forEach { it.cancel() }
         timers.clear()
