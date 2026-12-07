@@ -20,6 +20,7 @@ import io.github.bearyjd.metrologie.session.CaptureView
 import io.github.bearyjd.metrologie.session.CompletenessView
 import io.github.bearyjd.metrologie.session.GuidanceItem
 import io.github.bearyjd.metrologie.session.GuidanceState
+import io.github.bearyjd.metrologie.session.ItemValueView
 import io.github.bearyjd.metrologie.session.SessionViewState
 import io.github.bearyjd.metrologie.session.VerdictView
 import org.junit.Test
@@ -28,15 +29,15 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private fun item(id: String, status: PlanStatus, contacts: List<String> = emptyList()) = GuidanceItem(
+private fun item(id: String, status: PlanStatus, contacts: List<String> = emptyList(), value: Double? = null) = GuidanceItem(
     PlanItemId(id), PlanRole.REQUIRED, status, "label $id", "f", "len_L", ContactMode.OUTSIDE, "do it", null, contacts, "why",
     expectedMm = 59.9, predictedSigmaMm = 0.1, detectionLimitMm = null, dependsOn = emptyList(), alternatives = emptyList(),
-    measurementIds = emptyList(), value = null, pinned = false,
+    measurementIds = emptyList(), value = value?.let { ItemValueView(it, it, 0.0, 0.1, 0.0, 0.5, false, false, true) }, pinned = false,
 )
 
-private fun capture(item: String, text: String, confirmation: Confirmation) = CaptureView(
-    CaptureId("c-$item-$text"), MeasurementId("m-$item"), 1, CaptureStatus.CONFIRMED, Attention.NONE, VerdictView.PLAUSIBLE, text, text.toDouble(),
-    CaptureMethod.BUTTON_ON_INSTRUMENT, InstrumentId("sim"), PlanItemId(item), item, emptyList(), null, confirmation, TimingQuality.FINE, true, 0.5, null, null, 0L,
+private fun capture(item: String?, text: String, confirmation: Confirmation, status: CaptureStatus = CaptureStatus.CONFIRMED) = CaptureView(
+    CaptureId("c-$item-$text"), MeasurementId("m-$item"), 1, status, Attention.NONE, VerdictView.PLAUSIBLE, text, text.toDouble(),
+    CaptureMethod.BUTTON_ON_INSTRUMENT, InstrumentId("sim"), item?.let { PlanItemId(it) }, item, emptyList(), null, confirmation, TimingQuality.FINE, true, 0.5, null, null, 0L,
 )
 
 private val completeness = CompletenessView("determined 0/1", 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, emptyList())
@@ -66,7 +67,7 @@ class OverlayModelTest {
     }
 
     @Test fun confirmedItemShowsExactCaptureTextAsMeasured() {
-        val s = state(guidance(null, completed = listOf(item("a", PlanStatus.CONFIRMED))), capture("a", "59.98", Confirmation.CONFIRMED_BY_USER))
+        val s = state(guidance(null, completed = listOf(item("a", PlanStatus.CONFIRMED, value = 59.98))), capture("a", "59.98", Confirmation.CONFIRMED_BY_USER))
         val r = OverlayModel.of(s, none).rows.single()
         assertEquals(OverlayValue.MEASURED, r.value)
         assertEquals("59.98", r.valueText)
@@ -79,8 +80,8 @@ class OverlayModelTest {
 
     @Test fun capturedAndConflictRowsAreNeverMeasured() {
         val s = state(
-            guidance(null, completed = listOf(item("a", PlanStatus.CAPTURED), item("b", PlanStatus.CONFLICT))),
-            capture("a", "1.00", Confirmation.PROPOSED), capture("b", "2.00", Confirmation.CONFIRMED_BY_USER),
+            guidance(null, completed = listOf(item("a", PlanStatus.CAPTURED), item("b", PlanStatus.CONFLICT, value = 2.0))),
+            capture("a", "1.00", Confirmation.PROPOSED, CaptureStatus.AWAITING_CONFIRMATION), capture("b", "2.00", Confirmation.CONFIRMED_BY_USER),
         )
         val rows = OverlayModel.of(s, none).rows
         assertEquals(OverlayValue.UNCONFIRMED, rows[0].value)
@@ -114,5 +115,51 @@ class OverlayModelTest {
         assertEquals(PlacementNote.SCHEMATIC_ACQUIRING, p(RegistrationState.REACQUIRE))
         assertEquals(PlacementNote.SCHEMATIC_ACQUIRING, p(RegistrationState.OBJECT_MOVED))
         assertEquals(PlacementNote.REGISTERED_NOT_YET_PROJECTED, p(RegistrationState.REGISTERED))
+    }
+
+    @Test fun confirmedItemShowsDeterminedValueNotTheLastAcceptedCapture() {
+        // Retaken: the item's determined value is 59.98; a later accepted capture for the item (59.50) must not replace it.
+        val s = state(
+            guidance(null, completed = listOf(item("a", PlanStatus.CONFIRMED, value = 59.98))),
+            capture("a", "59.98", Confirmation.CONFIRMED_BY_USER), capture("a", "59.50", Confirmation.CONFIRMED_BY_USER),
+        )
+        val r = OverlayModel.of(s, none).rows.single()
+        assertEquals(OverlayValue.MEASURED, r.value)
+        assertEquals("59.98", r.valueText)
+    }
+
+    @Test fun unconfirmedLatestCaptureNeverReplacesTheConfirmedValue() {
+        val s = state(
+            guidance(null, completed = listOf(item("a", PlanStatus.CONFIRMED, value = 59.98))),
+            capture("a", "59.98", Confirmation.CONFIRMED_BY_USER), capture("a", "58.00", Confirmation.PROPOSED, CaptureStatus.AWAITING_CONFIRMATION),
+        )
+        val r = OverlayModel.of(s, none).rows.single()
+        assertEquals(OverlayValue.MEASURED, r.value)
+        assertEquals("59.98", r.valueText)
+    }
+
+    @Test fun capturedItemShowsAwaitingCaptureAsUnconfirmedOnly() {
+        val s = state(
+            guidance(null, completed = listOf(item("a", PlanStatus.CAPTURED))),
+            capture("a", "1.00", Confirmation.PROPOSED, CaptureStatus.AWAITING_CONFIRMATION),
+        )
+        val r = OverlayModel.of(s, none).rows.single()
+        assertEquals(OverlayValue.UNCONFIRMED, r.value)
+        assertEquals("1.00", r.valueText)
+    }
+
+    @Test fun capturesForOtherItemsAndUnassignedCapturesAreIgnored() {
+        val s = state(
+            guidance(null, completed = listOf(item("a", PlanStatus.CAPTURED))),
+            capture("zzz", "9.99", Confirmation.PROPOSED, CaptureStatus.AWAITING_CONFIRMATION),
+            capture(null, "8.88", Confirmation.PROPOSED, CaptureStatus.NEEDS_ASSIGNMENT),
+        )
+        val r = OverlayModel.of(s, none).rows.single()
+        assertEquals(OverlayValue.NONE, r.value)
+        assertNull(r.valueText)
+    }
+
+    @Test fun bridgedPlacementIsNotYetProjectedAndNeverPositioned() {
+        assertEquals(PlacementNote.REGISTERED_NOT_YET_PROJECTED, OverlayModel.placement(Registration(RegistrationState.BRIDGED, PoseSource.MARKER_PNP)))
     }
 }

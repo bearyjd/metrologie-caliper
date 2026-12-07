@@ -6,6 +6,7 @@ import io.github.bearyjd.metrologie.core.model.PlanStatus
 import io.github.bearyjd.metrologie.core.model.isAccepted
 import io.github.bearyjd.metrologie.perception.Registration
 import io.github.bearyjd.metrologie.perception.RegistrationState
+import io.github.bearyjd.metrologie.session.CaptureStatus
 import io.github.bearyjd.metrologie.session.CaptureView
 import io.github.bearyjd.metrologie.session.GuidanceItem
 import io.github.bearyjd.metrologie.session.SessionViewState
@@ -94,12 +95,22 @@ object OverlayModel {
     private fun activeRow(i: GuidanceItem) =
         OverlayRow(OverlayRole.ACTIVE, i.id, i.label, i.status, i.jaw, i.contacts, OverlayValue.NONE, null)
 
+    /**
+     * CONFIRMED / CONFLICT rows show the item's determined value (GuidanceItem.value, what the estimator used), using the exact
+     * capture text when an accepted capture for this item carries the same number. CAPTURED rows show the newest bound capture
+     * that is not yet confirmed and are labelled UNCONFIRMED. A capture that is not bound to this item (NEEDS_ASSIGNMENT or
+     * another planItemId) is never shown. An unconfirmed value is never labelled MEASURED.
+     */
     private fun doneRow(i: GuidanceItem, captures: List<CaptureView>): OverlayRow {
-        val mine = captures.filter { it.planItemId == i.id }
+        val mine = captures.filter { it.planItemId == i.id && it.status != CaptureStatus.NEEDS_ASSIGNMENT }
+        val accepted = mine.filter { it.status == CaptureStatus.CONFIRMED && it.confirmation.isAccepted }
+        fun determinedText(): String? = i.value?.let { v ->
+            accepted.lastOrNull { it.valueMm == v.valueMm }?.valueText ?: v.valueMm.toString()
+        }
         val (kind, text) = when (i.status) {
-            PlanStatus.CONFIRMED -> mine.lastOrNull { it.confirmation.isAccepted }?.let { OverlayValue.MEASURED to it.valueText } ?: (OverlayValue.NONE to null)
-            PlanStatus.CAPTURED -> mine.lastOrNull()?.let { OverlayValue.UNCONFIRMED to it.valueText } ?: (OverlayValue.NONE to null)
-            PlanStatus.CONFLICT -> mine.lastOrNull()?.let { OverlayValue.CONFLICTING to it.valueText } ?: (OverlayValue.NONE to null)
+            PlanStatus.CONFIRMED -> determinedText()?.let { OverlayValue.MEASURED to it } ?: (OverlayValue.NONE to null)
+            PlanStatus.CAPTURED -> mine.lastOrNull { it !in accepted }?.let { OverlayValue.UNCONFIRMED to it.valueText } ?: (OverlayValue.NONE to null)
+            PlanStatus.CONFLICT -> determinedText()?.let { OverlayValue.CONFLICTING to it } ?: (OverlayValue.NONE to null)
             else -> OverlayValue.NONE to null
         }
         return OverlayRow(OverlayRole.DONE, i.id, i.label, i.status, i.jaw, emptyList(), kind, text)
