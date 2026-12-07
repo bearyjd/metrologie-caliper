@@ -345,7 +345,11 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         store.openNotes.forEach { notice(NoticeLevel.INFO, "Recovery: $it") }
         fold.quarantined.forEach { notice(NoticeLevel.WARN, "Unreadable record kept but not used: ${it.message}") }
         replan(d, persist = false)
-        for (m in d.active().filter { it.confirmation == Confirmation.PROPOSED }) restoreNote(d, m)
+        val pending = d.active().filter { it.confirmation == Confirmation.PROPOSED }
+        for (m in pending) restoreNote(d, m)
+        // The item with the newest unconfirmed capture is the active one again (the active item itself is not ledgered).
+        pending.sortedBy { it.sequence }.lastOrNull { d.liveAssociation(it.id)?.planItemId != null }
+            ?.let { activate(d, d.liveAssociation(it.id)!!.planItemId, 0) }
         refreshActive(d, afterConfirm = false)
         undo.clear()
         exportView = ExportView()
