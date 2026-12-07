@@ -153,6 +153,28 @@ class BoardDetectorTest {
         }
     }
 
+    @Test fun largeBusyRandomTextureGivesNoAcceptedMarkersAtAnyScale() {
+        // Binary random block textures whose cell sizes span the whole scale range (a marker's 7x7 grid spans 7 cells, so
+        // 12..80 px cells look like markers of ~84..560 px) at two resolutions, all scales active. Deterministic seeds: this
+        // is a SYNTHETIC check that these particular images yield 0 accepted markers (and that candidates do get generated),
+        // not a measured false-positive rate; chance dictionary hits grow with candidates x scales (see detectMarkers).
+        var candidates = 0
+        var accepted = 0
+        for ((fw, fh) in listOf(640 to 480, 1280 to 720)) {
+            val det = BoardDetector(anyIdLayout)
+            for (seed in 1L..4L) for (cell in listOf(8, 12, 20, 32, 48, 80)) {
+                val rng = Lcg(seed * 100 + cell)
+                val bw = (fw + cell - 1) / cell; val bh = (fh + cell - 1) / cell
+                val blocks = BooleanArray(bw * bh) { rng.nextInt(2) == 1 }
+                val img = GrayImage(fw, fh, ByteArray(fw * fh) { val x = it % fw; val y = it / fw; (if (blocks[(y / cell) * bw + x / cell]) 235 else 20).toByte() })
+                accepted += det.detectMarkers(img).size
+                candidates += det.lastCandidateCount
+            }
+        }
+        assertTrue(candidates > 0, "the textures must actually produce quad candidates, otherwise this test proves nothing")
+        assertEquals(0, accepted, "accepted markers in random texture ($candidates candidates)")
+    }
+
     @Test fun plainAndEmptyImagesGiveNothing() {
         val det = BoardDetector(layout)
         assertNull(det.detect(GrayImage(w, h, ByteArray(w * h) { 128.toByte() })))
