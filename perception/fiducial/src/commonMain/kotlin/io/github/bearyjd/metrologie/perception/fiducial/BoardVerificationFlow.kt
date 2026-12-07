@@ -11,6 +11,12 @@ public data class VerificationTarget(val id: String, val instruction: String, va
 /** Why a typed/captured value was not stored (the flow state is unchanged). */
 public enum class EntryProblem { NOT_A_NUMBER, NOT_POSITIVE, NO_ACTIVE_TARGET, UNKNOWN_TARGET }
 
+/** Outcome of [BoardVerificationFlow.start]. */
+public sealed interface StartResult {
+    public data class Ready(val flow: BoardVerificationFlow) : StartResult
+    public data class Refused(val reason: String) : StartResult
+}
+
 public sealed interface VerificationStep {
     /** Measure [target] next ([index] is 0-based of [total]). */
     public data class Measure(val target: VerificationTarget, val index: Int, val total: Int) : VerificationStep
@@ -71,8 +77,10 @@ public data class BoardVerificationFlow(
 
     /** Parses a typed value ("99.87", comma decimal accepted) and submits it for the active target. */
     public fun submitText(text: String): Entry {
-        val v = text.trim().replace(',', '.').toDoubleOrNull()
-        return if (v == null || !v.isFinite()) Entry.Refused(EntryProblem.NOT_A_NUMBER, this) else submit(v, null, text.trim())
+        val raw = text.trim()
+        // Whitelist: toDoubleOrNull alone also accepts "99d", "1e3", hex floats and "NaN".
+        val v = if (raw.length <= MAX_TEXT_LENGTH && NUMBER.matches(raw)) raw.replace(',', '.').toDoubleOrNull() else null
+        return if (v == null || !v.isFinite()) Entry.Refused(EntryProblem.NOT_A_NUMBER, this) else submit(v, null, raw)
     }
 
     /** Stores [mm] for the active target. Any positive value is stored: a badly misprinted board (e.g. 'fit to page' at 0.75) must stay enterable. Values further than [FAR_FRACTION] from nominal are listed in [farFromNominal] (flagged, not refused); a consistent very wrong scale ends in a 'reprint at 100%' result and a wrong-feature typo is caught by the outlier test. */
@@ -138,6 +146,10 @@ public data class BoardVerificationFlow(
         /** Re-asks of an outlier reading before the user is offered accept-anyway / stop (a design choice, not a measured value). */
         public const val MAX_OUTLIER_REASKS: Int = 2
 
+        private const val MAX_TEXT_LENGTH: Int = 16
+        /** Optional minus, digits with an optional '.' or ',' decimal part (or only a decimal part); nothing else. */
+        private val NUMBER = Regex("-?([0-9]+([.,][0-9]*)?|[.,][0-9]+)")
+
         private const val SAVED_VERSION: String = "bvf1"
 
         /** Applies [saved] (from [toSavedState]) onto [base], a fresh flow for the same layout; returns [base] if it is malformed. */
@@ -165,9 +177,14 @@ public data class BoardVerificationFlow(
             }
         }
 
-        public fun start(layout: BoardLayout, scaleBarMm: Double, instrument: InstrumentId?, uncertainty: Uncertainty): BoardVerificationFlow {
-            require(layout.cols >= 2 && layout.rows >= 2) { "verification needs at least a 2 x 2 board" }
-            return BoardVerificationFlow(layout, scaleBarMm, instrument, uncertainty, targetsFor(layout, scaleBarMm))
+        /** Validates the inputs and returns the flow, or a [StartResult.Refused] saying why (never throws on bad input). */
+        public fun start(layout: BoardLayout, scaleBarMm: Double, instrument: InstrumentId?, uncertainty: Uncertainty): StartResult {
+            if (layout.cols < 2 || layout.rows < 2) return StartResult.Refused("verification needs at least a 2 x 2 board")
+            if (!(scaleBarMm > 0) || !scaleBarMm.isFinite()) return StartResult.Refused("scale bar length must be positive")
+            if (!(uncertainty.standard > 0) || !uncertainty.standard.isFinite()) return StartResult.Refused("reading uncertainty must be finite and greater than zero")
+            val targets = targetsFor(layout, scaleBarMm)
+            if (targets.any { !(it.nominalMm > 0) || !it.nominalMm.isFinite() }) return StartResult.Refused("board layout gives a non-positive reference length")
+            return StartResult.Ready(BoardVerificationFlow(layout, scaleBarMm, instrument, uncertainty, targets))
         }
 
         public fun targetsFor(l: BoardLayout, scaleBarMm: Double): List<VerificationTarget> = listOf(

@@ -11,7 +11,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BoardVerificationFlowTest {
-    private val start = BoardVerificationFlow.start(BoardLayout.PLACEHOLDER, 100.0, InstrumentId("caliper-1"), Uncertainty.placeholder(0.03, "caliper"))
+    private fun ready(r: StartResult) = assertIs<StartResult.Ready>(r).flow
+    private val start = ready(BoardVerificationFlow.start(BoardLayout.PLACEHOLDER, 100.0, InstrumentId("caliper-1"), Uncertainty.placeholder(0.03, "caliper")))
 
     private fun BoardVerificationFlow.accept(mm: Double, id: String? = null) = assertIs<BoardVerificationFlow.Entry.Accepted>(submit(mm, id)).flow
     private fun fillAll(f0: BoardVerificationFlow, scale: Double, override: Map<String, Double> = emptyMap()): BoardVerificationFlow {
@@ -137,7 +138,7 @@ class BoardVerificationFlowTest {
     }
 
     @Test fun typedReadingsCarryManualEntrySourceAndRawText() {
-        val noInstrument = BoardVerificationFlow.start(BoardLayout.PLACEHOLDER, 100.0, null, Uncertainty.placeholder(0.03, "typed reading (instrument not confirmed)"))
+        val noInstrument = ready(BoardVerificationFlow.start(BoardLayout.PLACEHOLDER, 100.0, null, Uncertainty.placeholder(0.03, "typed reading (instrument not confirmed)")))
         var f = noInstrument
         val raw = listOf(" 99,50 ", "99.5", "99.5", "99.5", "99.5", "99.5")
         for (r in raw) f = assertIs<BoardVerificationFlow.Entry.Accepted>(f.submitText(r)).flow
@@ -169,5 +170,23 @@ class BoardVerificationFlowTest {
         // garbage restores to the fresh flow
         assertEquals(start, BoardVerificationFlow.restore(start, listOf("x")))
         assertEquals(start, BoardVerificationFlow.restore(start, listOf("bvf1", "0", "-", "", "", "", "1", "nope", "abc", "")))
+    }
+
+    @Test fun typedTextIsWhitelisted() {
+        for (bad in listOf("99d", "99f", "0x1p3", "1e3", "NaN", "Infinity", "1_0", "9 9", "", ".", "-", "99.5mm", "١٢")) {
+            assertEquals(EntryProblem.NOT_A_NUMBER, assertIs<BoardVerificationFlow.Entry.Refused>(start.submitText(bad)).problem, "'$bad'")
+        }
+        for ((good, v) in listOf("99.87" to 99.87, "99,87" to 99.87, " 100 " to 100.0, ".5" to 0.5, "99." to 99.0)) {
+            assertEquals(v, assertIs<BoardVerificationFlow.Entry.Accepted>(start.submitText(good)).flow.readings["scale-bar"], good)
+        }
+        assertEquals(EntryProblem.NOT_POSITIVE, assertIs<BoardVerificationFlow.Entry.Refused>(start.submitText("-3")).problem)
+    }
+
+    @Test fun startRefusesBadInputsInsteadOfThrowing() {
+        val u = Uncertainty.placeholder(0.03, "x")
+        assertIs<StartResult.Refused>(BoardVerificationFlow.start(BoardLayout.PLACEHOLDER, 0.0, null, u))
+        assertIs<StartResult.Refused>(BoardVerificationFlow.start(BoardLayout.PLACEHOLDER, Double.NaN, null, u))
+        assertIs<StartResult.Refused>(BoardVerificationFlow.start(BoardLayout.PLACEHOLDER, 100.0, null, Uncertainty.placeholder(0.0, "x")))
+        assertIs<StartResult.Refused>(BoardVerificationFlow.start(BoardLayout.PLACEHOLDER, 100.0, null, Uncertainty.placeholder(Double.NaN, "x")))
     }
 }

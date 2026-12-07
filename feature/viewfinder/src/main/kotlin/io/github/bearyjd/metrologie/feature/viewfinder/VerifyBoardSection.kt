@@ -32,6 +32,7 @@ import io.github.bearyjd.metrologie.perception.fiducial.BoardSvg
 import io.github.bearyjd.metrologie.perception.fiducial.BoardVerificationFlow
 import io.github.bearyjd.metrologie.perception.fiducial.EntryProblem
 import io.github.bearyjd.metrologie.perception.fiducial.ScaleResult
+import io.github.bearyjd.metrologie.perception.fiducial.StartResult
 import io.github.bearyjd.metrologie.perception.fiducial.VerificationStep
 
 /**
@@ -53,7 +54,10 @@ internal const val SCALE_BAR_MM = 100.0
  */
 @Composable
 internal fun VerifyBoardSection(modifier: Modifier = Modifier, layout: BoardLayout = BoardLayout.PLACEHOLDER) {
-    fun fresh() = BoardVerificationFlow.start(layout, SCALE_BAR_MM, null, Uncertainty.placeholder(PLACEHOLDER_CALIPER_SIGMA_MM, TYPED_READING_LABEL))
+    val started = BoardVerificationFlow.start(layout, SCALE_BAR_MM, null, Uncertainty.placeholder(PLACEHOLDER_CALIPER_SIGMA_MM, TYPED_READING_LABEL))
+    val base = (started as? StartResult.Ready)?.flow
+    if (base == null) { Text((started as StartResult.Refused).reason, modifier.testTag("verify_unavailable")); return }
+    fun fresh() = base
     // Everything the user typed survives rotation and fold/unfold (rememberSaveable); the computed result is recomputed on restore.
     val flowSaver = listSaver<BoardVerificationFlow, String>(save = { it.toSavedState() }, restore = { BoardVerificationFlow.restore(fresh(), it) })
     var expanded by rememberSaveable { mutableStateOf(false) }
