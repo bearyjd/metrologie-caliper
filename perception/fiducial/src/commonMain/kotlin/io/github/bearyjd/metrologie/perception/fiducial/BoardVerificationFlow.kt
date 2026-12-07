@@ -47,6 +47,8 @@ public data class BoardVerificationFlow(
     val lastRejection: ScaleRejection? = null,
     /** How many times an outlier reading was cleared and re-asked; capped at [MAX_OUTLIER_REASKS] so the flow always terminates. */
     val outlierReasks: Int = 0,
+    /** True once the user chose [acceptAnyway]; cleared by any change to the readings. */
+    val outlierAccepted: Boolean = false,
 ) {
     /** Targets whose reading is more than [FAR_FRACTION] from nominal: shown as a warning, never refused. */
     public val farFromNominal: List<String>
@@ -79,11 +81,11 @@ public data class BoardVerificationFlow(
         val t = if (targetId == null) nextTarget else targets.firstOrNull { it.id == targetId }
         if (t == null) return Entry.Refused(if (targetId == null) EntryProblem.NO_ACTIVE_TARGET else EntryProblem.UNKNOWN_TARGET, this)
         if (!(mm > 0) || !mm.isFinite()) return Entry.Refused(EntryProblem.NOT_POSITIVE, this)
-        return Entry.Accepted(copy(readings = readings + (t.id to mm), rawTexts = if (rawText != null) rawTexts + (t.id to rawText) else rawTexts - t.id, finished = null, lastRejection = null))
+        return Entry.Accepted(copy(readings = readings + (t.id to mm), rawTexts = if (rawText != null) rawTexts + (t.id to rawText) else rawTexts - t.id, finished = null, lastRejection = null, outlierAccepted = false))
     }
 
     /** Clears the reading of [targetId] so it is measured again (a result already produced is discarded). */
-    public fun redo(targetId: String): BoardVerificationFlow = copy(readings = readings - targetId, rawTexts = rawTexts - targetId, finished = null, lastRejection = null)
+    public fun redo(targetId: String): BoardVerificationFlow = copy(readings = readings - targetId, rawTexts = rawTexts - targetId, finished = null, lastRejection = null, outlierAccepted = false)
 
     /**
      * Computes the calibration from all six readings (original reading values preserved). Requires every target measured,
@@ -108,11 +110,23 @@ public data class BoardVerificationFlow(
     /** Computes the result keeping the disagreeing readings; the calibration lists them in `acceptedOutliers` (marked). */
     public fun acceptAnyway(anisotropyTol: Double = BoardScaleCalibration.DEFAULT_ANISOTROPY_TOL): BoardVerificationFlow {
         if (!canAcceptOutlier) return this
-        return copy(finished = BoardScaleCalibration.compute(referenceReadings(), anisotropyTol = anisotropyTol, skipOutlierCheck = true), lastRejection = null)
+        return copy(finished = BoardScaleCalibration.compute(referenceReadings(), anisotropyTol = anisotropyTol, skipOutlierCheck = true), lastRejection = null, outlierAccepted = true)
     }
 
     /** Leaves the rejected result without accepting it: readings are kept and nothing is computed until the user acts again. */
     public fun stop(): BoardVerificationFlow = copy(finished = null, lastRejection = null)
+
+    /**
+     * The user-entered state as plain strings (for rememberSaveable across rotation or fold): readings with their raw text,
+     * re-ask count, the last outlier re-ask reason, and whether a result had been produced (and accepted anyway). The result
+     * itself is not stored; [restore] recomputes it deterministically from the readings.
+     */
+    public fun toSavedState(): List<String> {
+        val mode = when { finished == null -> "-"; outlierAccepted -> "A"; else -> "F" }
+        val o = lastRejection as? ScaleRejection.Outlier
+        val head = listOf(SAVED_VERSION, outlierReasks.toString(), mode, o?.label ?: "", o?.ratio?.toString() ?: "", o?.medianRatio?.toString() ?: "", readings.size.toString())
+        return head + readings.flatMap { (id, mm) -> listOf(id, mm.toString(), rawTexts[id] ?: "") }
+    }
 
     /** The last result, if accepted. */
     public val calibration: BoardScaleCalibration? get() = (finished as? ScaleResult.Ok)?.calibration
@@ -123,6 +137,33 @@ public data class BoardVerificationFlow(
 
         /** Re-asks of an outlier reading before the user is offered accept-anyway / stop (a design choice, not a measured value). */
         public const val MAX_OUTLIER_REASKS: Int = 2
+
+        private const val SAVED_VERSION: String = "bvf1"
+
+        /** Applies [saved] (from [toSavedState]) onto [base], a fresh flow for the same layout; returns [base] if it is malformed. */
+        public fun restore(base: BoardVerificationFlow, saved: List<String>): BoardVerificationFlow {
+            try {
+                if (saved.size < 7 || saved[0] != SAVED_VERSION) return base
+                val n = saved[6].toInt()
+                if (saved.size != 7 + 3 * n) return base
+                val ids = base.targets.map { it.id }.toSet()
+                val rd = LinkedHashMap<String, Double>(); val raw = LinkedHashMap<String, String>()
+                for (i in 0 until n) {
+                    val id = saved[7 + 3 * i]; val mm = saved[8 + 3 * i].toDouble()
+                    if (id !in ids || !(mm > 0) || !mm.isFinite()) return base
+                    rd[id] = mm; if (saved[9 + 3 * i].isNotEmpty()) raw[id] = saved[9 + 3 * i]
+                }
+                var f = base.copy(readings = rd, rawTexts = raw, outlierReasks = saved[1].toInt().coerceIn(0, MAX_OUTLIER_REASKS))
+                when (saved[2]) {
+                    "F" -> f = f.finish()
+                    "A" -> f = f.finish().acceptAnyway()
+                }
+                if (saved[3].isNotEmpty() && f.finished == null) f = f.copy(lastRejection = ScaleRejection.Outlier(saved[3], saved[4].toDouble(), saved[5].toDouble()))
+                return f
+            } catch (e: NumberFormatException) {
+                return base
+            }
+        }
 
         public fun start(layout: BoardLayout, scaleBarMm: Double, instrument: InstrumentId?, uncertainty: Uncertainty): BoardVerificationFlow {
             require(layout.cols >= 2 && layout.rows >= 2) { "verification needs at least a 2 x 2 board" }

@@ -17,7 +17,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,10 +54,12 @@ internal const val SCALE_BAR_MM = 100.0
 @Composable
 internal fun VerifyBoardSection(modifier: Modifier = Modifier, layout: BoardLayout = BoardLayout.PLACEHOLDER) {
     fun fresh() = BoardVerificationFlow.start(layout, SCALE_BAR_MM, null, Uncertainty.placeholder(PLACEHOLDER_CALIPER_SIGMA_MM, TYPED_READING_LABEL))
-    var expanded by remember { mutableStateOf(false) }
-    var flow by remember(layout) { mutableStateOf(fresh()) }
-    var text by remember { mutableStateOf("") }
-    var problem by remember { mutableStateOf<EntryProblem?>(null) }
+    // Everything the user typed survives rotation and fold/unfold (rememberSaveable); the computed result is recomputed on restore.
+    val flowSaver = listSaver<BoardVerificationFlow, String>(save = { it.toSavedState() }, restore = { BoardVerificationFlow.restore(fresh(), it) })
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var flow by rememberSaveable(layout, stateSaver = flowSaver) { mutableStateOf(fresh()) }
+    var text by rememberSaveable { mutableStateOf("") }
+    var problem by rememberSaveable { mutableStateOf<EntryProblem?>(null) }
     Column(modifier.fillMaxWidth().testTag("verify_board")) {
         TextButton({ expanded = !expanded }, Modifier.heightIn(min = 48.dp).testTag("verify_board_toggle")) {
             Text(stringResource(if (expanded) R.string.vf_verify_hide else R.string.vf_verify_title))

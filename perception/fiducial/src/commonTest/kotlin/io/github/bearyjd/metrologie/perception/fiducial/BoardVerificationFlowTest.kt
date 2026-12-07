@@ -149,4 +149,25 @@ class BoardVerificationFlowTest {
         val typed = assertNotNull(run { var h = noInstrument; for (t in h.targets) h = assertIs<BoardVerificationFlow.Entry.Accepted>(h.submitText(BoardSvg.num(t.nominalMm))).flow; h.finish().calibration })
         assertTrue(typed.readings.all { it.rawText != null })
     }
+
+    @Test fun savedStateRoundTripsAtEveryStage() {
+        fun back(f: BoardVerificationFlow) = BoardVerificationFlow.restore(start, f.toSavedState())
+        var f = start
+        assertEquals(f, back(f))
+        f = f.accept(99.5).accept(60.1); assertEquals(f, back(f))
+        // after an outlier re-ask (reading cleared, reason and count kept)
+        val reasked = fillAll(start, 0.995, mapOf("pitch-span-y" to 80.0 * 1.04)).finish()
+        assertEquals(reasked, back(reasked))
+        // exhausted outlier, accepted anyway, finished ok, anisotropic rejection
+        var ex = reasked
+        repeat(BoardVerificationFlow.MAX_OUTLIER_REASKS) { ex = ex.accept(80.0 * 1.04).finish() }
+        assertEquals(ex, back(ex))
+        val acc = ex.acceptAnyway(anisotropyTol = 1.0)
+        assertEquals(acc.toSavedState(), back(acc).toSavedState())
+        val ok = fillAll(start, 0.99).finish()
+        assertEquals(ok.finished, back(ok).finished)
+        // garbage restores to the fresh flow
+        assertEquals(start, BoardVerificationFlow.restore(start, listOf("x")))
+        assertEquals(start, BoardVerificationFlow.restore(start, listOf("bvf1", "0", "-", "", "", "", "1", "nope", "abc", "")))
+    }
 }
