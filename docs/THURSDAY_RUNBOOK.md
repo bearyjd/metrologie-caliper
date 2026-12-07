@@ -1,6 +1,6 @@
 # Thursday runbook: first hardware session (GemRed I-DCB + Pixel 10 Pro Fold)
 
-Status: 2026-12-07. Everything below is UNVERIFIED on hardware; the point of the session is to find out. Maps to Exp 1/2/3/18/20 in [EXPERIMENTS.md](EXPERIMENTS.md). Budget about 1–2 hours. Write results into `docs/results/` (one file per run) so the plan's placeholder numbers can be replaced.
+Status: 2026-12-07. Evidence labels per AGENTS.md: every behaviour described below is HYPOTHESIS until observed on the hardware; the point of the session is to find out. Maps to Exp 1/2/3/18/20 in [EXPERIMENTS.md](EXPERIMENTS.md). Budget about 1–2 hours. Write results into `docs/results/` (one file per run) so the plan's placeholder numbers can be replaced.
 
 ## 0. Install
 ```sh
@@ -35,10 +35,10 @@ Note: GrapheneOS release number; whether Nearby-devices permission prompts norma
 
 ## 6. What to send back
 - The copied raw log(s) (redacted), photos of the label and manual, the 10 readings, and a short note on anything surprising.
-- With those I can: set the real HID/GATT decoder for the GemRed, replace placeholder σ with measured values, and decide the cheap-caliper path (HID key sink vs GATT vs ESP32 adapter).
+- With those results the next steps are: set the real HID/GATT decoder for the GemRed, replace placeholder σ with measured values, and decide the cheap-caliper path (HID key sink vs GATT vs ESP32 adapter).
 
 ## Decision table
-| Observation | Consequence |
+| Observation | Consequence (all HYPOTHESIS until observed) |
 |---|---|
 | HID keyboard, digits + Enter arrive, F24 absent | Cheap path = key-sink capture; user-confirm every reading; no streaming features |
 | HID but keys ignored | Fix the eligibility heuristic using the logged device name/ids |
