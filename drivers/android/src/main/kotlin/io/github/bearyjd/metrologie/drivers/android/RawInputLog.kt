@@ -27,7 +27,8 @@ object RawLogFormat {
         append(clock(wallMs)).append(' ')
         append(if (key.down) "DOWN" else "UP  ").append(" keyCode=").append(key.rawCode).append(" scan=").append(key.scanCode)
         append(" kind=").append(key.kind)
-        key.char?.let { append(" char='").append(it).append('\'') }
+        // Typed characters are logged only for keys the caliper instrument captured; other keyboards' text is never recorded.
+        if (matched) key.char?.let { append(" char='").append(it).append('\'') }
         append(" bootMs=").append(key.timeNanos / 1_000_000)
         append(" dev='").append(info?.name ?: key.device ?: "?").append('\'')
         append(" vid=").append(info?.vendorId?.let { "0x" + it.toString(16) } ?: "?")

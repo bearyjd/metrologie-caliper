@@ -115,10 +115,15 @@ class FactoriesTest {
 
     @Test fun keyLineShowsAllFields() {
         val k = KeyInput(KeyKind.CHAR, '7', 5_000_000_000L, 14, 8, "Dev", true)
-        val s = RawLogFormat.hidKey(1_000, HidDeviceInfo("Dev", 1, 2, "abcdef0123456789"), k, matched = false, ignoredReason = null)
+        val s = RawLogFormat.hidKey(1_000, HidDeviceInfo("Dev", 1, 2, "abcdef0123456789"), k, matched = true, ignoredReason = null)
         assertTrue("DOWN keyCode=14 scan=8 kind=CHAR char='7' bootMs=5000" in s, s)
         assertTrue("desc=abcdef012345 " in s || s.contains("desc=abcdef012345"), s)
-        assertTrue("not captured" in s)
+        val other = RawLogFormat.hidKey(1_000, HidDeviceInfo("Dev", 1, 2, "abcdef0123456789"), k, matched = false, ignoredReason = null)
+        assertTrue("not captured" in other)
+        assertFalse("char=" in other || "'7'" in other, "non-captured keys must not log the typed character: $other")
+        assertTrue("scan=8 kind=CHAR" in other)
+        val ign = RawLogFormat.hidKey(1_000, null, k, matched = false, ignoredReason = "virtual")
+        assertFalse("char=" in ign)
     }
 
     @Test fun advertAndGattFormatting() {
