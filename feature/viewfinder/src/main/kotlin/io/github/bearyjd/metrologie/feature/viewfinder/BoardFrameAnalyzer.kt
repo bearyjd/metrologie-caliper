@@ -17,6 +17,19 @@ class BoardDetectionHooks(
     val onStopped: () -> Unit,
 )
 
+/**
+ * Delivers observations to the host only while active. [deactivate] and delivery share one lock, so once [deactivate]
+ * has returned no observation (including one from a frame already inside the detector) can reach the host again. The
+ * host's `onStopped` must run after [deactivate]; otherwise a late frame could re-register with no ticker to degrade it.
+ */
+internal class ObservationGate(private val sink: (BoardObservation) -> Unit) {
+    private val lock = Any()
+    private var active = true
+    fun deliver(o: BoardObservation) { synchronized(lock) { if (active) sink(o) } }
+    fun deactivate() { synchronized(lock) { active = false } }
+    val isActive: Boolean get() = synchronized(lock) { active }
+}
+
 internal object LumaCopy {
     /** Copies the luma plane (row stride and pixel stride aware) into [out] (width*height, no padding). */
     fun copy(plane: ByteBuffer, rowStride: Int, pixelStride: Int, width: Int, height: Int, out: ByteArray) {
@@ -46,6 +59,10 @@ internal class BoardFrameAnalyzer(
     private val hooks: BoardDetectionHooks,
 ) : ImageAnalysis.Analyzer {
     private var luma = ByteArray(0)
+    private val gate = ObservationGate(hooks.onObservation)
+
+    /** Stop delivering observations for good (call before resetting perception; a new analyzer is created to resume). */
+    fun deactivate() = gate.deactivate()
 
     override fun analyze(image: ImageProxy) {
         try {
@@ -60,7 +77,7 @@ internal class BoardFrameAnalyzer(
         val w = image.width; val h = image.height
         image.close() // release the camera buffer before the (slower) detection runs
         try {
-            detector.observe(GrayImage(w, h, luma), TimeNs(SystemClock.elapsedRealtimeNanos()))?.let(hooks.onObservation)
+            detector.observe(GrayImage(w, h, luma), TimeNs(SystemClock.elapsedRealtimeNanos()))?.let(gate::deliver)
         } catch (e: Exception) {
             // a detector failure must never take the camera down; the registration simply stays unregistered
         }

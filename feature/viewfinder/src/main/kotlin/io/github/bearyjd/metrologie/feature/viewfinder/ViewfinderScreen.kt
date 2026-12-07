@@ -114,7 +114,11 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
         if (analyzing) {
             try {
                 while (true) { kotlinx.coroutines.delay(250); hooks.value?.onTick?.invoke(SystemClock.elapsedRealtimeNanos()) }
-            } finally { hooks.value?.onStopped?.invoke() }
+            } finally {
+                // Order matters: silence the analyzer first (a frame may still be inside detect()), then reset perception.
+                analyzer?.deactivate()
+                hooks.value?.onStopped?.invoke()
+            }
         }
     }
 
