@@ -86,7 +86,8 @@ internal fun VerifyBoardSection(modifier: Modifier = Modifier, layout: BoardLayo
                     is ScaleResult.Rejected -> Text(r.reason.text, Modifier.testTag("verify_rejected"))
                 }
             }
-            flow.lastRejection?.let { Text(it.text, Modifier.testTag("verify_rejected")) }
+            // A final rejection is rendered once, by the Finished branch above; lastRejection is only the re-ask reason of an outlier.
+            if (flow.step is VerificationStep.Measure) flow.lastRejection?.let { Text(it.text, Modifier.testTag("verify_rejected")) }
             if (flow.measuredCount > 0 || flow.finished != null) TextButton({ flow = fresh(); text = ""; problem = null }) { Text(stringResource(R.string.vf_verify_restart)) }
         }
     }

@@ -70,6 +70,8 @@ class BoardVerificationFlowTest {
         val done = f.finish()
         assertNull(done.calibration)
         assertIs<ScaleRejection.Anisotropic>(assertIs<ScaleResult.Rejected>(done.finished).reason)
+        assertNull(done.lastRejection) // the final rejection lives in `finished` only, so the UI renders it once
+        assertEquals(6, done.measuredCount) // readings kept
     }
 
     @Test fun redoClearsResult() {
