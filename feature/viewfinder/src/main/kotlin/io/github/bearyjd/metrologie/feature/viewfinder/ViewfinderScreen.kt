@@ -131,25 +131,33 @@ private fun PermissionCard(access: CameraAccess, failed: Boolean, onRequest: () 
 @Composable
 private fun OverlayLayer(overlay: ViewfinderOverlay, registration: Registration, modifier: Modifier = Modifier) {
     Surface(modifier.fillMaxWidth().testTag("overlay"), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)) {
-        Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // The ADR-0001 banner is pinned above the scroll region so it can never scroll out of view, in every state.
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             overlay.banner?.let { PlaceholderBanner(it) }
-            if (!overlay.projectOpen) {
-                Text(stringResource(R.string.vf_no_project), style = MaterialTheme.typography.bodyMedium)
-                return@Column
-            }
-            Text(
-                stringResource(R.string.vf_reg_title) + ": " + stringResource(
-                    when (overlay.placement) {
-                        PlacementNote.SCHEMATIC_NOT_REGISTERED -> R.string.vf_reg_unregistered
-                        PlacementNote.SCHEMATIC_ACQUIRING -> R.string.vf_reg_acquiring
-                        PlacementNote.REGISTERED_NOT_YET_PROJECTED -> R.string.vf_reg_registered
-                    },
-                ),
-                style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("registration_note"),
-            )
-            overlay.rows.forEach { OverlayRowView(it) }
-            Text(stringResource(R.string.vf_overlay_caption), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OverlayScrollBody(overlay)
         }
+    }
+}
+
+@Composable
+private fun OverlayScrollBody(overlay: ViewfinderOverlay) {
+Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (!overlay.projectOpen) {
+            Text(stringResource(R.string.vf_no_project), style = MaterialTheme.typography.bodyMedium)
+            return@Column
+        }
+        Text(
+            stringResource(R.string.vf_reg_title) + ": " + stringResource(
+                when (overlay.placement) {
+                    PlacementNote.SCHEMATIC_NOT_REGISTERED -> R.string.vf_reg_unregistered
+                    PlacementNote.SCHEMATIC_ACQUIRING -> R.string.vf_reg_acquiring
+                    PlacementNote.REGISTERED_NOT_YET_PROJECTED -> R.string.vf_reg_registered
+                },
+            ),
+            style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("registration_note"),
+        )
+        overlay.rows.forEach { OverlayRowView(it) }
+        Text(stringResource(R.string.vf_overlay_caption), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
