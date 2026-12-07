@@ -275,7 +275,13 @@ class SylvacSdsDecoder(
         val p = state.params
         val assumptions = ArrayList<String>()
         val unit = p?.textUnit ?: run {
-            if (p?.displayUnit != null) return DecodedEvent.Diagnostic(DiagLevel.WARN, "display unit ${p.displayUnit} not supported for DataSend text '$text'", frame.ref)
+            // Parameters were received but give no usable text unit: do not claim an assumption, refuse to guess.
+            if (p != null) return DecodedEvent.Diagnostic(
+                DiagLevel.WARN,
+                if (p.displayUnit != null) "display unit ${p.displayUnit} not supported for DataSend text '$text'"
+                else "display unit code unknown in Parameters; DataSend text '$text' not interpreted",
+                frame.ref,
+            )
             assumptions += "display unit assumed mm (Parameters not received)"; TextUnit.MM
         }
         return when (val r = NumericText.parse(text)) {
