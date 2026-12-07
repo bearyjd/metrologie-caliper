@@ -73,8 +73,12 @@ public class BoardDetector(
         val integral = integralImage(image)
         val w = image.width; val h = image.height
         // Multi-scale: the adaptive-threshold window must be larger than a marker's border strip, so one window size only
-        // suits one marker size. Every scale yields candidates; the strict decoder (border, contrast, dictionary distance)
-        // is what rejects false ones, so extra scales add cost but not accepted detections of non-markers.
+        // suits one marker size. Every scale yields candidates, each decoded by the same strict decoder (border, contrast,
+        // dictionary distance). More scales also mean more candidates and more chances of a chance dictionary hit (growing
+        // roughly linearly with the scale count), so this does NOT make false detections impossible: a false hit that
+        // reuses the id of a real marker makes the duplicate filter below drop the real one as well. The false-positive
+        // tests (noise, stripes, text, random texture) are synthetic evidence only. When one marker decodes at several
+        // scales the better decode is kept (fewer corrected bits, then larger quad), see [better].
         var candidates = 0
         val found = ArrayList<DetectedMarker>()
         var r = max(MIN_RADIUS, max(w, h) / 40)
@@ -82,7 +86,7 @@ public class BoardDetector(
         while (true) {
             val quads = findQuads(image, darkMask(image, integral, r))
             candidates += quads.size
-            for (q in quads) decode(image, q)?.let { m -> if (found.none { sameMarker(it, m) }) found.add(m) }
+            for (q in quads) decode(image, q)?.let { mergeInto(found, it) }
             if (r >= rMax) break
             r = minOf(r * 2, rMax)
         }
@@ -90,6 +94,27 @@ public class BoardDetector(
         // A repeated id is ambiguous (reflection, or a false positive): drop all copies rather than guess.
         val dup = found.groupBy { it.id }.filterValues { it.size > 1 }.keys
         return found.filter { it.id !in dup && it.id < layout.cols * layout.rows }
+    }
+
+    /**
+     * Preference between two decodes of the same physical marker: fewer corrected bits, then the larger quad. A window
+     * too small for a large marker thresholds only the border edges, so its quad can sit inward of the true outline;
+     * the larger quad of an equally good decode is the one that reaches the outline.
+     */
+    internal fun mergeInto(found: MutableList<DetectedMarker>, m: DetectedMarker) {
+        val i = found.indexOfFirst { sameMarker(it, m) }
+        if (i < 0) found.add(m) else if (better(m, found[i])) found[i] = m
+    }
+
+    private fun better(a: DetectedMarker, b: DetectedMarker): Boolean {
+        if (a.hammingErrors != b.hammingErrors) return a.hammingErrors < b.hammingErrors
+        return quadArea(a) > quadArea(b)
+    }
+
+    private fun quadArea(m: DetectedMarker): Double {
+        var s = 0.0
+        for (i in 0 until 4) { val p = m.cornersPx[i]; val q = m.cornersPx[(i + 1) % 4]; s += p[0] * q[1] - q[0] * p[1] }
+        return kotlin.math.abs(s) / 2
     }
 
     /** The same physical marker seen at two scales: same id and centres closer than a quarter of its side. */

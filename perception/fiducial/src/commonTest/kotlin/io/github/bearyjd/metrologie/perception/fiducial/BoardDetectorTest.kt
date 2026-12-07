@@ -399,13 +399,23 @@ class BoardDetectorTest {
     // ---- scale robustness (synthetic only; HYPOTHESIS for real cameras, no device result) ------------------------------
 
     private val darkestId = MarkerDictionary.codes.indices.minByOrNull { MarkerDictionary.whiteWeight(MarkerDictionary.codes[it]) }!!
+    private val CORNER_TOL_PX = 2.5 // pixel-level corners of a rendered quad; generous vs. ~1 px expected
     private val anyIdLayout = BoardLayout(4, 4, 30.0, 40.0) // only lets the detector accept ids 0..15
 
     /** One marker of dictionary id [id] whose side is about [sidePx] pixels (frontal), centred in a [fw] x [fh] frame. */
-    private fun single(sidePx: Double, id: Int, fw: Int, fh: Int, yaw: Double = 0.0, pitch: Double = 0.0, roll: Double = 0.0, noise: Double = 0.0): GrayImage {
+    private fun single(sidePx: Double, id: Int, fw: Int, fh: Int, yaw: Double = 0.0, pitch: Double = 0.0, roll: Double = 0.0, noise: Double = 0.0): GrayImage =
+        singleView(sidePx, id, fw, fh, yaw, pitch, roll, noise).image
+
+    private fun singleView(sidePx: Double, id: Int, fw: Int, fh: Int, yaw: Double = 0.0, pitch: Double = 0.0, roll: Double = 0.0, noise: Double = 0.0): SyntheticView {
         val one = BoardLayout(1, 1, 30.0, 30.0)
         val fl = 0.8 * fw
-        return SyntheticBoard.render(one, fw, fh, fl, SyntheticBoard.rot(yaw, pitch, roll), fl * 30.0 / sidePx, noiseSigma = noise, seed = 5, ids = intArrayOf(id)).image
+        return SyntheticBoard.render(one, fw, fh, fl, SyntheticBoard.rot(yaw, pitch, roll), fl * 30.0 / sidePx, noiseSigma = noise, seed = 5, ids = intArrayOf(id))
+    }
+
+    /** Max distance (px) between the detected canonical corners of the single marker and the ground-truth projection of the 30 mm square. */
+    private fun maxCornerErrorPx(view: SyntheticView, m: DetectedMarker): Double {
+        val truth = listOf(0.0 to 0.0, 30.0 to 0.0, 30.0 to 30.0, 0.0 to 30.0).map { view.project(it.first, it.second) }
+        return (0 until 4).maxOf { k -> val dx = m.cornersPx[k][0] + 0.5 - truth[k][0]; val dy = m.cornersPx[k][1] + 0.5 - truth[k][1]; kotlin.math.sqrt(dx * dx + dy * dy) }
     }
 
     @Test fun darkPayloadMarkerIsReallyMostlyDark() {
@@ -417,8 +427,10 @@ class BoardDetectorTest {
         for ((fw, fh) in listOf(640 to 480, 1280 to 720)) {
             val sizes = listOf(24.0, 32.0, 48.0, 64.0, 100.0, 160.0, 240.0, 0.4 * fw, 0.6 * fw).filter { it < fh * 0.9 }
             for (id in listOf(darkestId, 0, 7)) for (side in sizes) {
-                val found = det.detectMarkers(single(side, id, fw, fh))
+                val view = singleView(side, id, fw, fh)
+                val found = det.detectMarkers(view.image)
                 assertEquals(listOf(id), found.map { it.id }, "id=$id side=$side frame=${fw}x$fh")
+                assertTrue(maxCornerErrorPx(view, found[0]) < CORNER_TOL_PX, "corners id=$id side=$side frame=${fw}x$fh err=${maxCornerErrorPx(view, found[0])}")
             }
         }
     }
@@ -426,9 +438,32 @@ class BoardDetectorTest {
     @Test fun largeDarkMarkersDecodeUnderPerspectiveRollAndNoise() {
         val det = BoardDetector(anyIdLayout)
         for (side in listOf(40.0, 90.0, 180.0, 280.0)) for ((yaw, pitch, roll) in listOf(Triple(25.0, 0.0, 33.0), Triple(0.0, 30.0, 200.0), Triple(-20.0, 20.0, 90.0))) {
-            val found = det.detectMarkers(single(side, darkestId, 640, 480, yaw, pitch, roll, noise = 6.0))
+            val view = singleView(side, darkestId, 640, 480, yaw, pitch, roll, noise = 6.0)
+            val found = det.detectMarkers(view.image)
             assertEquals(listOf(darkestId), found.map { it.id }, "side=$side yaw=$yaw pitch=$pitch roll=$roll")
+            assertTrue(maxCornerErrorPx(view, found[0]) < CORNER_TOL_PX, "corners side=$side yaw=$yaw pitch=$pitch roll=$roll err=${maxCornerErrorPx(view, found[0])}")
         }
+    }
+
+    @Test fun duplicateDecodeKeepsFewerErrorsThenLargerQuad() {
+        val det = BoardDetector(anyIdLayout)
+        fun sq(x0: Double, side: Double, errs: Int, id: Int = 3) = DetectedMarker(id, listOf(
+            doubleArrayOf(x0, x0), doubleArrayOf(x0 + side, x0), doubleArrayOf(x0 + side, x0 + side), doubleArrayOf(x0, x0 + side)), errs)
+        // smaller-scale decode first (inward corners, 1 corrected bit), larger-scale decode later (outline, exact)
+        val inner = sq(10.0, 100.0, 1); val outer = sq(8.0, 104.0, 0)
+        for (order in listOf(listOf(inner, outer), listOf(outer, inner))) {
+            val l = ArrayList<DetectedMarker>(); order.forEach { det.mergeInto(l, it) }
+            assertEquals(1, l.size); assertTrue(l[0] === outer, "fewer hamming errors wins regardless of order")
+        }
+        // equal errors: the larger quad wins
+        val a = sq(10.0, 100.0, 0); val b = sq(8.0, 104.0, 0)
+        for (order in listOf(listOf(a, b), listOf(b, a))) {
+            val l = ArrayList<DetectedMarker>(); order.forEach { det.mergeInto(l, it) }
+            assertTrue(l.single() === b, "larger quad wins at equal errors")
+        }
+        // a different marker (same id far away, or other id) is kept separately
+        val l = ArrayList<DetectedMarker>(); det.mergeInto(l, a); det.mergeInto(l, sq(300.0, 100.0, 0)); det.mergeInto(l, sq(10.0, 100.0, 0, id = 4))
+        assertEquals(3, l.size)
     }
 
     @Test fun fullBoardStillGivesEachIdExactlyOnceAtSeveralScales() {
