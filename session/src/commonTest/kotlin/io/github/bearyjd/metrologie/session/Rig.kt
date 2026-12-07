@@ -41,13 +41,15 @@ internal class Rig(
     extraFactories: List<InstrumentFactory> = emptyList(),
     val fake: FakeInstrument? = null,
     val clock: ManualStampClock = ManualStampClock(),
+    /** What the session sees; defaults to [fs]. Tests wrap it to inject failures. */
+    sessionFs: okio.FileSystem = fs,
 ) {
     val root: Path = "/projects".toPath()
     val scope = CoroutineScope(StandardTestDispatcher(test.testScheduler) + SupervisorJob())
     val sim = SimulatedInstrumentFactory()
     val caliper: FakeInstrument = fake ?: FakeInstrument(SIM, clock = clock, config = FakeConfig(session = "sim-1")).also { sim.add(it) }
     val session: ProjectSession = ProjectSession.create(
-        SessionConfig(fs, root, testTool, clock, scope, listOf(sim) + extraFactories, codec, options = options),
+        SessionConfig(sessionFs, root, testTool, clock, scope, listOf(sim) + extraFactories, codec, options = options),
     )
     val state: SessionViewState get() = session.state.value
 
