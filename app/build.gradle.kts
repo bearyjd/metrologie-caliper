@@ -29,10 +29,18 @@ dependencies {
     implementation(project(":session"))
     implementation(project(":project"))
     implementation(project(":engine:planner"))
+    implementation(project(":engine:constraints")) // debug demo mode: ground truth of the simulated plate
     implementation(project(":export"))
     implementation(project(":drivers:android"))
+    implementation(project(":drivers:api"))
     implementation(project(":core:model"))
+    implementation(libs.okio)
+    implementation(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.core.ktx)
+    testImplementation(libs.junit)
+    testImplementation(kotlin("test"))
 }
