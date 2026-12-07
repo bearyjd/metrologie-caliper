@@ -58,6 +58,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     private val bleFactory = BleInstrumentFactory(
         BleScanner(), registry, clock, rawLog, scope,
         canScan = { BlePermissions.missing(BlePermissions.grantedNow(app)).isEmpty() },
+        idSalt = installSalt(app.filesDir),
     )
     private val hidFactory = HidWedgeInstrumentFactory(hidSink, registry, clock, rawLog)
 
@@ -101,4 +102,17 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         // Flush raw frames and close the project, then release the scope.
         scope.launch { session.shutdown() }.invokeOnCompletion { scope.cancel() }
     }
+}
+
+/**
+ * Per-install random salt for hashing BLE addresses into instrument ids, so an id cannot be brute-forced back to a
+ * MAC from its OUI. Kept in app-private storage, never exported.
+ */
+private fun installSalt(dir: java.io.File): String {
+    val f = java.io.File(dir, "instrument-id-salt")
+    if (f.isFile) f.readText().trim().takeIf { it.length >= 32 }?.let { return it }
+    val bytes = ByteArray(24).also { java.security.SecureRandom().nextBytes(it) }
+    val salt = bytes.joinToString("") { "%02x".format(it) }
+    f.writeText(salt)
+    return salt
 }
