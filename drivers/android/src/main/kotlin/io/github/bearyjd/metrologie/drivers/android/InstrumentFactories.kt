@@ -1,0 +1,248 @@
+package io.github.bearyjd.metrologie.drivers.android
+
+import io.github.bearyjd.metrologie.core.model.DriverRef
+import io.github.bearyjd.metrologie.core.model.InstrumentId
+import io.github.bearyjd.metrologie.core.model.InstrumentType
+import io.github.bearyjd.metrologie.core.model.RawFrame
+import io.github.bearyjd.metrologie.core.model.TransportKind
+import io.github.bearyjd.metrologie.drivers.api.AcquisitionEvent
+import io.github.bearyjd.metrologie.drivers.api.Advert
+import io.github.bearyjd.metrologie.drivers.api.DecodingInstrument
+import io.github.bearyjd.metrologie.drivers.api.Decoded
+import io.github.bearyjd.metrologie.drivers.api.DeviceScanner
+import io.github.bearyjd.metrologie.drivers.api.DeviceTable
+import io.github.bearyjd.metrologie.drivers.api.GattSnapshot
+import io.github.bearyjd.metrologie.drivers.api.Instrument
+import io.github.bearyjd.metrologie.drivers.api.ProtocolDecoder
+import io.github.bearyjd.metrologie.drivers.api.RawFrameRecorder
+import io.github.bearyjd.metrologie.drivers.api.StampClock
+import io.github.bearyjd.metrologie.drivers.api.Transport
+import io.github.bearyjd.metrologie.drivers.decoders.DriverRegistry
+import io.github.bearyjd.metrologie.drivers.decoders.HidWedgeDecoder
+import io.github.bearyjd.metrologie.drivers.decoders.SylvacSdsDecoder
+import io.github.bearyjd.metrologie.session.InstrumentFactory
+import io.github.bearyjd.metrologie.session.InstrumentOffer
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.launch
+
+/**
+ * Pure mapping from advertisements to [InstrumentOffer]s (JVM-tested). A device the registry recognises (Sylvac, by
+ * name prefix or service UUID/data) is offered with its driver; any other named, connectable device is offered as an
+ * inspector target. Unnamed devices and non-connectable beacons are not offered (they still appear in the advert list
+ * of the diagnostic log).
+ */
+object BleOffers {
+    const val ID_PREFIX = "ble:"
+    const val INSPECTOR_DRIVER = "ble-inspector"
+    const val UNKNOWN_LABEL = "Unknown BLE device — open inspector"
+
+    fun idFor(address: String) = InstrumentId(ID_PREFIX + address)
+    fun addressOf(id: InstrumentId): String? = id.v.takeIf { it.startsWith(ID_PREFIX) }?.removePrefix(ID_PREFIX)
+
+    /** The registry entry driving [advert], or null when it is not a known GATT instrument. Needs at least a name match. */
+    fun knownDriver(advert: Advert, registry: DriverRegistry) =
+        registry.candidates(advert).firstOrNull { it.entry.transport == TransportKind.BLE_GATT && it.confidence >= 2 }?.entry
+
+    /** Null when the advert is not offerable. */
+    fun offerFor(advert: Advert, registry: DriverRegistry): InstrumentOffer? {
+        val id = idFor(advert.address)
+        val known = knownDriver(advert, registry)
+        if (known != null) {
+            val label = listOfNotNull(known.make, advert.name?.takeIf { !it.startsWith(known.make ?: "\u0000") }).joinToString(" ").ifBlank { known.driverId } + " (BLE)"
+            return InstrumentOffer(id, label, known.driverId, TransportKind.BLE_GATT)
+        }
+        if (advert.name.isNullOrBlank() || advert.connectable == false) return null
+        return InstrumentOffer(id, "$UNKNOWN_LABEL: ${advert.name}", INSPECTOR_DRIVER, TransportKind.BLE_GATT)
+    }
+
+    /**
+     * Offers for the current scan table: entries seen within [maxAgeNanos] (or whose id is in [keep], e.g. connected
+     * devices, which stop advertising), known drivers first, then at most [maxUnknown] unknown devices by signal.
+     */
+    fun offers(
+        entries: Collection<DeviceTable.Entry>, registry: DriverRegistry, nowNanos: Long, maxAgeNanos: Long,
+        keep: Set<InstrumentId> = emptySet(), maxUnknown: Int = 6,
+    ): List<InstrumentOffer> {
+        val live = entries.filter { idFor(it.advert.address) in keep || nowNanos - it.lastSeenNanos <= maxAgeNanos }
+        val known = live.filter { knownDriver(it.advert, registry) != null }.sortedBy { it.advert.address }
+        val unknown = live.filter { knownDriver(it.advert, registry) == null }
+            .sortedByDescending { it.advert.rssi ?: -127 }
+        val unknownKept = unknown.filter { idFor(it.advert.address) in keep } +
+            unknown.filter { idFor(it.advert.address) !in keep }.take(maxUnknown)
+        return (known + unknownKept).mapNotNull { offerFor(it.advert, registry) }.distinctBy { it.id }
+    }
+}
+
+/** Decodes nothing: the generic GATT inspector keeps raw frames and produces no readings (decoding disabled). */
+internal object RawPassThroughDecoder : ProtocolDecoder<Unit> {
+    override val protocolId = "inspector.raw/1"
+    override val version = "0.1.0"
+    override fun initialState() = Unit
+    override fun decode(state: Unit, frame: RawFrame) = Decoded(state)
+}
+
+/** Transport decorator running hooks around open/close (diagnostic logging, HID capture gate). */
+internal class HookedTransport(
+    private val inner: Transport,
+    private val onOpened: suspend (GattSnapshot?) -> Unit = {},
+    private val onOpenFailed: (Throwable) -> Unit = {},
+    private val onClosed: () -> Unit = {},
+) : Transport by inner {
+    override suspend fun open(plan: io.github.bearyjd.metrologie.drivers.api.SetupPlan) {
+        try {
+            inner.open(plan)
+        } catch (c: CancellationException) {
+            throw c
+        } catch (t: Throwable) {
+            onOpenFailed(t)
+            throw t
+        }
+        onOpened(runCatching { inner.snapshot() }.getOrNull())
+    }
+
+    override suspend fun close() {
+        try { inner.close() } finally { onClosed() }
+    }
+}
+
+/**
+ * BLE [InstrumentFactory]: scans (unfiltered, so that unknown devices can be offered to the inspector; the registry
+ * classifies each advert), offers Sylvac devices with the `sylvac` driver and other named devices as inspector
+ * targets, and connects with [BleGattTransport] plus [SylvacSdsDecoder] (or the raw pass-through decoder with
+ * subscribe-to-all for unknown devices).
+ *
+ * Scanning starts lazily on [offers] (called at session start and on every refresh) when [canScan] says the Nearby
+ * devices permission is held and the app is in the foreground ([setForeground]); a failing scan is logged and
+ * retried at the next [offers]. Offers are a snapshot of the table: entries not seen for [maxAgeNanos] drop out
+ * unless connected.
+ *
+ * UNVERIFIED on hardware: everything here (scan filters under `neverForLocation`, whether the Sylvac advert is seen,
+ * connecting, subscribing, notify delivery). Only [BleOffers] is unit tested.
+ */
+class BleInstrumentFactory(
+    private val scanner: DeviceScanner,
+    private val registry: DriverRegistry,
+    private val clock: StampClock,
+    private val log: RawInputLog,
+    private val scanScope: CoroutineScope,
+    private val canScan: () -> Boolean,
+    private val maxAgeNanos: Long = 30_000_000_000L,
+) : InstrumentFactory {
+    private val table = DeviceTable()
+    private val connected = LinkedHashSet<InstrumentId>()
+    private var scanJob: Job? = null
+    private var foreground = false
+
+    /** The app is visible. Scanning runs only then (battery, and Android throttles background scans). */
+    @Synchronized fun setForeground(value: Boolean) {
+        foreground = value
+        if (!value) { scanJob?.cancel(); scanJob = null }
+    }
+
+    @Synchronized private fun ensureScanning() {
+        if (!foreground || scanJob?.isActive == true || !canScan()) return
+        scanJob = scanScope.launch {
+            try {
+                log.note("BLE scan started (unfiltered)")
+                scanner.scan(emptyList()).collect { a ->
+                    table.update(a, clock.now().bootNanos)
+                    log.advert(a)
+                }
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                log.note("BLE scan failed: ${t.message ?: t::class.simpleName}")
+            }
+        }
+    }
+
+    override fun offers(): List<InstrumentOffer> {
+        ensureScanning()
+        val now = clock.now().bootNanos
+        return BleOffers.offers(table.entries.value, registry, now, maxAgeNanos, synchronized(this) { connected.toSet() })
+    }
+
+    override fun create(id: InstrumentId, recorder: RawFrameRecorder, scope: CoroutineScope): Instrument? {
+        val address = BleOffers.addressOf(id) ?: return null
+        val advert = table.entries.value.firstOrNull { it.advert.address == address }?.advert ?: return null
+        val entry = BleOffers.knownDriver(advert, registry)
+        val label = advert.name ?: address
+        val session = "ble-" + address.filter { it.isLetterOrDigit() } + "-" + clock.now().wall.toEpochMilliseconds()
+        val inspectorMode = entry == null
+        val raw = BleGattTransport.forAddress(address, scope, clock, session, id, subscribeAll = inspectorMode)
+        var linkJob: Job? = null
+        val transport = HookedTransport(
+            raw,
+            onOpened = { snap ->
+                synchronized(this) { connected += id }
+                if (snap != null) {
+                    log.gatt(label, snap)
+                    if (entry != null && !registry.confirm(entry, snap)) log.note("$label: GATT table does not match the '${entry.driverId}' fingerprint")
+                }
+            },
+            onOpenFailed = { log.note("$label: open failed: ${it.message}") },
+            onClosed = { synchronized(this) { connected -= id }; linkJob?.cancel(); log.note("$label: closed") },
+        )
+        linkJob = scope.launch(start = CoroutineStart.UNDISPATCHED) { raw.link.collect { log.note("$label link: $it") } }
+        val instrument: Instrument = if (entry != null) {
+            val decoder = SylvacSdsDecoder()
+            DecodingInstrument(
+                id, entry.type, DriverRef(entry.driverId, decoder.protocolId, decoder.version), transport, decoder, clock, scope,
+                entry.capabilities, recorder,
+            )
+        } else {
+            DecodingInstrument(
+                id, InstrumentType.OTHER, DriverRef(BleOffers.INSPECTOR_DRIVER, RawPassThroughDecoder.protocolId, RawPassThroughDecoder.version),
+                transport, RawPassThroughDecoder, clock, scope, emptySet(), recorder,
+            )
+        }
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            instrument.events.filterIsInstance<AcquisitionEvent.Frame>().collect { log.frame(label, it.frame) }
+        }
+        return instrument
+    }
+}
+
+/**
+ * HID keyboard-wedge [InstrumentFactory]: one standing offer, "Keyboard-type caliper", bound to the app's [HidKeySink]
+ * (fed from `MainActivity.dispatchKeyEvent`) with [HidWedgeDecoder] ticking every [TICK_MS] ms for the silence rule.
+ * While the instrument is open the sink consumes the keys of any eligible external keyboard (see [HidEligibility]);
+ * keys arrive only while the app is in the foreground and the caliper is already paired in Android Bluetooth settings.
+ *
+ * UNVERIFIED on hardware: the whole path (does the I-DCB present as a keyboard at all, does F24 arrive and with which
+ * scan code, layout effects, the eligibility heuristics).
+ */
+class HidWedgeInstrumentFactory(
+    private val sink: HidKeySink,
+    private val registry: DriverRegistry,
+    private val clock: StampClock,
+    private val log: RawInputLog,
+) : InstrumentFactory {
+    companion object {
+        const val TICK_MS = 50L
+        const val LABEL = "Keyboard-type caliper"
+        val ID = InstrumentId("hid-keyboard")
+    }
+
+    override fun offers(): List<InstrumentOffer> = listOf(InstrumentOffer(ID, LABEL, "hid-wedge", TransportKind.BLE_HID_KEYS))
+
+    override fun create(id: InstrumentId, recorder: RawFrameRecorder, scope: CoroutineScope): Instrument? {
+        if (id != ID) return null
+        val entry = registry.entry("hid-wedge") ?: return null
+        val decoder = HidWedgeDecoder()
+        val session = "hid-" + clock.now().wall.toEpochMilliseconds()
+        val transport = HookedTransport(
+            HidKeyTransport(sink.keys, session, id, clock),
+            onOpened = { sink.captureAnyEligible = true; log.note("keyboard instrument open: capturing keys from eligible external keyboards") },
+            onClosed = { sink.captureAnyEligible = false; log.note("keyboard instrument closed") },
+        )
+        return DecodingInstrument(
+            id, entry.type, DriverRef(entry.driverId, decoder.protocolId, decoder.version), transport, decoder, clock, scope,
+            entry.capabilities, recorder, tickIntervalMs = TICK_MS,
+        )
+    }
+}

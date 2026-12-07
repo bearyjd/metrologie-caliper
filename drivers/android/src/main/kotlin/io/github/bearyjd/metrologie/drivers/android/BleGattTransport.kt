@@ -25,6 +25,7 @@ import io.github.bearyjd.metrologie.drivers.api.GattDescriptor
 import io.github.bearyjd.metrologie.drivers.api.GattProperty
 import io.github.bearyjd.metrologie.drivers.api.GattService
 import io.github.bearyjd.metrologie.drivers.api.GattSnapshot
+import io.github.bearyjd.metrologie.drivers.api.Inspector
 import io.github.bearyjd.metrologie.drivers.api.LinkState
 import io.github.bearyjd.metrologie.drivers.api.RawFrameRecorder
 import io.github.bearyjd.metrologie.drivers.api.ReconnectLoop
@@ -75,6 +76,7 @@ class BleGattTransport internal constructor(
     private val recorder: RawFrameRecorder?,
     private val openTimeoutMs: Long,
     private val newPeripheral: (autoConnect: () -> Boolean) -> Peripheral,
+    private val subscribeAll: Boolean = false,
 ) : Transport {
 
     override val kind: TransportKind = TransportKind.BLE_GATT
@@ -104,9 +106,11 @@ class BleGattTransport internal constructor(
             backoff: BackoffPolicy = BackoffPolicy(),
             recorder: RawFrameRecorder? = null,
             openTimeoutMs: Long = 20_000,
-        ): BleGattTransport = BleGattTransport(scope, clock, session, deviceId, backoff, recorder, openTimeoutMs) { autoConnect ->
+            /** Inspector mode: also subscribe to every notify/indicate characteristic found (no decoding implied). */
+            subscribeAll: Boolean = false,
+        ): BleGattTransport = BleGattTransport(scope, clock, session, deviceId, backoff, recorder, openTimeoutMs, { autoConnect ->
             Peripheral(address) { autoConnectIf(autoConnect) }
-        }
+        }, subscribeAll)
 
         fun forAdvert(
             advert: Advert, scope: CoroutineScope, clock: StampClock, session: String, deviceId: InstrumentId? = null,
@@ -181,7 +185,11 @@ class BleGattTransport internal constructor(
         }
 
         coroutineScope {
-            for (s in plan.subscribe) {
+            val extra = if (subscribeAll) {
+                val planned = plan.subscribe.map { Uuids.normalize(it.characteristic) }.toSet()
+                Inspector.subscribable(snap).filter { it.characteristic !in planned }
+            } else emptyList()
+            for (s in plan.subscribe + extra) {
                 val svc = serviceFor(snap, s.service, s.characteristic)
                 val ch = Uuids.normalize(s.characteristic)
                 val props = snap.characteristics().firstOrNull { it.uuid == ch }?.properties.orEmpty()

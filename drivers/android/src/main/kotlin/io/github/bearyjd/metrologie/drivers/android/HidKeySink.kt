@@ -31,6 +31,36 @@ data class HidDeviceFilter(
     }
 }
 
+/** What the Android adapter knows about a key's source device, as plain data (JVM-testable). */
+data class HidSourceInfo(
+    val deviceId: Int,
+    val name: String?,
+    val vendorId: Int,
+    val productId: Int,
+    /** `InputDevice.isVirtual`: the on-screen keyboard and other software sources. */
+    val virtual: Boolean,
+    /** `keyboardType == KEYBOARD_TYPE_ALPHABETIC`. */
+    val alphabetic: Boolean,
+)
+
+/**
+ * Which key sources can be the caliper at all. The on-screen keyboard (virtual, device id -1) and the phone's own key
+ * sources (volume/power/"gpio-keys"-style devices) never are. The name and id heuristics for internal sources are a
+ * HYPOTHESIS: ignored events are logged with their reason (RawInputLog) so a wrong exclusion is visible on Thursday.
+ */
+object HidEligibility {
+    private val internalNames = listOf("gpio-keys", "qpnp", "uinput", "virtual", "fingerprint", "pwrkey", "volume")
+
+    /** Null when [s] may be the instrument, else the reason it is not. */
+    fun ineligibleReason(s: HidSourceInfo): String? = when {
+        s.virtual -> "virtual device (on-screen keyboard)"
+        s.deviceId < 0 -> "no physical device"
+        internalNames.any { s.name?.contains(it, ignoreCase = true) == true } -> "internal key source"
+        s.vendorId == 0 && s.productId == 0 && !s.alphabetic -> "internal key source (no vendor/product id, not a keyboard type)"
+        else -> null
+    }
+}
+
 /** Pure mapping from Android key data to the platform-neutral [KeyInput]; no framework calls, JVM-testable. */
 object KeyClassifier {
     /** Linux `KEY_F24` scan code. Android's `KeyEvent` has no F13-F24 constants, so the F24 prefix some iGaging units type is identified by scan code (HYPOTHESIS, BLUETOOTH_PROTOCOLS section 4). */
@@ -71,7 +101,14 @@ object KeyClassifier {
  * code 194 or as KEYCODE_UNKNOWN? are unmapped keys delivered at all? any keyboard-layout prompt?). Settle with the
  * inspector's HID mode (log of [seen]) on the target phone. [handle] is the pure core and is unit tested.
  */
-class HidKeySink(private val filter: HidDeviceFilter, private val clock: StampClock) {
+class HidKeySink(private val filter: HidDeviceFilter, private val clock: StampClock, private val log: RawInputLog? = null) {
+    /**
+     * While true, any eligible external keyboard ([HidEligibility]) counts as the instrument and its keys are consumed;
+     * set by the HID instrument while it is open. While false nothing is consumed (the user's keyboard keeps working)
+     * and events are only logged.
+     */
+    @Volatile var captureAnyEligible: Boolean = false
+
     private val bus = MutableSharedFlow<KeyInput>(extraBufferCapacity = 1024)
     val keys: SharedFlow<KeyInput> = bus.asSharedFlow()
 
@@ -84,16 +121,26 @@ class HidKeySink(private val filter: HidDeviceFilter, private val clock: StampCl
         val dev = event.device
         val info = dev?.let { HidDeviceInfo(it.name, it.vendorId, it.productId, it.descriptor) }
         val isKeyboard = dev != null && (dev.sources and InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD
-        if (!isKeyboard) return false
-        return handle(info, event.action == KeyEvent.ACTION_DOWN, event.keyCode, event.scanCode, event.unicodeChar, event.repeatCount)
+        if (dev == null || !isKeyboard) return false
+        val src = HidSourceInfo(
+            dev.id, dev.name, dev.vendorId, dev.productId, dev.isVirtual,
+            dev.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC,
+        )
+        return handle(info, event.action == KeyEvent.ACTION_DOWN, event.keyCode, event.scanCode, event.unicodeChar, event.repeatCount, src)
     }
 
     /** Pure core. Key repeats are dropped (a held key must not duplicate digits). */
-    fun handle(info: HidDeviceInfo?, down: Boolean, keyCode: Int, scanCode: Int, unicodeChar: Int, repeatCount: Int = 0): Boolean {
+    fun handle(
+        info: HidDeviceInfo?, down: Boolean, keyCode: Int, scanCode: Int, unicodeChar: Int, repeatCount: Int = 0,
+        source: HidSourceInfo? = null,
+    ): Boolean {
         val (kind, ch) = KeyClassifier.classify(keyCode, scanCode, unicodeChar)
         val key = KeyInput(kind, ch, clock.now().bootNanos, keyCode, scanCode, info?.name, down)
+        val reason = source?.let { HidEligibility.ineligibleReason(it) }
+        val matched = reason == null && (filter.matches(info) || (captureAnyEligible && source != null))
         seenBus.tryEmit(info to key)
-        if (!filter.matches(info)) return false
+        log?.hidKey(info, key, matched, reason)
+        if (!matched) return false
         if (down && repeatCount == 0) bus.tryEmit(key)
         else if (!down) bus.tryEmit(key)
         return true
