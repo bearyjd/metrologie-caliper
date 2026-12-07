@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Manifest fragment merged into the app. Privacy rules (AGENTS.md): BLE with neverForLocation, no location
+  permission, no network permission. Min SDK is 31, so the legacy BLUETOOTH/BLUETOOTH_ADMIN and location
+  permissions are deliberately absent.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+    <!-- HID-wedge and manual entry work without BLE, so BLE is not a hard install requirement. -->
+    <uses-feature
+        android:name="android.hardware.bluetooth_le"
+        android:required="false" />
+</manifest>

@@ -1,0 +1,242 @@
+package io.github.bearyjd.metrologie.drivers.android
+
+import com.juul.kable.Peripheral
+import com.juul.kable.State
+import com.juul.kable.WriteType
+import com.juul.kable.Characteristic
+import com.juul.kable.Descriptor
+import com.juul.kable.characteristicOf
+import com.juul.kable.descriptorOf
+import com.juul.kable.indicate
+import com.juul.kable.notify
+import com.juul.kable.read
+import com.juul.kable.write
+import com.juul.kable.writeWithoutResponse
+import io.github.bearyjd.metrologie.core.model.FrameKind
+import io.github.bearyjd.metrologie.core.model.InstrumentId
+import io.github.bearyjd.metrologie.core.model.RawFrame
+import io.github.bearyjd.metrologie.core.model.TransportKind
+import io.github.bearyjd.metrologie.drivers.api.Advert
+import io.github.bearyjd.metrologie.drivers.api.BackoffPolicy
+import io.github.bearyjd.metrologie.drivers.api.ChannelRef
+import io.github.bearyjd.metrologie.drivers.api.FrameSequencer
+import io.github.bearyjd.metrologie.drivers.api.GattCharacteristic
+import io.github.bearyjd.metrologie.drivers.api.GattDescriptor
+import io.github.bearyjd.metrologie.drivers.api.GattProperty
+import io.github.bearyjd.metrologie.drivers.api.GattService
+import io.github.bearyjd.metrologie.drivers.api.GattSnapshot
+import io.github.bearyjd.metrologie.drivers.api.LinkState
+import io.github.bearyjd.metrologie.drivers.api.RawFrameRecorder
+import io.github.bearyjd.metrologie.drivers.api.ReconnectLoop
+import io.github.bearyjd.metrologie.drivers.api.SetupPlan
+import io.github.bearyjd.metrologie.drivers.api.StampClock
+import io.github.bearyjd.metrologie.drivers.api.Transport
+import io.github.bearyjd.metrologie.drivers.api.TransportException
+import io.github.bearyjd.metrologie.drivers.api.Uuids
+import io.github.bearyjd.metrologie.drivers.api.descriptorChannel
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+
+/**
+ * Kable-backed BLE GATT [Transport] (ADR-0007 section 4: Kable first, raw `BluetoothGatt` kept as reference).
+ * Kable types appear only in `internal` members (architecture rule 12); build instances with [forAddress].
+ *
+ * Behaviour: connect directly, discover services, run the decoder's [SetupPlan] (descriptor reads, reads,
+ * subscriptions, writes), stamp every frame with `elapsedRealtimeNanos` as early as the library allows, record
+ * frames to [recorder] before publishing them, and on link loss reconnect with exponential back-off (direct
+ * connects first, `autoConnect=true` after [AUTO_CONNECT_AFTER] failures, BLUETOOTH_PROTOCOLS section 7).
+ *
+ * UNVERIFIED on hardware: all of it. In particular: stamp jitter added by Kable's observation pipeline (ADR-0007
+ * "Kable may add timestamp jitter"; the raw `BluetoothGatt` path is the fallback), Android's handling of Bluetooth
+ * toggling (Sylvac's sample drops the link itself; this class relies on Kable's Disconnected state), and PAIR-profile
+ * bonding (not implemented: SIMPLE profile only). Not covered by JVM unit tests because it needs a radio.
+ */
+@OptIn(ExperimentalUuidApi::class)
+class BleGattTransport internal constructor(
+    private val scope: CoroutineScope,
+    private val clock: StampClock,
+    session: String,
+    deviceId: InstrumentId?,
+    private val backoff: BackoffPolicy,
+    private val recorder: RawFrameRecorder?,
+    private val openTimeoutMs: Long,
+    private val newPeripheral: (autoConnect: () -> Boolean) -> Peripheral,
+) : Transport {
+
+    override val kind: TransportKind = TransportKind.BLE_GATT
+    private val state = MutableStateFlow<LinkState>(LinkState.Idle)
+    override val link: StateFlow<LinkState> get() = state
+    private val bus = MutableSharedFlow<RawFrame>(extraBufferCapacity = 4096)
+    override val inbound: Flow<RawFrame> = bus.asSharedFlow()
+
+    private val sequencer = FrameSequencer(session, deviceId, clock)
+    private val seqLock = Mutex()
+    private var peripheral: Peripheral? = null
+    private var supervisor: Job? = null
+    private var failures = 0
+    private var snapshotCache: GattSnapshot? = null
+    @Volatile private var closing = false
+
+    companion object {
+        const val AUTO_CONNECT_AFTER = 3
+
+        /** Transport for the device at [address] (a scan result's address). */
+        fun forAddress(
+            address: String,
+            scope: CoroutineScope,
+            clock: StampClock,
+            session: String,
+            deviceId: InstrumentId? = null,
+            backoff: BackoffPolicy = BackoffPolicy(),
+            recorder: RawFrameRecorder? = null,
+            openTimeoutMs: Long = 20_000,
+        ): BleGattTransport = BleGattTransport(scope, clock, session, deviceId, backoff, recorder, openTimeoutMs) { autoConnect ->
+            Peripheral(address) { autoConnectIf(autoConnect) }
+        }
+
+        fun forAdvert(
+            advert: Advert, scope: CoroutineScope, clock: StampClock, session: String, deviceId: InstrumentId? = null,
+            backoff: BackoffPolicy = BackoffPolicy(), recorder: RawFrameRecorder? = null,
+        ): BleGattTransport = forAddress(advert.address, scope, clock, session, deviceId, backoff, recorder)
+    }
+
+    override suspend fun open(plan: SetupPlan) {
+        if (supervisor != null) throw TransportException("already open")
+        closing = false
+        supervisor = scope.launch {
+            ReconnectLoop(backoff).run(
+                onState = { s ->
+                    if (s is LinkState.Reconnecting) failures = s.attempt
+                    state.value = s
+                },
+            ) { onReady -> runSession(plan, onReady) }
+        }
+        val first = withTimeoutOrNull(openTimeoutMs) {
+            state.first { it is LinkState.Ready || it is LinkState.Reconnecting || it is LinkState.Lost || it is LinkState.Closed }
+        }
+        if (first !is LinkState.Ready) {
+            supervisor?.cancel(); supervisor = null
+            state.value = LinkState.Lost("initial connection failed: ${first ?: "timeout"}")
+            throw TransportException("could not open BLE link: ${first ?: "timeout after $openTimeoutMs ms"}")
+        }
+    }
+
+    private suspend fun runSession(plan: SetupPlan, onReady: () -> Unit) {
+        val p = peripheral ?: newPeripheral { failures >= AUTO_CONNECT_AFTER }.also { peripheral = it }
+        p.connect()
+        state.value = LinkState.SettingUp
+        val services = p.services.filterNotNull().first()
+        val snap = snapshotOf(services.map { svc ->
+            GattService(
+                svc.serviceUuid.toString(),
+                svc.characteristics.map { c ->
+                    val pr = c.properties
+                    GattCharacteristic(
+                        c.characteristicUuid.toString(),
+                        buildSet {
+                            if (pr.read) add(GattProperty.READ)
+                            if (pr.write) add(GattProperty.WRITE)
+                            if (pr.writeWithoutResponse) add(GattProperty.WRITE_NO_RESPONSE)
+                            if (pr.notify) add(GattProperty.NOTIFY)
+                            if (pr.indicate) add(GattProperty.INDICATE)
+                        },
+                        c.descriptors.map { GattDescriptor(it.descriptorUuid.toString()) },
+                    )
+                },
+            )
+        })
+        snapshotCache = snap
+
+        for (d in plan.descriptorReads) {
+            val svc = serviceFor(snap, d.service, d.characteristic)
+            val bytes = p.read(descD(svc, Uuids.normalize(d.characteristic), Uuids.normalize(d.descriptor)))
+            val short = Uuids.normalize(d.descriptor).let { if (it.endsWith(Uuids.SIG_SUFFIX)) it.substring(4, 8) else it }
+            publish(descriptorChannel(d.characteristic, short), FrameKind.DESCRIPTOR_READ, bytes)
+        }
+        for (r in plan.reads) {
+            val svc = serviceFor(snap, r.service, r.characteristic)
+            val ch = Uuids.normalize(r.characteristic)
+            // Missing optional characteristics (e.g. Battery on some firmware) must not abort setup.
+            val bytes = runCatching { p.read(charC(svc, ch)) }.getOrNull() ?: continue
+            publish(ch, FrameKind.READ_RESPONSE, bytes)
+        }
+        for (w in plan.writes) {
+            val svc = serviceFor(snap, w.channel.service, w.channel.characteristic)
+            val data = io.github.bearyjd.metrologie.drivers.api.Hex.decode(w.bytesHex) ?: continue
+            p.write(charC(svc, Uuids.normalize(w.channel.characteristic)), data, if (w.withResponse) WriteType.WithResponse else WriteType.WithoutResponse)
+        }
+
+        coroutineScope {
+            for (s in plan.subscribe) {
+                val svc = serviceFor(snap, s.service, s.characteristic)
+                val ch = Uuids.normalize(s.characteristic)
+                val props = snap.characteristics().firstOrNull { it.uuid == ch }?.properties.orEmpty()
+                val fk = if (GattProperty.INDICATE in props && GattProperty.NOTIFY !in props) FrameKind.INDICATE else FrameKind.NOTIFY
+                launch {
+                    // The stamp is taken when the flow delivers the bytes: the earliest point Kable exposes.
+                    p.observe(charC(svc, ch)).collect { publish(ch, fk, it) }
+                }
+            }
+            onReady()
+            p.state.first { it is State.Disconnected }
+            if (!closing) throw TransportException("link lost")
+        }
+    }
+
+    private fun snapshotOf(services: List<GattService>) = GattSnapshot(services.map { it.copy(uuid = Uuids.normalize(it.uuid), characteristics = it.characteristics.map { c -> c.copy(uuid = Uuids.normalize(c.uuid)) }) })
+
+    private fun serviceFor(snap: GattSnapshot, requested: String, characteristic: String): String =
+        if (requested.isNotEmpty()) Uuids.normalize(requested)
+        else snap.serviceOf(characteristic) ?: throw TransportException("characteristic $characteristic not found on device")
+
+    private suspend fun publish(channel: String, kind: FrameKind, bytes: ByteArray) {
+        // Stamp first (outside the lock), then number, record, publish.
+        val stamp = clock.now()
+        val frame = seqLock.withLock { sequencer.next(channel, kind, bytes, stamp = stamp) }
+        recorder?.append(frame)
+        bus.emit(frame)
+    }
+
+    private fun charC(service: String, characteristic: String): Characteristic = characteristicOf(Uuid.parse(service), Uuid.parse(characteristic))
+    private fun descD(service: String, characteristic: String, descriptor: String): Descriptor = descriptorOf(Uuid.parse(service), Uuid.parse(characteristic), Uuid.parse(descriptor))
+
+    private fun requirePeripheral(): Peripheral = peripheral ?: throw TransportException("transport is not open")
+
+    override suspend fun write(channel: ChannelRef, bytes: ByteArray, withResponse: Boolean) {
+        val snap = snapshotCache ?: throw TransportException("not set up")
+        val svc = serviceFor(snap, channel.service, channel.characteristic)
+        requirePeripheral().write(charC(svc, Uuids.normalize(channel.characteristic)), bytes, if (withResponse) WriteType.WithResponse else WriteType.WithoutResponse)
+    }
+
+    override suspend fun read(channel: ChannelRef): ByteArray {
+        val snap = snapshotCache ?: throw TransportException("not set up")
+        val svc = serviceFor(snap, channel.service, channel.characteristic)
+        val bytes = requirePeripheral().read(charC(svc, Uuids.normalize(channel.characteristic)))
+        publish(Uuids.normalize(channel.characteristic), FrameKind.READ_RESPONSE, bytes)
+        return bytes
+    }
+
+    override suspend fun snapshot(): GattSnapshot? = snapshotCache
+
+    override suspend fun close() {
+        closing = true
+        supervisor?.cancel(); supervisor = null
+        runCatching { peripheral?.disconnect() }
+        peripheral = null
+        state.value = LinkState.Closed
+    }
+}
