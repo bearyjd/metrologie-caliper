@@ -7,6 +7,7 @@ import io.github.bearyjd.metrologie.core.model.Uncertainty
 import io.github.bearyjd.metrologie.core.model.UncertaintyBasis
 import io.github.bearyjd.metrologie.core.model.UncertaintyTerm
 import io.github.bearyjd.metrologie.core.model.ValueClass
+import io.github.bearyjd.metrologie.core.model.ValueSource
 import kotlin.math.abs
 import kotlin.math.round
 import kotlin.math.sqrt
@@ -15,17 +16,22 @@ import kotlin.math.sqrt
 public enum class BoardAxis { X, Y }
 
 /**
- * One caliper reading of a printed reference length. [measuredMm] is a MEASURED value (raw, never altered here);
- * [nominalMm] is the DESIGN value printed on the sheet ([BoardSvg] caption). [uncertainty] is the instrument's budget for
- * this reading (PLACEHOLDER until Exp 20; it propagates to the result).
+ * One reading of a printed reference length, as given by the user ([source] defaults to [ValueSource.MANUAL_ENTRY]: typed or
+ * read off a display). Per docs/DATA_MODEL.md a value is MEASURED only when it is a confirmed measurement from a known
+ * instrument; nothing here confirms that, so the reading is a user-entered, UNCONFIRMED value and is never labelled MEASURED.
+ * [measuredMm] is kept exactly as entered ([rawText] is the typed text, when there was one); [nominalMm] is the DESIGN value
+ * printed on the sheet ([BoardSvg] caption). [instrument] is null when no instrument identity is confirmed (DATA_MODEL:
+ * null only for MANUAL_ENTRY). [uncertainty] is the budget assumed for this reading (PLACEHOLDER until Exp 20; it propagates).
  */
 public data class ReferenceReading(
     val label: String,
     val axis: BoardAxis,
     val nominalMm: Double,
     val measuredMm: Double,
-    val instrument: InstrumentId,
+    val instrument: InstrumentId?,
     val uncertainty: Uncertainty,
+    val source: ValueSource = ValueSource.MANUAL_ENTRY,
+    val rawText: String? = null,
 ) {
     init {
         require(nominalMm > 0 && nominalMm.isFinite()) { "nominal length must be positive" }
@@ -61,8 +67,8 @@ public sealed interface ScaleResult {
 }
 
 /**
- * Printed-scale calibration of a board from caliper readings (E8-1). INFERRED from MEASURED readings (kept unchanged in
- * [readings]): the least-squares factor s in `measured = s * nominal`, so the printed board is s times its design size.
+ * Printed-scale calibration of a board from caliper readings (E8-1). INFERRED from the user-entered readings (kept unchanged in
+ * [readings], with their source and raw text; not MEASURED until an instrument is confirmed): the least-squares factor s in `measured = s * nominal`, so the printed board is s times its design size.
  * [scaleUncertainty] is the standard uncertainty of s (dimensionless, k = 1); instrument terms are summed as fully
  * correlated (a jaw offset is common to all readings, so averaging does not reduce it) and combined with the scatter.
  *
@@ -177,7 +183,7 @@ public data class BoardScaleCalibration(
 }
 
 /**
- * The correction consumers apply: [scale] = printed size / design size. [valueClass] INFERRED from MEASURED [sources]
+ * The correction consumers apply: [scale] = printed size / design size. [valueClass] INFERRED from the user-entered [sources]
  * (preserved). Applying it gives the layout of the board as actually printed; it never changes the SVG that was printed.
  */
 public data class BoardScaleCorrection(

@@ -2,6 +2,7 @@ package io.github.bearyjd.metrologie.perception.fiducial
 
 import io.github.bearyjd.metrologie.core.model.InstrumentId
 import io.github.bearyjd.metrologie.core.model.Uncertainty
+import io.github.bearyjd.metrologie.core.model.ValueSource
 import kotlin.math.abs
 
 /** One printed length the user is asked to measure with the caliper. [nominalMm] is the design value from [BoardLayout]/[BoardSvg]. */
@@ -22,7 +23,7 @@ public sealed interface VerificationStep {
 /**
  * Guided "verify printed board size" flow (E8-1): the six reference lengths of a printed [BoardLayout] (scale bar, outer
  * width and height, bottom-row and right-column marker pitch spans, one marker side), measured with a caliper. Pure,
- * immutable state machine: every call returns a new flow. Readings are MEASURED values with their [instrument] and the
+ * immutable state machine: every call returns a new flow. Readings are user-entered values ([source], default MANUAL_ENTRY; unconfirmed, so not MEASURED) with their [instrument] (null when none is confirmed) and the
  * instrument's [uncertainty] (PLACEHOLDER until Exp 20, which then propagates to [BoardScaleCalibration]).
  *
  * Session path: the session's `UserEvent`s are bound to plan items of a project template and these lengths are not plan
@@ -34,10 +35,13 @@ public sealed interface VerificationStep {
 public data class BoardVerificationFlow(
     val layout: BoardLayout,
     val scaleBarMm: Double,
-    val instrument: InstrumentId,
+    val instrument: InstrumentId?,
     val uncertainty: Uncertainty,
     val targets: List<VerificationTarget>,
     val readings: Map<String, Double> = emptyMap(),
+    /** The typed text of each reading (DATA_MODEL `rawText`); absent for values handed in as numbers. */
+    val rawTexts: Map<String, String> = emptyMap(),
+    val source: ValueSource = ValueSource.MANUAL_ENTRY,
     val finished: ScaleResult? = null,
     /** Why the last [finish] did not produce a result (an outlier reading was cleared and must be re-measured). */
     val lastRejection: ScaleRejection? = null,
@@ -66,20 +70,20 @@ public data class BoardVerificationFlow(
     /** Parses a typed value ("99.87", comma decimal accepted) and submits it for the active target. */
     public fun submitText(text: String): Entry {
         val v = text.trim().replace(',', '.').toDoubleOrNull()
-        return if (v == null || !v.isFinite()) Entry.Refused(EntryProblem.NOT_A_NUMBER, this) else submit(v)
+        return if (v == null || !v.isFinite()) Entry.Refused(EntryProblem.NOT_A_NUMBER, this) else submit(v, null, text.trim())
     }
 
     /** Stores [mm] for the active target. Any positive value is stored: a badly misprinted board (e.g. 'fit to page' at 0.75) must stay enterable. Values further than [FAR_FRACTION] from nominal are listed in [farFromNominal] (flagged, not refused); a consistent very wrong scale ends in a 'reprint at 100%' result and a wrong-feature typo is caught by the outlier test. */
-    public fun submit(mm: Double, targetId: String? = null): Entry {
+    public fun submit(mm: Double, targetId: String? = null, rawText: String? = null): Entry {
         if (finished != null) return Entry.Refused(EntryProblem.NO_ACTIVE_TARGET, this)
         val t = if (targetId == null) nextTarget else targets.firstOrNull { it.id == targetId }
         if (t == null) return Entry.Refused(if (targetId == null) EntryProblem.NO_ACTIVE_TARGET else EntryProblem.UNKNOWN_TARGET, this)
         if (!(mm > 0) || !mm.isFinite()) return Entry.Refused(EntryProblem.NOT_POSITIVE, this)
-        return Entry.Accepted(copy(readings = readings + (t.id to mm), finished = null, lastRejection = null))
+        return Entry.Accepted(copy(readings = readings + (t.id to mm), rawTexts = if (rawText != null) rawTexts + (t.id to rawText) else rawTexts - t.id, finished = null, lastRejection = null))
     }
 
     /** Clears the reading of [targetId] so it is measured again (a result already produced is discarded). */
-    public fun redo(targetId: String): BoardVerificationFlow = copy(readings = readings - targetId, finished = null)
+    public fun redo(targetId: String): BoardVerificationFlow = copy(readings = readings - targetId, rawTexts = rawTexts - targetId, finished = null, lastRejection = null)
 
     /**
      * Computes the calibration from all six readings (original reading values preserved). Requires every target measured,
@@ -92,11 +96,11 @@ public data class BoardVerificationFlow(
         // The worst outlier is cleared and re-asked at most MAX_OUTLIER_REASKS times; after that the rejection stands and the
         // user chooses acceptAnyway() (marked) or stop(), so repeated bad entries can never loop forever.
         return if (rej is ScaleRejection.Outlier && outlierReasks < MAX_OUTLIER_REASKS) {
-            copy(readings = readings - rej.label, finished = null, lastRejection = rej, outlierReasks = outlierReasks + 1)
+            copy(readings = readings - rej.label, rawTexts = rawTexts - rej.label, finished = null, lastRejection = rej, outlierReasks = outlierReasks + 1)
         } else copy(finished = res, lastRejection = null)
     }
 
-    private fun referenceReadings(): List<ReferenceReading> = targets.map { ReferenceReading(it.id, it.axis, it.nominalMm, readings.getValue(it.id), instrument, uncertainty) }
+    private fun referenceReadings(): List<ReferenceReading> = targets.map { ReferenceReading(it.id, it.axis, it.nominalMm, readings.getValue(it.id), instrument, uncertainty, source, rawTexts[it.id]) }
 
     /** True when the last result is an outlier rejection with no re-asks left: the user may [acceptAnyway] or [stop]. */
     public val canAcceptOutlier: Boolean get() = (finished as? ScaleResult.Rejected)?.reason is ScaleRejection.Outlier
@@ -120,7 +124,7 @@ public data class BoardVerificationFlow(
         /** Re-asks of an outlier reading before the user is offered accept-anyway / stop (a design choice, not a measured value). */
         public const val MAX_OUTLIER_REASKS: Int = 2
 
-        public fun start(layout: BoardLayout, scaleBarMm: Double, instrument: InstrumentId, uncertainty: Uncertainty): BoardVerificationFlow {
+        public fun start(layout: BoardLayout, scaleBarMm: Double, instrument: InstrumentId?, uncertainty: Uncertainty): BoardVerificationFlow {
             require(layout.cols >= 2 && layout.rows >= 2) { "verification needs at least a 2 x 2 board" }
             return BoardVerificationFlow(layout, scaleBarMm, instrument, uncertainty, targetsFor(layout, scaleBarMm))
         }

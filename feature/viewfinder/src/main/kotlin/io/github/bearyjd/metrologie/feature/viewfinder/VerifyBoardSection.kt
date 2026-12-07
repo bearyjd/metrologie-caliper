@@ -25,7 +25,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import io.github.bearyjd.metrologie.core.model.InstrumentId
 import io.github.bearyjd.metrologie.core.model.Uncertainty
 import io.github.bearyjd.metrologie.perception.fiducial.BoardLayout
 import io.github.bearyjd.metrologie.perception.fiducial.BoardSvg
@@ -34,8 +33,11 @@ import io.github.bearyjd.metrologie.perception.fiducial.EntryProblem
 import io.github.bearyjd.metrologie.perception.fiducial.ScaleResult
 import io.github.bearyjd.metrologie.perception.fiducial.VerificationStep
 
-/** Typed-entry source of the readings (the session path cannot carry these lengths yet; see docs/OBJECT_TRACKING.md). */
-internal const val MANUAL_INSTRUMENT = "manual-entry"
+/**
+ * Label of the readings' uncertainty: typed values (ValueSource.MANUAL_ENTRY, the session path cannot carry these lengths yet;
+ * see docs/OBJECT_TRACKING.md). Nothing confirms a caliper, so no instrument identity is claimed.
+ */
+internal const val TYPED_READING_LABEL = "typed reading (instrument not confirmed)"
 
 /** PLACEHOLDER caliper budget (mm, k = 1) until Exp 20 measures one; it propagates and blocks any "verified" claim (ADR-0001). */
 internal const val PLACEHOLDER_CALIPER_SIGMA_MM = 0.05
@@ -50,7 +52,7 @@ internal const val SCALE_BAR_MM = 100.0
  */
 @Composable
 internal fun VerifyBoardSection(modifier: Modifier = Modifier, layout: BoardLayout = BoardLayout.PLACEHOLDER) {
-    fun fresh() = BoardVerificationFlow.start(layout, SCALE_BAR_MM, InstrumentId(MANUAL_INSTRUMENT), Uncertainty.placeholder(PLACEHOLDER_CALIPER_SIGMA_MM, "caliper (typed readings)"))
+    fun fresh() = BoardVerificationFlow.start(layout, SCALE_BAR_MM, null, Uncertainty.placeholder(PLACEHOLDER_CALIPER_SIGMA_MM, TYPED_READING_LABEL))
     var expanded by remember { mutableStateOf(false) }
     var flow by remember(layout) { mutableStateOf(fresh()) }
     var text by remember { mutableStateOf("") }

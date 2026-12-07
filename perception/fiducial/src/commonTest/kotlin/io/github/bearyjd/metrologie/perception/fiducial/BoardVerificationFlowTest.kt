@@ -135,4 +135,18 @@ class BoardVerificationFlowTest {
         val redone = done.redo("board-height").accept(40.0 * 0 + start.targets[2].nominalMm * 0.998).finish()
         assertEquals(6, redone.measuredCount)
     }
+
+    @Test fun typedReadingsCarryManualEntrySourceAndRawText() {
+        val noInstrument = BoardVerificationFlow.start(BoardLayout.PLACEHOLDER, 100.0, null, Uncertainty.placeholder(0.03, "typed reading (instrument not confirmed)"))
+        var f = noInstrument
+        val raw = listOf(" 99,50 ", "99.5", "99.5", "99.5", "99.5", "99.5")
+        for (r in raw) f = assertIs<BoardVerificationFlow.Entry.Accepted>(f.submitText(r)).flow
+        assertEquals("99,50", f.rawTexts["scale-bar"])
+        val rs = f.targets.map { t -> ReferenceReading(t.id, t.axis, t.nominalMm, f.readings.getValue(t.id), f.instrument, f.uncertainty, f.source, f.rawTexts[t.id]) }
+        assertTrue(rs.all { it.source == io.github.bearyjd.metrologie.core.model.ValueSource.MANUAL_ENTRY && it.instrument == null })
+        val calib = assertNotNull(fillAll(noInstrument, 1.0).finish().calibration)
+        assertTrue(calib.readings.all { it.source == io.github.bearyjd.metrologie.core.model.ValueSource.MANUAL_ENTRY && it.instrument == null && it.rawText == null })
+        val typed = assertNotNull(run { var h = noInstrument; for (t in h.targets) h = assertIs<BoardVerificationFlow.Entry.Accepted>(h.submitText(BoardSvg.num(t.nominalMm))).flow; h.finish().calibration })
+        assertTrue(typed.readings.all { it.rawText != null })
+    }
 }
