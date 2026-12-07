@@ -4,6 +4,7 @@ import io.github.bearyjd.metrologie.core.model.CaptureMethod
 import io.github.bearyjd.metrologie.core.model.ClockStamp
 import io.github.bearyjd.metrologie.core.model.ContactMode
 import io.github.bearyjd.metrologie.core.model.Decimal
+import io.github.bearyjd.metrologie.core.model.Dimension
 import io.github.bearyjd.metrologie.core.model.DisplayFormat
 import io.github.bearyjd.metrologie.core.model.InstrumentCapability
 import io.github.bearyjd.metrologie.core.model.Magnitude
@@ -112,6 +113,8 @@ internal class InstrumentRuntime(
     var detector: StableReadingDetector? = null
     var detectorStep: Double = 0.0
     var stable: StableState = StableState()
+    /** The user was already told that this instrument streams a non-length value (one Notice per connection). */
+    var warnedNonLength = false
     val recentFrames = ArrayDeque<Pair<Long, List<RawFrameRef>>>()
 
     val simulated: Boolean get() = instrument.transportKind == TransportKind.SIMULATED || instrument.driver.driverId == "sim"
@@ -121,6 +124,8 @@ internal class InstrumentRuntime(
 internal class LiveSample(
     val value: Decimal?, val display: DisplayFormat?, val resolution: Quantity?, val mode: MeasureMode?,
     val at: ClockStamp, val frames: List<RawFrameRef>, val kind: ReadingKind, val valid: Boolean,
+    /** Dimension of [value] (null when the instrument reported no value). Only LENGTH may become a capture. */
+    val dimension: Dimension? = null,
 )
 
 /** What the pipeline needs from the session (all calls happen under the session lock). */
@@ -164,9 +169,19 @@ internal class AcquisitionPipeline(private val host: PipelineHost) {
 
     private suspend fun onReading(rt: InstrumentRuntime, r: DecodedEvent.Reading) {
         val exact = (r.value?.magnitude as? Magnitude.Exact)?.d
-        val sample = LiveSample(exact, r.display, r.resolution, r.mode, r.at, r.frames, r.kind, r.valid)
+        val sample = LiveSample(exact, r.display, r.resolution, r.mode, r.at, r.frames, r.kind, r.valid, r.value?.dimension)
         if (r.kind == ReadingKind.LIVE) {
             rt.live = sample
+            val dim = r.value?.dimension
+            if (dim != null && dim != Dimension.LENGTH) {
+                // An angle (or other non-length) stream must never reach the length-only stable-reading rule or a capture.
+                if (!rt.warnedNonLength && host.hasOpenProject) {
+                    rt.warnedNonLength = true
+                    host.notice(NoticeLevel.WARN, "${rt.offer.label}: the live value is not a length (${dim.name.lowercase()}); it is shown but not captured")
+                }
+                host.publish()
+                return
+            }
             host.publish()
             if (host.hasOpenProject && host.options.autoStableCapture && rt.streams) feedStable(rt, r, sample)
             return
@@ -209,7 +224,7 @@ internal class AcquisitionPipeline(private val host: PipelineHost) {
         val horizon = r.at.bootNanos - 2 * p.windowNanos
         while (rt.recentFrames.isNotEmpty() && rt.recentFrames.first().first < horizon) rt.recentFrames.removeFirst()
         val plausible = sample.mm?.let { host.plausibleLive(it) } ?: true
-        val out = rt.detector!!.onSample(rt.stable, sample, StableContext(plausible = plausible))
+        val out = rt.detector!!.onSample(rt.stable, sample, StableContext(plausible = plausible, dimension = r.value?.dimension ?: Dimension.LENGTH))
         rt.stable = out.state
         when (val o = out.output) {
             is StableOutput.Captured -> {
