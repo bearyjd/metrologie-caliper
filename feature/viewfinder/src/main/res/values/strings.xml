@@ -30,4 +30,25 @@
     <string name="vf_overlay_caption">Readings are shown as captured, from the instrument or typed in by you. The camera adds no measurement.</string>
     <string name="vf_detect_label">Detect board (experimental)</string>
     <string name="vf_reg_quality">%1$d markers, corner residual %2$s under an assumed camera model. This is a consistency check, not an accuracy.</string>
+    <string name="vf_verify_title">Check printed board size</string>
+    <string name="vf_verify_hide">Hide board size check</string>
+    <string name="vf_verify_intro">Measure six lengths on your printed board with the caliper (type each reading in mm). The result describes the print only. It is not a camera accuracy, and while the caliper uncertainty is a placeholder it is not verified.</string>
+    <string name="vf_verify_step">Length %1$d of %2$d</string>
+    <string name="vf_verify_nominal">design %1$s mm</string>
+    <string name="vf_verify_reading">Caliper reading (mm)</string>
+    <string name="vf_verify_save">Save reading</string>
+    <string name="vf_verify_compute">Compute printed scale</string>
+    <string name="vf_verify_restart">Start over</string>
+    <string name="vf_verify_not_stored">Not saved to the project yet; it applies to this view only.</string>
+    <string name="vf_verify_err_number">Enter the reading as a number in mm.</string>
+    <string name="vf_verify_err_positive">The reading must be greater than zero.</string>
+    <string name="vf_verify_far">far from the design length: check the feature, or the print scale</string>
+    <string name="vf_verify_row">Length %1$d: %2$s mm</string>
+    <string name="vf_verify_redo">Redo</string>
+    <string name="vf_verify_accept_anyway">Accept anyway (marked)</string>
+    <string name="vf_verify_stop">Stop</string>
+    <string name="vf_share_title">Printable board (SVG)</string>
+    <string name="vf_share_caveat">Print at 100% (actual size, no fit-to-page), then check the printed scale bar with a caliper: printers rescale, and an unchecked print gives wrong metric values. Sharing only hands the file to the app you pick; nothing is uploaded by this app.</string>
+    <string name="vf_share_a4">Share A4</string>
+    <string name="vf_share_letter">Share Letter</string>
 </resources>

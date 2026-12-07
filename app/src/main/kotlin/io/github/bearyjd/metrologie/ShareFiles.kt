@@ -21,6 +21,8 @@ object ShareFiles {
 
     /** Earlier shares younger than this are kept: the receiving app may still be reading or uploading them. */
     const val SHARE_RETENTION_MS: Long = 24L * 60 * 60 * 1000
+    const val BOARD_PREFIX = "metrologie-board-"
+    const val BOARD_RETENTION_MS: Long = SHARE_RETENTION_MS
 
     /** `<cache>/shares/<name>.metrologie`; the directory is created and shares older than [SHARE_RETENTION_MS] are removed (they are copies). */
     fun newShareDestination(cacheDir: File, wallMs: Long): File {
@@ -34,6 +36,17 @@ object ShareFiles {
         val dir = File(cacheDir, IMPORTS_DIR).also { it.mkdirs() }
         dir.listFiles()?.forEach { it.delete() }
         return File(dir, "import-$wallMs.$PACKAGE_EXTENSION")
+    }
+
+    /**
+     * Writes the printable board [svg] to `<cache>/shares/metrologie-board-<page>-<wallMs>.svg`: a unique name per share, so a
+     * receiving app still holding an earlier URI is not overwritten. Earlier board files are pruned first (they are copies).
+     */
+    fun writeBoardSvg(cacheDir: File, pageName: String, svg: String, wallMs: Long): File {
+        require(safeSegment.matches(pageName)) { "unsafe page name" }
+        val dir = File(cacheDir, SHARES_DIR).also { it.mkdirs() }
+        dir.listFiles()?.forEach { if (it.name.startsWith(BOARD_PREFIX) && wallMs - it.lastModified() > BOARD_RETENTION_MS) it.delete() }
+        return File(dir, "$BOARD_PREFIX${pageName.lowercase()}-$wallMs.svg").also { it.writeText(svg, Charsets.UTF_8) }
     }
 
     /** Copies [input] to [target]; deletes the partial file and rethrows on failure. */

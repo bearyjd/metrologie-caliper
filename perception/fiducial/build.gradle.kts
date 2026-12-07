@@ -2,7 +2,10 @@ plugins { id("metrologie.kmp") }
 
 kotlin {
     sourceSets {
-        commonMain.dependencies { api(project(":perception:markeronly")) }
+        commonMain.dependencies {
+            api(project(":perception:markeronly"))
+            api(project(":core:model"))
+        }
         commonTest.dependencies { implementation(libs.kotlinx.coroutines.test) }
     }
 }
