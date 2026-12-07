@@ -10,6 +10,10 @@ import io.github.bearyjd.metrologie.perception.RegistrationState
 import io.github.bearyjd.metrologie.perception.StartResult
 import io.github.bearyjd.metrologie.perception.TimeNs
 import io.github.bearyjd.metrologie.perception.TrackingState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -76,5 +80,33 @@ class MarkerOnlyPerceptionTest {
         val c = MarkerOnlyPerception().capabilities
         assertFalse(c.has(io.github.bearyjd.metrologie.perception.Capability.NETWORK_REQUIRED))
         assertFalse(c.has(io.github.bearyjd.metrologie.perception.Capability.METRIC_SCALE))
+    }
+}
+
+class MarkerOnlyPerceptionConcurrencyTest {
+    private val cam = CameraModel(1920, 1080, 1500.0, 1500.0, 960.0, 540.0, calibrated = false, cameraId = "0")
+    private val pose = PoseEstimate(Pose3(0.0, 0.0, 0.4, 0.0, 0.0, 0.0, 1.0), PoseSource.MARKER_PNP)
+    private fun obs(tMs: Long) = BoardObservation(TimeNs(tMs * 1_000_000), cam, pose, 12, 0.4)
+
+    @Test fun observationsTicksAndLifecycleFromManyThreadsLeaveAConsistentClosedState() = runTest {
+        val p = MarkerOnlyPerception()
+        p.start()
+        withContext(Dispatchers.Default) {
+            val jobs = (0 until 4).map { w ->
+                launch {
+                    repeat(2_000) { i ->
+                        p.onObservation(obs((w * 10_000 + i).toLong()))
+                        p.tick(i * 1_000_000_000L)
+                        if (i % 500 == 0) { p.pause(); p.resume() }
+                    }
+                }
+            }
+            jobs.joinAll()
+        }
+        p.close()
+        p.onObservation(obs(1)) // a late detector callback after close is ignored
+        p.tick(1_000_000_000_000L)
+        assertEquals(Registration.NONE, p.registration.value)
+        assertEquals(TrackingState.STOPPED, p.trackingState.value)
     }
 }

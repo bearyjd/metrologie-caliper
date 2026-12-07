@@ -4,6 +4,7 @@ import io.github.bearyjd.metrologie.perception.Capabilities
 import io.github.bearyjd.metrologie.perception.Capability
 import io.github.bearyjd.metrologie.perception.CameraModel
 import io.github.bearyjd.metrologie.perception.PerceptionConfig
+import io.github.bearyjd.metrologie.perception.PerceptionLock
 import io.github.bearyjd.metrologie.perception.PerceptionFrame
 import io.github.bearyjd.metrologie.perception.PoseEstimate
 import io.github.bearyjd.metrologie.perception.PoseSource
@@ -69,8 +70,9 @@ public class MarkerOnlyPerception(
     private val frameBus = MutableSharedFlow<PerceptionFrame>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val tracking = MutableStateFlow(TrackingState.STOPPED)
     private val reg = MutableStateFlow(Registration.NONE)
-    private var last: BoardObservation? = null
-    private var running = false
+    private val lock = PerceptionLock()
+    private var last: BoardObservation? = null // guarded by lock
+    private var running = false // guarded by lock
 
     override val capabilities: Capabilities = Capabilities(setOf(Capability.MARKER_TRACKING, Capability.CAMERA_INTRINSICS), "marker-only", "0")
     override val frames: Flow<PerceptionFrame> get() = frameBus.conflate()
@@ -79,31 +81,34 @@ public class MarkerOnlyPerception(
 
     override suspend fun start(config: PerceptionConfig): StartResult {
         if (config.allowNetwork) return StartResult.Error("network features are not supported")
-        running = true
-        tracking.value = TrackingState.LOST
+        lock.withLock { running = true; tracking.value = TrackingState.LOST }
         return StartResult.Ok
     }
 
-    override suspend fun pause() { running = false; tracking.value = TrackingState.STOPPED }
-    override suspend fun resume() { running = true; tracking.value = TrackingState.LOST; last = null; reg.value = Registration.NONE }
-    override fun close() { running = false; last = null; tracking.value = TrackingState.STOPPED; reg.value = Registration.NONE }
+    override suspend fun pause() { lock.withLock { running = false; tracking.value = TrackingState.STOPPED } }
+    override suspend fun resume() { lock.withLock { running = true; tracking.value = TrackingState.LOST; last = null; reg.value = Registration.NONE } }
+    override fun close() { lock.withLock { running = false; last = null; tracking.value = TrackingState.STOPPED; reg.value = Registration.NONE } }
 
-    /** Called by a detector with each board sighting. Ignored while not running. */
+    /** Called by a detector (any thread) with each board sighting. Ignored while not running. Serialised with [tick] and the lifecycle calls. */
     public fun onObservation(obs: BoardObservation) {
-        if (!running) return
-        last = obs
-        val r = RegistrationLogic.evaluate(obs, obs.timestamp.ns, policy)
-        reg.value = r
-        tracking.value = if (r.state == RegistrationState.REGISTERED) TrackingState.TRACKING else TrackingState.LIMITED
-        frameBus.tryEmit(PerceptionFrame(obs.timestamp, tracking.value, obs.camera, obs.boardFromCamera.takeIf { r.canPlaceOverlay }))
+        lock.withLock {
+            if (!running) return
+            last = obs
+            val r = RegistrationLogic.evaluate(obs, obs.timestamp.ns, policy)
+            reg.value = r
+            tracking.value = if (r.state == RegistrationState.REGISTERED) TrackingState.TRACKING else TrackingState.LIMITED
+            frameBus.tryEmit(PerceptionFrame(obs.timestamp, tracking.value, obs.camera, obs.boardFromCamera.takeIf { r.canPlaceOverlay }))
+        }
     }
 
-    /** Called on a timer with the sensor clock so a silent detector degrades the registration (REACQUIRE). */
+    /** Called on a timer (any thread) with the sensor clock so a silent detector degrades the registration (REACQUIRE). */
     public fun tick(nowNs: Long) {
-        if (!running) return
-        val l = last ?: return
-        val r = RegistrationLogic.evaluate(l, nowNs, policy)
-        reg.value = r
-        if (r.state == RegistrationState.REACQUIRE) tracking.value = TrackingState.LOST
+        lock.withLock {
+            if (!running) return
+            val l = last ?: return
+            val r = RegistrationLogic.evaluate(l, nowNs, policy)
+            reg.value = r
+            if (r.state == RegistrationState.REACQUIRE) tracking.value = TrackingState.LOST
+        }
     }
 }

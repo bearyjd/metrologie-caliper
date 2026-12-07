@@ -88,6 +88,12 @@ public data class PerceptionConfig(
     val allowNetwork: Boolean = false,
 )
 
+/**
+ * Threading contract: every member is safe to call from any thread, concurrently. Providers receive input (detector
+ * callbacks, timers) on their own threads, so implementations must serialise mutable state themselves (see
+ * [PerceptionLock]); the flows are safe to collect from any thread. [close] must win over late input: after it returns
+ * no observation changes [registration] or [trackingState] until the provider is started again.
+ */
 public interface SpatialPerception {
     public val capabilities: Capabilities
 
