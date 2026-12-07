@@ -1,0 +1,168 @@
+package io.github.bearyjd.metrologie.perception.fiducial
+
+import io.github.bearyjd.metrologie.perception.PerceptionConfig
+import io.github.bearyjd.metrologie.perception.Pose3
+import io.github.bearyjd.metrologie.perception.PoseEstimate
+import io.github.bearyjd.metrologie.perception.PoseSource
+import io.github.bearyjd.metrologie.perception.RegistrationState
+import io.github.bearyjd.metrologie.perception.TimeNs
+import io.github.bearyjd.metrologie.perception.markeronly.BoardObservation
+import io.github.bearyjd.metrologie.perception.markeronly.MarkerOnlyPerception
+import kotlinx.coroutines.test.runTest
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.acos
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * All images here are synthetic and generated in code. Tolerances check that the detector is self-consistent with the
+ * renderer's camera (which the detector is told about only through the assumed focal length); they are NOT accuracy
+ * claims about a real camera or a real print (no experiment has run, ADR-0001).
+ */
+class BoardDetectorTest {
+    private val layout = BoardLayout.PLACEHOLDER
+    private val w = 640
+    private val h = 480
+    private val f = 0.8 * 640 // equals the detector's assumed focal length so the geometry test is self-consistent
+
+    private fun rotAngleDeg(a: DoubleArray, qx: Double, qy: Double, qz: Double, qw: Double): Double {
+        // quaternion -> matrix, compare with a (row-major): angle of a^T * b
+        val b = doubleArrayOf(
+            1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qz * qw), 2 * (qx * qz + qy * qw),
+            2 * (qx * qy + qz * qw), 1 - 2 * (qx * qx + qz * qz), 2 * (qy * qz - qx * qw),
+            2 * (qx * qz - qy * qw), 2 * (qy * qz + qx * qw), 1 - 2 * (qx * qx + qy * qy),
+        )
+        var tr = 0.0
+        for (i in 0 until 3) for (k in 0 until 3) tr += a[k * 3 + i] * b[k * 3 + i]
+        return acos(((tr - 1) / 2).coerceIn(-1.0, 1.0)) * 180 / PI
+    }
+
+    private fun check(view: SyntheticView, minMarkers: Int, maxAngleDeg: Double = 4.0): BoardDetection {
+        val det = BoardDetector(layout)
+        val d = assertNotNull(det.detect(view.image), "board not detected")
+        assertTrue(d.markers.size >= minMarkers, "markers=${d.markers.size}")
+        assertTrue(d.markers.all { it.hammingErrors <= MarkerDictionary.MAX_CORRECTION })
+        val p = d.pose.pose
+        val ang = rotAngleDeg(view.r, p.qx, p.qy, p.qz, p.qw)
+        assertTrue(ang < maxAngleDeg, "rotation off by $ang deg")
+        val dz = abs(p.tz * 1000 - view.tMm[2]) / view.tMm[2]
+        assertTrue(dz < 0.04, "depth off by ${dz * 100}%")
+        assertEquals(PoseSource.MARKER_PNP, d.pose.source)
+        assertEquals(false, d.camera.calibrated)
+        assertNull(d.pose.sigma, "no uncertainty is claimed")
+        return d
+    }
+
+    @Test fun dictionaryIsSeparated() {
+        assertEquals(MarkerDictionary.SIZE, MarkerDictionary.codes.toSet().size)
+        for (a in MarkerDictionary.codes.indices) for (b in MarkerDictionary.codes.indices) {
+            val ra = MarkerDictionary.rotations(MarkerDictionary.codes[a])
+            for (k in 0..3) {
+                if (a == b && k == 0) continue
+                assertTrue((ra[k] xor MarkerDictionary.codes[b]).countOneBits() >= MarkerDictionary.MIN_DISTANCE)
+            }
+        }
+    }
+
+    @Test fun frontalBoardDetectsAllMarkers() {
+        val d = check(SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(0.0, 0.0, 0.0), 330.0), 12)
+        assertTrue(d.residualPx < 1.5, "residual ${d.residualPx}")
+    }
+
+    @Test fun inPlaneRotationsKeepCornerOrderAndIds() {
+        for (roll in listOf(37.0, 90.0, 180.0, 271.0)) {
+            val d = check(SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(0.0, 0.0, roll), 330.0), 12)
+            assertTrue(d.residualPx < 1.5, "roll=$roll residual ${d.residualPx}")
+        }
+    }
+
+    @Test fun perspectiveViewsAreDetected() {
+        for ((yaw, pitch, roll) in listOf(Triple(35.0, 0.0, 10.0), Triple(0.0, 40.0, -20.0), Triple(-30.0, 25.0, 140.0))) {
+            val d = check(SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(yaw, pitch, roll), 360.0), 10, maxAngleDeg = 6.0)
+            assertTrue(d.residualPx < 2.5, "yaw=$yaw pitch=$pitch residual ${d.residualPx}")
+        }
+    }
+
+    @Test fun noisyBlurredViewIsDetected() {
+        check(SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(15.0, 10.0, 25.0), 340.0, noiseSigma = 10.0, seed = 7, blur = true), 8, maxAngleDeg = 8.0)
+    }
+
+    @Test fun partialViewGivesFewerMarkersAndSingleMarkerGivesNoPose() {
+        val v = SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(0.0, 0.0, 0.0), 330.0)
+        // blank all but the left two columns of the image content: keep markers 0,1 area only
+        val px = v.image.pixels.copyOf()
+        for (y in 0 until h) for (x in 0 until w) if (x > 330) px[y * w + x] = 110.toByte()
+        val two = BoardDetector(layout).detect(GrayImage(w, h, px))
+        assertNotNull(two); assertTrue(two.markers.size in 2..8)
+        for (y in 0 until h) for (x in 0 until w) if (x > 190 || y > 200) px[y * w + x] = 110.toByte()
+        val det = BoardDetector(layout)
+        val one = det.detectMarkers(GrayImage(w, h, px))
+        assertTrue(one.size <= 1)
+        assertNull(det.detect(GrayImage(w, h, px)), "a single marker must not yield a pose")
+    }
+
+    @Test fun noiseAndBlockNoiseGiveNoDetections() {
+        val det = BoardDetector(layout)
+        for (seed in 1L..8L) {
+            val rng = Lcg(seed)
+            val uniform = GrayImage(w, h, ByteArray(w * h) { rng.nextInt(256).toByte() })
+            assertEquals(0, det.detectMarkers(uniform).size, "uniform noise seed $seed")
+            for (cell in listOf(6, 9, 14)) {
+                val bw = (w + cell - 1) / cell; val bh = (h + cell - 1) / cell
+                val blocks = BooleanArray(bw * bh) { rng.nextInt(2) == 1 }
+                val img = GrayImage(w, h, ByteArray(w * h) { val x = it % w; val y = it / w; (if (blocks[(y / cell) * bw + x / cell]) 235 else 20).toByte() })
+                assertEquals(0, det.detectMarkers(img).size, "block noise cell=$cell seed $seed")
+                assertNull(det.detect(img))
+            }
+        }
+    }
+
+    @Test fun plainAndEmptyImagesGiveNothing() {
+        val det = BoardDetector(layout)
+        assertNull(det.detect(GrayImage(w, h, ByteArray(w * h) { 128.toByte() })))
+        assertNull(det.detect(GrayImage(w, h, ByteArray(w * h))))
+    }
+
+    @Test fun detectionDrivesRegistrationTransitions() = runTest {
+        val p = MarkerOnlyPerception()
+        p.start(PerceptionConfig())
+        assertEquals(RegistrationState.UNREGISTERED, p.registration.value.state)
+        val det = BoardDetector(layout)
+        val good = SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(10.0, 5.0, 20.0), 340.0).image
+        val t0 = 1_000_000_000L
+        p.onObservation(assertNotNull(det.observe(good, TimeNs(t0))))
+        val reg = p.registration.value
+        assertEquals(RegistrationState.REGISTERED, reg.state, "residual ${reg.residualPx} markers ${reg.markerCount}")
+        assertEquals(PoseSource.MARKER_PNP, reg.source)
+        assertTrue(reg.canPlaceOverlay)
+        // detector goes silent: degrades to REACQUIRE by the timer, never stays REGISTERED
+        p.tick(t0 + 600_000_000L)
+        assertEquals(RegistrationState.REACQUIRE, p.registration.value.state)
+        // two markers only: seen but below the marker policy -> ACQUIRING, no overlay placement
+        val px = good.pixels.copyOf()
+        for (y in 0 until h) for (x in 0 until w) if (x > 330) px[y * w + x] = 110.toByte()
+        val partial = det.observe(GrayImage(w, h, px), TimeNs(t0 + 700_000_000L))
+        assertNotNull(partial)
+        p.onObservation(partial)
+        if (partial.markerCount < 4) {
+            assertEquals(RegistrationState.ACQUIRING, p.registration.value.state)
+            assertTrue(!p.registration.value.canPlaceOverlay)
+        }
+        // an observation arriving after close() is ignored
+        p.close()
+        p.onObservation(BoardObservation(TimeNs(t0), good.let { det.detect(it)!!.camera }, PoseEstimate(Pose3(0.0, 0.0, 0.3, 0.0, 0.0, 0.0, 1.0), PoseSource.MARKER_PNP), 12, 0.3))
+        assertEquals(RegistrationState.UNREGISTERED, p.registration.value.state)
+    }
+
+    @Test fun lowResidualImpliesNothingAboutAccuracy() {
+        // Documented behaviour: with a wrong assumed focal length the residual rises, so it is a consistency indicator only.
+        val v = SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(30.0, 20.0, 0.0), 330.0)
+        val right = BoardDetector(layout, 0.8).detect(v.image)!!
+        val wrong = BoardDetector(layout, 1.6).detect(v.image)!!
+        assertTrue(wrong.residualPx > right.residualPx)
+    }
+}
