@@ -68,6 +68,35 @@ class BoardDetectorTest {
         }
     }
 
+    @Test fun dictionaryConstraintsHold() {
+        val codes = MarkerDictionary.codes
+        assertTrue(codes.all { MarkerDictionary.whiteWeight(it) in MarkerDictionary.MIN_WHITE..MarkerDictionary.MAX_WHITE }, "white-cell weight")
+        // Independent brute-force recomputation of the stated minimum distance over all 4 rotations (not via the helper under test).
+        var minD = Int.MAX_VALUE
+        for (a in codes.indices) for (b in codes.indices) {
+            var r = codes[a]
+            for (k in 0..3) {
+                if (!(a == b && k == 0)) minD = minOf(minD, (r xor codes[b]).countOneBits())
+                r = MarkerDictionary.rotateCw(r)
+            }
+        }
+        assertTrue(minD >= MarkerDictionary.MIN_DISTANCE, "stated MIN_DISTANCE ${MarkerDictionary.MIN_DISTANCE}, recomputed $minD")
+        assertEquals(minD, MarkerDictionary.minDistance(codes))
+        // Reflection safety: a mirrored print must not read as another entry (distance >= MIN_MIRROR_DISTANCE under any rotation).
+        for (a in codes.indices) {
+            var m = MarkerDictionary.mirror(codes[a])
+            for (k in 0..3) {
+                for (b in codes.indices) if (b != a) assertTrue((m xor codes[b]).countOneBits() >= MarkerDictionary.MIN_MIRROR_DISTANCE, "mirror of $a close to $b")
+                m = MarkerDictionary.rotateCw(m)
+            }
+        }
+        // Single-bit correction is unambiguous: every 1-bit flip of every rotation of every code decodes to that code.
+        for (a in codes.indices) for (k in 0..3) for (bit in 0 until 25) {
+            val obs = MarkerDictionary.rotations(codes[a])[k] xor (1 shl bit)
+            assertEquals(a to k, MarkerDictionary.match(obs))
+        }
+    }
+
     @Test fun frontalBoardDetectsAllMarkers() {
         val d = check(SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(0.0, 0.0, 0.0), 330.0), 12)
         assertTrue(d.residualPx < 1.5, "residual ${d.residualPx}")
