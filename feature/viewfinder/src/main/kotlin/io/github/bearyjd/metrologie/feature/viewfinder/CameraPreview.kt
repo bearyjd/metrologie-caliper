@@ -2,6 +2,7 @@ package io.github.bearyjd.metrologie.feature.viewfinder
 
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.CameraState
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -17,15 +18,18 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.Observer
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
- * Live CameraX preview bound to the current lifecycle. Preview use case only: no analysis, no capture, no recording
- * (frame analysis arrives with the marker detector, BACKLOG E8-2/E8-4). [onError] is called on the main thread if
+ * Live CameraX preview bound to the current lifecycle. Preview plus, only while [analyzer] is non-null, an ImageAnalysis
+ * use case (STRATEGY_KEEP_ONLY_LATEST, own single-thread executor, frames analysed in memory only); no capture, no
+ * recording. [onError] is called on the main thread if
  * the camera cannot be opened; the caller shows a message and the rest of the app is unaffected.
  * UNVERIFIED on device: nothing here has run on a phone yet.
  */
 @Composable
-fun CameraPreview(onError: () -> Unit, modifier: Modifier = Modifier) {
+fun CameraPreview(onError: () -> Unit, modifier: Modifier = Modifier, analyzer: ImageAnalysis.Analyzer? = null) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val view = remember(context) {
@@ -35,7 +39,8 @@ fun CameraPreview(onError: () -> Unit, modifier: Modifier = Modifier) {
         }
     }
     val currentOnError by rememberUpdatedState(onError)
-    DisposableEffect(owner, view) {
+    DisposableEffect(owner, view, analyzer) {
+        var executor: ExecutorService? = null
         val future = ProcessCameraProvider.getInstance(context)
         var provider: ProcessCameraProvider? = null
         var disposed = false
@@ -48,7 +53,15 @@ fun CameraPreview(onError: () -> Unit, modifier: Modifier = Modifier) {
                 provider = p
                 val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
                 p.unbindAll()
-                val camera = p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview)
+                val camera = if (analyzer != null) {
+                    val ex = Executors.newSingleThreadExecutor().also { executor = it }
+                    val analysis = ImageAnalysis.Builder()
+                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .build().also { it.setAnalyzer(ex, analyzer) }
+                    p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview, analysis)
+                } else {
+                    p.bindToLifecycle(owner, CameraSelector.DEFAULT_BACK_CAMERA, preview)
+                }
                 // Asynchronous failures (camera in use by another app, disconnected, disabled) never throw from bind: they
                 // arrive here. CameraX retries recoverable errors (in use, do-not-disturb) itself while OPENING/PENDING_OPEN, so only
                 // a CLOSED state that carries an error is reported; the caller then shows the camera-error card.
@@ -64,6 +77,7 @@ fun CameraPreview(onError: () -> Unit, modifier: Modifier = Modifier) {
             disposed = true
             stateObserver?.let { stateLive?.removeObserver(it) }
             provider?.unbindAll()
+            executor?.shutdown()
         }
     }
     AndroidView({ view }, modifier)

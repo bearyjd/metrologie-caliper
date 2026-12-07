@@ -116,3 +116,18 @@ object OverlayModel {
         return OverlayRow(OverlayRole.DONE, i.id, i.label, i.status, i.jaw, emptyList(), kind, text)
     }
 }
+
+/** Residual display: rounded (not truncated), never shows a gate-failing value as passing, handles missing/non-finite input. */
+object ResidualText {
+    private fun oneDecimal(x: Double): String {
+        val tenths = kotlin.math.round(x * 10).toLong()
+        return "${tenths / 10}.${tenths % 10}"
+    }
+
+    /** "?" when unknown or non-finite; ">1.5 px" when over the [gatePx] gate; otherwise the value rounded to 0.1 px. */
+    fun of(residualPx: Double?, gatePx: Double): String = when {
+        residualPx == null || !residualPx.isFinite() || residualPx < 0 -> "?"
+        residualPx > gatePx -> ">" + oneDecimal(gatePx) + " px"
+        else -> oneDecimal(residualPx) + " px"
+    }
+}

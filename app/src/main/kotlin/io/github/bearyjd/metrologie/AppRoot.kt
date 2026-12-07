@@ -44,6 +44,7 @@ import io.github.bearyjd.metrologie.feature.export.ExportScreen
 import io.github.bearyjd.metrologie.feature.guided.GuidedScreen
 import io.github.bearyjd.metrologie.feature.instruments.InstrumentsScreen
 import io.github.bearyjd.metrologie.feature.projects.ProjectsScreen
+import io.github.bearyjd.metrologie.feature.viewfinder.BoardDetectionHooks
 import io.github.bearyjd.metrologie.feature.viewfinder.ViewfinderScreen
 import io.github.bearyjd.metrologie.perception.PerceptionConfig
 import io.github.bearyjd.metrologie.perception.markeronly.MarkerOnlyPerception
@@ -183,5 +184,13 @@ private fun CameraDestination(state: io.github.bearyjd.metrologie.session.Sessio
     LaunchedEffect(perception) { perception.start(PerceptionConfig()) }
     androidx.compose.runtime.DisposableEffect(perception) { onDispose { perception.close() } }
     val registration by perception.registration.collectAsStateWithLifecycle()
-    ViewfinderScreen(state, registration, modifier)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val hooks = remember(perception) {
+        BoardDetectionHooks(
+            onObservation = perception::onObservation,
+            onTick = perception::tick,
+            onStopped = { scope.launch { perception.pause(); perception.resume() } }, // resume() clears the registration
+        )
+    }
+    ViewfinderScreen(state, registration, modifier, detection = hooks)
 }

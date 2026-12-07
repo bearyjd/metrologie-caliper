@@ -23,9 +23,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,11 +43,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import android.os.SystemClock
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.core.content.ContextCompat
 import io.github.bearyjd.metrologie.perception.Registration
+import io.github.bearyjd.metrologie.perception.fiducial.BoardDetector
+import io.github.bearyjd.metrologie.perception.markeronly.RegistrationPolicy
 import io.github.bearyjd.metrologie.session.SessionViewState
 import io.github.bearyjd.metrologie.ui.design.PlaceholderBanner
 import io.github.bearyjd.metrologie.ui.design.StatusChip
@@ -64,10 +70,11 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
  * [registration] only; it sends nothing and reaches no session internals (the guided screen owns every UserEvent).
  * The camera is never required: every non-granted state shows a card, and the rest of the app is unaffected.
  *
- * UNVERIFIED on device: preview, permission dialogs, overlay legibility over a real image.
+ * Board detection ([detection] non-null) is OFF until the user turns it on; while on, camera frames are analysed in
+ * memory only (never stored, logged or sent). UNVERIFIED on device: preview, analysis, permission dialogs, overlay legibility.
  */
 @Composable
-fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifier: Modifier = Modifier) {
+fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifier: Modifier = Modifier, detection: BoardDetectionHooks? = null) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     val hasCamera = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
@@ -92,10 +99,44 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
         shouldShowRationale = context.findActivity()?.shouldShowRequestPermissionRationale(Manifest.permission.CAMERA) ?: false,
     )
     val overlay = OverlayModel.of(state, registration)
+    // Plain remember, not rememberSaveable: the label says detection is off by default, so it must not restore ON after process death.
+    var detecting by remember { mutableStateOf(false) }
+    val hooks = rememberUpdatedState(detection)
+    val cameraUp = access == CameraAccess.Granted && !cameraFailed
+    val analyzing = detecting && cameraUp && detection != null
+    val analyzer = remember(analyzing) {
+        if (analyzing) BoardFrameAnalyzer(BoardDetector(), BoardDetectionHooks(
+            onObservation = { hooks.value?.onObservation?.invoke(it) },
+            onTick = {}, onStopped = {},
+        )) else null
+    }
+    // Silent detector (board out of view) degrades the registration; leaving analysis drops it.
+    LaunchedEffect(analyzing) {
+        if (analyzing) {
+            try {
+                while (true) { kotlinx.coroutines.delay(250); hooks.value?.onTick?.invoke(SystemClock.elapsedRealtimeNanos()) }
+            } finally {
+                // Order matters: silence the analyzer first (a frame may still be inside detect()), then reset perception.
+                analyzer?.deactivate()
+                hooks.value?.onStopped?.invoke()
+            }
+        }
+    }
 
     Box(modifier.fillMaxSize().testTag("viewfinder")) {
         if (access == CameraAccess.Granted && !cameraFailed) {
-            CameraPreview(onError = { cameraFailed = true }, modifier = Modifier.fillMaxSize())
+            CameraPreview(onError = { cameraFailed = true }, modifier = Modifier.fillMaxSize(), analyzer = analyzer)
+            if (detection != null) {
+                Row(
+                    Modifier.align(Alignment.TopEnd).padding(8.dp).testTag("detect_toggle"),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f), shape = MaterialTheme.shapes.small) {
+                        Text(stringResource(R.string.vf_detect_label), Modifier.padding(6.dp), style = MaterialTheme.typography.labelMedium)
+                    }
+                    Switch(detecting, { detecting = it })
+                }
+            }
         } else {
             PermissionCard(access, cameraFailed, onRequest = { launcher.launch(Manifest.permission.CAMERA) }, onSettings = {
                 context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
@@ -134,13 +175,13 @@ private fun OverlayLayer(overlay: ViewfinderOverlay, registration: Registration,
         // The ADR-0001 banner is pinned above the scroll region so it can never scroll out of view, in every state.
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             overlay.banner?.let { PlaceholderBanner(it) }
-            OverlayScrollBody(overlay)
+            OverlayScrollBody(overlay, registration)
         }
     }
 }
 
 @Composable
-private fun OverlayScrollBody(overlay: ViewfinderOverlay) {
+private fun OverlayScrollBody(overlay: ViewfinderOverlay, registration: Registration) {
 Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!overlay.projectOpen) {
             Text(stringResource(R.string.vf_no_project), style = MaterialTheme.typography.bodyMedium)
@@ -156,6 +197,12 @@ Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), ve
             ),
             style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("registration_note"),
         )
+        if (registration.markerCount > 0) {
+            Text(
+                stringResource(R.string.vf_reg_quality, registration.markerCount, ResidualText.of(registration.residualPx, RegistrationPolicy().maxResidualPx)),
+                style = MaterialTheme.typography.labelSmall, modifier = Modifier.testTag("registration_quality"),
+            )
+        }
         overlay.rows.forEach { OverlayRowView(it) }
         Text(stringResource(R.string.vf_overlay_caption), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
