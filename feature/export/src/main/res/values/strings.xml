@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="export_title">Export</string>
+    <string name="export_no_project">Open a project to export it.</string>
+
+    <string name="export_readiness_title">Readiness</string>
+    <string name="export_readiness_ready">An export can run now.</string>
+    <string name="export_readiness_blocked">An export cannot run yet.</string>
+    <string name="export_reasons_title">Why not</string>
+    <string name="export_refused_title">The last export was refused</string>
+
+    <string name="export_placeholder_title">Placeholder uncertainty</string>
+    <string name="export_placeholder_body">PLACEHOLDER uncertainty: these values use a default budget, not a characterised instrument. Every exported file carries this label. Dimensions are the readings you took, with no accuracy figure attached.</string>
+    <string name="export_refuse_switch">Refuse to export while uncertainty is placeholder</string>
+
+    <string name="export_formats_title">What is in an export</string>
+    <string name="export_format_scripts">Scripts (OpenSCAD, CadQuery, build123d)</string>
+    <string name="export_format_scripts_body">Parametric source text for the part, with each dimension as a named parameter. Edit it, then run it in OpenSCAD, CadQuery or build123d yourself; the app does not run it.</string>
+    <string name="export_format_freecad">FreeCAD macro</string>
+    <string name="export_format_freecad_body">A macro that rebuilds the part as a constrained sketch in FreeCAD. Included only when available for this template.</string>
+    <string name="export_format_drawings">SVG and DXF drawings</string>
+    <string name="export_format_drawings_body">Flat 2D outlines for viewing, printing or laser cutting. Dimensions are the measured values.</string>
+    <string name="export_format_meshes">STL and 3MF meshes</string>
+    <string name="export_format_meshes_body">3D shapes for a slicer. Meshes are approximations of curves, so only the parameters in the scripts are exact.</string>
+    <string name="export_format_readings">JSON and CSV readings</string>
+    <string name="export_format_readings_body">Every reading with its value, instrument, uncertainty and how it was captured, for your own spreadsheets or tools.</string>
+    <string name="export_format_selected">%1$s, included</string>
+    <string name="export_format_not_selected">%1$s, not included</string>
+    <string name="export_none_selected">Choose at least one kind of file.</string>
+
+    <string name="export_claims_title">What this export does and does not claim</string>
+    <string name="export_claims_body">Each dimension is a reading from your instrument, with the uncertainty and conditions it was taken under. How much the app itself changes a value has not been measured yet, so no figure is claimed for it. A 0.01 mm display step is not 0.01 mm accuracy. The status "determined" means the readings fix every dimension; it does not mean checked. The export makes no claim of calibration, traceability, certification, fit tolerances or compliance with a standard.</string>
+
+    <string name="export_run">Export</string>
+    <string name="export_running">Exporting</string>
+    <string name="export_failed_generic">The export was refused without a reason.</string>
+
+    <string name="export_result_title">Latest bundle</string>
+    <string name="export_result_dir">Folder: %1$s</string>
+    <string name="export_result_placeholder">Labelled PLACEHOLDER</string>
+    <string name="export_file_row">%1$s, %2$s, level %3$s, sha256 %4$s</string>
+    <string name="export_file_meta">%1$s · level %2$s</string>
+    <string name="export_file_sha">sha256 %1$s…</string>
+    <string name="export_level_parametric_script">Parametric script</string>
+    <string name="export_level_dimensioned_sketch">Dimensioned sketch</string>
+    <string name="export_level_mesh">Mesh</string>
+    <string name="export_level_data">Data</string>
+    <string name="export_level_provenance">Provenance record</string>
+    <string name="export_file_share">Share</string>
+    <string name="export_file_share_description">Share %1$s</string>
+</resources>
