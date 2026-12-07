@@ -36,6 +36,13 @@ object ShareFiles {
         return File(dir, "import-$wallMs.$PACKAGE_EXTENSION")
     }
 
+    /** Writes the printable board [svg] to `<cache>/shares/metrologie-board-<page>.svg` (replacing an earlier copy) and returns it. */
+    fun writeBoardSvg(cacheDir: File, pageName: String, svg: String): File {
+        require(safeSegment.matches(pageName)) { "unsafe page name" }
+        val dir = File(cacheDir, SHARES_DIR).also { it.mkdirs() }
+        return File(dir, "metrologie-board-${pageName.lowercase()}.svg").also { it.writeText(svg, Charsets.UTF_8) }
+    }
+
     /** Copies [input] to [target]; deletes the partial file and rethrows on failure. */
     fun copy(input: InputStream, target: File) {
         try {

@@ -29,6 +29,7 @@ dependencies {
     implementation(project(":feature:viewfinder"))
     implementation(project(":perception:api"))
     implementation(project(":perception:markeronly"))
+    implementation(project(":perception:fiducial"))
     implementation(project(":session"))
     implementation(project(":project"))
     implementation(project(":engine:planner"))

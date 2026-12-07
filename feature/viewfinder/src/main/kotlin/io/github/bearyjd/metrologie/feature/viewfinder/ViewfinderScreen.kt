@@ -50,6 +50,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.core.content.ContextCompat
 import io.github.bearyjd.metrologie.perception.Registration
 import io.github.bearyjd.metrologie.perception.fiducial.BoardDetector
+import io.github.bearyjd.metrologie.perception.fiducial.PageSize
 import io.github.bearyjd.metrologie.perception.markeronly.RegistrationPolicy
 import io.github.bearyjd.metrologie.session.SessionViewState
 import io.github.bearyjd.metrologie.ui.design.PlaceholderBanner
@@ -74,7 +75,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
  * memory only (never stored, logged or sent). UNVERIFIED on device: preview, analysis, permission dialogs, overlay legibility.
  */
 @Composable
-fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifier: Modifier = Modifier, detection: BoardDetectionHooks? = null) {
+fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifier: Modifier = Modifier, detection: BoardDetectionHooks? = null, onShareBoardSvg: ((PageSize) -> Unit)? = null) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     val hasCamera = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
@@ -143,7 +144,7 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
             }, modifier = Modifier.align(Alignment.TopCenter))
         }
         Column(Modifier.align(Alignment.BottomCenter)) {
-            Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)) { VerifyBoardSection() }
+            Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)) { Column { ShareBoardSection(onShareBoardSvg); VerifyBoardSection() } }
             OverlayLayer(overlay, registration)
         }
     }

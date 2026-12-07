@@ -56,3 +56,17 @@ class ShareFilesTest {
         assertEquals("application/octet-stream", ShareFiles.mimeFor("noext"))
     }
 }
+
+class BoardSvgShareTest {
+    @Test fun writesBoardSvgIntoSharesAndReplacesEarlierCopyAndRejectsUnsafeNames() {
+        val cache = kotlin.io.path.createTempDirectory("boardshare").toFile()
+        val svg = io.github.bearyjd.metrologie.perception.fiducial.BoardSvg.render(io.github.bearyjd.metrologie.perception.fiducial.BoardLayout.PLACEHOLDER, io.github.bearyjd.metrologie.perception.fiducial.PageSize.LETTER)
+        val f = ShareFiles.writeBoardSvg(cache, "Letter", svg)
+        assertEquals(File(cache, "shares/metrologie-board-letter.svg"), f)
+        assertTrue(f.readText().startsWith("<?xml"))
+        assertEquals("image/svg+xml", ShareFiles.mimeFor(f.name))
+        ShareFiles.writeBoardSvg(cache, "Letter", "<svg/>")
+        assertEquals("<svg/>", f.readText())
+        assertTrue(runCatching { ShareFiles.writeBoardSvg(cache, "../x", svg) }.isFailure)
+    }
+}

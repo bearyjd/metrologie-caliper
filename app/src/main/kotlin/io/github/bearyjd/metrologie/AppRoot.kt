@@ -75,6 +75,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
         val scope = rememberCoroutineScope()
         val chooserPackage = stringResource(R.string.share_chooser_package)
         val chooserFile = stringResource(R.string.share_chooser_file)
+        val chooserBoard = stringResource(R.string.share_chooser_board)
 
         // Instruments screen: re-read the offers every 2 s while it is visible (this also starts the BLE scan once the
         // Nearby devices permission is held).
@@ -121,6 +122,11 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
         }
         val pickImportArchive: (onPicked: (Path) -> Unit) -> Unit = { cb -> onPicked = cb; picker.launch(arrayOf("*/*")) }
 
+        val shareBoardSvg: (io.github.bearyjd.metrologie.perception.fiducial.PageSize) -> Unit = { page ->
+            val svg = io.github.bearyjd.metrologie.perception.fiducial.BoardSvg.render(io.github.bearyjd.metrologie.perception.fiducial.BoardLayout.PLACEHOLDER, page)
+            val file = ShareFiles.writeBoardSvg(vm.cacheDir, page.name, svg)
+            context.startActivity(ShareFiles.sendIntent(context, file, ShareFiles.mimeFor(file.name), chooserBoard))
+        }
         val shareExportFile: (ExportFileView) -> Unit = { f ->
             val file = state.project?.id?.let { pid ->
                 state.export.last?.exportId?.let { eid -> ShareFiles.resolveExportFile(java.io.File(vm.filesDir, "projects"), pid, eid, f.path) }
@@ -162,7 +168,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                         when (dest) {
                             Dest.PROJECTS -> ProjectsScreen(state, send, onOpenGuided = { dest = Dest.GUIDED }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive)
                             Dest.GUIDED -> GuidedScreen(state, send, modifier = body)
-                            Dest.CAMERA -> CameraDestination(state, body)
+                            Dest.CAMERA -> CameraDestination(state, body, shareBoardSvg)
                             Dest.INSTRUMENTS -> InstrumentsScreen(state, send, modifier = body, rawLog = vm.rawLog.lines, onClearRawLog = vm.rawLog::clear)
                             Dest.EXPORT -> ExportScreen(state, send, modifier = body, onShare = shareExportFile)
                         }
@@ -179,7 +185,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
  * exists while this tab is shown.
  */
 @Composable
-private fun CameraDestination(state: io.github.bearyjd.metrologie.session.SessionViewState, modifier: Modifier) {
+private fun CameraDestination(state: io.github.bearyjd.metrologie.session.SessionViewState, modifier: Modifier, shareBoardSvg: (io.github.bearyjd.metrologie.perception.fiducial.PageSize) -> Unit) {
     val perception = remember { MarkerOnlyPerception() }
     LaunchedEffect(perception) { perception.start(PerceptionConfig()) }
     androidx.compose.runtime.DisposableEffect(perception) { onDispose { perception.close() } }
@@ -192,5 +198,5 @@ private fun CameraDestination(state: io.github.bearyjd.metrologie.session.Sessio
             onStopped = { scope.launch { perception.pause(); perception.resume() } }, // resume() clears the registration
         )
     }
-    ViewfinderScreen(state, registration, modifier, detection = hooks)
+    ViewfinderScreen(state, registration, modifier, detection = hooks, onShareBoardSvg = shareBoardSvg)
 }
