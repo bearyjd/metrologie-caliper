@@ -74,5 +74,14 @@
     <string name="instruments_sim_show">Show simulated instruments</string>
 
     <string name="instruments_inspector_title">Raw frame inspector</string>
-    <string name="instruments_inspector_body">The inspector arrives with the hardware experiments. Raw frames are already stored with every reading before they are decoded; they are just not shown here yet.</string>
+    <string name="instruments_inspector_body">Raw frames are stored with every reading before they are decoded. The raw input log below shows what the phone receives right now. Connecting an unknown Bluetooth device (this needs an open project) lists its services and notifications without decoding anything.</string>
+
+    <string name="rawlog_title">Raw input log</string>
+    <string name="rawlog_body">Last key events (key code, scan code, device name), Bluetooth adverts with service UUIDs, GATT tables and the latest notification bytes. Kept in memory only. It includes device addresses: copy it only where you mean to.</string>
+    <string name="rawlog_show">Show raw input log</string>
+    <string name="rawlog_hide">Hide raw input log</string>
+    <string name="rawlog_copy">Copy log</string>
+    <string name="rawlog_copied">Copied</string>
+    <string name="rawlog_clear">Clear</string>
+    <string name="rawlog_empty">Nothing received yet.</string>
 </resources>

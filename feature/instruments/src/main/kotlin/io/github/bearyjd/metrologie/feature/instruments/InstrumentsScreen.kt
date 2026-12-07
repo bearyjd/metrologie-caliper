@@ -5,6 +5,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.Flow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -52,6 +62,10 @@ public fun InstrumentsScreen(
     state: SessionViewState,
     send: suspend (UserEvent) -> CommandResult,
     modifier: Modifier = Modifier,
+    /** Diagnostic text lines (key events, adverts, GATT, notify bytes) supplied by the app; null hides the section. */
+    rawLog: Flow<List<String>>? = null,
+    /** Clears the log, if the app supports it; null hides the button. */
+    onClearRawLog: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
@@ -108,6 +122,41 @@ public fun InstrumentsScreen(
             }
         }
         item { InfoCard(R.string.instruments_inspector_title, R.string.instruments_inspector_body) }
+        if (rawLog != null) item { RawLogCard(rawLog, onClearRawLog) }
+    }
+}
+
+/** Collapsible, copyable diagnostic log. Collects only while expanded. */
+@Composable
+private fun RawLogCard(log: Flow<List<String>>, onClear: (() -> Unit)?) {
+    var open by remember { mutableStateOf(false) }
+    val clipboard = LocalClipboardManager.current
+    val copiedMsg = stringResource(R.string.rawlog_copied)
+    var copied by remember { mutableStateOf(false) }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.rawlog_title), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.rawlog_body), style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(onClick = { open = !open }) {
+                Text(stringResource(if (open) R.string.rawlog_hide else R.string.rawlog_show))
+            }
+            if (open) {
+                val lines by log.collectAsState(initial = emptyList())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { clipboard.setText(AnnotatedString(lines.joinToString("\n"))); copied = true }) {
+                        Text(stringResource(R.string.rawlog_copy))
+                    }
+                    if (onClear != null) OutlinedButton(onClick = onClear) { Text(stringResource(R.string.rawlog_clear)) }
+                    if (copied) Text(copiedMsg, Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.labelMedium)
+                }
+                SelectionContainer {
+                    Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                        if (lines.isEmpty()) Text(stringResource(R.string.rawlog_empty), style = MaterialTheme.typography.bodySmall)
+                        lines.forEach { Text(it, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp)) }
+                    }
+                }
+            }
+        }
     }
 }
 
