@@ -2,11 +2,4 @@ plugins {
     id("metrologie.kmp")
 }
 
-kotlin {
-    sourceSets {
-        commonMain.dependencies {
-                api(project(":core:model"))
-                implementation(project(":core:numerics"))
-        }
-    }
-}
+// Pure geometry: no dependency on other project modules (no measurement concepts live here).
