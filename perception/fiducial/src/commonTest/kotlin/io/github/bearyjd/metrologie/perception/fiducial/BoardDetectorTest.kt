@@ -132,7 +132,8 @@ class BoardDetectorTest {
         p.start(PerceptionConfig())
         assertEquals(RegistrationState.UNREGISTERED, p.registration.value.state)
         val det = BoardDetector(layout)
-        val good = SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(10.0, 5.0, 20.0), 340.0).image
+        val goodView = SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(10.0, 5.0, 20.0), 340.0)
+        val good = goodView.image
         val t0 = 1_000_000_000L
         p.onObservation(assertNotNull(det.observe(good, TimeNs(t0))))
         val reg = p.registration.value
@@ -143,15 +144,13 @@ class BoardDetectorTest {
         p.tick(t0 + 600_000_000L)
         assertEquals(RegistrationState.REACQUIRE, p.registration.value.state)
         // two markers only: seen but below the marker policy -> ACQUIRING, no overlay placement
-        val px = good.pixels.copyOf()
-        for (y in 0 until h) for (x in 0 until w) if (x > 330) px[y * w + x] = 110.toByte()
+        val px = keepOnly(goodView, setOf(0, 1, 5)).pixels
         val partial = det.observe(GrayImage(w, h, px), TimeNs(t0 + 700_000_000L))
         assertNotNull(partial)
         p.onObservation(partial)
-        if (partial.markerCount < 4) {
-            assertEquals(RegistrationState.ACQUIRING, p.registration.value.state)
-            assertTrue(!p.registration.value.canPlaceOverlay)
-        }
+        assertTrue(partial.markerCount < 4, "fixture must give <4 markers, got ${partial.markerCount}; see markerCountGatesRegistration")
+        assertEquals(RegistrationState.ACQUIRING, p.registration.value.state)
+        assertTrue(!p.registration.value.canPlaceOverlay)
         // an observation arriving after close() is ignored
         p.close()
         p.onObservation(BoardObservation(TimeNs(t0), good.let { det.detect(it)!!.camera }, PoseEstimate(Pose3(0.0, 0.0, 0.3, 0.0, 0.0, 0.0, 1.0), PoseSource.MARKER_PNP), 12, 0.3))
@@ -221,5 +220,53 @@ class BoardDetectorTest {
         val d = BoardDetector(layout).detect(SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(20.0, 10.0, 5.0), 340.0).image)!!
         val q = d.pose.pose
         assertTrue(listOf(d.residualPx, q.tx, q.ty, q.tz, q.qx, q.qy, q.qz, q.qw).all { it.isFinite() })
+    }
+
+    /** Blanks the image outside the bounding boxes of the chosen markers' detected quads, so exactly those markers remain. */
+    private fun keepOnly(view: SyntheticView, ids: Set<Int>): GrayImage {
+        val all = BoardDetector(layout).detectMarkers(view.image)
+        val px = ByteArray(w * h) { 110.toByte() }
+        for (m in all.filter { it.id in ids }) {
+            val x0 = m.cornersPx.minOf { it[0] }.toInt() - 3; val x1 = m.cornersPx.maxOf { it[0] }.toInt() + 3
+            val y0 = m.cornersPx.minOf { it[1] }.toInt() - 3; val y1 = m.cornersPx.maxOf { it[1] }.toInt() + 3
+            for (y in y0.coerceAtLeast(0)..y1.coerceAtMost(h - 1)) for (x in x0.coerceAtLeast(0)..x1.coerceAtMost(w - 1)) px[y * w + x] = view.image.pixels[y * w + x]
+        }
+        return GrayImage(w, h, px)
+    }
+
+    @Test fun markerCountGatesRegistration() = runTest {
+        val view = SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(0.0, 0.0, 0.0), 330.0)
+        val subsets = listOf(setOf(0), setOf(0, 1), setOf(0, 1, 5), setOf(0, 1, 5, 6), setOf(0, 1, 2, 5, 6, 7))
+        for (ids in subsets) {
+            val img = keepOnly(view, ids)
+            val det = BoardDetector(layout)
+            assertEquals(ids.size, det.detectMarkers(img).size, "fixture should keep exactly $ids")
+            val obs = det.observe(img, TimeNs(1_000_000_000L))
+            if (ids.size < 2) { assertNull(obs); continue }
+            assertNotNull(obs)
+            val p = MarkerOnlyPerception(); p.start(PerceptionConfig())
+            p.onObservation(obs)
+            val reg = p.registration.value
+            if (ids.size < 4) {
+                assertEquals(RegistrationState.ACQUIRING, reg.state, "${ids.size} markers must stay ACQUIRING")
+                assertTrue(!reg.canPlaceOverlay)
+            } else {
+                assertTrue(obs.reprojectionRmsPx!! <= 1.5, "self-consistent frontal fixture residual ${obs.reprojectionRmsPx}")
+                assertEquals(RegistrationState.REGISTERED, reg.state)
+            }
+        }
+    }
+
+    @Test fun enoughMarkersButHighResidualStaysAcquiring() = runTest {
+        // A deliberately wrong assumed focal length (self-consistency broken on purpose) pushes the residual over the 1.5 px gate.
+        val view = SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(35.0, 25.0, 10.0), 330.0)
+        val obs = BoardDetector(layout, assumedFocalOverWidth = 2.5).observe(view.image, TimeNs(1_000_000_000L))
+        assertNotNull(obs)
+        assertTrue(obs.markerCount >= 4)
+        assertTrue(obs.reprojectionRmsPx!! > 1.5, "precondition: residual ${obs.reprojectionRmsPx}")
+        val p = MarkerOnlyPerception(); p.start(PerceptionConfig())
+        p.onObservation(obs)
+        assertEquals(RegistrationState.ACQUIRING, p.registration.value.state)
+        assertTrue(!p.registration.value.canPlaceOverlay)
     }
 }
