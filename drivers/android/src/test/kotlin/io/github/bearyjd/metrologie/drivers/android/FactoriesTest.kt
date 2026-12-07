@@ -28,7 +28,7 @@ class FactoriesTest {
     @Test fun sylvacRecognisedByNamePrefixAndByServiceUuid() {
         val byName = BleOffers.offerFor(Advert("AA:01", "SY123", connectable = true), registry)!!
         assertEquals("sylvac", byName.driverId); assertEquals(TransportKind.BLE_GATT, byName.transport)
-        assertTrue(byName.label.startsWith("Sylvac")); assertEquals("ble:AA:01", byName.id.v)
+        assertTrue(byName.label.startsWith("Sylvac")); assertEquals(BleOffers.idFor("AA:01"), byName.id); assertTrue(byName.id.v.none { it in ":/\\" } && !byName.id.v.contains("AA:01"))
         val byUuid = BleOffers.offerFor(Advert("AA:02", "Something", serviceUuids = setOf(Sylvac.SDS_SERVICE)), registry)!!
         assertEquals("sylvac", byUuid.driverId)
     }
@@ -52,8 +52,17 @@ class FactoriesTest {
         val stale = entry(Advert("OLD:1", "Old", connectable = true), now - 60_000_000_000L)
         val staleSylvac = entry(Advert("SYL:1", "SY9", connectable = true), now - 60_000_000_000L)
         val offers = BleOffers.offers(fresh + stale + staleSylvac, registry, now, 30_000_000_000L, keep = setOf(BleOffers.idFor("SYL:1")), maxUnknown = 3)
-        assertEquals(listOf("ble:SYL:1", "ble:U:1", "ble:U:2", "ble:U:3"), offers.map { it.id.v }, "known first; unknown by signal, capped; stale dropped")
-        assertTrue(offers.none { it.id.v == "ble:OLD:1" })
+        assertEquals(listOf("SYL:1", "U:1", "U:2", "U:3").map { BleOffers.idFor(it) }, offers.map { it.id }, "known first; unknown by signal, capped; stale dropped")
+        assertTrue(offers.none { it.id == BleOffers.idFor("OLD:1") })
+    }
+
+    @Test fun addressDerivedKeysNeverContainTheAddress() {
+        val mac = "AA:BB:CC:DD:EE:FF"
+        val k = BleOffers.keyFor(mac)
+        assertEquals(16, k.length)
+        assertTrue(k.all { it in '0'..'9' || it in 'a'..'f' })
+        assertFalse(k.contains("AABBCCDDEEFF", ignoreCase = true))
+        assertEquals(k, BleOffers.keyFor(mac)); assertTrue(k != BleOffers.keyFor(mac, "salt"))
     }
 
     // ---- HID key filtering
@@ -106,10 +115,15 @@ class FactoriesTest {
 
     @Test fun keyLineShowsAllFields() {
         val k = KeyInput(KeyKind.CHAR, '7', 5_000_000_000L, 14, 8, "Dev", true)
-        val s = RawLogFormat.hidKey(1_000, HidDeviceInfo("Dev", 1, 2, "abcdef0123456789"), k, matched = false, ignoredReason = null)
+        val s = RawLogFormat.hidKey(1_000, HidDeviceInfo("Dev", 1, 2, "abcdef0123456789"), k, matched = true, ignoredReason = null)
         assertTrue("DOWN keyCode=14 scan=8 kind=CHAR char='7' bootMs=5000" in s, s)
         assertTrue("desc=abcdef012345 " in s || s.contains("desc=abcdef012345"), s)
-        assertTrue("not captured" in s)
+        val other = RawLogFormat.hidKey(1_000, HidDeviceInfo("Dev", 1, 2, "abcdef0123456789"), k, matched = false, ignoredReason = null)
+        assertTrue("not captured" in other)
+        assertFalse("char=" in other || "'7'" in other, "non-captured keys must not log the typed character: $other")
+        assertTrue("scan=8 kind=CHAR" in other)
+        val ign = RawLogFormat.hidKey(1_000, null, k, matched = false, ignoredReason = "virtual")
+        assertFalse("char=" in ign)
     }
 
     @Test fun advertAndGattFormatting() {

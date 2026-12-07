@@ -89,7 +89,10 @@ public object JpegStripper {
 internal class Scrubber(private val redactDeviceModel: Boolean, private val salt: String?) {
     private val serials = LinkedHashMap<String, String>()
     private val macs = LinkedHashMap<String, String>()
-    private val mac = Regex("(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}")
+    // Separated (AA:BB:.. / AA-BB-..), or 12 unseparated hex digits only directly after "ble-" (session ids such as
+    // "ble-AABBCCDDEEFF-<ms>" and raw segment file names). A bare 12-hex run is NOT matched: it is indistinguishable from
+    // a 6-byte raw-frame payload or a timestamp and rewriting it would corrupt shared evidence. Longer hashes are left alone.
+    private val mac = Regex("(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}|(?<=ble-)[0-9A-Fa-f]{12}(?![0-9A-Fa-f])")
     val saltedUsed: Boolean get() = salt != null
 
     fun serialAlias(s: String): String = serials.getOrPut(s) {

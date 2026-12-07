@@ -32,11 +32,14 @@ import io.github.bearyjd.metrologie.drivers.api.ReconnectLoop
 import io.github.bearyjd.metrologie.drivers.api.SetupPlan
 import io.github.bearyjd.metrologie.drivers.api.StampClock
 import io.github.bearyjd.metrologie.drivers.api.Transport
+import io.github.bearyjd.metrologie.drivers.api.TerminalTransportException
 import io.github.bearyjd.metrologie.drivers.api.TransportException
+import io.github.bearyjd.metrologie.drivers.api.checkSubscriptions
 import io.github.bearyjd.metrologie.drivers.api.Uuids
 import io.github.bearyjd.metrologie.drivers.api.descriptorChannel
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -51,6 +54,20 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+
+/** Counts consecutive failed connection attempts; `autoConnect=true` is used only after [threshold] of them in a row. */
+internal class AutoConnectGate(private val threshold: Int) {
+    @Volatile var failures = 0
+        private set
+    fun onState(s: LinkState) {
+        when (s) {
+            is LinkState.Reconnecting -> failures = s.attempt
+            LinkState.Ready -> failures = 0   // a successful link ends the failure streak
+            else -> Unit
+        }
+    }
+    fun autoConnect(): Boolean = failures >= threshold
+}
 
 /**
  * Kable-backed BLE GATT [Transport] (ADR-0007 section 4: Kable first, raw `BluetoothGatt` kept as reference).
@@ -77,6 +94,8 @@ class BleGattTransport internal constructor(
     private val openTimeoutMs: Long,
     private val newPeripheral: (autoConnect: () -> Boolean) -> Peripheral,
     private val subscribeAll: Boolean = false,
+    /** Diagnostic sink (optional characteristic skipped, optional subscription failed). */
+    private val note: (String) -> Unit = {},
 ) : Transport {
 
     override val kind: TransportKind = TransportKind.BLE_GATT
@@ -89,12 +108,15 @@ class BleGattTransport internal constructor(
     private val seqLock = Mutex()
     private var peripheral: Peripheral? = null
     private var supervisor: Job? = null
-    private var failures = 0
+    private val gate = AutoConnectGate(AUTO_CONNECT_AFTER)
     private var snapshotCache: GattSnapshot? = null
     @Volatile private var closing = false
 
     companion object {
         const val AUTO_CONNECT_AFTER = 3
+
+        /** Default give-up point for reconnects (about 9 minutes at the 30 s back-off cap). */
+        const val DEFAULT_MAX_ATTEMPTS = 20
 
         /** Transport for the device at [address] (a scan result's address). */
         fun forAddress(
@@ -103,18 +125,19 @@ class BleGattTransport internal constructor(
             clock: StampClock,
             session: String,
             deviceId: InstrumentId? = null,
-            backoff: BackoffPolicy = BackoffPolicy(),
+            backoff: BackoffPolicy = BackoffPolicy(maxAttempts = DEFAULT_MAX_ATTEMPTS),
             recorder: RawFrameRecorder? = null,
             openTimeoutMs: Long = 20_000,
             /** Inspector mode: also subscribe to every notify/indicate characteristic found (no decoding implied). */
             subscribeAll: Boolean = false,
+            note: (String) -> Unit = {},
         ): BleGattTransport = BleGattTransport(scope, clock, session, deviceId, backoff, recorder, openTimeoutMs, { autoConnect ->
             Peripheral(address) { autoConnectIf(autoConnect) }
-        }, subscribeAll)
+        }, subscribeAll, note)
 
         fun forAdvert(
             advert: Advert, scope: CoroutineScope, clock: StampClock, session: String, deviceId: InstrumentId? = null,
-            backoff: BackoffPolicy = BackoffPolicy(), recorder: RawFrameRecorder? = null,
+            backoff: BackoffPolicy = BackoffPolicy(maxAttempts = DEFAULT_MAX_ATTEMPTS), recorder: RawFrameRecorder? = null,
         ): BleGattTransport = forAddress(advert.address, scope, clock, session, deviceId, backoff, recorder)
     }
 
@@ -124,7 +147,7 @@ class BleGattTransport internal constructor(
         supervisor = scope.launch {
             ReconnectLoop(backoff).run(
                 onState = { s ->
-                    if (s is LinkState.Reconnecting) failures = s.attempt
+                    gate.onState(s)
                     state.value = s
                 },
             ) { onReady -> runSession(plan, onReady) }
@@ -140,7 +163,7 @@ class BleGattTransport internal constructor(
     }
 
     private suspend fun runSession(plan: SetupPlan, onReady: () -> Unit) {
-        val p = peripheral ?: newPeripheral { failures >= AUTO_CONNECT_AFTER }.also { peripheral = it }
+        val p = peripheral ?: newPeripheral { gate.autoConnect() }.also { peripheral = it }
         p.connect()
         state.value = LinkState.SettingUp
         val services = p.services.filterNotNull().first()
@@ -165,6 +188,19 @@ class BleGattTransport internal constructor(
         })
         snapshotCache = snap
 
+        // Decide support BEFORE any setup read/write is issued to the device.
+        val extra = if (subscribeAll) {
+            val planned = plan.subscribe.map { Uuids.normalize(it.characteristic) }.toSet()
+            Inspector.subscribable(snap).filter { it.characteristic !in planned }
+        } else emptyList()
+        val check = checkSubscriptions(plan, snap, extra)
+        if (check.missingRequired.isNotEmpty()) {
+            // Retrying cannot add a characteristic: stop with a terminal state instead of reconnecting forever.
+            runCatching { p.disconnect() }   // do not hold a link to a device we declared unsupported
+            throw TerminalTransportException("not a supported device: required characteristic(s) missing: " +
+                check.missingRequired.joinToString { it.characteristic })
+        }
+
         for (d in plan.descriptorReads) {
             val svc = serviceFor(snap, d.service, d.characteristic)
             val bytes = p.read(descD(svc, Uuids.normalize(d.characteristic), Uuids.normalize(d.descriptor)))
@@ -184,19 +220,25 @@ class BleGattTransport internal constructor(
             p.write(charC(svc, Uuids.normalize(w.channel.characteristic)), data, if (w.withResponse) WriteType.WithResponse else WriteType.WithoutResponse)
         }
 
+        check.skippedOptional.forEach { note("optional characteristic ${it.characteristic} not present on device; not subscribed") }
         coroutineScope {
-            val extra = if (subscribeAll) {
-                val planned = plan.subscribe.map { Uuids.normalize(it.characteristic) }.toSet()
-                Inspector.subscribable(snap).filter { it.characteristic !in planned }
-            } else emptyList()
-            for (s in plan.subscribe + extra) {
+            for (s in check.present) {
                 val svc = serviceFor(snap, s.service, s.characteristic)
                 val ch = Uuids.normalize(s.characteristic)
+                val optional = ch in plan.optionalSubscribe || s in extra
                 val props = snap.characteristics().firstOrNull { it.uuid == ch }?.properties.orEmpty()
                 val fk = if (GattProperty.INDICATE in props && GattProperty.NOTIFY !in props) FrameKind.INDICATE else FrameKind.NOTIFY
                 launch {
                     // The stamp is taken when the flow delivers the bytes: the earliest point Kable exposes.
-                    p.observe(charC(svc, ch)).collect { publish(ch, fk, it) }
+                    try {
+                        p.observe(charC(svc, ch)).collect { publish(ch, fk, it) }
+                    } catch (c: CancellationException) {
+                        throw c
+                    } catch (t: Throwable) {
+                        // An optional subscription failing must not tear down the session; a required one must.
+                        if (!optional) throw t
+                        note("optional subscription $ch failed: ${t.message ?: t::class.simpleName}")
+                    }
                 }
             }
             onReady()
@@ -243,7 +285,11 @@ class BleGattTransport internal constructor(
     override suspend fun close() {
         closing = true
         supervisor?.cancel(); supervisor = null
+        // Kable 0.46 (checked on the AAR's class signatures; no sources/docs in the cache): Peripheral is AutoCloseable and
+        // exposes its own `scope`. close() is the documented way to release it (it also cancels that scope, which
+        // disconnect() alone does not); a closed Peripheral cannot be reused, and open() builds a new one.
         runCatching { peripheral?.disconnect() }
+        runCatching { peripheral?.close() }
         peripheral = null
         state.value = LinkState.Closed
     }

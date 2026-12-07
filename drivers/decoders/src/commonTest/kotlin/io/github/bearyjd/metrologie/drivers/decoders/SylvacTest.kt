@@ -106,6 +106,16 @@ class SylvacTest {
         assertTrue(r.assumptions.any { it.contains("assumed mm") })
     }
 
+    @Test fun dataSendWithUnknownUnitInReceivedParametersIsADiagnosticNotAnMmAssumption() {
+        val e = run(d, listOf(
+            frame(Sylvac.SDS_PARAMETERS, "0000", 0, 1), // unit code 0: unknown
+            frame(Sylvac.SMS_DATA, Hex.encode("+001.234\r".encodeToByteArray()), 5, 2, FrameKind.INDICATE),
+        ))
+        assertTrue(readings(e).isEmpty())
+        assertTrue(e.filterIsInstance<DecodedEvent.Diagnostic>().any { it.message.contains("unit code unknown") })
+        assertTrue(e.none { it is DecodedEvent.Reading && it.assumptions.any { a -> a.contains("assumed mm") } })
+    }
+
     @Test fun smsDataSendHonoursInchParametersAndTwoLinesInOneChunk() {
         val e = run(d, listOf(
             frame(Sylvac.SDS_PARAMETERS, "0222", 0, 1), // inch, 0.0005 in

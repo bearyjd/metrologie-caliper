@@ -81,6 +81,20 @@ class PackageTest {
         assertEquals(1, ProjectStore.open(fs, r.dir, testConfig(), readOnly = true).entries(Ledgers.ANNOTATIONS).size)
     }
 
+    @Test fun archiveThatWouldUpdateAnOpenProjectIsRejectedAndLeavesItInPlace() = runTest {
+        val fs = fakeFs()
+        val store = source(fs)
+        val v1 = pk(fs).export(store, "/out/v1.metrologie".toPath())
+        val imported = pk(fs).import(v1.archive, "/device2".toPath(), ::ids) as ImportOutcome.Imported
+        store.putRaw(Ledgers.ANNOTATIONS, "n-1", kotlinx.serialization.json.JsonObject(emptyMap()))
+        val v2 = pk(fs).export(store, "/out/v2.metrologie".toPath())
+        val r = pk(fs).import(v2.archive, "/device2".toPath(), ::ids, openProjectIds = setOf(store.projectId))
+        assertIs<ImportOutcome.Rejected>(r)
+        assertTrue("open" in r.reason, r.reason)
+        assertTrue(fs.exists(imported.dir / "manifest.json"), "the project directory was not moved")
+        assertTrue(!fs.exists("/device2/.superseded".toPath()), "nothing was superseded")
+    }
+
     @Test fun divergedLedgersImportAsAFork() = runTest {
         val fs = fakeFs()
         val store = source(fs)

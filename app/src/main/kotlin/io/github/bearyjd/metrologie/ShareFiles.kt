@@ -19,10 +19,13 @@ object ShareFiles {
     const val IMPORTS_DIR = "imports"
     const val PACKAGE_EXTENSION = "metrologie"
 
-    /** `<cache>/shares/<name>.metrologie`; the directory is created and earlier packages are removed (they are copies). */
+    /** Earlier shares younger than this are kept: the receiving app may still be reading or uploading them. */
+    const val SHARE_RETENTION_MS: Long = 24L * 60 * 60 * 1000
+
+    /** `<cache>/shares/<name>.metrologie`; the directory is created and shares older than [SHARE_RETENTION_MS] are removed (they are copies). */
     fun newShareDestination(cacheDir: File, wallMs: Long): File {
         val dir = File(cacheDir, SHARES_DIR).also { it.mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
+        dir.listFiles()?.forEach { if (wallMs - it.lastModified() > SHARE_RETENTION_MS) it.delete() }
         return File(dir, "project-$wallMs.$PACKAGE_EXTENSION")
     }
 
