@@ -4,6 +4,7 @@ import io.github.bearyjd.metrologie.core.model.CaptureMethod
 import io.github.bearyjd.metrologie.core.model.ClockStamp
 import io.github.bearyjd.metrologie.core.model.ContactMode
 import io.github.bearyjd.metrologie.core.model.Decimal
+import io.github.bearyjd.metrologie.core.model.Dimension
 import io.github.bearyjd.metrologie.core.model.DisplayFormat
 import io.github.bearyjd.metrologie.core.model.InstrumentCapability
 import io.github.bearyjd.metrologie.core.model.Magnitude
@@ -56,18 +57,20 @@ internal class SessionRecorder(
     private val store: () -> ProjectStore?,
     private val now: () -> ClockStamp,
     private val flushMs: Long,
+    /** Per frame session: how many of the newest sequence numbers are remembered (bounds memory for the whole connection). */
+    private val windowFrames: Int = DEFAULT_WINDOW,
+    private val maxSessions: Int = 8,
 ) : RawFrameRecorder {
     private val mutex = Mutex()
     private val buffer = ArrayList<RawFrame>()
-    private val seen = HashSet<Pair<String, Long>>()
-    private val persisted = HashSet<Pair<String, Long>>()
+    private val windows = LinkedHashMap<String, SeqWindow>()
     private var lastFlushNanos: Long? = null
     private var lastFlushBoot: String? = null
 
     override suspend fun append(frame: RawFrame) {
         mutex.withLock {
             if (store() == null) return
-            if (!seen.add(frame.session to frame.seq)) return
+            if (!window(frame.session).markSeen(frame.seq)) return
             buffer += frame
             val t = now()
             val due = lastFlushNanos == null || lastFlushBoot != t.bootId || t.bootNanos - lastFlushNanos!! >= flushMs * 1_000_000
@@ -81,7 +84,7 @@ internal class SessionRecorder(
         val s = store()
         if (s != null && buffer.isNotEmpty()) {
             s.appendRawFrames(key, buffer.toList())
-            buffer.forEach { persisted += it.session to it.seq }
+            buffer.forEach { window(it.session).markPersisted(it.seq) }
             buffer.clear()
         }
         val t = now()
@@ -92,10 +95,49 @@ internal class SessionRecorder(
     /** Flushes and reports whether every frame in [refs] is on disk. */
     suspend fun ensurePersisted(refs: List<RawFrameRef>): Boolean = mutex.withLock {
         flushLocked()
-        refs.all { (it.session to it.seq) in persisted }
+        refs.all { r -> windows[r.session]?.isPersisted(r.seq) == true }
     }
 
-    suspend fun reset() { mutex.withLock { flushLocked(); buffer.clear(); seen.clear(); persisted.clear() } }
+    suspend fun reset() { mutex.withLock { flushLocked(); buffer.clear(); windows.clear() } }
+
+    internal fun retainedSeqCount(): Int = windows.values.sumOf { it.retained() }
+
+    private fun window(session: String): SeqWindow {
+        windows[session]?.let { return it }
+        while (windows.size >= maxSessions) windows.remove(windows.keys.first())   // oldest frame session first
+        return SeqWindow(windowFrames).also { windows[session] = it }
+    }
+
+    /**
+     * Sequence numbers of one frame session within a sliding window below the highest seen number. A number older
+     * than the window counts as a duplicate (never re-recorded) and as NOT persisted (fails closed: I-2 is never
+     * weakened, a reading citing such an old frame is dropped with a notice).
+     */
+    private class SeqWindow(private val size: Int) {
+        private var max = Long.MIN_VALUE
+        private val seen = HashSet<Long>()
+        private val persisted = HashSet<Long>()
+
+        fun markSeen(seq: Long): Boolean {
+            if (max != Long.MIN_VALUE && seq <= max - size) return false
+            if (!seen.add(seq)) return false
+            if (seq > max) max = seq
+            if (seen.size > 2 * size) prune()
+            return true
+        }
+
+        fun retained(): Int = seen.size
+        fun markPersisted(seq: Long) { persisted += seq }
+        fun isPersisted(seq: Long) = seq in persisted
+
+        private fun prune() {
+            val floor = max - size
+            seen.removeAll { it <= floor }
+            persisted.removeAll { it <= floor }
+        }
+    }
+
+    companion object { const val DEFAULT_WINDOW = 32_768 }
 }
 
 /** One connected instrument with its collectors, live value, declared jaw mode and stable-reading state. */
@@ -112,6 +154,8 @@ internal class InstrumentRuntime(
     var detector: StableReadingDetector? = null
     var detectorStep: Double = 0.0
     var stable: StableState = StableState()
+    /** The user was already told that this instrument streams a non-length value (one Notice per connection). */
+    var warnedNonLength = false
     val recentFrames = ArrayDeque<Pair<Long, List<RawFrameRef>>>()
 
     val simulated: Boolean get() = instrument.transportKind == TransportKind.SIMULATED || instrument.driver.driverId == "sim"
@@ -121,6 +165,8 @@ internal class InstrumentRuntime(
 internal class LiveSample(
     val value: Decimal?, val display: DisplayFormat?, val resolution: Quantity?, val mode: MeasureMode?,
     val at: ClockStamp, val frames: List<RawFrameRef>, val kind: ReadingKind, val valid: Boolean,
+    /** Dimension of [value] (null when the instrument reported no value). Only LENGTH may become a capture. */
+    val dimension: Dimension? = null,
 )
 
 /** What the pipeline needs from the session (all calls happen under the session lock). */
@@ -164,9 +210,19 @@ internal class AcquisitionPipeline(private val host: PipelineHost) {
 
     private suspend fun onReading(rt: InstrumentRuntime, r: DecodedEvent.Reading) {
         val exact = (r.value?.magnitude as? Magnitude.Exact)?.d
-        val sample = LiveSample(exact, r.display, r.resolution, r.mode, r.at, r.frames, r.kind, r.valid)
+        val sample = LiveSample(exact, r.display, r.resolution, r.mode, r.at, r.frames, r.kind, r.valid, r.value?.dimension)
         if (r.kind == ReadingKind.LIVE) {
             rt.live = sample
+            val dim = r.value?.dimension
+            if (dim != null && dim != Dimension.LENGTH) {
+                // An angle (or other non-length) stream must never reach the length-only stable-reading rule or a capture.
+                if (!rt.warnedNonLength && host.hasOpenProject) {
+                    rt.warnedNonLength = true
+                    host.notice(NoticeLevel.WARN, "${rt.offer.label}: the live value is not a length (${dim.name.lowercase()}); it is shown but not captured")
+                }
+                host.publish()
+                return
+            }
             host.publish()
             if (host.hasOpenProject && host.options.autoStableCapture && rt.streams) feedStable(rt, r, sample)
             return
@@ -209,7 +265,7 @@ internal class AcquisitionPipeline(private val host: PipelineHost) {
         val horizon = r.at.bootNanos - 2 * p.windowNanos
         while (rt.recentFrames.isNotEmpty() && rt.recentFrames.first().first < horizon) rt.recentFrames.removeFirst()
         val plausible = sample.mm?.let { host.plausibleLive(it) } ?: true
-        val out = rt.detector!!.onSample(rt.stable, sample, StableContext(plausible = plausible))
+        val out = rt.detector!!.onSample(rt.stable, sample, StableContext(plausible = plausible, dimension = r.value?.dimension ?: Dimension.LENGTH))
         rt.stable = out.state
         when (val o = out.output) {
             is StableOutput.Captured -> {

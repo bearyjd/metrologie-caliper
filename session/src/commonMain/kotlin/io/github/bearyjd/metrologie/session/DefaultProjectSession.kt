@@ -137,7 +137,15 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     }
 
     override suspend fun send(event: UserEvent): CommandResult {
-        if (event is UserEvent.ConnectInstrument) return connect(event.id)
+        if (event is UserEvent.ConnectInstrument) {
+            return try {
+                connect(event.id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                mutex.withLock { failed(e) }
+            }
+        }
         return mutex.withLock {
             val r = try {
                 dispatch(event)
@@ -148,12 +156,34 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
                 CommandResult.Rejected(e.message ?: "project error")
             } catch (e: IllegalArgumentException) {
                 CommandResult.Rejected(e.message ?: "invalid argument")
-            } catch (e: IllegalStateException) {
-                notice(NoticeLevel.ERROR, e.message ?: "internal error")
-                CommandResult.Rejected(e.message ?: "internal error")
+            } catch (e: Exception) {
+                // IllegalStateException, IOException, ZipException (corrupt archive), disk-full errors, ...
+                failed(e)
             }
             publish()
             r
+        }
+    }
+
+    /** An unexpected failure of a command: tell the user and keep the session usable. Call under the lock. */
+    private fun failed(e: Exception): CommandResult.Rejected {
+        val text = e.message?.takeIf { it.isNotBlank() } ?: e::class.simpleName ?: "internal error"
+        notice(NoticeLevel.ERROR, text)
+        publish()
+        return CommandResult.Rejected(text)
+    }
+
+    /** Runs one collector step under the lock; a failure becomes a Notice instead of killing the collector or the app. */
+    private suspend fun collectorStep(what: String, block: suspend () -> Unit) {
+        mutex.withLock {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                notice(NoticeLevel.ERROR, "$what: ${e.message?.takeIf { it.isNotBlank() } ?: e::class.simpleName}")
+            }
+            publish()
         }
     }
 
@@ -401,10 +431,10 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             if (r.simulated && !d.store.manifestSnapshot.synthetic) d.store.markSynthetic()   // I-14, before any frame is recorded
             d.putInstrument(instrumentRef(r))
             r.jobs += cfg.scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                inst.events.collect { e -> mutex.withLock { pipeline.onEvent(r, e); publish() } }
+                inst.events.collect { e -> collectorStep(r.offer.label) { pipeline.onEvent(r, e) } }
             }
             r.jobs += cfg.scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                inst.status.collect { st -> mutex.withLock { r.link = st.link; st.battery?.let { b -> r.battery = b }; publish() } }
+                inst.status.collect { st -> collectorStep(r.offer.label) { r.link = st.link; st.battery?.let { b -> r.battery = b } } }
             }
             publish()
             r
@@ -660,13 +690,10 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         cancelTimer(cid)
         timers[cid] = cfg.scope.launch {
             delay(opts.timedConfirmMs)
-            mutex.withLock {
+            collectorStep("auto-confirm") {
                 timers.remove(cid)
                 val d = doc
-                if (d != null && d.liveOf(cid)?.id?.v == measurementId) {
-                    confirm(d, cid, auto = true)
-                    publish()
-                }
+                if (d != null && d.liveOf(cid)?.id?.v == measurementId) confirm(d, cid, auto = true)
             }
         }
     }
@@ -814,6 +841,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val rt = runtimes[id] ?: return CommandResult.Rejected("${id.v} is not connected")
         val s = rt.live?.takeIf { it.kind == io.github.bearyjd.metrologie.drivers.api.ReadingKind.LIVE && it.valid && it.value != null }
             ?: return CommandResult.Rejected("no live value from ${rt.offer.label}")
+        if (s.dimension != io.github.bearyjd.metrologie.core.model.Dimension.LENGTH) return CommandResult.Rejected("the live value of ${rt.offer.label} is not a length; only lengths can be captured")
         if (!rt.recorder.ensurePersisted(s.frames)) return CommandResult.Rejected("the raw frame of that value was not recorded")
         ingest(IncomingReading(rt, s.value!!, CaptureMethod.STREAM_USER_TAP, s.at, s.frames, null, s.display, s.resolution, s.mode, listOf("user tap on a live value"), null))
         return CommandResult.Done()
@@ -958,7 +986,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
 
     private suspend fun importPackage(e: UserEvent.ImportPackage): CommandResult {
         val codec = cfg.archiveCodec ?: return CommandResult.Rejected("no archive codec configured")
-        val outcome = ProjectPackager(cfg.fs, codec, storeConfig).import(e.archive, cfg.projectsRoot, cfg.ids::projectId)
+        val outcome = ProjectPackager(cfg.fs, codec, storeConfig).import(e.archive, cfg.projectsRoot, cfg.ids::projectId, openProjectIds = setOfNotNull(doc?.projectId))
         val s = when (outcome) {
             is ImportOutcome.Imported -> ImportSummary("IMPORTED", outcome.projectId, outcome.warnings.map { it.message }, null)
             is ImportOutcome.Updated -> ImportSummary("UPDATED", outcome.projectId, emptyList(), null)

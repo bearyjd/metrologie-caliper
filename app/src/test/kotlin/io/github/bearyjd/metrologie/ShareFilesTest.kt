@@ -26,13 +26,17 @@ class ShareFilesTest {
         assertNull(ShareFiles.resolveExportFile(root, "p-1", "e/../..", "x"))
     }
 
-    @Test fun shareDestinationIsFreshAndCleansEarlierPackages() {
+    @Test fun shareDestinationIsFreshAndKeepsRecentPackagesButRemovesOldOnes() {
         val cache = tmp()
-        val a = ShareFiles.newShareDestination(cache, 1)
-        a.writeText("old")
-        val b = ShareFiles.newShareDestination(cache, 2)
-        assertFalse(a.exists())
-        assertEquals("project-2.metrologie", b.name)
+        val now = 10L * ShareFiles.SHARE_RETENTION_MS
+        val old = ShareFiles.newShareDestination(cache, 1)
+        old.writeText("old"); old.setLastModified(now - ShareFiles.SHARE_RETENTION_MS - 1)
+        val recent = ShareFiles.newShareDestination(cache, 2)
+        recent.writeText("in flight"); recent.setLastModified(now - 1000)
+        val b = ShareFiles.newShareDestination(cache, now)
+        assertFalse(old.exists(), "older than the retention window")
+        assertTrue(recent.exists(), "an in-flight share is not deleted")
+        assertEquals("project-$now.metrologie", b.name)
         assertEquals("shares", b.parentFile.name)
         assertTrue(b.parentFile.isDirectory)
     }

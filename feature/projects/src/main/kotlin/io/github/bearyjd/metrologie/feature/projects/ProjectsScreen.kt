@@ -70,8 +70,11 @@ public fun ProjectsScreen(
     fun run(event: UserEvent, onDone: (CommandResult) -> Unit = {}) {
         scope.launch {
             busy = true
-            val r = send(event)
-            busy = false
+            val r = try {
+                send(event)
+            } finally {
+                busy = false
+            }
             message = resultText(r)
             onDone(r)
         }

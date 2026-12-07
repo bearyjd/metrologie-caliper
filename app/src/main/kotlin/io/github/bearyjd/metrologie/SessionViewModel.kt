@@ -84,7 +84,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
             SessionConfig(
                 fs = FileSystem.SYSTEM,
                 projectsRoot = root,
-                tool = ToolInfo("metrologie", version, "foss", Build.MODEL),
+                tool = ToolInfo("metrologie", version, BuildConfig.FLAVOUR, Build.MODEL),
                 clock = clock,
                 scope = scope,
                 instrumentFactories = factories,

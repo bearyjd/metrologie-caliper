@@ -35,7 +35,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.bearyjd.metrologie.feature.export.ExportScreen
 import io.github.bearyjd.metrologie.feature.guided.GuidedScreen
@@ -70,8 +73,14 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
 
         // Instruments screen: re-read the offers every 2 s while it is visible (this also starts the BLE scan once the
         // Nearby devices permission is held).
-        LaunchedEffect(dest) {
-            if (dest == Dest.INSTRUMENTS) while (true) { vm.send(UserEvent.RefreshInstruments); delay(2_000) }
+        // Only while the app is STARTED: the loop (and the BLE scan it drives) pauses when the app is stopped.
+        val lifecycleOwner = LocalLifecycleOwner.current
+        LaunchedEffect(dest, lifecycleOwner) {
+            if (dest == Dest.INSTRUMENTS) {
+                lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                    while (true) { vm.send(UserEvent.RefreshInstruments); delay(2_000) }
+                }
+            }
         }
 
         // Share: the session writes the package to the destination we handed out; then open the share sheet once.
