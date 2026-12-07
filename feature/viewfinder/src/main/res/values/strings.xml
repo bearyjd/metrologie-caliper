@@ -30,4 +30,17 @@
     <string name="vf_overlay_caption">Readings are shown as captured, from the instrument or typed in by you. The camera adds no measurement.</string>
     <string name="vf_detect_label">Detect board (experimental)</string>
     <string name="vf_reg_quality">%1$d markers, corner residual %2$s under an assumed camera model. This is a consistency check, not an accuracy.</string>
+    <string name="vf_verify_title">Verify printed board size</string>
+    <string name="vf_verify_hide">Hide board size check</string>
+    <string name="vf_verify_intro">Measure six lengths on your printed board with the caliper (type each reading in mm). The result describes the print only. It is not a camera accuracy, and while the caliper uncertainty is a placeholder it is not verified.</string>
+    <string name="vf_verify_step">Length %1$d of %2$d</string>
+    <string name="vf_verify_nominal">design %1$s mm</string>
+    <string name="vf_verify_reading">Caliper reading (mm)</string>
+    <string name="vf_verify_save">Save reading</string>
+    <string name="vf_verify_compute">Compute printed scale</string>
+    <string name="vf_verify_restart">Start over</string>
+    <string name="vf_verify_not_stored">Not saved to the project yet; it applies to this view only.</string>
+    <string name="vf_verify_err_number">Enter the reading as a number in mm.</string>
+    <string name="vf_verify_err_positive">The reading must be greater than zero.</string>
+    <string name="vf_verify_err_implausible">That is far from the design length. Check you measured the right feature.</string>
 </resources>

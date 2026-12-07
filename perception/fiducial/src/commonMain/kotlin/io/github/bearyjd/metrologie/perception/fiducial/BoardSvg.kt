@@ -104,7 +104,7 @@ public object BoardSvg {
     }
 
     /** Millimetre number with at most 4 decimals and no exponent (locale-independent, no java.*). */
-    internal fun num(v: Double): String {
+    public fun num(v: Double): String {
         val scaled = (v * 10_000).roundToLong()
         val neg = scaled < 0
         val a = abs(scaled)

@@ -142,7 +142,10 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
                 context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
             }, modifier = Modifier.align(Alignment.TopCenter))
         }
-        OverlayLayer(overlay, registration, Modifier.align(Alignment.BottomCenter))
+        Column(Modifier.align(Alignment.BottomCenter)) {
+            Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)) { VerifyBoardSection() }
+            OverlayLayer(overlay, registration)
+        }
     }
 }
 
