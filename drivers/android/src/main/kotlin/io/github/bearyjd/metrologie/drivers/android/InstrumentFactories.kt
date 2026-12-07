@@ -180,7 +180,7 @@ class BleInstrumentFactory(
         val label = advert.name ?: address
         val session = "ble-" + BleOffers.keyFor(address, idSalt) + "-" + clock.now().wall.toEpochMilliseconds()
         val inspectorMode = entry == null
-        val raw = BleGattTransport.forAddress(address, scope, clock, session, id, subscribeAll = inspectorMode)
+        val raw = BleGattTransport.forAddress(address, scope, clock, session, id, subscribeAll = inspectorMode, note = { log.note("$label: $it") })
         var linkJob: Job? = null
         val transport = HookedTransport(
             raw,

@@ -115,6 +115,10 @@ class SylvacSdsDecoder(
     override fun setupPlan(gatt: GattSnapshot?): SetupPlan {
         val sds = Sylvac.SDS_SERVICE
         val sms = Sylvac.SMS_SERVICE
+        val subscribe = buildList {
+            if (subscribeLive) { add(ChannelRef(sds, Sylvac.SDS_MEASUREMENT)); add(ChannelRef(sds, Sylvac.SDS_PARAMETERS)) }
+            if (subscribeButton) { add(ChannelRef(sms, Sylvac.SMS_DATA)); add(ChannelRef(sms, Sylvac.SMS_RESPONSE)) }
+        }
         return SetupPlan(
             descriptorReads = listOf(DescriptorRef(sds, Sylvac.SDS_MEASUREMENT, Uuids.sig(0x2904))),
             reads = buildList {
@@ -124,10 +128,10 @@ class SylvacSdsDecoder(
                     add(ChannelRef(Sylvac.BATTERY_SERVICE, Sylvac.BATTERY_LEVEL))
                 }
             },
-            subscribe = buildList {
-                if (subscribeLive) { add(ChannelRef(sds, Sylvac.SDS_MEASUREMENT)); add(ChannelRef(sds, Sylvac.SDS_PARAMETERS)) }
-                if (subscribeButton) { add(ChannelRef(sms, Sylvac.SMS_DATA)); add(ChannelRef(sms, Sylvac.SMS_RESPONSE)) }
-            },
+            subscribe = subscribe,
+            // Only the first (primary data) subscription is required; Parameters, button data and the response channel
+            // may be absent on some firmware and must not abort the session.
+            optionalSubscribe = subscribe.drop(1).map { Uuids.normalize(it.characteristic) }.toSet(),
         )
     }
 

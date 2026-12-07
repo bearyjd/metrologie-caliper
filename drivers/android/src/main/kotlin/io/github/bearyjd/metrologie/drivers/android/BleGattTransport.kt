@@ -32,11 +32,14 @@ import io.github.bearyjd.metrologie.drivers.api.ReconnectLoop
 import io.github.bearyjd.metrologie.drivers.api.SetupPlan
 import io.github.bearyjd.metrologie.drivers.api.StampClock
 import io.github.bearyjd.metrologie.drivers.api.Transport
+import io.github.bearyjd.metrologie.drivers.api.TerminalTransportException
 import io.github.bearyjd.metrologie.drivers.api.TransportException
+import io.github.bearyjd.metrologie.drivers.api.checkSubscriptions
 import io.github.bearyjd.metrologie.drivers.api.Uuids
 import io.github.bearyjd.metrologie.drivers.api.descriptorChannel
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -91,6 +94,8 @@ class BleGattTransport internal constructor(
     private val openTimeoutMs: Long,
     private val newPeripheral: (autoConnect: () -> Boolean) -> Peripheral,
     private val subscribeAll: Boolean = false,
+    /** Diagnostic sink (optional characteristic skipped, optional subscription failed). */
+    private val note: (String) -> Unit = {},
 ) : Transport {
 
     override val kind: TransportKind = TransportKind.BLE_GATT
@@ -110,6 +115,9 @@ class BleGattTransport internal constructor(
     companion object {
         const val AUTO_CONNECT_AFTER = 3
 
+        /** Default give-up point for reconnects (about 9 minutes at the 30 s back-off cap). */
+        const val DEFAULT_MAX_ATTEMPTS = 20
+
         /** Transport for the device at [address] (a scan result's address). */
         fun forAddress(
             address: String,
@@ -117,18 +125,19 @@ class BleGattTransport internal constructor(
             clock: StampClock,
             session: String,
             deviceId: InstrumentId? = null,
-            backoff: BackoffPolicy = BackoffPolicy(),
+            backoff: BackoffPolicy = BackoffPolicy(maxAttempts = DEFAULT_MAX_ATTEMPTS),
             recorder: RawFrameRecorder? = null,
             openTimeoutMs: Long = 20_000,
             /** Inspector mode: also subscribe to every notify/indicate characteristic found (no decoding implied). */
             subscribeAll: Boolean = false,
+            note: (String) -> Unit = {},
         ): BleGattTransport = BleGattTransport(scope, clock, session, deviceId, backoff, recorder, openTimeoutMs, { autoConnect ->
             Peripheral(address) { autoConnectIf(autoConnect) }
-        }, subscribeAll)
+        }, subscribeAll, note)
 
         fun forAdvert(
             advert: Advert, scope: CoroutineScope, clock: StampClock, session: String, deviceId: InstrumentId? = null,
-            backoff: BackoffPolicy = BackoffPolicy(), recorder: RawFrameRecorder? = null,
+            backoff: BackoffPolicy = BackoffPolicy(maxAttempts = DEFAULT_MAX_ATTEMPTS), recorder: RawFrameRecorder? = null,
         ): BleGattTransport = forAddress(advert.address, scope, clock, session, deviceId, backoff, recorder)
     }
 
@@ -198,19 +207,35 @@ class BleGattTransport internal constructor(
             p.write(charC(svc, Uuids.normalize(w.channel.characteristic)), data, if (w.withResponse) WriteType.WithResponse else WriteType.WithoutResponse)
         }
 
+        val extra = if (subscribeAll) {
+            val planned = plan.subscribe.map { Uuids.normalize(it.characteristic) }.toSet()
+            Inspector.subscribable(snap).filter { it.characteristic !in planned }
+        } else emptyList()
+        val check = checkSubscriptions(plan, snap, extra)
+        if (check.missingRequired.isNotEmpty()) {
+            // Retrying cannot add a characteristic: stop with a terminal state instead of reconnecting forever.
+            throw TerminalTransportException("not a supported device: required characteristic(s) missing: " +
+                check.missingRequired.joinToString { it.characteristic })
+        }
+        check.skippedOptional.forEach { note("optional characteristic ${it.characteristic} not present on device; not subscribed") }
         coroutineScope {
-            val extra = if (subscribeAll) {
-                val planned = plan.subscribe.map { Uuids.normalize(it.characteristic) }.toSet()
-                Inspector.subscribable(snap).filter { it.characteristic !in planned }
-            } else emptyList()
-            for (s in plan.subscribe + extra) {
+            for (s in check.present) {
                 val svc = serviceFor(snap, s.service, s.characteristic)
                 val ch = Uuids.normalize(s.characteristic)
+                val optional = ch in plan.optionalSubscribe || s in extra
                 val props = snap.characteristics().firstOrNull { it.uuid == ch }?.properties.orEmpty()
                 val fk = if (GattProperty.INDICATE in props && GattProperty.NOTIFY !in props) FrameKind.INDICATE else FrameKind.NOTIFY
                 launch {
                     // The stamp is taken when the flow delivers the bytes: the earliest point Kable exposes.
-                    p.observe(charC(svc, ch)).collect { publish(ch, fk, it) }
+                    try {
+                        p.observe(charC(svc, ch)).collect { publish(ch, fk, it) }
+                    } catch (c: CancellationException) {
+                        throw c
+                    } catch (t: Throwable) {
+                        // An optional subscription failing must not tear down the session; a required one must.
+                        if (!optional) throw t
+                        note("optional subscription $ch failed: ${t.message ?: t::class.simpleName}")
+                    }
                 }
             }
             onReady()

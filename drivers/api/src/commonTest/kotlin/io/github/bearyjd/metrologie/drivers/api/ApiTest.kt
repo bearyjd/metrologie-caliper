@@ -198,4 +198,35 @@ class ApiTest {
         assertTrue(AdvertMatcher.ServiceData("0x5000").matches(e.advert))
         t.prune(1000, 10); assertTrue(t.entries.value.isEmpty())
     }
+
+    @Test fun terminalFailureStopsTheReconnectLoopImmediately() = runTest {
+        val states = ArrayList<LinkState>()
+        var calls = 0
+        ReconnectLoop(BackoffPolicy(100, 2.0, 1000)).run({ states += it }) { _ ->
+            calls++
+            throw TerminalTransportException("not a supported device")
+        }
+        assertEquals(1, calls)
+        assertEquals(LinkState.Lost("not a supported device"), states.last())
+        assertTrue(states.none { it is LinkState.Reconnecting })
+    }
+
+    @Test fun subscriptionCheckToleratesMissingOptionalButFlagsMissingRequired() {
+        val a = "00005010-0000-1000-8000-00805f9b34fb"; val b = "00005020-0000-1000-8000-00805f9b34fb"; val x = "00005030-0000-1000-8000-00805f9b34fb"
+        fun gatt(vararg chars: String) = GattSnapshot(listOf(GattService("00005000-0000-1000-8000-00805f9b34fb", chars.map { GattCharacteristic(it, setOf(GattProperty.NOTIFY), emptyList()) })))
+        val plan = SetupPlan(subscribe = listOf(ChannelRef("", a), ChannelRef("", b)), optionalSubscribe = setOf(b))
+        val ok = checkSubscriptions(plan, gatt(a), extra = listOf(ChannelRef("", x)))
+        assertEquals(listOf(a), ok.present.map { it.characteristic })
+        assertEquals(listOf(b, x), ok.skippedOptional.map { it.characteristic })
+        assertTrue(ok.missingRequired.isEmpty())
+        val bad = checkSubscriptions(plan, gatt(b))
+        assertEquals(listOf(a), bad.missingRequired.map { it.characteristic })
+    }
+
+    @Test fun reconnectLoopHonoursMaxAttempts() = runTest {
+        val states = ArrayList<LinkState>()
+        ReconnectLoop(BackoffPolicy(10, 2.0, 100, maxAttempts = 20)).run({ states += it }) { _ -> throw IllegalStateException("no") }
+        assertEquals(20, states.count { it is LinkState.Reconnecting })
+        assertTrue(states.last() is LinkState.Lost)
+    }
 }

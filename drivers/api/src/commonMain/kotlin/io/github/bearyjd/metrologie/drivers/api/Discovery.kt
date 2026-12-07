@@ -116,6 +116,9 @@ class ReconnectLoop(private val policy: BackoffPolicy = BackoffPolicy(), private
                 reason = "link closed"
             } catch (c: CancellationException) {
                 throw c
+            } catch (t: TerminalTransportException) {
+                onState(LinkState.Lost(t.message ?: "terminal failure"))
+                return
             } catch (t: Throwable) {
                 reason = t.message ?: t::class.simpleName
             }
