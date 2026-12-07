@@ -447,7 +447,10 @@ class BoardDetectorTest {
     @Test fun markersFromTinyToHugeDecodeAtAnyScale() {
         val det = BoardDetector(anyIdLayout)
         for ((fw, fh) in listOf(640 to 480, 1280 to 720)) {
-            val sizes = listOf(24.0, 32.0, 48.0, 64.0, 100.0, 160.0, 240.0, 0.4 * fw, 0.6 * fw).filter { it < fh * 0.9 }
+            // 0.6 * fw only fits a 4:3 frame (384 px in 480); at 1280x720 it would be 768 px > the 720 px height, so the largest
+            // square that fits (85% of the height) is tested instead and nothing is silently filtered out.
+            val sizes = listOf(24.0, 32.0, 48.0, 64.0, 100.0, 160.0, 240.0, 0.4 * fw, minOf(0.6 * fw, 0.85 * fh))
+            assertTrue(sizes.all { it < fh }, "every tested marker must fit the frame")
             for (id in listOf(darkestId, 0, 7)) for (side in sizes) {
                 val view = singleView(side, id, fw, fh)
                 val found = det.detectMarkers(view.image)
@@ -509,7 +512,7 @@ class BoardDetectorTest {
 
     @Test fun perFrameCostIsReasonableOnHostJvm() {
         // HOST-JVM timing sanity only (not a device number); the bound is deliberately generous.
-        // Measured once on the dev host (4 scales, warm JIT): ~22 ms at 640x480, ~58 ms at 1280x720 (single-scale was ~7 / ~15 ms).
+        // Measured once on the dev host (5 scales, warm JIT): ~22 ms at 640x480, ~58 ms at 1280x720 (single-scale was ~7 / ~15 ms).
         for ((fw, fh) in listOf(640 to 480, 1280 to 720)) {
             val img = SyntheticBoard.render(layout, fw, fh, 0.8 * fw, SyntheticBoard.rot(10.0, 5.0, 20.0), 330.0).image
             val det = BoardDetector(layout)
