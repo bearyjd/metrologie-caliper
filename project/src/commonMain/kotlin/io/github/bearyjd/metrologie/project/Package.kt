@@ -134,11 +134,14 @@ public class ProjectPackager(private val fs: FileSystem, private val codec: Arch
     /**
      * Imports an archive into `<projectsRoot>/<projectId>` (PROJECT_FORMAT 11.1): extract to a temp directory with
      * safety limits, check format and versions, verify hashes and chains and run the invariant validator; any error
-     * rejects the archive without touching existing projects. Identity: new id imports as is; incoming extends local
+     * rejects the archive without touching existing projects. A project id in [openProjectIds] is never replaced: an
+     * archive that would update it is rejected with a reason (the caller closes the project and imports again), because
+     * an open [ProjectStore] keeps writing to the old directory. Identity: new id imports as is; incoming extends local
      * (ledger prefix) updates; identical or older is a no-op; diverged becomes a fork under a new id from [newProjectId].
      */
     public suspend fun import(
         archive: Path, projectsRoot: Path, newProjectId: () -> String, limits: ImportLimits = ImportLimits(),
+        openProjectIds: Set<String> = emptySet(),
     ): ImportOutcome {
         fs.createDirectories(projectsRoot)
         val tmp = projectsRoot / ".import-tmp"
@@ -170,6 +173,7 @@ public class ProjectPackager(private val fs: FileSystem, private val codec: Arch
             when (relation(target, tmp)) {
                 Relation.SAME_OR_OLDER -> { fs.deleteRecursively(tmp); return ImportOutcome.AlreadyCurrent(id, target) }
                 Relation.EXTENDS -> {
+                    if (id in openProjectIds) return reject("project '$id' is open and this archive updates it; close the project, then import the archive again")
                     val old = projectsRoot / ".superseded" / "$id-${Disk.readManifest(fs, target).sha256.take(12)}"
                     fs.createDirectories(old.parent!!)
                     if (fs.exists(old)) fs.deleteRecursively(old)

@@ -986,7 +986,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
 
     private suspend fun importPackage(e: UserEvent.ImportPackage): CommandResult {
         val codec = cfg.archiveCodec ?: return CommandResult.Rejected("no archive codec configured")
-        val outcome = ProjectPackager(cfg.fs, codec, storeConfig).import(e.archive, cfg.projectsRoot, cfg.ids::projectId)
+        val outcome = ProjectPackager(cfg.fs, codec, storeConfig).import(e.archive, cfg.projectsRoot, cfg.ids::projectId, openProjectIds = setOfNotNull(doc?.projectId))
         val s = when (outcome) {
             is ImportOutcome.Imported -> ImportSummary("IMPORTED", outcome.projectId, outcome.warnings.map { it.message }, null)
             is ImportOutcome.Updated -> ImportSummary("UPDATED", outcome.projectId, emptyList(), null)

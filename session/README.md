@@ -83,6 +83,11 @@ bundle is available only for models the exporter supports (see Gaps). `SharePack
 `ImportPackage(archive)` use the project packager (needs an `ArchiveCodec`); `export.lastShare`/`lastImport` hold the
 result, including redactions and warnings.
 
+Importing never replaces the open project: if an archive would update the project that is currently open (same id,
+incoming extends local), `ImportPackage` is `Rejected` with "close the project, then import the archive again" and
+nothing is moved, because the open store keeps writing to its directory. Close the project first and re-send the
+import. Archives for other projects, new ids and forks are unaffected.
+
 ### Notices
 
 `notices` is a short rolling list (dropped readings, recovery messages, diagnostics). Show as transient messages.
