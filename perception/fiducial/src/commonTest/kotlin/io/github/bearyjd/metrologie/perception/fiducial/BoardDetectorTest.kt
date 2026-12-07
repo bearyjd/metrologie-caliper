@@ -510,8 +510,9 @@ class BoardDetectorTest {
         }
     }
 
-    @Test fun perFrameCostIsReasonableOnHostJvm() {
-        // HOST-JVM timing sanity only (not a device number); the bound is deliberately generous.
+    @Test fun perFrameCostSanityOnHostJvmCatchesOnlyGrossRegressions() {
+        // HOST-JVM SANITY CHECK ONLY: the 1500 ms bound is ~25x the measured cost on purpose (shared CI hosts are noisy), so this
+        // fails only on a gross regression (e.g. quadratic behaviour). It is not a performance requirement and not a device number.
         // Measured once on the dev host (5 scales, warm JIT): ~22 ms at 640x480, ~58 ms at 1280x720 (single-scale was ~7 / ~15 ms).
         for ((fw, fh) in listOf(640 to 480, 1280 to 720)) {
             val img = SyntheticBoard.render(layout, fw, fh, 0.8 * fw, SyntheticBoard.rot(10.0, 5.0, 20.0), 330.0).image
