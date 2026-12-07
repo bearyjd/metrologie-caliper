@@ -4,6 +4,7 @@ import io.github.bearyjd.metrologie.core.model.DriverRef
 import io.github.bearyjd.metrologie.core.model.InstrumentId
 import io.github.bearyjd.metrologie.core.model.InstrumentType
 import io.github.bearyjd.metrologie.core.model.RawFrame
+import io.github.bearyjd.metrologie.core.model.Sha256
 import io.github.bearyjd.metrologie.core.model.TransportKind
 import io.github.bearyjd.metrologie.drivers.api.AcquisitionEvent
 import io.github.bearyjd.metrologie.drivers.api.Advert
@@ -39,6 +40,9 @@ object BleOffers {
     const val ID_PREFIX = "ble:"
     const val INSPECTOR_DRIVER = "ble-inspector"
     const val UNKNOWN_LABEL = "Unknown BLE device — open inspector"
+
+    /** Path-safe, address-free key: 16 hex digits of SHA-256(salt + address). Never the address itself. */
+    fun keyFor(address: String, salt: String = ""): String = Sha256.hex(salt + address).take(16)
 
     fun idFor(address: String) = InstrumentId(ID_PREFIX + address)
     fun addressOf(id: InstrumentId): String? = id.v.takeIf { it.startsWith(ID_PREFIX) }?.removePrefix(ID_PREFIX)
@@ -171,7 +175,7 @@ class BleInstrumentFactory(
         val advert = table.entries.value.firstOrNull { it.advert.address == address }?.advert ?: return null
         val entry = BleOffers.knownDriver(advert, registry)
         val label = advert.name ?: address
-        val session = "ble-" + address.filter { it.isLetterOrDigit() } + "-" + clock.now().wall.toEpochMilliseconds()
+        val session = "ble-" + BleOffers.keyFor(address) + "-" + clock.now().wall.toEpochMilliseconds()
         val inspectorMode = entry == null
         val raw = BleGattTransport.forAddress(address, scope, clock, session, id, subscribeAll = inspectorMode)
         var linkJob: Job? = null

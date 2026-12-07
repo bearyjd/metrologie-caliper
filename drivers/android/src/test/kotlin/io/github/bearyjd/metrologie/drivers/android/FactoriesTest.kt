@@ -56,6 +56,15 @@ class FactoriesTest {
         assertTrue(offers.none { it.id.v == "ble:OLD:1" })
     }
 
+    @Test fun addressDerivedKeysNeverContainTheAddress() {
+        val mac = "AA:BB:CC:DD:EE:FF"
+        val k = BleOffers.keyFor(mac)
+        assertEquals(16, k.length)
+        assertTrue(k.all { it in '0'..'9' || it in 'a'..'f' })
+        assertFalse(k.contains("AABBCCDDEEFF", ignoreCase = true))
+        assertEquals(k, BleOffers.keyFor(mac)); assertTrue(k != BleOffers.keyFor(mac, "salt"))
+    }
+
     // ---- HID key filtering
 
     private val caliperInfo = HidDeviceInfo("GemRed I-DCB", 0x1234, 0x5678, "d1")
