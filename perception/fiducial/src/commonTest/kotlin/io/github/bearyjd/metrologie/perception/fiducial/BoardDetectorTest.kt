@@ -21,7 +21,10 @@ import kotlin.test.assertTrue
 /**
  * All images here are synthetic and generated in code. Tolerances check that the detector is self-consistent with the
  * renderer's camera (which the detector is told about only through the assumed focal length); they are NOT accuracy
- * claims about a real camera or a real print (no experiment has run, ADR-0001).
+ * claims about a real camera or a real print (no experiment has run, ADR-0001). In particular every pose check below is
+ * SELF-CONSISTENT: the detector's assumed focal length equals the focal length the renderer used (f = 0.8 * width), so
+ * agreement shows the pipeline is internally coherent, not that an unknown real camera is handled. The false-positive
+ * tests use synthetic clutter-like patterns only; they are not a measured false-positive rate on real scenes.
  */
 class BoardDetectorTest {
     private val layout = BoardLayout.PLACEHOLDER
@@ -97,7 +100,7 @@ class BoardDetectorTest {
         }
     }
 
-    @Test fun frontalBoardDetectsAllMarkers() {
+    @Test fun frontalBoardDetectsAllMarkersAndPoseIsSelfConsistent() {
         val d = check(SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(0.0, 0.0, 0.0), 330.0), 12)
         assertTrue(d.residualPx < 1.5, "residual ${d.residualPx}")
     }
@@ -109,14 +112,14 @@ class BoardDetectorTest {
         }
     }
 
-    @Test fun perspectiveViewsAreDetected() {
+    @Test fun perspectiveViewsAreSelfConsistentWithRenderFocal() {
         for ((yaw, pitch, roll) in listOf(Triple(35.0, 0.0, 10.0), Triple(0.0, 40.0, -20.0), Triple(-30.0, 25.0, 140.0))) {
             val d = check(SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(yaw, pitch, roll), 360.0), 10, maxAngleDeg = 6.0)
             assertTrue(d.residualPx < 2.5, "yaw=$yaw pitch=$pitch residual ${d.residualPx}")
         }
     }
 
-    @Test fun noisyBlurredViewIsDetected() {
+    @Test fun noisyBlurredViewIsSelfConsistentWithRenderFocal() {
         check(SyntheticBoard.render(layout, w, h, f, SyntheticBoard.rot(15.0, 10.0, 25.0), 340.0, noiseSigma = 10.0, seed = 7, blur = true), 8, maxAngleDeg = 8.0)
     }
 
@@ -297,5 +300,99 @@ class BoardDetectorTest {
         p.onObservation(obs)
         assertEquals(RegistrationState.ACQUIRING, p.registration.value.state)
         assertTrue(!p.registration.value.canPlaceOverlay)
+    }
+
+    // ---- false-positive resistance (synthetic clutter-like patterns; no real-scene rate is claimed) --------------------
+
+    /** 16 markers, so no dictionary id is filtered out by the layout: negatives must be rejected by the decoder itself. */
+    private val wideLayout = BoardLayout(4, 4, 30.0, 40.0)
+    private val paper = 232
+    private val ink = 25
+
+    /** Renders a 7x7-cell marker (black border) carrying an arbitrary 5x5 [code] on a paper-coloured canvas. */
+    private fun drawCode(code: Int, cellPx: Int = 6): GrayImage {
+        // Same canvas as the board tests (the detector's adaptive window scales with the image, not the marker).
+        val px = ByteArray(w * h) { paper.toByte() }
+        val offX = (w - 7 * cellPx) / 2; val offY = (h - 7 * cellPx) / 2
+        for (i in 0 until 7) for (j in 0 until 7) {
+            val black = i == 0 || j == 0 || i == 6 || j == 6 || MarkerDictionary.bit(code, i - 1, j - 1) == 0
+            if (!black) continue
+            for (y in 0 until cellPx) for (x in 0 until cellPx) px[(offY + i * cellPx + y) * w + offX + j * cellPx + x] = ink.toByte()
+        }
+        return GrayImage(w, h, px)
+    }
+
+    private fun dictDistance(code: Int): Int = MarkerDictionary.codes.minOf { c -> MarkerDictionary.rotations(c).minOf { (it xor code).countOneBits() } }
+
+    @Test fun dictionaryCodeIsDecodedByTheSameDrawingPath() {
+        // Control for the negative tests below: the drawing helper must be able to produce a decodable marker.
+        for ((id, c) in MarkerDictionary.codes.withIndex()) {
+            val found = BoardDetector(wideLayout).detectMarkers(drawCode(c))
+            assertEquals(listOf(id), found.map { it.id }, "id $id")
+        }
+    }
+
+    @Test fun twoBitFlippedDictionaryCodesAreRejected() {
+        val det = BoardDetector(wideLayout)
+        var tried = 0
+        for (c in MarkerDictionary.codes) for (a in 0 until 25) for (b in a + 1 until 25 step 3) {
+            val flipped = c xor (1 shl a) xor (1 shl b)
+            if (dictDistance(flipped) <= MarkerDictionary.MAX_CORRECTION) continue
+            assertEquals(0, det.detectMarkers(drawCode(flipped)).size, "flip $a,$b of ${c.toString(2)}")
+            tried++
+        }
+        assertTrue(tried > 500, "tried $tried")
+    }
+
+    @Test fun oneBitFlippedDictionaryCodeIsStillCorrected() {
+        val c = MarkerDictionary.codes[3]
+        val d = BoardDetector(wideLayout).detectMarkers(drawCode(c xor (1 shl 12)))
+        assertEquals(1, d.size); assertEquals(3, d[0].id); assertEquals(1, d[0].hammingErrors)
+    }
+
+    @Test fun nearMissNonDictionaryPatternsAreRejected() {
+        val det = BoardDetector(wideLayout)
+        val rng = Lcg(99)
+        var tried = 0
+        while (tried < 300) {
+            val code = rng.nextInt(1 shl 25)
+            if (dictDistance(code) <= MarkerDictionary.MAX_CORRECTION) continue // would legitimately decode
+            assertEquals(0, det.detectMarkers(drawCode(code, cellPx = 5 + rng.nextInt(2))).size, "code ${code.toString(2)}")
+            tried++
+        }
+    }
+
+    @Test fun stripesAndCheckerboardsGiveNothing() {
+        val det = BoardDetector(wideLayout)
+        for (period in listOf(4, 6, 8, 12, 20, 40)) {
+            val vertical = GrayImage(w, h, ByteArray(w * h) { (if ((it % w / period) % 2 == 0) ink else paper).toByte() })
+            val horizontal = GrayImage(w, h, ByteArray(w * h) { (if ((it / w / period) % 2 == 0) ink else paper).toByte() })
+            val checker = GrayImage(w, h, ByteArray(w * h) { (if ((it % w / period + it / w / period) % 2 == 0) ink else paper).toByte() })
+            val diagonal = GrayImage(w, h, ByteArray(w * h) { (if (((it % w) + (it / w)) / period % 2 == 0) ink else paper).toByte() })
+            for ((name, img) in listOf("vertical" to vertical, "horizontal" to horizontal, "checker" to checker, "diagonal" to diagonal)) {
+                assertEquals(0, det.detectMarkers(img).size, "$name period=$period")
+                assertNull(det.detect(img), "$name period=$period")
+            }
+        }
+    }
+
+    @Test fun textLikeLinesGiveNothing() {
+        // Rows of short dark dashes of random length, like lines of small print.
+        val det = BoardDetector(wideLayout)
+        for (seed in 1L..6L) {
+            val rng = Lcg(seed)
+            val px = ByteArray(w * h) { paper.toByte() }
+            var y = 10
+            while (y + 8 < h) {
+                var x = 10
+                while (x < w - 20) {
+                    val len = 3 + rng.nextInt(14)
+                    for (yy in y until y + 7) for (xx in x until minOf(x + len, w - 1)) px[yy * w + xx] = ink.toByte()
+                    x += len + 3 + rng.nextInt(6)
+                }
+                y += 14
+            }
+            assertEquals(0, det.detectMarkers(GrayImage(w, h, px)).size, "seed $seed")
+        }
     }
 }
