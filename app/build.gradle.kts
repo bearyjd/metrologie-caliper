@@ -16,6 +16,15 @@ android {
         // ARCore provider is added only after Exp 19 and legal review (ADR-0002, ADR-0008).
         create("arcore") { dimension = "spatial"; applicationIdSuffix = ".arcore"; buildConfigField("String", "FLAVOUR", "\"arcore\"") }
     }
+    buildTypes {
+        // Non-debuggable, debug-signed build for on-device timing only (debug builds run slower); not a release and not distributable.
+        create("profile") {
+            initWith(getByName("debug"))
+            isDebuggable = false
+            applicationIdSuffix = ".profile"
+            matchingFallbacks += "debug"
+        }
+    }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }
