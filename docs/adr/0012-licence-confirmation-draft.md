@@ -1,16 +1,16 @@
-# ADR-0012: Licence confirmation and contribution terms (DRAFT)
+# ADR-0012: Licence confirmation and contribution terms
 
 Date: 2026-12-08. Related: ADR-0008, OQ-19, OQ-20, OQ-33.
 
 ## Status
 
-Draft, **not accepted**. It records what ADR-0008 would become once the owner decides; it does not supersede ADR-0008 and changes nothing until accepted.
+Accepted by the owner on 2026-12-08 for OQ-19 (DCO) and OQ-20 (AGPL-3.0-or-later for the application tier), with copyright holder "Ventoux Advisory" (legal name given by the owner). Takes effect when the draft branch is merged. It confirms ADR-0008 and does not supersede it. Not yet decided: library-tier, spec, docs and fixture licences (ADR-0008 candidates), and legal review of the section 7 permission.
 
 ## Context
 
 ADR-0008 proposed AGPL-3.0-or-later with DCO and an ARCore section 7 permission, and said no `LICENSE` file exists until the owner confirms. The files for that decision are prepared in `docs/licensing-draft/` and the repository root (LICENSE, NOTICE, CONTRIBUTING.md) on an unmerged branch.
 
-## Decision (proposed, pending owner)
+## Decision
 
 1. The application, viewfinder, Android adapters and companion are AGPL-3.0-or-later (`LICENSE`), with the section 7 ARCore permission in `NOTICE`.
 2. Contributions use DCO sign-off (inbound = outbound), checked in CI from a cut-off commit.

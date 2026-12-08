@@ -1,4 +1,4 @@
-# Contributing (DRAFT: applies only once the owner confirms DCO, OQ-19)
+# Contributing (DCO chosen by the owner, OQ-19; in force when this file is merged)
 
 By contributing you agree your contribution is licensed under AGPL-3.0-or-later (inbound = outbound), including the additional
 permission in `NOTICE`, and you certify the Developer Certificate of Origin 1.1 (https://developercertificate.org/): sign every commit
