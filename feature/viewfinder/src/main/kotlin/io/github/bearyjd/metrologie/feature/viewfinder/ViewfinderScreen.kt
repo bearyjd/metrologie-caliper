@@ -162,6 +162,9 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
                     val last = analyzer?.stats?.lastNs ?: 0L
                     val ageMs = (nowNs - (if (last > 0) last else startedNs)) / 1_000_000
                     DetectionStatusLine(DetectionStatusLogic.of(analyzing, registration, framesShown, ageMs, RegistrationPolicy().maxResidualPx))
+                    if (analyzing) analyzer?.stats?.meanDetectMs?.let {
+                        Text(stringResource(R.string.vf_det_timing, it), Modifier.padding(horizontal = 12.dp).testTag("detection_timing"), style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             } else {
                 PermissionCard(access, cameraFailed, onRetry = { runtime = runtime.retry() }, onRequest = { launcher.launch(Manifest.permission.CAMERA) }, onSettings = {
