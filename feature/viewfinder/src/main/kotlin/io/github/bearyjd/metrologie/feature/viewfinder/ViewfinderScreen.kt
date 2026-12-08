@@ -16,7 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -139,10 +139,12 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
     // everything else scrolls as a single region, so nothing can overlap or clip. imePadding keeps the focused input above the keyboard.
     Column(modifier.fillMaxSize().imePadding().testTag("viewfinder")) {
         overlay.banner?.let { Surface(Modifier.fillMaxWidth().testTag("overlay_banner"), color = MaterialTheme.colorScheme.surface) { Box(Modifier.padding(10.dp)) { PlaceholderBanner(it) } } }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+        val previewHeight = PreviewSizing.heightDp(maxWidth.value, maxHeight.value).dp
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             if (access == CameraAccess.Granted && !cameraFailed) {
-                // Fixed aspect ratio (not weight-based) so the preview never collapses.
-                Box(Modifier.fillMaxWidth().aspectRatio(PREVIEW_ASPECT).testTag("camera_preview_box")) {
+                // Explicit height (not weight-based) so the preview never collapses, and never exceeds the viewport on wide screens.
+                Box(Modifier.fillMaxWidth().height(previewHeight).testTag("camera_preview_box")) {
                     CameraPreview(onError = { runtime = runtime.fail() }, retryKey = runtime.attempt, modifier = Modifier.fillMaxSize(), analyzer = analyzer)
                     if (detection != null) {
                         Row(
@@ -170,6 +172,7 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
             VerifyBoardSection()
             OverlayLayer(overlay, registration)
         }
+        }
     }
 }
 
@@ -195,8 +198,14 @@ private fun DetectionStatusLine(s: DetectionStatus, modifier: Modifier = Modifie
     Text(text, modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag("detection_status"), style = MaterialTheme.typography.labelMedium)
 }
 
-/** Width / height of the camera preview area (portrait 3:4). */
-private const val PREVIEW_ASPECT = 3f / 4f
+/** Preview height: portrait 3:4 box, but never taller than 85% of the viewport (wide/landscape layouts). */
+internal object PreviewSizing {
+    fun heightDp(widthDp: Float, viewportHeightDp: Float): Float {
+        val portrait = widthDp * 4f / 3f
+        val cap = viewportHeightDp * 0.85f
+        return if (widthDp <= 0f || viewportHeightDp <= 0f) 0f else minOf(portrait, cap)
+    }
+}
 
 @Composable
 private fun PermissionCard(access: CameraAccess, failed: Boolean, onRetry: () -> Unit, onRequest: () -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
