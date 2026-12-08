@@ -83,7 +83,8 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
     var isGranted by remember { mutableStateOf(granted()) }
     var asked by remember { mutableStateOf(prefs.getBoolean(ASKED, false)) }
     var runtime by remember { mutableStateOf(CameraRuntime()) }
-    val cameraFailed = runtime.failed
+    // A latched runtime failure must not hide a permission problem that appeared since (e.g. the grant was revoked).
+    val cameraFailed = runtime.failed && access == CameraAccess.Granted
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         isGranted = ok
         asked = true

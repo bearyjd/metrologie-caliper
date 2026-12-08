@@ -39,7 +39,7 @@ fun CameraPreview(onError: () -> Unit, retryKey: Int, modifier: Modifier = Modif
         }
     }
     val currentOnError by rememberUpdatedState(onError)
-    DisposableEffect(owner, view, analyzer, retryKey) { // retryKey: dispose the old binding/observer, then rebind
+    DisposableEffect(owner, view, analyzer, retryKey) { // retryKey is defensive: failure already removes this composable, so a retry composes a fresh effect
         var executor: ExecutorService? = null
         val future = ProcessCameraProvider.getInstance(context)
         var provider: ProcessCameraProvider? = null
