@@ -1,0 +1,12 @@
+# DRAFT workflow: move to .github/workflows/dco.yml only after the owner chooses DCO (OQ-19). Not active here.
+name: DCO
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  dco:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - run: docs/licensing-draft/dco-check.sh "origin/${{ github.base_ref }}" "${{ github.event.pull_request.head.sha }}"
