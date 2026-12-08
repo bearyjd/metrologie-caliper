@@ -37,6 +37,14 @@ internal class FrameStats {
     fun record(nowNs: Long) { count.incrementAndGet(); last.set(nowNs) }
     val frames: Long get() = count.get()
 
+    private val detectNs = java.util.concurrent.atomic.AtomicLong(0)
+    private val detectCount = java.util.concurrent.atomic.AtomicLong(0)
+    /** Wall time spent inside the detector for one frame (excludes the luma copy). */
+    fun recordDetect(durationNs: Long) { detectNs.addAndGet(durationNs.coerceAtLeast(0)); detectCount.incrementAndGet() }
+
+    /** Mean detector time per frame in ms, or null before the first measured frame. Measured on this device, this build. */
+    val meanDetectMs: Double? get() { val n = detectCount.get(); return if (n == 0L) null else detectNs.get().toDouble() / n / 1e6 }
+
     /** Processing-time ns of the newest frame, 0 when none yet. */
     val lastNs: Long get() = last.get()
 }
@@ -107,10 +115,13 @@ internal class BoardFrameAnalyzer(
         val now = clockNs()
         stats.record(now)
         onFrame(now)
+        val t0 = clockNs()
         try {
-            detector.observe(GrayImage(w, h, luma), TimeNs(clockNs()))?.let(gate::deliver)
+            detector.observe(GrayImage(w, h, luma), TimeNs(t0))?.let(gate::deliver)
         } catch (e: Exception) {
             // a detector failure must never take the camera down; the registration simply stays unregistered
+        } finally {
+            stats.recordDetect(clockNs() - t0)
         }
     }
 }
