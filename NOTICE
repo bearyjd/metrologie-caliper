@@ -1,4 +1,4 @@
-DRAFT: not in force until this branch is merged. OQ-19 (DCO) and OQ-20 (AGPL-3.0-or-later) were decided by the owner on 2026-12-08; a lawyer has NOT yet read the additional permission below.
+DRAFT: not in force until this branch is merged. OQ-19 (DCO) and OQ-20 (AGPL-3.0-or-later) were decided by the owner on 2026-12-08; the owner reports (2026-12-08) that a lawyer reviewed the additional permission below and found its language legally sufficient.
 
 Métrologie (metrologie-caliper)
 Copyright (C) 2026 Ventoux Advisory
@@ -9,7 +9,7 @@ published by the Free Software Foundation, either version 3 of the License, or (
 This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.
 
-ADDITIONAL PERMISSION UNDER SECTION 7 (DRAFT, needs legal review; it is a HYPOTHESIS that this text is sufficient)
+ADDITIONAL PERMISSION UNDER SECTION 7 (language reviewed by the owner's lawyer, reported by the owner 2026-12-08)
 
 As an additional permission under section 7 of the GNU Affero General Public License version 3, you may link this program with the
 proprietary ARCore client library (`com.google.ar:core`) and convey the resulting combined work, provided that you also convey the

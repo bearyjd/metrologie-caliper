@@ -4,7 +4,7 @@ Date: 2026-12-08. Related: ADR-0008, OQ-19, OQ-20, OQ-33.
 
 ## Status
 
-Accepted by the owner on 2026-12-08 for OQ-19 (DCO) and OQ-20 (AGPL-3.0-or-later for the application tier), with copyright holder "Ventoux Advisory" (legal name given by the owner). Takes effect when the draft branch is merged. It confirms ADR-0008 and does not supersede it. Not yet decided: library-tier, spec, docs and fixture licences (ADR-0008 candidates), and legal review of the section 7 permission.
+Accepted by the owner on 2026-12-08 for OQ-19 (DCO) and OQ-20 (AGPL-3.0-or-later for the application tier), with copyright holder "Ventoux Advisory" (legal name given by the owner). Takes effect when the draft branch is merged. It confirms ADR-0008 and does not supersede it. The owner reports that a lawyer reviewed the section 7 permission language and found it legally sufficient (2026-12-08; the review itself is not in the repo, and its scope beyond the wording is not recorded). Not yet decided: library-tier, spec, docs and fixture licences (ADR-0008 candidates).
 
 ## Context
 
