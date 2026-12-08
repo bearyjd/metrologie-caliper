@@ -29,7 +29,7 @@ import java.util.concurrent.Executors
  * UNVERIFIED on device: nothing here has run on a phone yet.
  */
 @Composable
-fun CameraPreview(onError: () -> Unit, modifier: Modifier = Modifier, analyzer: ImageAnalysis.Analyzer? = null) {
+fun CameraPreview(onError: () -> Unit, retryKey: Int, modifier: Modifier = Modifier, analyzer: ImageAnalysis.Analyzer? = null) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val view = remember(context) {
@@ -39,7 +39,7 @@ fun CameraPreview(onError: () -> Unit, modifier: Modifier = Modifier, analyzer: 
         }
     }
     val currentOnError by rememberUpdatedState(onError)
-    DisposableEffect(owner, view, analyzer) {
+    DisposableEffect(owner, view, analyzer, retryKey) { // retryKey is defensive: failure already removes this composable, so a retry composes a fresh effect
         var executor: ExecutorService? = null
         val future = ProcessCameraProvider.getInstance(context)
         var provider: ProcessCameraProvider? = null

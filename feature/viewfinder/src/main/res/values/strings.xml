@@ -10,7 +10,9 @@
     <string name="vf_perm_settings_body">Camera access is turned off for this app. Open app settings to allow it, or keep measuring without it.</string>
     <string name="vf_perm_settings">Open settings</string>
     <string name="vf_no_camera">This device has no camera. Measuring works without it.</string>
-    <string name="vf_camera_error">The camera could not be started. Measuring works without it.</string>
+    <string name="vf_camera_error_title">Camera unavailable</string>
+    <string name="vf_camera_error">The camera could not be started. Another app may be using it. Measuring still works without it.</string>
+    <string name="vf_camera_retry">Try again</string>
 
     <string name="vf_reg_title">Board</string>
     <string name="vf_reg_unregistered">Not detected. The list below is a schematic over the preview and is not positioned on your part. Board detection is experimental and off until you turn it on.</string>
