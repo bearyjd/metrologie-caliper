@@ -9,7 +9,7 @@ dependencyResolutionManagement {
 rootProject.name = "metrologie-caliper"
 
 // KMP domain (jvm() target only; ADR-0004)
-include(":core:model", ":core:numerics")
+include(":core:model", ":core:numerics", ":calibration")
 include(":engine:constraints", ":engine:planner")
 include(":drivers:api", ":drivers:decoders")
 include(":project", ":session", ":geometry", ":export")
