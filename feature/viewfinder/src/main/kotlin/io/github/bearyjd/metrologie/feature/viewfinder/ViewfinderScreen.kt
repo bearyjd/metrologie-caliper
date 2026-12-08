@@ -82,7 +82,8 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
     fun granted() = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
     var isGranted by remember { mutableStateOf(granted()) }
     var asked by remember { mutableStateOf(prefs.getBoolean(ASKED, false)) }
-    var cameraFailed by remember { mutableStateOf(false) }
+    var runtime by remember { mutableStateOf(CameraRuntime()) }
+    val cameraFailed = runtime.failed
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         isGranted = ok
         asked = true
@@ -126,7 +127,7 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
 
     Box(modifier.fillMaxSize().testTag("viewfinder")) {
         if (access == CameraAccess.Granted && !cameraFailed) {
-            CameraPreview(onError = { cameraFailed = true }, modifier = Modifier.fillMaxSize(), analyzer = analyzer)
+            CameraPreview(onError = { runtime = runtime.fail() }, retryKey = runtime.attempt, modifier = Modifier.fillMaxSize(), analyzer = analyzer)
             if (detection != null) {
                 Row(
                     Modifier.align(Alignment.TopEnd).padding(8.dp).testTag("detect_toggle"),
@@ -139,7 +140,7 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
                 }
             }
         } else {
-            PermissionCard(access, cameraFailed, onRequest = { launcher.launch(Manifest.permission.CAMERA) }, onSettings = {
+            PermissionCard(access, cameraFailed, onRetry = { runtime = runtime.retry() }, onRequest = { launcher.launch(Manifest.permission.CAMERA) }, onSettings = {
                 context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
             }, modifier = Modifier.align(Alignment.TopCenter))
         }
@@ -151,12 +152,15 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
 }
 
 @Composable
-private fun PermissionCard(access: CameraAccess, failed: Boolean, onRequest: () -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
+private fun PermissionCard(access: CameraAccess, failed: Boolean, onRetry: () -> Unit, onRequest: () -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
     Surface(modifier.fillMaxWidth().padding(12.dp).testTag("camera_card"), color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.vf_perm_title), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(if (failed) R.string.vf_camera_error_title else R.string.vf_perm_title), style = MaterialTheme.typography.titleSmall)
             when {
-                failed -> Text(stringResource(R.string.vf_camera_error), style = MaterialTheme.typography.bodyMedium)
+                failed -> {
+                    Text(stringResource(R.string.vf_camera_error), style = MaterialTheme.typography.bodyMedium)
+                    Button(onRetry, Modifier.heightIn(min = 48.dp).testTag("camera_retry")) { Text(stringResource(R.string.vf_camera_retry)) }
+                }
                 access == CameraAccess.NoCamera -> Text(stringResource(R.string.vf_no_camera), style = MaterialTheme.typography.bodyMedium)
                 access == CameraAccess.PermanentlyDenied -> {
                     Text(stringResource(R.string.vf_perm_settings_body), style = MaterialTheme.typography.bodyMedium)
