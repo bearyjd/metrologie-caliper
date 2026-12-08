@@ -50,7 +50,7 @@ object DetectionStatusLogic {
             markerCount = if (live) registration.markerCount.coerceAtLeast(0) else 0,
             residualText = ResidualText.of(if (live) registration.residualPx else null, gatePx),
             framesAnalysed = if (detecting) framesAnalysed.coerceAtLeast(0) else 0,
-            stalledSeconds = age / 1000,
+            stalledSeconds = if (kind == DetectionStatusKind.STALLED) age / 1000 else 0,
         )
     }
 }

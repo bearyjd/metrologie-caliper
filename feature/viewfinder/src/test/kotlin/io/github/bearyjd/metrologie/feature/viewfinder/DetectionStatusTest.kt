@@ -57,6 +57,52 @@ class DetectionStatusTest {
         assertEquals(RegistrationState.UNREGISTERED, s.state)
     }
 
+    @Test fun oneMsOverThresholdIsStalled() {
+        val s = of(true, Registration.NONE, age = 3_001)
+        assertEquals(DetectionStatusKind.STALLED, s.kind)
+        assertEquals(3L, s.stalledSeconds)
+    }
+
+    @Test fun negativeAgeIsTreatedAsZero() {
+        val s = of(true, reg(RegistrationState.REGISTERED, 4, 0.3), age = -5_000)
+        assertEquals(DetectionStatusKind.RUNNING, s.kind)
+        assertEquals(0L, s.stalledSeconds)
+        assertEquals(RegistrationState.REGISTERED, s.state)
+    }
+
+    @Test fun hugeAgeIsStalledWithoutOverflow() {
+        val s = of(true, Registration.NONE, age = Long.MAX_VALUE)
+        assertEquals(DetectionStatusKind.STALLED, s.kind)
+        assertEquals(Long.MAX_VALUE / 1000, s.stalledSeconds)
+    }
+
+    @Test fun negativeCountsAreClampedToZero() {
+        val s = of(true, reg(RegistrationState.ACQUIRING, -3, 0.5), frames = -7)
+        assertEquals(0, s.markerCount)
+        assertEquals(0L, s.framesAnalysed)
+    }
+
+    @Test fun offWithLargeAgeIsOffNotStalled() {
+        val s = of(false, reg(RegistrationState.REGISTERED, 4, 0.3), age = 999_999)
+        assertEquals(DetectionStatusKind.OFF, s.kind)
+        assertEquals(0L, s.stalledSeconds)
+        assertEquals(RegistrationState.UNREGISTERED, s.state)
+    }
+
+    @Test fun nonRegisteredStatesPassThroughWhileRunning() {
+        for (st in listOf(RegistrationState.BRIDGED, RegistrationState.REACQUIRE, RegistrationState.OBJECT_MOVED)) {
+            val s = of(true, reg(st, 1, 0.9))
+            assertEquals(DetectionStatusKind.RUNNING, s.kind)
+            assertEquals(st, s.state)
+        }
+    }
+
+    @Test fun staleStatesAreHiddenWhenStalled() {
+        val s = of(true, reg(RegistrationState.BRIDGED, 3, 0.9), age = 10_000)
+        assertEquals(RegistrationState.UNREGISTERED, s.state)
+        assertEquals("?", s.residualText)
+    }
+
     @Test fun exactlyAtThresholdIsNotStalled() {
         assertEquals(DetectionStatusKind.RUNNING, of(true, Registration.NONE, age = 3_000).kind)
     }
