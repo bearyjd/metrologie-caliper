@@ -185,7 +185,9 @@ private fun DetectionStatusLine(s: DetectionStatus, modifier: Modifier = Modifie
                 io.github.bearyjd.metrologie.perception.RegistrationState.UNREGISTERED -> stringResource(R.string.vf_det_state_unregistered)
                 io.github.bearyjd.metrologie.perception.RegistrationState.ACQUIRING -> stringResource(R.string.vf_det_state_acquiring)
                 io.github.bearyjd.metrologie.perception.RegistrationState.REGISTERED -> stringResource(R.string.vf_det_state_registered)
-                else -> stringResource(R.string.vf_det_state_other, s.state.name)
+                io.github.bearyjd.metrologie.perception.RegistrationState.BRIDGED -> stringResource(R.string.vf_det_state_bridged)
+                io.github.bearyjd.metrologie.perception.RegistrationState.REACQUIRE -> stringResource(R.string.vf_det_state_reacquire)
+                io.github.bearyjd.metrologie.perception.RegistrationState.OBJECT_MOVED -> stringResource(R.string.vf_det_state_object_moved)
             },
             s.markerCount, s.residualText, s.framesAnalysed.toInt(),
         )
