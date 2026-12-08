@@ -37,7 +37,7 @@ Note: GrapheneOS release number; whether Nearby-devices permission prompts norma
 
 Evidence: everything here is HYPOTHESIS until observed. The detector has only run on synthetic images.
 
-1. Produce the board: `./gradlew :perception:fiducial:writeBoardSvgs` writes `perception/fiducial/build/boards/metrologie-board-a4.svg` (and `-letter`). Print at 100% (no "fit to page"). Measure the printed 120 mm scale bar with the caliper and write the reading down; a printer that rescales invalidates the board.
+1. Produce the board: `./gradlew :perception:fiducial:writeBoardSvgs` writes `perception/fiducial/build/boards/metrologie-board-a4.svg` (and `-letter`). Print at 100% (no "fit to page"). Measure the printed 100 mm scale bar with the caliper and write the reading down; a printer that rescales invalidates the board.
 2. Install the debug APK, open the Camera tab, allow the camera. Note whether the preview renders (the first on-device test showed a black preview, cause unknown: lens facing a dark surface, or a rendering problem).
 3. Turn on "Detect board (experimental)". Hold the board 20 to 60 cm away, roughly square-on, under normal room light. Record: markers seen, the residual text, the registration state (UNREGISTERED / ACQUIRING / REGISTERED), and whether it flickers.
 4. Try: tilt 30 degrees, rotate 90 degrees, cover half the board, dim the light, move the phone closer until the markers fill the frame. Note where detection drops out.
