@@ -30,6 +30,17 @@ internal class ObservationGate(private val sink: (BoardObservation) -> Unit) {
     val isActive: Boolean get() = synchronized(lock) { active }
 }
 
+/** Frame count and newest-frame time of ONE analyzer; written on the analysis thread, read by the UI poll. */
+internal class FrameStats {
+    private val count = java.util.concurrent.atomic.AtomicLong(0)
+    private val last = java.util.concurrent.atomic.AtomicLong(0)
+    fun record(nowNs: Long) { count.incrementAndGet(); last.set(nowNs) }
+    val frames: Long get() = count.get()
+
+    /** Processing-time ns of the newest frame, 0 when none yet. */
+    val lastNs: Long get() = last.get()
+}
+
 internal object LumaCopy {
     /** Copies the luma plane (row stride and pixel stride aware) into [out] (width*height, no padding). */
     fun copy(plane: ByteBuffer, rowStride: Int, pixelStride: Int, width: Int, height: Int, out: ByteArray) {
@@ -57,9 +68,11 @@ internal object LumaCopy {
 internal class BoardFrameAnalyzer(
     private val detector: BoardDetector,
     private val hooks: BoardDetectionHooks,
-    /** Called once per frame whose luma copy succeeded while active, before detection; carries only the processing-time clock, never frame data. */
+    /** Extra per-frame hook (tests); [stats] is always updated. */
     private val onFrame: (nowNs: Long) -> Unit = {},
 ) : ImageAnalysis.Analyzer {
+    /** This analyzer's own counters: a late frame from a replaced analyzer can never touch a newer one's. */
+    val stats = FrameStats()
     private var luma = ByteArray(0)
     private val gate = ObservationGate(hooks.onObservation)
 
@@ -91,7 +104,9 @@ internal class BoardFrameAnalyzer(
         if (luma.size != w * h) luma = ByteArray(w * h)
         if (!copyLuma(luma)) return
         if (!gate.isActive) return
-        onFrame(clockNs())
+        val now = clockNs()
+        stats.record(now)
+        onFrame(now)
         try {
             detector.observe(GrayImage(w, h, luma), TimeNs(clockNs()))?.let(gate::deliver)
         } catch (e: Exception) {

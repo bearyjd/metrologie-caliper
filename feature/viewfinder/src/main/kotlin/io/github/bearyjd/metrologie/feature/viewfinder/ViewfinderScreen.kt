@@ -109,24 +109,24 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
     val cameraFailed = runtime.failed && access == CameraAccess.Granted
     val cameraUp = access == CameraAccess.Granted && !cameraFailed
     val analyzing = detecting && cameraUp && detection != null
-    // Frame counter / last-frame time: written on the analysis thread, read by the 250 ms poll (no per-frame recomposition).
-    val frameCount = remember { java.util.concurrent.atomic.AtomicLong(0) }
-    val lastFrameNs = remember { java.util.concurrent.atomic.AtomicLong(0) }
-    var startedNs by remember { mutableStateOf(0L) }
+    // Each analyzer owns its frame counters (a late frame from a replaced analyzer cannot touch a new one's);
+    // the 250 ms poll reads them, so there is no per-frame recomposition and no state write during composition.
     var nowNs by remember { mutableStateOf(SystemClock.elapsedRealtimeNanos()) }
     var framesShown by remember { mutableStateOf(0L) }
     val analyzer = remember(analyzing) {
-        frameCount.set(0); lastFrameNs.set(0); startedNs = SystemClock.elapsedRealtimeNanos()
         if (analyzing) BoardFrameAnalyzer(BoardDetector(), BoardDetectionHooks(
             onObservation = { hooks.value?.onObservation?.invoke(it) },
             onTick = {}, onStopped = {},
-        ), onFrame = { frameCount.incrementAndGet(); lastFrameNs.set(it) }) else null
+        )) else null
     }
+    // Plain value (not state) captured when the analyzer is created: the reference point for "no frame yet".
+    val startedNs = remember(analyzer) { SystemClock.elapsedRealtimeNanos() }
     // Silent detector (board out of view) degrades the registration; leaving analysis drops it.
     LaunchedEffect(analyzing) {
         if (analyzing) {
+            nowNs = SystemClock.elapsedRealtimeNanos(); framesShown = 0
             try {
-                while (true) { kotlinx.coroutines.delay(250); val t = SystemClock.elapsedRealtimeNanos(); nowNs = t; framesShown = frameCount.get(); hooks.value?.onTick?.invoke(t) }
+                while (true) { kotlinx.coroutines.delay(250); val t = SystemClock.elapsedRealtimeNanos(); nowNs = t; framesShown = analyzer?.stats?.frames ?: 0; hooks.value?.onTick?.invoke(t) }
             } finally {
                 // Order matters: silence the analyzer first (a frame may still be inside detect()), then reset perception.
                 analyzer?.deactivate()
@@ -157,7 +157,7 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
                     }
                 }
                 if (detection != null) {
-                    val last = lastFrameNs.get()
+                    val last = analyzer?.stats?.lastNs ?: 0L
                     val ageMs = (nowNs - (if (last > 0) last else startedNs)) / 1_000_000
                     DetectionStatusLine(DetectionStatusLogic.of(analyzing, registration, framesShown, ageMs, RegistrationPolicy().maxResidualPx))
                 }
