@@ -109,17 +109,24 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
     val cameraFailed = runtime.failed && access == CameraAccess.Granted
     val cameraUp = access == CameraAccess.Granted && !cameraFailed
     val analyzing = detecting && cameraUp && detection != null
+    // Frame counter / last-frame time: written on the analysis thread, read by the 250 ms poll (no per-frame recomposition).
+    val frameCount = remember { java.util.concurrent.atomic.AtomicLong(0) }
+    val lastFrameNs = remember { java.util.concurrent.atomic.AtomicLong(0) }
+    var startedNs by remember { mutableStateOf(0L) }
+    var nowNs by remember { mutableStateOf(SystemClock.elapsedRealtimeNanos()) }
+    var framesShown by remember { mutableStateOf(0L) }
     val analyzer = remember(analyzing) {
+        frameCount.set(0); lastFrameNs.set(0); startedNs = SystemClock.elapsedRealtimeNanos()
         if (analyzing) BoardFrameAnalyzer(BoardDetector(), BoardDetectionHooks(
             onObservation = { hooks.value?.onObservation?.invoke(it) },
             onTick = {}, onStopped = {},
-        )) else null
+        ), onFrame = { frameCount.incrementAndGet(); lastFrameNs.set(it) }) else null
     }
     // Silent detector (board out of view) degrades the registration; leaving analysis drops it.
     LaunchedEffect(analyzing) {
         if (analyzing) {
             try {
-                while (true) { kotlinx.coroutines.delay(250); hooks.value?.onTick?.invoke(SystemClock.elapsedRealtimeNanos()) }
+                while (true) { kotlinx.coroutines.delay(250); val t = SystemClock.elapsedRealtimeNanos(); nowNs = t; framesShown = frameCount.get(); hooks.value?.onTick?.invoke(t) }
             } finally {
                 // Order matters: silence the analyzer first (a frame may still be inside detect()), then reset perception.
                 analyzer?.deactivate()
@@ -149,6 +156,11 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
                         }
                     }
                 }
+                if (detection != null) {
+                    val last = lastFrameNs.get()
+                    val ageMs = (nowNs - (if (last > 0) last else startedNs)) / 1_000_000
+                    DetectionStatusLine(DetectionStatusLogic.of(analyzing, registration, framesShown, ageMs, RegistrationPolicy().maxResidualPx))
+                }
             } else {
                 PermissionCard(access, cameraFailed, onRetry = { runtime = runtime.retry() }, onRequest = { launcher.launch(Manifest.permission.CAMERA) }, onSettings = {
                     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
@@ -159,6 +171,26 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
             OverlayLayer(overlay, registration)
         }
     }
+}
+
+/** Compact detection status under the preview, independent of any open project. */
+@Composable
+private fun DetectionStatusLine(s: DetectionStatus, modifier: Modifier = Modifier) {
+    val text = when (s.kind) {
+        DetectionStatusKind.OFF -> stringResource(R.string.vf_det_off)
+        DetectionStatusKind.STALLED -> stringResource(R.string.vf_det_stalled, s.stalledSeconds.toInt())
+        DetectionStatusKind.RUNNING -> stringResource(
+            R.string.vf_det_running,
+            when (s.state) {
+                io.github.bearyjd.metrologie.perception.RegistrationState.UNREGISTERED -> stringResource(R.string.vf_det_state_unregistered)
+                io.github.bearyjd.metrologie.perception.RegistrationState.ACQUIRING -> stringResource(R.string.vf_det_state_acquiring)
+                io.github.bearyjd.metrologie.perception.RegistrationState.REGISTERED -> stringResource(R.string.vf_det_state_registered)
+                else -> stringResource(R.string.vf_det_state_other, s.state.name)
+            },
+            s.markerCount, s.residualText, s.framesAnalysed.toInt(),
+        )
+    }
+    Text(text, modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag("detection_status"), style = MaterialTheme.typography.labelMedium)
 }
 
 /** Width / height of the camera preview area (portrait 3:4). */

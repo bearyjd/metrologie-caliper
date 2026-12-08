@@ -57,6 +57,8 @@ internal object LumaCopy {
 internal class BoardFrameAnalyzer(
     private val detector: BoardDetector,
     private val hooks: BoardDetectionHooks,
+    /** Called once per frame received, before detection; carries only the processing-time clock, never frame data. */
+    private val onFrame: (nowNs: Long) -> Unit = {},
 ) : ImageAnalysis.Analyzer {
     private var luma = ByteArray(0)
     private val gate = ObservationGate(hooks.onObservation)
@@ -66,6 +68,7 @@ internal class BoardFrameAnalyzer(
 
     override fun analyze(image: ImageProxy) {
         val w = image.width; val h = image.height
+        onFrame(SystemClock.elapsedRealtimeNanos())
         try {
             val plane = image.planes[0]
             if (luma.size != w * h) luma = ByteArray(w * h)

@@ -53,4 +53,11 @@
     <string name="vf_share_caveat">Print at 100% (actual size, no fit-to-page), then check the printed scale bar with a caliper: printers rescale, and an unchecked print gives wrong metric values. Sharing only hands the file to the app you pick; nothing is uploaded by this app.</string>
     <string name="vf_share_a4">Share A4</string>
     <string name="vf_share_letter">Share Letter</string>
+    <string name="vf_det_off">Board detection off</string>
+    <string name="vf_det_stalled">Board detection on, but no camera frames for %1$d s. The analyser may be stalled.</string>
+    <string name="vf_det_running">Board detection: %1$s, %2$d markers seen, corner residual %3$s, %4$d frames analysed. Pose is estimated from an assumed camera, not an accuracy.</string>
+    <string name="vf_det_state_unregistered">UNREGISTERED</string>
+    <string name="vf_det_state_acquiring">ACQUIRING</string>
+    <string name="vf_det_state_registered">REGISTERED</string>
+    <string name="vf_det_state_other">%1$s</string>
 </resources>
