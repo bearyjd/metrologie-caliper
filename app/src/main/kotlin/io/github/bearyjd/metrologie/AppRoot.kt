@@ -19,6 +19,7 @@ import okio.Path.Companion.toOkioPath
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.NavigationBar
@@ -150,7 +151,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                     }
                 },
             ) { inner ->
-                Row(Modifier.fillMaxSize().padding(inner)) {
+                Row(Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner)) { // consume, so imePadding below does not add the nav bar height again
                     if (rail) NavigationRail {
                         Dest.entries.forEach { d ->
                             NavigationRailItem(
