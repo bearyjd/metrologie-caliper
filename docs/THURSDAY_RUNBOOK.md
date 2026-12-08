@@ -30,6 +30,8 @@ App → Instruments → *Show raw input log*. Press the caliper's data button 5 
 ## 4. Quick repeatability (Exp 20 preview; 15 min)
 Measure the same steel object (a gauge block if you have it; otherwise a drill shank) 10 times, re-seating the jaws each time, same pressure. Write down every reading and the object's nominal size. This is a first look at repeatability, not a calibration (needs gauge blocks across the range for that).
 
+Log it as a CSV so the analysis tool can read it: header `nominal_mm,reading_mm[,condition[,mode]]`, one row per reading; `condition` is `normal` (default) or a name such as `tilt-a`; `mode` is `outside` (default), `inside` or `depth`. Then run `RES_MM=0.01 UREF_MM=0 ./gradlew :calibration:analyseCaliperCheck -Pcsv=readings.csv` (set `UREF_MM` to the gauge-block standard uncertainty from its certificate; do not guess it). The report gives bias, sd, a bias-vs-length fit and U (k = 2) as derived from the logged readings only. With a single length it cannot fit, and with no tilt rows the tilt term is zero because it was not measured, which the report says. A U at or below 0.05 mm is a candidate, not an accuracy claim; Exp 20 proper still needs the six block lengths and the inside/depth modes.
+
 ## 5. Pixel/GrapheneOS observations (Exp 3; 10 min)
 Note: GrapheneOS release number; whether Nearby-devices permission prompts normally; whether scanning works with the screen on; whether keys still arrive when the screen is dimmed; battery drain after 10 min connected; any crash (the app should show a Notice, not die).
 
