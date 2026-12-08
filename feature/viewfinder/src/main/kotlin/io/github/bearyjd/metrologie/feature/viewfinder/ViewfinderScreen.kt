@@ -83,8 +83,6 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
     var isGranted by remember { mutableStateOf(granted()) }
     var asked by remember { mutableStateOf(prefs.getBoolean(ASKED, false)) }
     var runtime by remember { mutableStateOf(CameraRuntime()) }
-    // A latched runtime failure must not hide a permission problem that appeared since (e.g. the grant was revoked).
-    val cameraFailed = runtime.failed && access == CameraAccess.Granted
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         isGranted = ok
         asked = true
@@ -105,6 +103,8 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
     // Plain remember, not rememberSaveable: the label says detection is off by default, so it must not restore ON after process death.
     var detecting by remember { mutableStateOf(false) }
     val hooks = rememberUpdatedState(detection)
+    // A latched runtime failure must not hide a permission problem that appeared since (e.g. the grant was revoked).
+    val cameraFailed = runtime.failed && access == CameraAccess.Granted
     val cameraUp = access == CameraAccess.Granted && !cameraFailed
     val analyzing = detecting && cameraUp && detection != null
     val analyzer = remember(analyzing) {
