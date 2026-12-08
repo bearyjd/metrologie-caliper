@@ -13,5 +13,8 @@ tasks.register<JavaExec>("analyseCaliperCheck") {
     val main = kotlin.jvm().compilations.getByName("main")
     classpath = files(main.output.allOutputs, main.runtimeDependencyFiles)
     mainClass.set("io.github.bearyjd.metrologie.calibration.AnalyseCaliperCheck")
-    args(providers.gradleProperty("csv").orElse("").get())
+    // Relative paths resolve against the directory gradle was started in, not this module's directory.
+    val start = gradle.startParameter.currentDir
+    val csvArg = providers.gradleProperty("csv").orElse("").get()
+    args(if (csvArg.isEmpty() || File(csvArg).isAbsolute) csvArg else File(start, csvArg).path)
 }
