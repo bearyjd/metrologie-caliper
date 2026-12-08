@@ -57,7 +57,7 @@ internal object LumaCopy {
 internal class BoardFrameAnalyzer(
     private val detector: BoardDetector,
     private val hooks: BoardDetectionHooks,
-    /** Called once per frame received, before detection; carries only the processing-time clock, never frame data. */
+    /** Called once per frame whose luma copy succeeded while active, before detection; carries only the processing-time clock, never frame data. */
     private val onFrame: (nowNs: Long) -> Unit = {},
 ) : ImageAnalysis.Analyzer {
     private var luma = ByteArray(0)
@@ -68,19 +68,32 @@ internal class BoardFrameAnalyzer(
 
     override fun analyze(image: ImageProxy) {
         val w = image.width; val h = image.height
-        onFrame(SystemClock.elapsedRealtimeNanos())
-        try {
-            val plane = image.planes[0]
-            if (luma.size != w * h) luma = ByteArray(w * h)
-            LumaCopy.copy(plane.buffer, plane.rowStride, plane.pixelStride, w, h, luma)
-        } catch (e: Exception) {
-            return
-        } finally {
-            // Always release the camera buffer (also on an Error such as OOM) before the slower detection runs.
-            image.close()
+        process(w, h, { SystemClock.elapsedRealtimeNanos() }) { out ->
+            try {
+                val plane = image.planes[0]
+                LumaCopy.copy(plane.buffer, plane.rowStride, plane.pixelStride, w, h, out)
+                true
+            } catch (e: Exception) {
+                false
+            } finally {
+                // Always release the camera buffer (also on an Error such as OOM) before the slower detection runs.
+                image.close()
+            }
         }
+    }
+
+    /**
+     * One frame: [copyLuma] fills the buffer and returns whether it succeeded (it must also release the camera buffer).
+     * [onFrame] fires only for frames whose copy succeeded and that arrive while the analyzer is still active, so the
+     * "frames analysed" count never includes failed copies or frames after [deactivate].
+     */
+    internal fun process(w: Int, h: Int, clockNs: () -> Long, copyLuma: (ByteArray) -> Boolean) {
+        if (luma.size != w * h) luma = ByteArray(w * h)
+        if (!copyLuma(luma)) return
+        if (!gate.isActive) return
+        onFrame(clockNs())
         try {
-            detector.observe(GrayImage(w, h, luma), TimeNs(SystemClock.elapsedRealtimeNanos()))?.let(gate::deliver)
+            detector.observe(GrayImage(w, h, luma), TimeNs(clockNs()))?.let(gate::deliver)
         } catch (e: Exception) {
             // a detector failure must never take the camera down; the registration simply stays unregistered
         }
