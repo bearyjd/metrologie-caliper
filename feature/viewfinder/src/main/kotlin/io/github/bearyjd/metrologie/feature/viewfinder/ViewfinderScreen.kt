@@ -16,7 +16,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -126,31 +128,41 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
         }
     }
 
-    Box(modifier.fillMaxSize().testTag("viewfinder")) {
-        if (access == CameraAccess.Granted && !cameraFailed) {
-            CameraPreview(onError = { runtime = runtime.fail() }, retryKey = runtime.attempt, modifier = Modifier.fillMaxSize(), analyzer = analyzer)
-            if (detection != null) {
-                Row(
-                    Modifier.align(Alignment.TopEnd).padding(8.dp).testTag("detect_toggle"),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f), shape = MaterialTheme.shapes.small) {
-                        Text(stringResource(R.string.vf_detect_label), Modifier.padding(6.dp), style = MaterialTheme.typography.labelMedium)
+    // One column: the ADR-0001 banner is pinned on top (outside the scroll region, so it is visible in every state);
+    // everything else scrolls as a single region, so nothing can overlap or clip. imePadding keeps the focused input above the keyboard.
+    Column(modifier.fillMaxSize().imePadding().testTag("viewfinder")) {
+        overlay.banner?.let { Surface(Modifier.fillMaxWidth().testTag("overlay_banner"), color = MaterialTheme.colorScheme.surface) { Box(Modifier.padding(10.dp)) { PlaceholderBanner(it) } } }
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+            if (access == CameraAccess.Granted && !cameraFailed) {
+                // Fixed aspect ratio (not weight-based) so the preview never collapses.
+                Box(Modifier.fillMaxWidth().aspectRatio(PREVIEW_ASPECT).testTag("camera_preview_box")) {
+                    CameraPreview(onError = { runtime = runtime.fail() }, retryKey = runtime.attempt, modifier = Modifier.fillMaxSize(), analyzer = analyzer)
+                    if (detection != null) {
+                        Row(
+                            Modifier.align(Alignment.TopEnd).padding(8.dp).testTag("detect_toggle"),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Surface(color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f), shape = MaterialTheme.shapes.small) {
+                                Text(stringResource(R.string.vf_detect_label), Modifier.padding(6.dp), style = MaterialTheme.typography.labelMedium)
+                            }
+                            Switch(detecting, { detecting = it })
+                        }
                     }
-                    Switch(detecting, { detecting = it })
                 }
+            } else {
+                PermissionCard(access, cameraFailed, onRetry = { runtime = runtime.retry() }, onRequest = { launcher.launch(Manifest.permission.CAMERA) }, onSettings = {
+                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
+                })
             }
-        } else {
-            PermissionCard(access, cameraFailed, onRetry = { runtime = runtime.retry() }, onRequest = { launcher.launch(Manifest.permission.CAMERA) }, onSettings = {
-                context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
-            }, modifier = Modifier.align(Alignment.TopCenter))
-        }
-        Column(Modifier.align(Alignment.BottomCenter)) {
-            Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)) { Column { ShareBoardSection(onShareBoardSvg); VerifyBoardSection() } }
+            ShareBoardSection(onShareBoardSvg)
+            VerifyBoardSection()
             OverlayLayer(overlay, registration)
         }
     }
 }
+
+/** Width / height of the camera preview area (portrait 3:4). */
+private const val PREVIEW_ASPECT = 3f / 4f
 
 @Composable
 private fun PermissionCard(access: CameraAccess, failed: Boolean, onRetry: () -> Unit, onRequest: () -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
@@ -181,17 +193,14 @@ private fun PermissionCard(access: CameraAccess, failed: Boolean, onRetry: () ->
 @Composable
 private fun OverlayLayer(overlay: ViewfinderOverlay, registration: Registration, modifier: Modifier = Modifier) {
     Surface(modifier.fillMaxWidth().testTag("overlay"), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)) {
-        // The ADR-0001 banner is pinned above the scroll region so it can never scroll out of view, in every state.
-        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            overlay.banner?.let { PlaceholderBanner(it) }
-            OverlayScrollBody(overlay, registration)
-        }
+        // The banner is pinned by the caller, above the scroll region.
+        Column(Modifier.padding(10.dp)) { OverlayScrollBody(overlay, registration) }
     }
 }
 
 @Composable
 private fun OverlayScrollBody(overlay: ViewfinderOverlay, registration: Registration) {
-Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!overlay.projectOpen) {
             Text(stringResource(R.string.vf_no_project), style = MaterialTheme.typography.bodyMedium)
             return@Column
