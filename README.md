@@ -4,7 +4,7 @@
 
 An open-source, Android-native assistant for reverse-engineering physical parts with a Bluetooth digital caliper: it works out which measurements a part needs, guides you through taking them, records every reading with its provenance and uncertainty, and exports an editable parametric model or a printable file.
 
-> **Status: pre-release, untested on hardware.** Phase 0 research is complete (`docs/`) and the app skeleton builds: planner/estimator, instrument drivers, project store, exporters and the Compose UI, all unit-tested on the JVM. **Nothing has run on a phone or with a real caliper yet**; all accuracy figures are placeholders until the Phase 0b experiments (`docs/EXPERIMENTS.md`).
+> **Status: pre-release, no real caliper yet.** Phase 0 research is complete (`docs/`). The app builds and is unit-tested on the JVM: planner/estimator, instrument drivers, project store, exporters, Compose UI, a CameraX viewfinder and an experimental fiducial-board detector. **On a device (a Pixel 10 Pro Fold, debug build) only a smoke test has been done:** it launches, demo mode runs with a simulated caliper, the Bluetooth and camera permission prompts appear, and the camera session opens. **No real caliper has been connected, and the board detector has only run on synthetic images.** All uncertainties are placeholders and no accuracy is claimed until the Phase 0b experiments (`docs/EXPERIMENTS.md`); the first caliper session is scripted in `docs/THURSDAY_RUNBOOK.md`.
 
 ## Build
 
