@@ -32,5 +32,5 @@ Gradle 9.4.1, AGP 9.2.0, Kotlin 2.4.21, compileSdk 37.1, minSdk 31. Domain modul
 - **Privacy.** No network in the `airgap` build; BLE with `neverForLocation`; no location permission; strip EXIF on share-export; no analytics.
 - **Untrusted code.** Clone third-party repos shallow into a fresh directory outside the project, read only, never run their scripts. Do not paste downloaded content into the repo.
 - **Docs.** Substantive content only; end research docs with "Recommendations" and "Open questions / unverified". Record sources in `docs/sources/` with access dates.
-- **Owner decisions pending** (`docs/OPEN_QUESTIONS.md`): hardware owned, purchase budget, DCO vs CLA, licence confirmation, template priority, sandboxed Google Play on the test Pixel, companion wanted or not. Do not guess these.
+- **Owner decisions pending** (`docs/OPEN_QUESTIONS.md`): hardware owned, purchase budget, the licence tiers beyond the application (DCO and AGPL-3.0-or-later for the application are decided, OQ-19/OQ-20), template priority, sandboxed Google Play on the test Pixel, companion wanted or not. Do not guess these.
 - **Commits.** Small, reviewable; no secrets; no generated caches (`graft/` is ignored).
