@@ -7,7 +7,7 @@ The owner decided on 2026-12-08: OQ-19 = DCO, OQ-20 = AGPL-3.0-or-later for the 
 | `LICENSE` (root) | Verbatim GNU AGPL v3 text, fetched from gnu.org on 2026-12-08 (sha256 `0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0`; 661 lines) | Decided (OQ-20) |
 | `NOTICE` (root) | Copyright line (blank on purpose) and the ARCore section 7 permission text from LICENSING_AND_PRIVACY §3.4 | Holder filled; permission wording reviewed by the owner's lawyer (reported) |
 | `CONTRIBUTING.md` (root) | DCO sign-off instructions | Decided (OQ-19) |
-| `dco-check.sh`, `dco.yml` (here) | DCO sign-off check for pull requests | Move `dco.yml` to `.github/workflows/`; existing history is unsigned, so decide whether it applies from a cut-off commit |
+| `scripts/dco-check.sh`, `.github/workflows/dco.yml` | DCO sign-off check for pull requests (bot authors exempt) | In force from the PR that added it; only each PR's own commits are checked, so the earlier unsigned history is unaffected |
 | `docs/adr/0012-licence-confirmation-draft.md` | Records the decision once made | Accepted |
 
 ## What is not decided here
