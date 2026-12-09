@@ -1,0 +1,21 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended"
+  ],
+  "schedule": ["before 6am on monday"],
+  "prConcurrentLimit": 3,
+  "packageRules": [
+    {
+      "description": "One weekly PR for minor and patch updates",
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "minor and patch updates"
+    },
+    {
+      "description": "Toolchain majors (Gradle, AGP, Kotlin) need a manual migration",
+      "matchUpdateTypes": ["major"],
+      "matchDepNames": ["gradle", "com.android.*", "org.jetbrains.kotlin*"],
+      "enabled": false
+    }
+  ]
+}
