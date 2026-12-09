@@ -9,4 +9,4 @@ Rules that also protect the licence (see `AGENTS.md`): do not copy code from unl
 `Bluetooth-Calipers` has no licence); do not vendor Sylvac libraries or PDFs; keep Google Mobile Services, ARCore and ML Kit out of the
 `foss` flavour; run OpenSCAD only as a separate process; label evidence honestly and never present a hypothesis as a result.
 
-A pull request needs green CI and an adversarial review before merge.
+A CI check (`.github/workflows/dco.yml`) fails a pull request when any of its commits lacks the sign-off; fix it with `git rebase --signoff` or `git commit --amend -s`. Commits by bots such as Renovate are exempt. A pull request needs green CI and an adversarial review before merge.
