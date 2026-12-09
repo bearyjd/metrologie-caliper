@@ -1,0 +1,22 @@
+DRAFT: not in force until this branch is merged. OQ-19 (DCO) and OQ-20 (AGPL-3.0-or-later) were decided by the owner on 2026-12-08; the owner reports (2026-12-08) that a lawyer reviewed the additional permission below and found its language legally sufficient.
+
+Métrologie (metrologie-caliper)
+Copyright (C) 2026 Ventoux Advisory
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License as
+published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. See LICENSE.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.
+
+ADDITIONAL PERMISSION UNDER SECTION 7 (language reviewed by the owner's lawyer, reported by the owner 2026-12-08)
+
+As an additional permission under section 7 of the GNU Affero General Public License version 3, you may link this program with the
+proprietary ARCore client library (`com.google.ar:core`) and convey the resulting combined work, provided that you also convey the
+Corresponding Source of the parts covered by this licence. Recipients of the ARCore library are bound by its own terms. This
+permission applies only to the `arcore` build flavour; the `foss` flavour contains no ARCore code. If you modify this program you
+may delete this additional permission from your version; it is then removed from the files you modify (AGPL section 7).
+
+Scope: this notice covers the application, viewfinder, Android adapters and (when it exists) the companion. Library tiers, specifications,
+documents and fixtures are licensed per ADR-0008 (MPL-2.0 candidate, Apache-2.0, CC-BY-SA-4.0, CERN-OHL-S-2.0); those files are not
+relicensed by this notice and need their own LICENSE files once the owner confirms the set.

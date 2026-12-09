@@ -42,7 +42,7 @@ Open source, Android-native (Kotlin/Compose), local-first and offline-capable, n
 
 ## Licence
 
-**Not yet chosen.** Phase 0 recommends AGPL-3.0-or-later for the app and companion, but a `LICENSE` file is deliberately not added until the contribution policy (DCO or CLA) and the ARCore additional-permission question are settled; see [docs/LICENSING_AND_PRIVACY.md](docs/LICENSING_AND_PRIVACY.md). Until a licence file exists, all rights are reserved by default.
+The application is licensed under the **GNU AGPL v3 or later** (see `LICENSE`), Copyright (C) 2026 Ventoux Advisory, with an additional permission for the ARCore client library in `NOTICE` (used only by the `arcore` flavour; `foss` contains no ARCore code). Contributions use DCO sign-off; see `CONTRIBUTING.md` and [ADR-0012](docs/adr/0012-licence-confirmation-draft.md). Library, specification, documentation and fixture tiers are not yet separately licensed (open under OQ-20); see [docs/LICENSING_AND_PRIVACY.md](docs/LICENSING_AND_PRIVACY.md) and ADR-0008.
 
 ## Contributing
 
