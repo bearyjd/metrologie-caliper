@@ -86,6 +86,8 @@ data class Burst(
     val sawF24: Boolean,
     val terminator: Terminator,
     val refs: List<RawFrameRef>,
+    /** Started shortly after a burst that ran out without a terminator. */
+    val tail: Boolean = false,
 )
 
 data class WedgeConfig(
@@ -96,6 +98,16 @@ data class WedgeConfig(
     val altMinus: Set<Char> = emptySet(),
     /** Unit assumed when the burst has none (HID has no in-band unit). */
     val defaultUnit: TextUnit = TextUnit.MM,
+    /**
+     * A burst without a unit and with more fraction digits than this is NOT assumed to be millimetres. Observed on the GemRed
+     * caliper (docs/results/2026-12-11-gemred-hid.md): mm sends 2 decimals, inch mode sends 4 and no unit, so assuming mm would
+     * record 3.9370 in as 3.9370 mm. It also refuses unit-less 0.001 mm instruments; none is supported yet.
+     */
+    val maxUnitlessMmDecimals: Int = 2,
+    /** A burst starting this soon after a cut-off one may be its tail (`10` + pause + `0.00`), so it is refused too. */
+    val tailNanos: Long = 2_000_000_000,
+    /** Record a unit-less burst only when it ended with Enter/Tab (or began with F24). Set false only for a device that sends neither. */
+    val requireTerminator: Boolean = true,
 )
 
 data class WedgeState(
@@ -105,6 +117,10 @@ data class WedgeState(
     val lastNanos: Long = 0,
     val sawF24: Boolean = false,
     val refs: List<RawFrameRef> = emptyList(),
+    /** Last key time of the most recent burst that was cut off (no Enter/Tab, no F24), or null. */
+    val cutOffNanos: Long? = null,
+    /** This burst started within [WedgeConfig.tailNanos] of a cut-off one. */
+    val tail: Boolean = false,
 )
 
 data class WedgeStep(val state: WedgeState, val bursts: List<Burst> = emptyList())
@@ -121,8 +137,9 @@ object WedgeParser {
         var s = state
         if (s.active && key.timeNanos - s.lastNanos >= config.silenceNanos) {
             flush(s, Terminator.SILENCE)?.let { bursts += it }
-            s = WedgeState()
+            s = after(s)
         }
+        fun isTail() = s.cutOffNanos?.let { key.timeNanos - it < config.tailNanos } == true
         val refs = key.source
         when (key.kind) {
             KeyKind.F24 -> {
@@ -131,12 +148,13 @@ object WedgeParser {
             }
             KeyKind.ENTER, KeyKind.TAB -> {
                 flush(s, if (key.kind == KeyKind.ENTER) Terminator.ENTER else Terminator.TAB, key.source)?.let { bursts += it }
+                // A properly terminated burst ends the suspicion.
                 s = WedgeState()
             }
             KeyKind.CHAR -> {
                 val c = key.char
                 if (c != null) {
-                    if (!s.active) s = WedgeState(true, "", key.timeNanos, key.timeNanos, false, emptyList())
+                    if (!s.active) s = WedgeState(true, "", key.timeNanos, key.timeNanos, false, emptyList(), s.cutOffNanos, isTail())
                     val skip = s.sawF24 && s.text.isEmpty() && c == ' '
                     s = s.copy(
                         text = if (skip) s.text else s.text + c, lastNanos = key.timeNanos,
@@ -144,7 +162,7 @@ object WedgeParser {
                     )
                     if (s.text.length > config.maxLength) {
                         flush(s, Terminator.OVERFLOW)?.let { bursts += it }
-                        s = WedgeState()
+                        s = after(s)
                     }
                 }
             }
@@ -156,12 +174,15 @@ object WedgeParser {
     /** Silence check without a key; call from a timer. */
     fun tick(state: WedgeState, nowNanos: Long, config: WedgeConfig = WedgeConfig()): WedgeStep {
         if (!state.active || nowNanos - state.lastNanos < config.silenceNanos) return WedgeStep(state)
-        return WedgeStep(WedgeState(), listOfNotNull(flush(state, Terminator.SILENCE)))
+        return WedgeStep(after(state), listOfNotNull(flush(state, Terminator.SILENCE)))
     }
+
+    /** Idle state after a burst that ran out without a terminator. */
+    private fun after(s: WedgeState) = WedgeState(cutOffNanos = if (s.sawF24) null else s.lastNanos)
 
     private fun flush(s: WedgeState, t: Terminator, extra: RawFrameRef? = null): Burst? {
         if (!s.active || s.text.isBlank()) return null
-        return Burst(s.text, s.firstNanos, s.lastNanos, s.sawF24, t, s.refs + listOfNotNull(extra))
+        return Burst(s.text, s.firstNanos, s.lastNanos, s.sawF24, t, s.refs + listOfNotNull(extra), s.tail)
     }
 }
 
@@ -204,6 +225,21 @@ class HidWedgeDecoder(private val config: WedgeConfig = WedgeConfig()) : Protoco
         return when (val r = NumericText.parse(b.text, config.altMinus)) {
             is NumberParse.Fail -> DecodedEvent.Diagnostic(DiagLevel.WARN, "key burst '${b.text.take(40)}' (${b.terminator}): ${r.reason}", ref)
             is NumberParse.Ok -> {
+                // The caliper ends every reading with Enter. A unit-less burst that ran out instead may be a fragment (F24 devices,
+                // which mark the start of a reading, are exempt).
+                if (config.requireTerminator && r.number.unit == null && !b.sawF24 && (b.terminator == Terminator.SILENCE || b.terminator == Terminator.OVERFLOW || b.tail)) {
+                    return DecodedEvent.Diagnostic(DiagLevel.WARN, "'${b.text.take(40)}' arrived incomplete (no Enter, or right after a cut-off one). Not recorded: press again.", ref)
+                }
+                if (r.number.unit == null && !b.sawF24 && config.defaultUnit == TextUnit.MM && r.number.decimals == 0) {
+                    return DecodedEvent.Diagnostic(DiagLevel.WARN, "'${b.text.take(40)}' has no decimal point. Not recorded: press again.", ref)
+                }
+                if (r.number.unit == null && config.defaultUnit == TextUnit.MM && r.number.decimals > config.maxUnitlessMmDecimals) {
+                    return DecodedEvent.Diagnostic(
+                        DiagLevel.WARN,
+                        "'${b.text.take(40)}' has no unit and ${r.number.decimals} decimals, which looks like inch mode. Not recorded: switch the caliper to mm and press again.",
+                        ref,
+                    )
+                }
                 val assumptions = ArrayList<String>()
                 val unit = r.number.unit ?: run { assumptions += "unit assumed ${config.defaultUnit.label} (no in-band unit over HID)"; config.defaultUnit }
                 assumptions += "US keyboard layout assumed"
