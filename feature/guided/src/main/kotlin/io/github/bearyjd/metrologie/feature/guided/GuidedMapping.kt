@@ -3,6 +3,7 @@ package io.github.bearyjd.metrologie.feature.guided
 import io.github.bearyjd.metrologie.core.model.ContactMode
 import io.github.bearyjd.metrologie.core.model.PlanItemId
 import io.github.bearyjd.metrologie.core.model.PlanRole
+import io.github.bearyjd.metrologie.core.model.PlanStatus
 import io.github.bearyjd.metrologie.session.Attention
 import io.github.bearyjd.metrologie.session.CaptureStatus
 import io.github.bearyjd.metrologie.session.CaptureView
@@ -76,12 +77,13 @@ object GuidedMapping {
     fun GuidanceState.allItems(): List<GuidanceItem> = listOfNotNull(active) + queue + completed
 
     /**
-     * "Reading [first] of [second]" for the ask screen. A pending capture leaves its item active (never in `completed`), so
-     * the number does not advance until the reading is confirmed.
+     * "Reading [first] of [second]" for the ask screen. A captured but unconfirmed item does not advance the number,
+     * whether it is still active or the user has selected another item.
      */
     fun progress(g: GuidanceState): Pair<Int, Int> {
         val total = g.completed.size + g.queue.size + if (g.active != null) 1 else 0
-        return (g.completed.size + 1).coerceAtMost(total.coerceAtLeast(1)) to total
+        val done = g.completed.count { it.status != PlanStatus.CAPTURED }
+        return (done + 1).coerceAtMost(total.coerceAtLeast(1)) to total
     }
 
     /**

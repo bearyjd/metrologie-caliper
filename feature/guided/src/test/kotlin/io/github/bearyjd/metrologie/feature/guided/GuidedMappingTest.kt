@@ -130,13 +130,16 @@ class GuidedMappingTest {
 
     @Test fun progressCountsTheActiveReadingUntilItIsConfirmed() {
         fun g(done: Int, active: Boolean, queued: Int) = previewState().guidance!!.copy(
-            completed = List(done) { item("d$it", "x") },
+            completed = List(done) { item("d$it", "x").copy(status = PlanStatus.CONFIRMED) },
             active = if (active) item("a", "x") else null,
             queue = List(queued) { item("q$it", "x") },
         )
         assertEquals(1 to 6, GuidedMapping.progress(g(0, true, 5)))
         assertEquals(4 to 6, GuidedMapping.progress(g(3, true, 2)))
         assertEquals(6 to 6, GuidedMapping.progress(g(6, false, 0)))
+        // Another item selected while a reading is unconfirmed: that reading does not count yet.
+        val unconfirmed = g(1, true, 4).let { it.copy(completed = it.completed.map { c -> c.copy(status = PlanStatus.CAPTURED) }) }
+        assertEquals(1 to 6, GuidedMapping.progress(unconfirmed))
     }
 
     @Test fun jawStringsCoverEveryMode() {

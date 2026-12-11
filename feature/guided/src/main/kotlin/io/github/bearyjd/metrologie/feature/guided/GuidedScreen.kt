@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import io.github.bearyjd.metrologie.core.model.ContactMode
 import io.github.bearyjd.metrologie.core.model.ModelStatus
 import io.github.bearyjd.metrologie.core.model.PlanItemId
+import io.github.bearyjd.metrologie.core.model.PlanRole
 import io.github.bearyjd.metrologie.feature.guided.GuidedMapping.allItems
 import io.github.bearyjd.metrologie.session.AssumptionView
 import io.github.bearyjd.metrologie.session.CaptureView
@@ -62,6 +63,7 @@ import io.github.bearyjd.metrologie.session.ConflictKindView
 import io.github.bearyjd.metrologie.session.GuidanceItem
 import io.github.bearyjd.metrologie.session.GuidanceState
 import io.github.bearyjd.metrologie.session.InstrumentView
+import io.github.bearyjd.metrologie.session.LinkView
 import io.github.bearyjd.metrologie.session.SessionViewState
 import io.github.bearyjd.metrologie.session.UserEvent
 import io.github.bearyjd.metrologie.core.model.AssumptionTestStatus
@@ -183,9 +185,10 @@ private fun FocusPane(c: ScreenCtx, pending: CaptureView?, rejection: List<Strin
     val s = c.s
     val g = c.g
     ProgressHeader(c)
+    g.banner?.let { PlaceholderLine(it) } // ADR-0001: above the fold, before anything is asked or confirmed
     rejection?.let { RejectionCard(it, dismissRejection) }
     NoticeCard(c)
-    if (g.status == ModelStatus.INCONSISTENT) StatusLine(g.status, g.statusText, g.completeness.summary)
+    if (g.status == ModelStatus.INCONSISTENT || g.active == null) StatusLine(g.status, g.statusText, g.completeness.summary)
     ConflictsSection(c)
 
     if (pending != null) {
@@ -198,11 +201,9 @@ private fun FocusPane(c: ScreenCtx, pending: CaptureView?, rejection: List<Strin
                 onAssign = { c.fire(UserEvent.AssignCapture(pending.id, PlanItemId(it))) },
             )
         }
-    } else {
-        AskCard(c)
     }
+    if (pending == null || (g.active != null && g.active?.id != pending.planItemId)) AskCard(c)
 
-    g.banner?.let { PlaceholderLine(it) }
     s.undo?.let { label ->
         TextButton({ c.fire(UserEvent.Undo) }, Modifier.heightIn(min = 48.dp).testTag("undo")) { Text(stringResource(R.string.undo_labelled, label)) }
     }
@@ -218,11 +219,14 @@ private fun ProgressHeader(c: ScreenCtx) {
     }
 }
 
+/** Timestamp of the notice the user dismissed. Process-wide so that it stays dismissed across tab switches. */
+private val dismissedNotice = mutableStateOf<Long?>(null)
+
 /** The newest session notice (for example a refused inch-mode reading), prominent until dismissed. */
 @Composable
 private fun NoticeCard(c: ScreenCtx) {
     val notice = c.s.notices.lastOrNull() ?: return
-    var dismissed by rememberSaveable { mutableStateOf<Long?>(null) }
+    var dismissed by dismissedNotice
     if (dismissed == notice.atNanos) return
     Card(Modifier.fillMaxWidth().testTag("notice"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
         Column(Modifier.padding(12.dp)) {
@@ -279,7 +283,8 @@ private fun MoreSection(c: ScreenCtx) {
     }
     AssumptionsSection(c)
     QueueSection(c)
-    if (g.active != null) CompletedSection(c) // with nothing left to ask, the focus pane already lists them
+    // With nothing left to ask and nothing pending, the ask card already lists them.
+    if (g.active != null || GuidedMapping.pendingCapture(c.s.captures) != null) CompletedSection(c)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f)) {
             Text(stringResource(R.string.audible_title), style = MaterialTheme.typography.labelLarge)
@@ -334,6 +339,7 @@ private fun AskCard(c: ScreenCtx) {
     val colors = MetrologieTheme.colors
     val inst = GuidedMapping.primaryInstrument(c.s)
     val connected = inst != null && inst.connected
+    val ready = connected && inst?.link == LinkView.READY
     Card(
         Modifier.fillMaxWidth().testTag("active_card"),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -341,19 +347,23 @@ private fun AskCard(c: ScreenCtx) {
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.ask_title), style = MaterialTheme.typography.labelLarge, color = colors.nextText)
+            val tags = listOfNotNull(
+                if (item.role != PlanRole.REQUIRED) stringResource(GuidedMapping.roleRes(item.role)) else null,
+                if (item.pinned) stringResource(R.string.active_pinned) else null,
+            )
+            if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = MaterialTheme.typography.labelMedium)
             Text(item.label.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.headlineMedium)
             Text(GuidedMapping.shortInstruction(item), style = MaterialTheme.typography.bodyLarge)
             JawMode(c, item)
             Text(
-                stringResource(
-                    when {
-                        g.settling -> R.string.active_settling
-                        connected -> R.string.ask_press_send
-                        else -> R.string.ask_no_instrument
-                    },
-                ),
+                when {
+                    inst == null || !connected -> stringResource(R.string.ask_no_instrument)
+                    !ready -> stringResource(R.string.ask_not_ready, inst.label, inst.linkText)
+                    g.settling -> stringResource(R.string.active_settling)
+                    else -> stringResource(R.string.ask_press_send)
+                },
                 style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.testTag(if (g.settling) "settling" else "ask_how"),
+                modifier = Modifier.testTag(if (ready && g.settling) "settling" else "ask_how"),
             )
         }
     }
@@ -361,12 +371,12 @@ private fun AskCard(c: ScreenCtx) {
         LiveReadingCard(
             GuidedMapping.liveModel(inst, null),
             settling = g.settling,
-            captureEnabled = connected,
+            captureEnabled = ready,
             onCapture = { c.fire(UserEvent.CaptureLive(inst.id)) },
         )
     }
     var typing by rememberSaveable(item.id.v) { mutableStateOf(false) }
-    if (typing || !connected) {
+    if (typing || !ready) {
         ManualEntry(true) { c.fire(UserEvent.EnterManualReading(it)) }
     } else {
         TextButton({ typing = true }, Modifier.heightIn(min = 48.dp).testTag("type_instead")) { Text(stringResource(R.string.ask_type_instead)) }
@@ -374,7 +384,10 @@ private fun AskCard(c: ScreenCtx) {
     if (item.why.isNotBlank()) {
         var open by rememberSaveable(item.id.v) { mutableStateOf(false) }
         TextButton({ open = !open }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.active_why)) }
-        if (open) Text(item.why, style = MaterialTheme.typography.bodySmall)
+        if (open) {
+            if (item.contacts.isNotEmpty()) Text(stringResource(R.string.active_contacts, item.contacts.joinToString(" → ")), style = MaterialTheme.typography.bodySmall)
+            Text(item.why, style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
