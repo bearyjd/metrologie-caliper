@@ -22,7 +22,7 @@ Caliper paired in Android Bluetooth settings; advertises a name starting `GR-CP`
 
 ## Consequences
 
-- The app's rule "unit assumed mm" would have recorded the inch reading as 3.9370 mm. The keyboard decoder now refuses a unit-less burst with more than 2 decimals.
+- The app's rule "unit assumed mm" would have recorded the inch reading as 3.9370 mm. The keyboard decoder now refuses a unit-less burst with more than 2 decimals, with no decimal point, without a terminating Enter/Tab, or starting within 2 s of such a cut-off burst (a pause of 400 ms inside the typing would otherwise turn one reading into two smaller ones). Typed (manual) entry is not covered: it takes the value as millimetres as the user typed it.
 - The keyboard-eligibility rule accepts the device only because Android reports it as alphabetic (vendor and product id are 0).
 
 ## Recommendations

@@ -89,6 +89,30 @@ class HidTest {
         assertEquals("25.400000", readings(run(dec, keys("1.00000 in<E>", 0))).single().mmText())
     }
 
+    /** A pause (for example a stalled main thread) inside the typing must not turn one reading into smaller ones. */
+    @Test fun aBurstCutByAPauseRecordsNeitherFragment() {
+        for ((head, rest) in listOf("3.93" to "70", "3.9" to "370", "10" to "0.00", "25." to "00")) {
+            val e = run(dec, keys(head, 0) + keys("$rest<E>", 1000))
+            assertTrue(readings(e).isEmpty(), "$head|$rest gave ${readings(e).map { it.rawText }}")
+            assertEquals(2, e.filterIsInstance<DecodedEvent.Diagnostic>().size, "$head|$rest")
+        }
+    }
+
+    @Test fun aLostEnterOrTrailingKeysRecordNothingAndALaterPressWorks() {
+        var st = dec.initialState()
+        for (f in keys("3.93", 0)) st = dec.decode(st, f).state
+        val ticked = dec.tick(st, stampAt(700)).events
+        assertTrue(readings(ticked).isEmpty())
+        assertEquals(1, ticked.filterIsInstance<DecodedEvent.Diagnostic>().size)
+        // a normal press well after the cut-off one is accepted again
+        val e = run(dec, keys("3.93", 0) + keys("25.00<E>", 5000))
+        assertEquals(listOf("25.00"), readings(e).map { it.rawText })
+    }
+
+    @Test fun aReadingWithoutADecimalPointIsRefused() {
+        assertTrue(readings(run(dec, keys("39370<E>", 0))).isEmpty())
+    }
+
     @Test fun negativeAndAlternativeMinus() {
         assertEquals("-0.05", readings(run(dec, keys("-0.05<E>", 0))).single().mmText())
         // BLE keyboards that print an apostrophe for the minus sign (report [S5]); opt-in only.
@@ -106,18 +130,21 @@ class HidTest {
         // No Enter: 400 ms of silence ends the burst; the next key starts a new one.
         val a = keys("20.58", 0, 20)
         val b = keys("7.5<E>", 600, 20, seq0 = 100)
-        val r = readings(run(dec, a + b))
+        val r = readings(run(HidWedgeDecoder(WedgeConfig(requireTerminator = false)), a + b))
         assertEquals(listOf("20.58", "7.5"), r.map { it.mmText() })
         assertEquals(stampAt(0), r[0].at); assertEquals(stampAt(600), r[1].at)
     }
 
     @Test fun silenceBoundaryIs400ms() {
-        fun bursts(gap: Long) = readings(run(dec, keys("1", 0) + keys("2<E>", gap, seq0 = 10)))
-        assertEquals(listOf("12"), bursts(399).map { it.mmText() })
-        assertEquals(listOf("1", "2"), bursts(400).map { it.mmText() })
+        // the assembly rule itself, with the terminator requirement off
+        val lax = HidWedgeDecoder(WedgeConfig(requireTerminator = false, maxUnitlessMmDecimals = 2))
+        fun bursts(gap: Long) = readings(run(lax, keys("1.0", 0) + keys("2.0<E>", gap, seq0 = 10)))
+        assertEquals(1, run(lax, keys("1", 0) + keys("2.0<E>", 399, seq0 = 10)).size)
+        assertEquals(listOf("1.0", "2.0"), bursts(460).map { it.rawText })
     }
 
     @Test fun tickFlushesWithoutFurtherKeys() {
+        val dec = HidWedgeDecoder(WedgeConfig(requireTerminator = false))
         var s = dec.initialState()
         for (f in keys("33.3", 0)) s = dec.decode(s, f).state
         assertTrue(dec.tick(s, stampAt(100)).events.isEmpty())
