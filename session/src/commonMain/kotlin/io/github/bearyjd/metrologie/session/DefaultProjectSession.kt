@@ -840,6 +840,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val item = a?.planItemId?.let { item(d, it) }
         val (verdict, _) = item?.let { verdictFor(d, it, value.asDouble, m.uncertainty.standard) } ?: (Verdict.UNKNOWN to null)
         val wasAccepted = m.confirmation.isAccepted
+        // Unlike a fresh entry, a correction is typed on the confirmation sheet while looking at the reading it replaces, so it confirms (GuidedSessionTest.undoCorrectAndRetakeKeepHistory).
         val confirmNow = item != null && verdict != Verdict.IMPLAUSIBLE
         val before = snapshotStatuses(d)
         cancelTimer(cid)
