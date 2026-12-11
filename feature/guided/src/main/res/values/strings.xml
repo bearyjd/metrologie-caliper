@@ -7,6 +7,7 @@
     <string name="progress_reading">Reading %1$d of %2$d</string>
     <string name="ask_title">Measure this</string>
     <string name="ask_press_send">Press send on the caliper.</string>
+    <string name="ask_confirm_first">Confirm or retake the reading above first.</string>
     <string name="ask_not_ready">%1$s is not ready: %2$s</string>
     <string name="active_contacts">Contacts: %1$s</string>
     <string name="active_pinned">Pinned</string>

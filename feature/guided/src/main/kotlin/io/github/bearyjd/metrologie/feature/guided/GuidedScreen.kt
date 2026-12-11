@@ -57,6 +57,7 @@ import io.github.bearyjd.metrologie.core.model.PlanItemId
 import io.github.bearyjd.metrologie.core.model.PlanRole
 import io.github.bearyjd.metrologie.feature.guided.GuidedMapping.allItems
 import io.github.bearyjd.metrologie.session.AssumptionView
+import io.github.bearyjd.metrologie.session.CaptureStatus
 import io.github.bearyjd.metrologie.session.CaptureView
 import io.github.bearyjd.metrologie.session.CommandResult
 import io.github.bearyjd.metrologie.session.ConflictKindView
@@ -340,6 +341,8 @@ private fun AskCard(c: ScreenCtx) {
     val inst = GuidedMapping.primaryInstrument(c.s)
     val connected = inst != null && inst.connected
     val ready = connected && inst?.link == LinkView.READY
+    // Asked while a reading for another item is unconfirmed: a press would only land in the tray (association rule).
+    val blocked = GuidedMapping.pendingCapture(c.s.captures)?.status == CaptureStatus.AWAITING_CONFIRMATION
     Card(
         Modifier.fillMaxWidth().testTag("active_card"),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -359,6 +362,7 @@ private fun AskCard(c: ScreenCtx) {
                 when {
                     inst == null || !connected -> stringResource(R.string.ask_no_instrument)
                     !ready -> stringResource(R.string.ask_not_ready, inst.label, inst.linkText)
+                    blocked -> stringResource(R.string.ask_confirm_first)
                     g.settling -> stringResource(R.string.active_settling)
                     else -> stringResource(R.string.ask_press_send)
                 },
@@ -371,13 +375,14 @@ private fun AskCard(c: ScreenCtx) {
         LiveReadingCard(
             GuidedMapping.liveModel(inst, null),
             settling = g.settling,
-            captureEnabled = ready,
+            captureEnabled = ready && !blocked,
             onCapture = { c.fire(UserEvent.CaptureLive(inst.id)) },
         )
     }
     var typing by rememberSaveable(item.id.v) { mutableStateOf(false) }
     if (typing || !ready) {
-        ManualEntry(true) { c.fire(UserEvent.EnterManualReading(it)) }
+        // Once typing has started the field stays, even if the link becomes ready meanwhile.
+        ManualEntry(true, onTyping = { typing = true }) { c.fire(UserEvent.EnterManualReading(it)) }
     } else {
         TextButton({ typing = true }, Modifier.heightIn(min = 48.dp).testTag("type_instead")) { Text(stringResource(R.string.ask_type_instead)) }
     }
@@ -440,13 +445,13 @@ private fun JawMode(c: ScreenCtx, item: GuidanceItem) {
 }
 
 @Composable
-private fun ManualEntry(enabled: Boolean, onEnter: (String) -> Unit) {
+private fun ManualEntry(enabled: Boolean, onTyping: () -> Unit, onEnter: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(stringResource(R.string.manual_title), style = MaterialTheme.typography.labelLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                text, { text = it }, Modifier.weight(1f).testTag("manual_field"), singleLine = true, enabled = enabled,
+                text, { text = it; onTyping() }, Modifier.weight(1f).testTag("manual_field"), singleLine = true, enabled = enabled,
                 label = { Text(stringResource(R.string.manual_hint)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             )
