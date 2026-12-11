@@ -629,7 +629,8 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val d = doc ?: return true
         val a = d.activeId?.let { item(d, it) } ?: return false
         val sigma = d.template.technique(a.technique.id)?.let { opts.planner.sigmaProfile.uncertaintyFor(it).standard } ?: a.expectedUncertainty.standard
-        return verdictFor(d, a, valueMm, sigma).first == Verdict.PLAUSIBLE
+        // UNKNOWN (nothing measured yet to judge against) passes this live gate: capturing still needs a confirmation tap.
+        return verdictFor(d, a, valueMm, sigma).first != Verdict.IMPLAUSIBLE
     }
 
     // ============================================================ measurement construction
@@ -743,7 +744,9 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             verdict == Verdict.IMPLAUSIBLE -> Attention.IMPLAUSIBLE
             else -> Attention.NONE
         }
-        val confirmNow = item != null && !extremum && verdict != Verdict.IMPLAUSIBLE &&
+        // A first reading of a dimension (UNKNOWN: nothing measured to compare with) is shown for a tap, typed or not: a
+        // slipped digit would otherwise enter the estimate as a confirmed reading with nothing to catch it.
+        val confirmNow = item != null && !extremum && verdict != Verdict.IMPLAUSIBLE && verdict != Verdict.UNKNOWN &&
             (md.method == CaptureMethod.STREAM_USER_TAP || md.method == CaptureMethod.MANUAL_ENTRY)
         val m = buildMeasurement(d, md, item, if (confirmNow) Confirmation.CONFIRMED_BY_USER else Confirmation.PROPOSED, userActor)
         d.putMeasurement(m, if (md.simulated) simActor else if (confirmNow) userActor else appActor)

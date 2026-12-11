@@ -2,7 +2,9 @@ package io.github.bearyjd.metrologie.session
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
 /**
@@ -60,5 +62,32 @@ class PriorIsNotAPredictionTest {
         rig.press(size.getValue(dim) + 30.0)
         val c = rig.state.captures.single { it.status == CaptureStatus.AWAITING_CONFIRMATION }
         assertEquals(VerdictView.IMPLAUSIBLE, c.verdict, repeat)
+    }
+
+    @Test fun streamingGateDoesNotDiscardAFirstReading() = runTest {
+        val rig = Rig(this)
+        rig.newBlock()
+        val host = rig.session as PipelineHost
+        // A stable 25 mm on a fresh block is not "stable but implausible"; a negative or out-of-range value still is.
+        assertTrue(host.plausibleLive(25.0))
+        assertFalse(host.plausibleLive(-1.0))
+        assertFalse(host.plausibleLive(100_000.0))
+    }
+
+    @Test fun aTypedFirstReadingWaitsForATapButAConfirmedDimensionsRepeatDoesNot() = runTest {
+        val rig = Rig(this)
+        rig.newBlock()
+        val size = mapOf("length" to 25.0, "width" to 15.0, "height" to 10.0)
+        repeat(3) {
+            val label = rig.state.guidance!!.active!!.label
+            rig.ok(UserEvent.EnterManualReading(size.getValue(label).toString()))
+            val c = rig.state.captures.last()
+            assertEquals(CaptureStatus.AWAITING_CONFIRMATION, c.status, "first reading of $label is held for a tap")
+            rig.ok(UserEvent.ConfirmCapture(c.id))
+        }
+        val repeat = rig.state.guidance!!.active!!.label
+        val dim = size.keys.first { repeat.startsWith(it) }
+        rig.ok(UserEvent.EnterManualReading((size.getValue(dim) + 0.01).toString()))
+        assertEquals(0, rig.state.captures.count { it.status == CaptureStatus.AWAITING_CONFIRMATION }, "informed and plausible: confirmed on Enter")
     }
 }
