@@ -130,6 +130,7 @@ class BoardSvgTest {
                 val f = File(dir, "metrologie-board-$name.svg")
                 assertTrue(f.length() > 1000, name)
                 parse(f.readText())
+                assertTrue(File(dir, "metrologie-board-$name.pdf").readBytes().decodeToString().startsWith("%PDF-1.6"), name)
             }
         } finally { dir.deleteRecursively() }
     }

@@ -42,11 +42,18 @@ object ShareFiles {
      * Writes the printable board [svg] to `<cache>/shares/metrologie-board-<page>-<wallMs>.svg`: a unique name per share, so a
      * receiving app still holding an earlier URI is not overwritten. Earlier board files are pruned first (they are copies).
      */
-    fun writeBoardSvg(cacheDir: File, pageName: String, svg: String, wallMs: Long): File {
+    fun writeBoardSvg(cacheDir: File, pageName: String, svg: String, wallMs: Long): File =
+        writeBoardFile(cacheDir, pageName, "svg", svg.toByteArray(Charsets.UTF_8), wallMs)
+
+    /** Same as [writeBoardSvg] for the exact-size PDF (`...-<page>-<ms>.pdf`). */
+    fun writeBoardPdf(cacheDir: File, pageName: String, pdf: ByteArray, wallMs: Long): File =
+        writeBoardFile(cacheDir, pageName, "pdf", pdf, wallMs)
+
+    private fun writeBoardFile(cacheDir: File, pageName: String, extension: String, bytes: ByteArray, wallMs: Long): File {
         require(safeSegment.matches(pageName)) { "unsafe page name" }
         val dir = File(cacheDir, SHARES_DIR).also { it.mkdirs() }
         dir.listFiles()?.forEach { if (it.name.startsWith(BOARD_PREFIX) && wallMs - it.lastModified() > BOARD_RETENTION_MS) it.delete() }
-        return File(dir, "$BOARD_PREFIX${pageName.lowercase()}-$wallMs.svg").also { it.writeText(svg, Charsets.UTF_8) }
+        return File(dir, "$BOARD_PREFIX${pageName.lowercase()}-$wallMs.$extension").also { it.writeBytes(bytes) }
     }
 
     /** Copies [input] to [target]; deletes the partial file and rethrows on failure. */

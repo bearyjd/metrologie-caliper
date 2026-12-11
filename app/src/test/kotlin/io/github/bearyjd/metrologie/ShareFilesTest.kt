@@ -62,6 +62,11 @@ class BoardSvgShareTest {
         val cache = kotlin.io.path.createTempDirectory("boardshare").toFile()
         val svg = io.github.bearyjd.metrologie.perception.fiducial.BoardSvg.render(io.github.bearyjd.metrologie.perception.fiducial.BoardLayout.PLACEHOLDER, io.github.bearyjd.metrologie.perception.fiducial.PageSize.LETTER)
         val now = 10_000_000_000L
+        val pdf = io.github.bearyjd.metrologie.perception.fiducial.BoardPdf.render(io.github.bearyjd.metrologie.perception.fiducial.BoardLayout.PLACEHOLDER, io.github.bearyjd.metrologie.perception.fiducial.PageSize.LETTER)
+        val p = ShareFiles.writeBoardPdf(cache, "Letter", pdf, now)
+        assertEquals(File(cache, "shares/metrologie-board-letter-$now.pdf"), p)
+        assertTrue(p.readBytes().contentEquals(pdf))
+        assertEquals("application/pdf", ShareFiles.mimeFor(p.name))
         val f = ShareFiles.writeBoardSvg(cache, "Letter", svg, now)
         assertEquals(File(cache, "shares/metrologie-board-letter-$now.svg"), f)
         assertTrue(f.readText().startsWith("<?xml"))
