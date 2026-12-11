@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -122,14 +123,16 @@ public fun InstrumentsScreen(
             }
         }
         item { InfoCard(R.string.instruments_inspector_title, R.string.instruments_inspector_body) }
-        if (rawLog != null) item { RawLogCard(rawLog, onClearRawLog) }
+        // Keyed: devices above come and go while scanning, and an index key would drop the card's open state.
+        if (rawLog != null) item(key = "raw-input-log") { RawLogCard(rawLog, onClearRawLog) }
     }
 }
 
 /** Collapsible, copyable diagnostic log. Collects only while expanded. */
 @Composable
 private fun RawLogCard(log: Flow<List<String>>, onClear: (() -> Unit)?) {
-    var open by remember { mutableStateOf(false) }
+    // Saveable: a lazy item forgets plain remember state once it scrolls off screen (it did so in landscape on the Pixel).
+    var open by rememberSaveable { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val copiedMsg = stringResource(R.string.rawlog_copied)
     var copied by remember { mutableStateOf(false) }
