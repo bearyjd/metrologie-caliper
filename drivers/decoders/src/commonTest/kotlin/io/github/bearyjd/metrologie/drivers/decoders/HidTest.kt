@@ -3,6 +3,7 @@ package io.github.bearyjd.metrologie.drivers.decoders
 import io.github.bearyjd.metrologie.core.model.InstrumentId
 import io.github.bearyjd.metrologie.core.model.RawFrame
 import io.github.bearyjd.metrologie.drivers.api.DecodedEvent
+import io.github.bearyjd.metrologie.drivers.api.DiagLevel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -66,6 +67,26 @@ class HidTest {
         assertEquals("38.1000", inch.mmText()); assertEquals("in", inch.display!!.unit)
         assertTrue(inch.assumptions.none { it.contains("unit assumed") })
         assertEquals("25.00", readings(run(dec, keys("25.00 mm<E>", 0))).single().mmText())
+    }
+
+    /** Strings observed on the GemRed caliper, 2026-12-11. */
+    @Test fun observedMillimetreBurstsAreAccepted() {
+        for (text in listOf("0.00", "25.00", "100.00", "-14.54")) {
+            assertEquals(text, readings(run(dec, keys("$text<E>", 0))).single().mmText())
+        }
+    }
+
+    @Test fun unitlessInchModeBurstIsRefusedNotRecordedAsMillimetres() {
+        // 3.937 in on the caliper screen arrived as "3.9370" with no unit.
+        for (text in listOf("3.9370", "-0.5725", "0.0000", "1,2345")) {
+            val e = run(dec, keys("$text<E>", 0))
+            assertTrue(readings(e).isEmpty(), "$text must not become a reading")
+            val d = e.filterIsInstance<DecodedEvent.Diagnostic>().single()
+            assertEquals(DiagLevel.WARN, d.level)
+            assertTrue(text in d.message && "inch mode" in d.message, d.message)
+        }
+        // an explicit unit is still trusted, whatever the number of decimals
+        assertEquals("25.400000", readings(run(dec, keys("1.00000 in<E>", 0))).single().mmText())
     }
 
     @Test fun negativeAndAlternativeMinus() {

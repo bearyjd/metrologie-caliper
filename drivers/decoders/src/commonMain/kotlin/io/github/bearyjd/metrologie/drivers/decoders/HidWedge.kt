@@ -96,6 +96,12 @@ data class WedgeConfig(
     val altMinus: Set<Char> = emptySet(),
     /** Unit assumed when the burst has none (HID has no in-band unit). */
     val defaultUnit: TextUnit = TextUnit.MM,
+    /**
+     * A burst without a unit and with more fraction digits than this is NOT assumed to be millimetres. Observed on the GemRed
+     * caliper (docs/results/2026-12-11-gemred-hid.md): mm sends 2 decimals, inch mode sends 4 and no unit, so assuming mm would
+     * record 3.9370 in as 3.9370 mm. It also refuses unit-less 0.001 mm instruments; none is supported yet.
+     */
+    val maxUnitlessMmDecimals: Int = 2,
 )
 
 data class WedgeState(
@@ -204,6 +210,13 @@ class HidWedgeDecoder(private val config: WedgeConfig = WedgeConfig()) : Protoco
         return when (val r = NumericText.parse(b.text, config.altMinus)) {
             is NumberParse.Fail -> DecodedEvent.Diagnostic(DiagLevel.WARN, "key burst '${b.text.take(40)}' (${b.terminator}): ${r.reason}", ref)
             is NumberParse.Ok -> {
+                if (r.number.unit == null && config.defaultUnit == TextUnit.MM && r.number.decimals > config.maxUnitlessMmDecimals) {
+                    return DecodedEvent.Diagnostic(
+                        DiagLevel.WARN,
+                        "'${b.text.take(40)}' has no unit and ${r.number.decimals} decimals, which looks like inch mode. Not recorded: switch the caliper to mm and press again.",
+                        ref,
+                    )
+                }
                 val assumptions = ArrayList<String>()
                 val unit = r.number.unit ?: run { assumptions += "unit assumed ${config.defaultUnit.label} (no in-band unit over HID)"; config.defaultUnit }
                 assumptions += "US keyboard layout assumed"
