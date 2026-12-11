@@ -75,6 +75,24 @@ object GuidedMapping {
 
     fun GuidanceState.allItems(): List<GuidanceItem> = listOfNotNull(active) + queue + completed
 
+    /**
+     * "Reading [first] of [second]" for the ask screen. A pending capture leaves its item active (never in `completed`), so
+     * the number does not advance until the reading is confirmed.
+     */
+    fun progress(g: GuidanceState): Pair<Int, Int> {
+        val total = g.completed.size + g.queue.size + if (g.active != null) 1 else 0
+        return (g.completed.size + 1).coerceAtMost(total.coerceAtLeast(1)) to total
+    }
+
+    /**
+     * The instruction without its leading "<jaws>: <label>. " title, which the ask card already shows as headline and jaw
+     * line. Falls back to the whole text when it does not have that shape.
+     */
+    fun shortInstruction(item: GuidanceItem): String {
+        val title = Regex("^[^.:]{1,20}: " + Regex.escape(item.label) + "\\. ")
+        return title.find(item.instruction)?.let { item.instruction.substring(it.range.last + 1) } ?: item.instruction
+    }
+
     /** The instrument whose live value and jaw declaration the screen shows: connected with a live value first. */
     fun primaryInstrument(state: SessionViewState): InstrumentView? =
         state.instruments.firstOrNull { it.connected && it.live != null }

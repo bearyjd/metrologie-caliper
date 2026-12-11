@@ -3,6 +3,9 @@ package io.github.bearyjd.metrologie.feature.guided
 import androidx.compose.ui.geometry.Size
 import io.github.bearyjd.metrologie.core.model.CaptureMethod
 import io.github.bearyjd.metrologie.core.model.Confirmation
+import io.github.bearyjd.metrologie.core.model.ContactMode
+import io.github.bearyjd.metrologie.core.model.PlanRole
+import io.github.bearyjd.metrologie.core.model.PlanStatus
 import io.github.bearyjd.metrologie.core.model.InstrumentId
 import io.github.bearyjd.metrologie.core.model.MeasurementId
 import io.github.bearyjd.metrologie.core.model.PlanItemId
@@ -12,6 +15,7 @@ import io.github.bearyjd.metrologie.session.Attention
 import io.github.bearyjd.metrologie.session.CaptureId
 import io.github.bearyjd.metrologie.session.CaptureStatus
 import io.github.bearyjd.metrologie.session.CaptureView
+import io.github.bearyjd.metrologie.session.GuidanceItem
 import io.github.bearyjd.metrologie.session.ItemChoice
 import io.github.bearyjd.metrologie.session.SessionViewState
 import io.github.bearyjd.metrologie.session.VerdictView
@@ -109,6 +113,30 @@ class GuidedMappingTest {
         assertEquals(listOf(FeedbackEvent.Confirmed), FeedbackDiff.between(pending, confirmed))
         assertEquals(emptyList(), FeedbackDiff.between(confirmed, confirmed), "same revision: nothing")
         assertEquals(emptyList(), FeedbackDiff.between(confirmed, pending), "stale (lower) revision is ignored")
+    }
+
+    private fun item(id: String, label: String, instruction: String = "") = GuidanceItem(
+        PlanItemId(id), PlanRole.REQUIRED, PlanStatus.ACTIVE, label, "stock", "len_L", ContactMode.OUTSIDE,
+        instruction, null, emptyList(), "", null, null, null, emptyList(), emptyList(), emptyList(), null, false,
+    )
+
+    @Test fun instructionDropsOnlyItsOwnTitle() {
+        val full = "Outside jaws: length, second position. Switch to the outside jaws first. Close them. Caution: square."
+        assertEquals("Switch to the outside jaws first. Close them. Caution: square.", GuidedMapping.shortInstruction(item("a", "length, second position", full)))
+        // A text without that title, or titled for another item, is shown whole rather than cut.
+        assertEquals("Close the jaws: length. Then read.", GuidedMapping.shortInstruction(item("b", "width", "Close the jaws: length. Then read.")))
+        assertEquals("Hold it square.", GuidedMapping.shortInstruction(item("c", "length", "Hold it square.")))
+    }
+
+    @Test fun progressCountsTheActiveReadingUntilItIsConfirmed() {
+        fun g(done: Int, active: Boolean, queued: Int) = previewState().guidance!!.copy(
+            completed = List(done) { item("d$it", "x") },
+            active = if (active) item("a", "x") else null,
+            queue = List(queued) { item("q$it", "x") },
+        )
+        assertEquals(1 to 6, GuidedMapping.progress(g(0, true, 5)))
+        assertEquals(4 to 6, GuidedMapping.progress(g(3, true, 2)))
+        assertEquals(6 to 6, GuidedMapping.progress(g(6, false, 0)))
     }
 
     @Test fun jawStringsCoverEveryMode() {
