@@ -3,6 +3,7 @@ package io.github.bearyjd.metrologie.feature.guided
 import io.github.bearyjd.metrologie.core.model.ContactMode
 import io.github.bearyjd.metrologie.core.model.PlanItemId
 import io.github.bearyjd.metrologie.core.model.PlanRole
+import io.github.bearyjd.metrologie.core.model.PlanStatus
 import io.github.bearyjd.metrologie.session.Attention
 import io.github.bearyjd.metrologie.session.CaptureStatus
 import io.github.bearyjd.metrologie.session.CaptureView
@@ -74,6 +75,25 @@ object GuidedMapping {
     }
 
     fun GuidanceState.allItems(): List<GuidanceItem> = listOfNotNull(active) + queue + completed
+
+    /**
+     * "Reading [first] of [second]" for the ask screen. A captured but unconfirmed item does not advance the number,
+     * whether it is still active or the user has selected another item.
+     */
+    fun progress(g: GuidanceState): Pair<Int, Int> {
+        val total = g.completed.size + g.queue.size + if (g.active != null) 1 else 0
+        val done = g.completed.count { it.status != PlanStatus.CAPTURED }
+        return (done + 1).coerceAtMost(total.coerceAtLeast(1)) to total
+    }
+
+    /**
+     * The instruction without its leading "<jaws>: <label>. " title, which the ask card already shows as headline and jaw
+     * line. Falls back to the whole text when it does not have that shape.
+     */
+    fun shortInstruction(item: GuidanceItem): String {
+        val title = Regex("^[^.:]{1,20}: " + Regex.escape(item.label) + "\\. ")
+        return title.find(item.instruction)?.let { item.instruction.substring(it.range.last + 1) } ?: item.instruction
+    }
 
     /** The instrument whose live value and jaw declaration the screen shows: connected with a live value first. */
     fun primaryInstrument(state: SessionViewState): InstrumentView? =

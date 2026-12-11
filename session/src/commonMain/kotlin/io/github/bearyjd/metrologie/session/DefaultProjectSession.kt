@@ -109,6 +109,7 @@ private const val FAILURE_QUIET_MS = 60_000L
 
 internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSession, PipelineHost {
     private val mutex = Mutex()
+    private var settleJob: Job? = null
     private val flow = MutableStateFlow(SessionViewState.EMPTY)
     override val state: StateFlow<SessionViewState> = flow.asStateFlow()
 
@@ -591,6 +592,9 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         d.previousActive = d.activeId
         d.activeId = id
         d.activeSince = id?.let { cfg.clock.now().plusMs(settleMs) }
+        // `settling` is computed at publish time, so publish again when it ends: no instrument event may follow.
+        settleJob?.cancel()
+        settleJob = if (id != null && settleMs > 0) cfg.scope.launch { delay(settleMs + 1); mutex.withLock { publish() } } else null
         pipeline.itemChanged(runtimes.values)
         dirty = true
     }

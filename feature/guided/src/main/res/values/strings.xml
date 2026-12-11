@@ -3,6 +3,21 @@
     <string name="guided_title">Guided measurement</string>
     <string name="guided_no_project">No project is open. Open or create a project to start measuring.</string>
 
+    <!-- Ask for one reading. -->
+    <string name="progress_reading">Reading %1$d of %2$d</string>
+    <string name="ask_title">Measure this</string>
+    <string name="ask_press_send">Press send on the caliper.</string>
+    <string name="ask_confirm_first">Confirm or retake the reading above first.</string>
+    <string name="ask_not_ready">%1$s is not ready: %2$s</string>
+    <string name="active_contacts">Contacts: %1$s</string>
+    <string name="active_pinned">Pinned</string>
+    <string name="ask_no_instrument">No instrument connected. Type the reading below.</string>
+    <string name="ask_type_instead">Type it instead</string>
+    <string name="jaw_change">Change</string>
+    <string name="placeholder_short">Uncertainty is a placeholder; nothing is verified. Tap for details.</string>
+    <string name="more_show">Plan and status</string>
+    <string name="more_hide">Hide plan and status</string>
+
     <!-- Jaw modes. -->
     <string name="jaw_outside">Outside</string>
     <string name="jaw_inside">Inside</string>
@@ -20,17 +35,13 @@
     <string name="verified_blockers_title">Why not verified yet</string>
 
     <!-- Active item. -->
-    <string name="active_title">Next measurement</string>
     <string name="active_none">Nothing is waiting for a reading.</string>
-    <string name="active_contacts">Contacts: %1$s</string>
     <string name="active_why">Why this item</string>
-    <string name="active_pinned">Pinned</string>
     <string name="active_settling">Settling. Take the next reading in a moment.</string>
     <string name="jaw_needed">Jaw mode needed: %1$s</string>
     <string name="jaw_declared">Declared: %1$s</string>
     <string name="jaw_not_declared">Jaw mode not declared</string>
     <string name="jaw_mismatch">Declared %1$s, but this item needs %2$s</string>
-    <string name="jaw_declare">Declare jaw mode</string>
     <string name="jaw_declare_hint">The caliper cannot report its jaw mode. Tell the app which one you are using.</string>
     <string name="role_required">Required</string>
     <string name="role_refinement">Refinement</string>
@@ -71,9 +82,7 @@
     <string name="assumption_state">%1$s: %2$s</string>
 
     <!-- Undo, feedback. -->
-    <string name="undo">Undo</string>
     <string name="undo_labelled">Undo: %1$s</string>
-    <string name="undo_none">Nothing to undo</string>
     <string name="audible_title">Audible cues</string>
     <string name="audible_description">Speak the next item and play a tone on capture</string>
     <string name="spoken_captured">Captured. Confirm.</string>
