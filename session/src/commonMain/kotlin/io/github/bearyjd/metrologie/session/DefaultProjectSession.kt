@@ -611,8 +611,16 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         return if (ch.isEmpty()) null else "${ch.size} item(s) changed: " + ch.joinToString("; ") + ". Status ${d.plan.analysis.status}."
     }
 
+    /**
+     * Plausibility needs a prediction that rests on measurements. Until every parameter the item touches is determined by
+     * confirmed readings, the "expected" value is only the template's default guess (a 60 x 40 x 20 block, say), not the
+     * user's part: judging against it would call the first honest reading of any other size implausible and show the guess
+     * as "expected". Without an informed prediction the verdict is UNKNOWN (a tap is needed, never auto-plausible); the
+     * range and jaws-closed checks still apply.
+     */
     private fun verdictFor(d: ProjectDoc, item: PlannedMeasurement, valueMm: Double, readSigma: Double): Pair<Verdict, Double?> {
-        val expected = item.expected?.magnitude?.asDouble
+        val informed = item.targets.isNotEmpty() && item.targets.all { d.plan.analysis.isDetermined(it.name) }
+        val expected = item.expected?.magnitude?.asDouble?.takeIf { informed }
         val z = Plausibility.z(valueMm, expected, d.plan.predictedSigmaMm[item.id], readSigma)
         return Plausibility.verdict(valueMm, z, opts.planner.inventory.rangeMm, opts.stable.zeroBandMm, opts) to expected
     }
