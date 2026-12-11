@@ -10,8 +10,10 @@ import kotlin.math.roundToLong
  * (rect, text, g, title; no transforms) are understood, and anything else fails loudly instead of printing wrong.
  *
  * Printing it at "Actual size" gives the designed size, but that is still unverified until the printed scale bar has
- * been measured (BoardSvg.VERIFY_NOTICE). A PDF viewer or print driver can still rescale. Evidence: DEMONSTRATED by
- * unit tests on the structure and the geometry, and by one print whose bar measured 99.5 mm (one printer, one session).
+ * been measured (BoardSvg.VERIFY_NOTICE). A PDF viewer or print driver can still rescale, and many print dialogs ignore
+ * the PrintScaling hint. Evidence: the file's structure and geometry are DEMONSTRATED by unit tests. The one print made
+ * from it measured 99.5 mm for the 100 mm bar (2026-12-11, one printer): 0.5% short, cause unexplained, so exact printed
+ * size is NOT established.
  */
 public object BoardPdf {
     private const val PT_PER_MM = 72.0 / 25.4
@@ -92,7 +94,7 @@ public object BoardPdf {
             "<</Length ${content.length}>>\nstream\n${content}endstream",
             "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>",
         )
-        val out = StringBuilder("%PDF-1.4\n")
+        val out = StringBuilder("%PDF-1.6\n")
         val offsets = ArrayList<Int>()
         for ((i, o) in objects.withIndex()) { offsets.add(out.length); out.append(i + 1).append(" 0 obj\n").append(o).append("\nendobj\n") }
         val xref = out.length

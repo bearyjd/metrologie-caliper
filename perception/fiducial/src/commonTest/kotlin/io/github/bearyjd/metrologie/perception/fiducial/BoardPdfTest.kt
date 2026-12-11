@@ -17,7 +17,7 @@ class BoardPdfTest {
 
     @Test fun crossReferenceTableIsConsistent() {
         val s = pdf(PageSize.A4)
-        assertTrue(s.startsWith("%PDF-1.4\n") && s.endsWith("%%EOF\n"))
+        assertTrue(s.startsWith("%PDF-1.6\n") && s.endsWith("%%EOF\n"))
         val xref = s.substringAfterLast("startxref\n").substringBefore('\n').toInt()
         assertTrue(s.startsWith("xref\n", xref))
         val entries = s.substring(xref).lines().drop(2).take(6)
