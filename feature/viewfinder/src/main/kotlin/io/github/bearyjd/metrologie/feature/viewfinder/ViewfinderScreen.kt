@@ -77,7 +77,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
  * memory only (never stored, logged or sent). UNVERIFIED on device: preview, analysis, permission dialogs, overlay legibility.
  */
 @Composable
-fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifier: Modifier = Modifier, detection: BoardDetectionHooks? = null, onShareBoardSvg: ((PageSize) -> Unit)? = null) {
+fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifier: Modifier = Modifier, detection: BoardDetectionHooks? = null, onShareBoard: ((PageSize, BoardFormat) -> Unit)? = null) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     val hasCamera = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
@@ -171,7 +171,7 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
                     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)))
                 })
             }
-            ShareBoardSection(onShareBoardSvg)
+            ShareBoardSection(onShareBoard)
             VerifyBoardSection()
             OverlayLayer(overlay, registration)
         }

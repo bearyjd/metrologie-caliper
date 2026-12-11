@@ -2,10 +2,12 @@ package io.github.bearyjd.metrologie.feature.viewfinder
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -16,16 +18,22 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import io.github.bearyjd.metrologie.perception.fiducial.PageSize
 
-/** "Share printable board" row: A4 or Letter SVG through the host's share mechanism, with the printing caveat. Hidden when [onShare] is null. */
+/** File format of a shared board. PDF carries the exact page size, so it is the one to print. */
+enum class BoardFormat { PDF, SVG }
+
+/** "Share printable board" rows: PDF (recommended) and SVG for A4 or Letter, through the host's share mechanism, with the printing caveat. Hidden when [onShare] is null. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun ShareBoardSection(onShare: ((PageSize) -> Unit)?, modifier: Modifier = Modifier) {
+internal fun ShareBoardSection(onShare: ((PageSize, BoardFormat) -> Unit)?, modifier: Modifier = Modifier) {
     if (onShare == null) return
     Column(modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).testTag("share_board"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(R.string.vf_share_title), style = MaterialTheme.typography.labelLarge)
         Text(stringResource(R.string.vf_share_caveat), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("share_board_caveat"))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ onShare(PageSize.A4) }, Modifier.heightIn(min = 48.dp).testTag("share_board_a4")) { Text(stringResource(R.string.vf_share_a4)) }
-            OutlinedButton({ onShare(PageSize.LETTER) }, Modifier.heightIn(min = 48.dp).testTag("share_board_letter")) { Text(stringResource(R.string.vf_share_letter)) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Button({ onShare(PageSize.A4, BoardFormat.PDF) }, Modifier.heightIn(min = 48.dp).testTag("share_board_a4_pdf")) { Text(stringResource(R.string.vf_share_a4_pdf)) }
+            Button({ onShare(PageSize.LETTER, BoardFormat.PDF) }, Modifier.heightIn(min = 48.dp).testTag("share_board_letter_pdf")) { Text(stringResource(R.string.vf_share_letter_pdf)) }
+            OutlinedButton({ onShare(PageSize.A4, BoardFormat.SVG) }, Modifier.heightIn(min = 48.dp).testTag("share_board_a4_svg")) { Text(stringResource(R.string.vf_share_a4_svg)) }
+            OutlinedButton({ onShare(PageSize.LETTER, BoardFormat.SVG) }, Modifier.heightIn(min = 48.dp).testTag("share_board_letter_svg")) { Text(stringResource(R.string.vf_share_letter_svg)) }
         }
     }
 }
