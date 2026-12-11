@@ -611,8 +611,16 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         return if (ch.isEmpty()) null else "${ch.size} item(s) changed: " + ch.joinToString("; ") + ". Status ${d.plan.analysis.status}."
     }
 
+    /**
+     * Plausibility needs a prediction that rests on measurements. Until every parameter the item touches is determined by
+     * confirmed readings, the "expected" value is only the template's default guess (a 60 x 40 x 20 block, say), not the
+     * user's part: judging against it would call the first honest reading of any other size implausible and show the guess
+     * as "expected". Without an informed prediction the verdict is UNKNOWN (a tap is needed, never auto-plausible); the
+     * range and jaws-closed checks still apply.
+     */
     private fun verdictFor(d: ProjectDoc, item: PlannedMeasurement, valueMm: Double, readSigma: Double): Pair<Verdict, Double?> {
-        val expected = item.expected?.magnitude?.asDouble
+        val informed = item.targets.isNotEmpty() && item.targets.all { d.plan.analysis.isDetermined(it.name) }
+        val expected = item.expected?.magnitude?.asDouble?.takeIf { informed }
         val z = Plausibility.z(valueMm, expected, d.plan.predictedSigmaMm[item.id], readSigma)
         return Plausibility.verdict(valueMm, z, opts.planner.inventory.rangeMm, opts.stable.zeroBandMm, opts) to expected
     }
@@ -621,7 +629,8 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val d = doc ?: return true
         val a = d.activeId?.let { item(d, it) } ?: return false
         val sigma = d.template.technique(a.technique.id)?.let { opts.planner.sigmaProfile.uncertaintyFor(it).standard } ?: a.expectedUncertainty.standard
-        return verdictFor(d, a, valueMm, sigma).first == Verdict.PLAUSIBLE
+        // UNKNOWN (nothing measured yet to judge against) passes this live gate: capturing still needs a confirmation tap.
+        return verdictFor(d, a, valueMm, sigma).first != Verdict.IMPLAUSIBLE
     }
 
     // ============================================================ measurement construction
@@ -735,7 +744,9 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             verdict == Verdict.IMPLAUSIBLE -> Attention.IMPLAUSIBLE
             else -> Attention.NONE
         }
-        val confirmNow = item != null && !extremum && verdict != Verdict.IMPLAUSIBLE &&
+        // A first reading of a dimension (UNKNOWN: nothing measured to compare with) is shown for a tap, typed or not: a
+        // slipped digit would otherwise enter the estimate as a confirmed reading with nothing to catch it.
+        val confirmNow = item != null && !extremum && verdict != Verdict.IMPLAUSIBLE && verdict != Verdict.UNKNOWN &&
             (md.method == CaptureMethod.STREAM_USER_TAP || md.method == CaptureMethod.MANUAL_ENTRY)
         val m = buildMeasurement(d, md, item, if (confirmNow) Confirmation.CONFIRMED_BY_USER else Confirmation.PROPOSED, userActor)
         d.putMeasurement(m, if (md.simulated) simActor else if (confirmNow) userActor else appActor)
@@ -829,6 +840,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val item = a?.planItemId?.let { item(d, it) }
         val (verdict, _) = item?.let { verdictFor(d, it, value.asDouble, m.uncertainty.standard) } ?: (Verdict.UNKNOWN to null)
         val wasAccepted = m.confirmation.isAccepted
+        // Unlike a fresh entry, a correction is typed on the confirmation sheet while looking at the reading it replaces, so it confirms (GuidedSessionTest.undoCorrectAndRetakeKeepHistory).
         val confirmNow = item != null && verdict != Verdict.IMPLAUSIBLE
         val before = snapshotStatuses(d)
         cancelTimer(cid)
