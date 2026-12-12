@@ -51,4 +51,34 @@ class StageSizesTest {
         val view = SyntheticBoard.render(BoardLayout.PLACEHOLDER, w, h, f, SyntheticBoard.rot(0.0, 0.0, 0.0), 480.0)
         assertNull(StageRectifier.rectify(BoardLayout.PLACEHOLDER, view.image, BoardDetector().detectMarkers(view.image)))
     }
+
+    private fun rotatedBox(deg: Double, lx: Double, ly: Double): (Double, Double) -> Boolean {
+        val a = deg * kotlin.math.PI / 180; val c = 93.0
+        return { x, y -> val dx = x - c; val dy = y - c; abs(dx * kotlin.math.cos(a) + dy * kotlin.math.sin(a)) <= lx / 2 && abs(-dx * kotlin.math.sin(a) + dy * kotlin.math.cos(a)) <= ly / 2 }
+    }
+
+    @Test fun rotatedPartsAreNotBiasedHigh() {
+        for (deg in listOf(1.5, 7.0, 31.0)) {
+            val s = assertNotNull(sizes(SyntheticBoard.rot(0.0, 0.0, 0.0), 480.0, rotatedBox(deg, 80.0, 50.0)), "deg $deg")
+            assertTrue(abs(s.lengthMm - 80) < 2.5, "deg $deg length ${s.lengthMm}")
+            assertTrue(abs(s.widthMm - 50) < 2.5, "deg $deg width ${s.widthMm}")
+        }
+    }
+
+    @Test fun tooFewOrBunchedMarkersAreRefused() {
+        val view = SyntheticBoard.render(stage, w, h, f, SyntheticBoard.rot(0.0, 0.0, 0.0), 480.0)
+        val all = BoardDetector(stage).detectMarkers(view.image)
+        assertNull(StageRectifier.rectify(stage, view.image, all.take(3)))
+        val oneRow = all.filter { it.id in 0..3 }
+        assertNull(StageRectifier.rectify(stage, view.image, oneRow), "four markers in one row must not give a stage")
+        assertNotNull(StageRectifier.rectify(stage, view.image, all))
+    }
+
+    @Test fun duplicateAndUnprintedIdsAreIgnored() {
+        val view = SyntheticBoard.render(stage, w, h, f, SyntheticBoard.rot(0.0, 0.0, 0.0), 480.0)
+        val all = BoardDetector(stage).detectMarkers(view.image)
+        val fake = DetectedMarker(5, all[0].cornersPx, 0) // id 5 is not printed on the ring
+        val r = assertNotNull(StageRectifier.rectify(stage, view.image, all + fake))
+        assertTrue(r.markersUsed == all.size, "used ${r.markersUsed} of ${all.size}")
+    }
 }

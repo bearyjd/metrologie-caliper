@@ -149,24 +149,25 @@ public object ShapeProposer {
         for (p in part.pixels) { mx += p % w; my += p / w }
         mx /= n; my /= n
         // Minimum-area oriented box by angle sweep (a square or disc has no stable principal axis).
-        var theta = 0.0
-        var bestArea = Double.MAX_VALUE
-        run {
-            var a = 0
-            while (a < 90) {
-                val t = a * kotlin.math.PI / 180
-                val cc = kotlin.math.cos(t); val ss = kotlin.math.sin(t)
-                var u0 = Double.MAX_VALUE; var u1 = -Double.MAX_VALUE; var v0 = Double.MAX_VALUE; var v1 = -Double.MAX_VALUE
-                for (p in part.pixels) {
-                    val dx = p % w - mx; val dy = p / w - my
-                    val u = dx * cc + dy * ss; val v = -dx * ss + dy * cc
-                    if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v
-                }
-                val area = (u1 - u0 + 1) * (v1 - v0 + 1)
-                if (area < bestArea - 1e-9) { bestArea = area; theta = t }
-                a += 3
+        fun boxArea(deg: Double): Double {
+            val t = deg * kotlin.math.PI / 180
+            val cc = kotlin.math.cos(t); val ss = kotlin.math.sin(t)
+            var u0 = Double.MAX_VALUE; var u1 = -Double.MAX_VALUE; var v0 = Double.MAX_VALUE; var v1 = -Double.MAX_VALUE
+            for (p in part.pixels) {
+                val dx = p % w - mx; val dy = p / w - my
+                val u = dx * cc + dy * ss; val v = -dx * ss + dy * cc
+                if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v
             }
+            return (u1 - u0 + 1) * (v1 - v0 + 1)
         }
+        // Coarse 3 degree sweep, then 0.5 degree refinement around the best step (an off-angle box is always too large).
+        var bestDeg = 0.0; var bestArea = Double.MAX_VALUE
+        var a = 0.0
+        while (a < 90.0) { val ar = boxArea(a); if (ar < bestArea - 1e-9) { bestArea = ar; bestDeg = a }; a += 3.0 }
+        val coarse = bestDeg
+        a = coarse - 2.5
+        while (a <= coarse + 2.5 + 1e-9) { val ar = boxArea(a); if (ar < bestArea - 1e-9) { bestArea = ar; bestDeg = a }; a += 0.5 }
+        val theta = bestDeg * kotlin.math.PI / 180
         val c = kotlin.math.cos(theta); val s = kotlin.math.sin(theta)
         var minU = Double.MAX_VALUE; var maxU = -Double.MAX_VALUE; var minV = Double.MAX_VALUE; var maxV = -Double.MAX_VALUE
         var touches = false
