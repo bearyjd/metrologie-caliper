@@ -1,5 +1,7 @@
 # Métrologie
 
+<img src="assets/icon/png/metrologie-icon-192.png" alt="Métrologie icon: a caliper gripping a part" width="96" align="right">
+
 *Precision measurement meets spatial computing.*
 
 An open-source, Android-native assistant for reverse-engineering physical parts with a Bluetooth digital caliper: it works out which measurements a part needs, guides you through taking them, records every reading with its provenance and uncertainty, and exports an editable parametric model or a printable file.
