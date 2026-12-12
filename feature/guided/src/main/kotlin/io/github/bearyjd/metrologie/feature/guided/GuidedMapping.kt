@@ -79,14 +79,31 @@ object GuidedMapping {
     fun GuidanceState.allItems(): List<GuidanceItem> = listOfNotNull(active) + queue + completed
 
     /**
-     * "Reading [first] of [second]" for the ask screen. A captured but unconfirmed item does not advance the number,
+     * "Measurement [first] of [second]" for the ask screen (required measurements only). A captured but unconfirmed item does not advance the number,
      * whether it is still active or the user has selected another item.
      */
     fun progress(g: GuidanceState): Pair<Int, Int> {
-        val total = g.completed.size + g.queue.size + if (g.active != null) 1 else 0
-        val done = g.completed.count { it.status != PlanStatus.CAPTURED }
+        // Only the required measurements are counted: repeats, checks and assumption tests are extras that would make the total
+        // grow and the number jump while the user is still measuring the dimensions the part needs.
+        fun required(i: GuidanceItem) = i.role == PlanRole.REQUIRED
+        val total = g.completed.count(::required) + g.queue.count(::required) + if (g.active?.let(::required) == true) 1 else 0
+        val done = g.completed.count { required(it) && it.status != PlanStatus.CAPTURED }
         return (done + 1).coerceAtMost(total.coerceAtLeast(1)) to total
     }
+
+    /** True while the active item is not one of the required measurements (a repeat, refinement or check). */
+    fun isExtra(g: GuidanceState): Boolean = g.active?.let { it.role != PlanRole.REQUIRED } == true
+
+    /** True when every required measurement is confirmed (none waiting in the queue or for confirmation). */
+    fun requiredDone(g: GuidanceState): Boolean {
+        val (n, total) = progress(g)
+        val doneCount = g.completed.count { it.role == PlanRole.REQUIRED && it.status != PlanStatus.CAPTURED }
+        return total > 0 && doneCount >= total && n >= 1
+    }
+
+    /** Plain wording for the template's own labels ("length, second position" -> "length (again, at another spot)"). Display only: the template text is hashed. */
+    fun plainLabel(label: String): String = label.replace(secondPosition, " (again, at another spot)")
+    private val secondPosition = Regex(",\\s*second position$")
 
     /**
      * The instruction without its leading "<jaws>: <label>. " title, which the ask card already shows as headline and jaw
@@ -103,7 +120,7 @@ object GuidedMapping {
     /** The captures behind a suspect-reading conflict (those still in the session's view), in the planner's order. */
     fun suspectReadings(k: ConflictView, captures: List<CaptureView>): List<SuspectReading> =
         k.captureIds.mapNotNull { id -> captures.firstOrNull { it.id == id } }
-            .map { SuspectReading(it.id, it.itemLabel ?: "reading", it.valueText, it.valueMm) }
+            .map { SuspectReading(it.id, plainLabel(it.itemLabel ?: "reading"), it.valueText, it.valueMm) }
 
     /** How far apart two readings are, formatted like the app's other values; null unless exactly two. */
     fun spreadText(rs: List<SuspectReading>): String? =
@@ -176,7 +193,7 @@ object GuidedMapping {
         sigmaText = if (c.placeholderUncertainty) null else "±" + ValueFormat.mm(c.sigmaMm, 3) + " mm",
         placeholderSigma = c.placeholderUncertainty,
         autoConfirmInMs = c.autoConfirmInMs,
-        choices = c.choices.map { AssignChoice(it.id.v, it.label) },
+        choices = c.choices.map { AssignChoice(it.id.v, plainLabel(it.label)) },
         canConfirm = c.status == CaptureStatus.AWAITING_CONFIRMATION,
         confirmed = c.status == CaptureStatus.CONFIRMED,
     )

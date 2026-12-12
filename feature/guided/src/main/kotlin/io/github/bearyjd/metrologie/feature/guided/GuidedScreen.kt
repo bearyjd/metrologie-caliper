@@ -215,9 +215,18 @@ private fun FocusPane(c: ScreenCtx, pending: CaptureView?, rejection: List<Strin
 private fun ProgressHeader(c: ScreenCtx) {
     val (n, total) = GuidedMapping.progress(c.g)
     if (c.g.active == null || total == 0) return
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("progress")) {
-        Text(stringResource(R.string.progress_reading, n, total), style = MaterialTheme.typography.labelLarge)
-        LinearProgressIndicator(progress = { (n - 1).toFloat() / total }, modifier = Modifier.fillMaxWidth(), drawStopIndicator = {})
+    val extra = GuidedMapping.isExtra(c.g)
+    val allDone = GuidedMapping.requiredDone(c.g)
+    // "All done" only when no required measurement is left; a pinned extra while some remain is just labelled as not counted.
+    val text = when {
+        extra && allDone -> stringResource(R.string.progress_extra, total)
+        extra -> stringResource(R.string.progress_extra_pinned, n - 1, total)
+        else -> stringResource(R.string.progress_reading, n, total)
+    }
+    val fraction = (if (extra && allDone) total else n - 1).toFloat() / total
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("progress").semantics(mergeDescendants = true) { contentDescription = text }) {
+        Text(text, style = MaterialTheme.typography.labelLarge)
+        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), drawStopIndicator = {})
     }
 }
 
@@ -260,7 +269,7 @@ private fun Diagram(c: ScreenCtx) {
     DimensionDiagram(
         shape = GuidedMapping.shapeFor(c.s.project?.templateId, c.g),
         dims = GuidedMapping.dims(c.s),
-        activeLabel = c.g.active?.label,
+        activeLabel = c.g.active?.label?.let(GuidedMapping::plainLabel),
     )
 }
 
@@ -358,7 +367,7 @@ private fun AskCard(c: ScreenCtx) {
                 if (item.pinned) stringResource(R.string.active_pinned) else null,
             )
             if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = MaterialTheme.typography.labelMedium)
-            Text(item.label.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.headlineMedium)
+            Text(GuidedMapping.plainLabel(item.label).replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.headlineMedium)
             Text(GuidedMapping.shortInstruction(item), style = MaterialTheme.typography.bodyLarge)
             JawMode(c, item)
             if (inst != null && !connected) {
@@ -552,7 +561,7 @@ private fun QueueSection(c: ScreenCtx) {
     if (c.g.queue.isEmpty()) Text(stringResource(R.string.queue_empty), style = MaterialTheme.typography.bodySmall)
     c.g.queue.forEach { item ->
         val jaw = stringResource(GuidedMapping.jawRes(item.jaw))
-        val desc = stringResource(R.string.queue_item_description, item.label, jaw)
+        val desc = stringResource(R.string.queue_item_description, GuidedMapping.plainLabel(item.label), jaw)
         Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { c.fire(UserEvent.SelectItem(item.id)) }
                 .semantics(mergeDescendants = true) { contentDescription = desc }.testTag("queue_${item.id.v}"),
@@ -560,7 +569,7 @@ private fun QueueSection(c: ScreenCtx) {
         ) {
             StatusChip(StatusKind.of(item.status))
             Column(Modifier.weight(1f)) {
-                Text(item.label, style = MaterialTheme.typography.bodyMedium)
+                Text(GuidedMapping.plainLabel(item.label), style = MaterialTheme.typography.bodyMedium)
                 Text(jaw, style = MaterialTheme.typography.labelSmall)
             }
             TextButton({ c.fire(UserEvent.PinItem(item.id)) }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.queue_pin)) }
@@ -582,7 +591,7 @@ private fun CompletedSection(c: ScreenCtx) {
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 StatusChip(status)
-                Text(item.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Text(GuidedMapping.plainLabel(item.label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 cap?.let { Text(io.github.bearyjd.metrologie.ui.design.ValueFormat.withStatus(it.valueText + " mm", status), fontFamily = FontFamily.Monospace) }
             }
             if (cap != null && expanded == item.id.v) {
