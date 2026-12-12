@@ -65,6 +65,7 @@ import io.github.bearyjd.metrologie.session.GuidanceItem
 import io.github.bearyjd.metrologie.session.GuidanceState
 import io.github.bearyjd.metrologie.session.InstrumentView
 import io.github.bearyjd.metrologie.session.LinkView
+import io.github.bearyjd.metrologie.session.NoticeLevel
 import io.github.bearyjd.metrologie.session.SessionViewState
 import io.github.bearyjd.metrologie.session.UserEvent
 import io.github.bearyjd.metrologie.core.model.AssumptionTestStatus
@@ -226,7 +227,8 @@ private val dismissedNotice = mutableStateOf<Long?>(null)
 /** The newest session notice (for example a refused inch-mode reading), prominent until dismissed. */
 @Composable
 private fun NoticeCard(c: ScreenCtx) {
-    val notice = c.s.notices.lastOrNull() ?: return
+    // Warnings and errors only; routine messages (recovery after a restart, duplicates) are listed under "Plan and status".
+    val notice = c.s.notices.lastOrNull { it.level != NoticeLevel.INFO } ?: return
     var dismissed by dismissedNotice
     if (dismissed == notice.atNanos) return
     Card(Modifier.fillMaxWidth().testTag("notice"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
@@ -282,6 +284,7 @@ private fun MoreSection(c: ScreenCtx) {
         Text(stringResource(R.string.verified_blockers_title), style = MaterialTheme.typography.labelMedium)
         g.verifiedBlockers.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
     }
+    c.s.notices.filter { it.level == NoticeLevel.INFO }.takeLast(3).forEach { Text(it.text, style = MaterialTheme.typography.bodySmall) }
     AssumptionsSection(c)
     QueueSection(c)
     // With nothing left to ask and nothing pending, the ask card already lists them.
@@ -358,9 +361,16 @@ private fun AskCard(c: ScreenCtx) {
             Text(item.label.replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.headlineMedium)
             Text(GuidedMapping.shortInstruction(item), style = MaterialTheme.typography.bodyLarge)
             JawMode(c, item)
+            if (inst != null && !connected) {
+                Button(
+                    { c.fire(UserEvent.ConnectInstrument(inst.id)) },
+                    Modifier.fillMaxWidth().heightIn(min = BigButtonHeight).testTag("connect_instrument"),
+                ) { Text(stringResource(R.string.ask_connect, inst.label)) }
+            }
             Text(
                 when {
-                    inst == null || !connected -> stringResource(R.string.ask_no_instrument)
+                    inst == null -> stringResource(R.string.ask_no_instrument)
+                    !connected -> stringResource(R.string.ask_not_connected, inst.label)
                     !ready -> stringResource(R.string.ask_not_ready, inst.label, inst.linkText)
                     blocked -> stringResource(R.string.ask_confirm_first)
                     g.settling -> stringResource(R.string.active_settling)
