@@ -40,6 +40,7 @@ import io.github.bearyjd.metrologie.session.ProjectListItem
 import io.github.bearyjd.metrologie.session.SessionViewState
 import io.github.bearyjd.metrologie.session.TemplateOption
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -227,17 +228,13 @@ private fun ProjectRowCard(row: ProjectRow, busy: Boolean, onOpen: () -> Unit, o
     val menuLabel = stringResource(R.string.projects_menu_label)
     val template = row.templateLabel ?: stringResource(R.string.projects_template_unknown)
     val desc = stringResource(R.string.projects_row_description, p.title, template)
+    Box {
     Card(
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = desc }
             .combinedClickable(onLongClickLabel = menuLabel, onLongClick = { if (!busy) menu = true }, onClick = { if (!row.isOpen && !busy) onOpen() }),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    if (!row.isOpen) DropdownMenuItem(text = { Text(stringResource(R.string.projects_open)) }, onClick = { menu = false; onOpen() })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.projects_rename)) }, onClick = { menu = false; onRename() })
-                    DropdownMenuItem(text = { Text(stringResource(R.string.projects_delete)) }, onClick = { menu = false; onDelete() })
-                }
                 Text(p.title, style = MaterialTheme.typography.titleSmall)
                 Text(template, style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.projects_created, p.createdWall), style = MaterialTheme.typography.bodySmall)
@@ -252,6 +249,12 @@ private fun ProjectRowCard(row: ProjectRow, busy: Boolean, onOpen: () -> Unit, o
                     modifier = Modifier.semantics { contentDescription = openDesc },
                 ) { Text(stringResource(R.string.projects_open)) }
             }
+        }
+    }
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            if (!row.isOpen) DropdownMenuItem(text = { Text(stringResource(R.string.projects_open)) }, onClick = { menu = false; onOpen() })
+            DropdownMenuItem(text = { Text(stringResource(R.string.projects_rename)) }, onClick = { menu = false; onRename() })
+            DropdownMenuItem(text = { Text(stringResource(R.string.projects_delete)) }, onClick = { menu = false; onDelete() })
         }
     }
 }
