@@ -36,6 +36,7 @@
     <string name="projects_photo_no_board">The stage board was not found in the photo, so this is only a guess from the outline and gives no sizes.</string>
     <string name="projects_photo_sizes_title">Rough sizes from the photo</string>
     <string name="projects_photo_sizes_note">Estimates only: your caliper readings replace them. Turn off to start without sizes.</string>
+    <string name="projects_photo_no_sizes">The board was found but no sizes could be read (the part may touch the edge of the stage or be too faint). Pick a template and measure.</string>
     <string name="projects_photo_denied">Camera permission was not given, so no photo can be taken. Pick from the pictures below, or allow the camera in system settings.</string>
     <string name="projects_photo_none">No suggestion from that photo. Pick from the pictures below.</string>
     <string name="projects_menu_label">Project options</string>

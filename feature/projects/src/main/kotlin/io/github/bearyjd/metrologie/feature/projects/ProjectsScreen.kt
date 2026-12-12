@@ -60,7 +60,6 @@ import io.github.bearyjd.metrologie.perception.fiducial.GrayImage
 import io.github.bearyjd.metrologie.perception.fiducial.StageRectifier
 import io.github.bearyjd.metrologie.perception.shape.RoughSizes
 import androidx.compose.material3.Switch
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import io.github.bearyjd.metrologie.perception.shape.ShapeProposer
@@ -276,9 +275,10 @@ private fun NewProjectDialog(templates: List<TemplateOption>, onDismiss: () -> U
     var pendingDiscrete by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var suggestionSeq by remember { mutableStateOf(0) }
     var photoSizes by remember { mutableStateOf<RoughSizes?>(null) }
+    var proposedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var useSizes by remember { mutableStateOf(true) }
     var discrete by remember(template?.id, suggestionSeq) { mutableStateOf(template?.let(::initialDiscrete)?.plus(pendingDiscrete.filterKeys { k -> template.discrete.any { it.key == k } }) ?: emptyMap()) }
-    val priors = if (useSizes && photoSizes != null && template != null) PhotoPriors.forTemplate(template.id, photoSizes!!, discrete["nx"] ?: 2, discrete["ny"] ?: 2) else emptyMap()
+    val priors = if (useSizes && photoSizes != null && template != null && template.id in proposedIds) PhotoPriors.forTemplate(template.id, photoSizes!!, discrete["nx"] ?: 2, discrete["ny"] ?: 2) else emptyMap()
     val request = buildRequest(name, template, discrete, priors)
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -295,12 +295,12 @@ private fun NewProjectDialog(templates: List<TemplateOption>, onDismiss: () -> U
                 }
                 item { Text(stringResource(R.string.projects_new_template), style = MaterialTheme.typography.titleSmall) }
                 if (templates.isEmpty()) item { Text(stringResource(R.string.projects_new_template_empty)) }
-                item { PhotoSuggest(templates, onSizes = { photoSizes = it }) { id, nd -> templateId = id; pendingDiscrete = nd; suggestionSeq++ } }
+                item { PhotoSuggest(templates, onOutcome = { sizes, ids -> photoSizes = sizes; proposedIds = ids; if (sizes != null) useSizes = true }) { id, nd -> templateId = id; pendingDiscrete = nd; suggestionSeq++ } }
                 if (priors.isNotEmpty()) item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(stringResource(R.string.projects_photo_sizes_title), style = MaterialTheme.typography.titleSmall)
-                            Text(priors.entries.joinToString("; ") { (k, v) -> "$k about ${v.mm.roundToInt()} mm" }, style = MaterialTheme.typography.bodySmall)
+                            Text(priors.entries.filter { it.key != "d" || priors.keys.none { k -> k.startsWith("d_") } }.groupBy { friendlyPrior(it.key) }.entries.joinToString("; ") { (label, es) -> "$label about ${es.first().value.mm.roundToInt()} mm" }, style = MaterialTheme.typography.bodySmall)
                             Text(stringResource(R.string.projects_photo_sizes_note), style = MaterialTheme.typography.bodySmall)
                         }
                         Switch(checked = useSizes, onCheckedChange = { useSizes = it })
@@ -475,24 +475,33 @@ internal class PhotoOutcome(val analysis: ShapeAnalysis, val sizes: RoughSizes?,
  * found the part is rectified to a fixed scale (rough sizes become ESTIMATED priors); without it only the outline is judged.
  */
 @Composable
-private fun PhotoSuggest(templates: List<TemplateOption>, onSizes: (RoughSizes?) -> Unit, onPick: (String, Map<String, Int>) -> Unit) {
+private fun PhotoSuggest(templates: List<TemplateOption>, onOutcome: (RoughSizes?, Set<String>) -> Unit, onPick: (String, Map<String, Int>) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var result by remember { mutableStateOf<PhotoOutcome?>(null) }
     var denied by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
     val file = remember { java.io.File(context.cacheDir, "photo/stage.jpg") }
+    var capturing by remember { mutableStateOf(false) }
+    // A photo left behind by an earlier crash or process death is removed on entry, and again when this section leaves.
+    androidx.compose.runtime.DisposableEffect(Unit) { file.delete(); onDispose { file.delete() } }
     val take = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { ok ->
-        if (!ok) { file.delete(); result = PhotoOutcome(ShapeAnalysis(emptyList(), null), null, false); onSizes(null); return@rememberLauncherForActivityResult }
+        capturing = false
+        if (!ok) { file.delete(); return@rememberLauncherForActivityResult } // keep the previous suggestion
         working = true
         scope.launch {
-            val r = try { withContext(kotlinx.coroutines.Dispatchers.Default) { analysePhoto(file) } } catch (_: Exception) { null } finally { file.delete() }
-            working = false
+            val r = try {
+                withContext(kotlinx.coroutines.Dispatchers.Default) { analysePhoto(file) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null } finally { file.delete(); working = false }
             result = r ?: PhotoOutcome(ShapeAnalysis(emptyList(), null), null, false)
-            onSizes(r?.sizes)
+            onOutcome(r?.sizes, r?.analysis?.proposals?.map { it.templateId }?.toSet() ?: emptySet())
         }
     }
     fun launch() {
+        if (capturing) return
+        capturing = true
         file.parentFile?.mkdirs(); file.delete()
         take.launch(androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file))
     }
@@ -501,12 +510,13 @@ private fun PhotoSuggest(templates: List<TemplateOption>, onSizes: (RoughSizes?)
         OutlinedButton(onClick = {
             val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
             if (granted) launch() else ask.launch(android.Manifest.permission.CAMERA)
-        }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.projects_photo_button)) }
+        }, enabled = !working && !capturing, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.projects_photo_button)) }
         Text(stringResource(R.string.projects_photo_hint), style = MaterialTheme.typography.bodySmall)
         if (denied) Text(stringResource(R.string.projects_photo_denied), style = MaterialTheme.typography.bodySmall)
         if (working) Text(stringResource(R.string.projects_photo_working), style = MaterialTheme.typography.bodySmall)
         result?.let { r ->
             val usable = r.analysis.proposals.filter { p -> templates.any { it.id == p.templateId } }
+            if (r.boardFound && r.sizes == null) Text(stringResource(R.string.projects_photo_no_sizes), style = MaterialTheme.typography.bodySmall)
             if (!r.boardFound && (usable.isNotEmpty() || r.analysis.note != null)) Text(stringResource(R.string.projects_photo_no_board), style = MaterialTheme.typography.bodySmall)
             if (usable.isEmpty()) Text(r.analysis.note ?: stringResource(R.string.projects_photo_none), style = MaterialTheme.typography.bodySmall)
             else {
@@ -567,4 +577,10 @@ private fun RenameDialog(current: String, onDismiss: () -> Unit, onSave: (String
         confirmButton = { TextButton(onClick = { onSave(normaliseName(name)) }, enabled = isValidName(name)) { Text(stringResource(R.string.projects_rename_save)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.projects_cancel)) } },
     )
+}
+
+private fun friendlyPrior(key: String): String = when {
+    key == "L" -> "length"; key == "W" -> "width"; key == "D" -> "diameter"; key == "Di" -> "bore"
+    key == "d" || key.startsWith("d_") -> "hole diameter"
+    else -> key
 }

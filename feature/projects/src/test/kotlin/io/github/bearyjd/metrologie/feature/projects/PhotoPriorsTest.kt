@@ -12,13 +12,14 @@ class PhotoPriorsTest {
     @Test fun blockGetsLengthAndWidthOnly() {
         val p = PhotoPriors.forTemplate("block", sizes(80.0, 50.0))
         assertEquals(setOf("L", "W"), p.keys)
-        assertEquals(80.0, p.getValue("L").mm, 1e-9)
-        assertTrue("sigma is wide", p.getValue("L").sigmaMm >= 3.0)
+        assertTrue("pulled below the apparent size (parallax only ever enlarges)", p.getValue("L").mm < 80.0)
+        assertTrue("sigma is wide", p.getValue("L").sigmaMm >= 0.15 * p.getValue("L").mm)
     }
 
     @Test fun plateUsesTheSharedHoleDiameterForAGridAndTheSingleHoleNameOtherwise() {
         val s = sizes(90.0, 60.0, listOf(10.0, 10.5, 9.8, 10.2))
-        assertTrue("d" in PhotoPriors.forTemplate("plate_rect_holes", s, 2, 2))
+        val grid = PhotoPriors.forTemplate("plate_rect_holes", s, 2, 2)
+        assertTrue("d" in grid && "d_0_0" in grid && "d_1_1" in grid)
         assertTrue("d_0_0" in PhotoPriors.forTemplate("plate_rect_holes", sizes(90.0, 60.0, listOf(10.0)), 1, 1))
     }
 
@@ -30,6 +31,7 @@ class PhotoPriorsTest {
     @Test fun roundViewGivesADiameterAndSideViewDoesNot() {
         assertEquals(setOf("D"), PhotoPriors.forTemplate("cylinder", sizes(40.0, 39.0)).keys)
         assertEquals(setOf("D", "Di"), PhotoPriors.forTemplate("cylinder_hollow", sizes(40.0, 40.0, listOf(12.0))).keys)
+        assertTrue("bore not seen: no inconsistent diameter alone", PhotoPriors.forTemplate("cylinder_hollow", sizes(40.0, 40.0)).isEmpty())
         assertTrue(PhotoPriors.forTemplate("cylinder", sizes(80.0, 30.0)).isEmpty())
     }
 
