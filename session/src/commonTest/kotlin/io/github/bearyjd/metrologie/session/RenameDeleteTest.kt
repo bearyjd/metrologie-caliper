@@ -30,6 +30,8 @@ class RenameDeleteTest {
         assertFalse(rig.send(UserEvent.RenameProject(id, "   ")).ok)
         assertFalse(rig.send(UserEvent.RenameProject("../x", "a")).ok)
         assertFalse(rig.send(UserEvent.DeleteProject("../x")).ok)
+        assertFalse(rig.send(UserEvent.DeleteProject(".import-tmp")).ok)
+        assertFalse(rig.send(UserEvent.DeleteProject(".")).ok)
     }
 
     @Test fun deleteRemovesTheProjectAndClosesIfOpen() = runTest {
@@ -38,5 +40,6 @@ class RenameDeleteTest {
         rig.ok(UserEvent.DeleteProject(id))
         assertTrue(rig.state.projects.isEmpty())
         assertTrue(rig.state.project == null)
+        assertTrue(rig.fs.list(rig.root).isEmpty())
     }
 }

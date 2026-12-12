@@ -352,7 +352,8 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val fs = cfg.fs
         val root = cfg.projectsRoot
         if (!fs.exists(root)) { projects = emptyList(); return }
-        projects = fs.list(root).filter { fs.exists(it / ProjectPaths.MANIFEST) }.mapNotNull { dir ->
+        fs.list(root).filter { it.name.startsWith(".trash-") }.forEach { try { fs.deleteRecursively(it) } catch (_: Exception) { } }
+        projects = fs.list(root).filter { !it.name.startsWith(".") && fs.exists(it / ProjectPaths.MANIFEST) }.mapNotNull { dir ->
             try {
                 val m = ModelJson.json.decodeFromString(ProjectManifest.serializer(), fs.read(dir / ProjectPaths.MANIFEST) { readUtf8() })
                 val template = try {
@@ -432,7 +433,11 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     private suspend fun deleteProject(id: String): CommandResult {
         val dir = safeProjectDir(id) ?: return CommandResult.Rejected("no project '$id'")
         if (doc?.store?.projectId == id) closeProject()
-        cfg.fs.deleteRecursively(dir)
+        // Move out of the list atomically first, then delete; a leftover ".trash-*" folder is purged on the next refresh.
+        val trash = cfg.projectsRoot / ".trash-$id"
+        if (cfg.fs.exists(trash)) cfg.fs.deleteRecursively(trash)
+        cfg.fs.atomicMove(dir, trash)
+        try { cfg.fs.deleteRecursively(trash) } catch (_: Exception) { /* purged by refreshProjects */ }
         refreshProjects()
         notice(NoticeLevel.INFO, "Deleted a project from this device")
         return CommandResult.Done()
