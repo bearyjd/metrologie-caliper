@@ -6,7 +6,10 @@ kotlin {
             api(project(":perception:markeronly"))
             api(project(":core:model"))
         }
-        commonTest.dependencies { implementation(libs.kotlinx.coroutines.test) }
+        commonTest.dependencies {
+            implementation(libs.kotlinx.coroutines.test)
+            implementation(project(":perception:shape"))
+        }
     }
 }
 
