@@ -30,10 +30,10 @@ internal fun adjustDiscrete(template: TemplateOption, current: Map<String, Int>,
 }
 
 /** Builds the command payload; null when it must not be sent (blank name, unknown template). */
-internal fun buildRequest(name: String, template: TemplateOption?, discrete: Map<String, Int>): NewProjectRequest? {
+internal fun buildRequest(name: String, template: TemplateOption?, discrete: Map<String, Int>, priors: Map<String, io.github.bearyjd.metrologie.session.VisualPrior> = emptyMap()): NewProjectRequest? {
     if (template == null || !isValidName(name)) return null
     val clamped = template.discrete.associate { o -> o.key to (discrete[o.key] ?: o.default).coerceIn(o.min, o.max) }
-    return NewProjectRequest(partName = normaliseName(name), templateId = template.id, discrete = clamped)
+    return NewProjectRequest(partName = normaliseName(name), templateId = template.id, discrete = clamped, priors = priors)
 }
 
 /** Which template the form should preselect: keep the current one if still offered, else the first. */

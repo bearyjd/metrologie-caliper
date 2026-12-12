@@ -14,7 +14,12 @@ public data class NewProjectRequest(
     val discrete: Map<String, Int> = emptyMap(),
     /** Recorded for the planner's accuracy-class gap; no numeric target is claimed (VALIDATION owns the numbers). */
     val accuracyClass: AccuracyClass? = null,
+    /** Rough sizes by template parameter name, for example read from a photo. Recorded as ESTIMATED (source VISION); see [VisualPrior]. */
+    val priors: Map<String, VisualPrior> = emptyMap(),
 )
+
+/** A rough size in mm with its standard deviation. Never a measurement; the user's readings replace it. */
+public data class VisualPrior(val mm: Double, val sigmaMm: Double)
 
 /** What an export contains. Everything is labelled when any uncertainty is a PLACEHOLDER. */
 public data class ExportRequest(

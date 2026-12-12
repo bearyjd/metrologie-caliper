@@ -116,6 +116,16 @@ The thresholds are not chosen yet. They are set from the experiment in §8 and r
 | 4 | Holes, slots, one-question disambiguation | Experiment extension |
 | 5 | Optional proposal provider behind `TemplateProposer` (offline open model only) | A separate decision; FUTURE |
 
+## 9a. Built so far (2026-12-12), all unverified on real photos
+
+| Piece | State |
+|---|---|
+| Picture chooser, shape-only proposals | In the app (New project) |
+| Stage board (ring) printable from the Camera tab | Merged; not yet printed and photographed by a test |
+| `StageRectifier` + `ShapeProposer.roughSizes` | Merged; synthetic end-to-end tests only (flat, tilted, rotated parts, holes) |
+| Photo flow in New project: full photo, find stage board, rectify, propose, rough sizes; photo deleted after reading | Built, never run on a real photo |
+| `TemplateInstance.priors` (source VISION), `NewProjectRequest.priors`, plausibility uses them, never "determined" | Built, unit tested; the prior uncertainty (10% or 3 mm) is a HYPOTHESIS policy |
+
 ## 10. Privacy and licences
 
 No network. No Google services, ML Kit or ARCore in any code path of this feature. The first version uses only own code (and OpenCV, Apache-2.0, only if later justified, with 16 KB page-aligned native libraries). Photos are not uploaded; share-export strips EXIF. Models with non-commercial licences (FEATURE_RECOGNITION §6) are excluded.

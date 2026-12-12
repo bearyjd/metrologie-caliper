@@ -91,3 +91,50 @@ class PriorIsNotAPredictionTest {
         assertEquals(0, rig.state.captures.count { it.status == CaptureStatus.AWAITING_CONFIRMATION }, "informed and plausible: confirmed on Enter")
     }
 }
+
+/** A rough size from a photo (source VISION) is a real prediction: the plausibility check works from the first reading. */
+class VisualPriorTest {
+    private suspend fun Rig.newBlockWithPrior() {
+        ok(UserEvent.CreateProject(NewProjectRequest("Photo block", "block", emptyMap(), priors = mapOf("L" to VisualPrior(80.0, 6.0), "W" to VisualPrior(50.0, 5.0), "T" to VisualPrior(20.0, 6.0)))))
+        connect()
+    }
+
+    @Test fun firstReadingNearThePriorIsPlausible() = runTest {
+        val rig = Rig(this)
+        rig.newBlockWithPrior()
+        val label = rig.state.guidance!!.active!!.label
+        val mm = when { label.startsWith("length") -> 81.0; label.startsWith("width") -> 51.0; else -> 21.0 }
+        rig.press(mm)
+        val c = rig.state.captures.single { it.status == CaptureStatus.AWAITING_CONFIRMATION }
+        assertEquals(VerdictView.PLAUSIBLE, c.verdict, label)
+    }
+
+    @Test fun firstReadingFarFromThePriorIsFlagged() = runTest {
+        val rig = Rig(this)
+        rig.newBlockWithPrior()
+        rig.press(250.0)
+        val c = rig.state.captures.single { it.status == CaptureStatus.AWAITING_CONFIRMATION }
+        assertTrue(c.verdict == VerdictView.IMPLAUSIBLE || c.verdict == VerdictView.SUSPICIOUS, "${c.verdict}")
+    }
+
+    @Test fun priorsNeverCountAsDetermined() = runTest {
+        val rig = Rig(this)
+        rig.newBlockWithPrior()
+        assertTrue(rig.state.guidance!!.parameters.none { it.determined }, "a prior must not determine a parameter")
+    }
+
+    @Test fun unknownParameterOrBadSizeIsRejected() = runTest {
+        val rig = Rig(this)
+        assertFalse(rig.send(UserEvent.CreateProject(NewProjectRequest("x", "block", priors = mapOf("nope" to VisualPrior(1.0, 1.0))))).ok)
+        assertFalse(rig.send(UserEvent.CreateProject(NewProjectRequest("x", "block", priors = mapOf("L" to VisualPrior(-5.0, 1.0))))).ok)
+        assertFalse(rig.send(UserEvent.CreateProject(NewProjectRequest("x", "block", priors = mapOf("L" to VisualPrior(5.0, 0.0))))).ok)
+    }
+
+    @Test fun priorsSurviveCloseAndReopen() = runTest {
+        val rig = Rig(this)
+        val id = (rig.ok(UserEvent.CreateProject(NewProjectRequest("p", "block", priors = mapOf("L" to VisualPrior(80.0, 6.0))))) as CommandResult.Done).message!!
+        rig.ok(UserEvent.CloseProject)
+        rig.ok(UserEvent.OpenProject(id))
+        assertTrue(rig.state.guidance!!.parameters.any { it.name == "L" && kotlin.math.abs(it.valueMm - 80.0) < 1e-9 })
+    }
+}
