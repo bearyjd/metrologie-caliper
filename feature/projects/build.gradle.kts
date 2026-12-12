@@ -6,6 +6,8 @@ dependencies {
     implementation(project(":ui:design"))
     implementation(project(":session"))
     implementation(project(":core:model"))
+    implementation(project(":perception:shape"))
+    implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.core.ktx)

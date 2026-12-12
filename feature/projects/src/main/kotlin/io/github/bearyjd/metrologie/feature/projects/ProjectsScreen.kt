@@ -39,6 +39,18 @@ import io.github.bearyjd.metrologie.session.DiscreteOption
 import io.github.bearyjd.metrologie.session.ProjectListItem
 import io.github.bearyjd.metrologie.session.SessionViewState
 import io.github.bearyjd.metrologie.session.TemplateOption
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.style.TextAlign
+import io.github.bearyjd.metrologie.perception.shape.ShapeAnalysis
+import io.github.bearyjd.metrologie.perception.shape.ShapeProposer
 import io.github.bearyjd.metrologie.session.UserEvent
 import kotlinx.coroutines.launch
 import okio.Path
@@ -216,7 +228,9 @@ private fun NewProjectDialog(templates: List<TemplateOption>, onDismiss: () -> U
     var name by remember { mutableStateOf("") }
     var templateId by remember { mutableStateOf(selectedTemplate(templates, null)?.id) }
     val template = selectedTemplate(templates, templateId)
-    var discrete by remember(template?.id) { mutableStateOf(template?.let(::initialDiscrete) ?: emptyMap()) }
+    var pendingDiscrete by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
+    var suggestionSeq by remember { mutableStateOf(0) }
+    var discrete by remember(template?.id, suggestionSeq) { mutableStateOf(template?.let(::initialDiscrete)?.plus(pendingDiscrete.filterKeys { k -> template.discrete.any { it.key == k } }) ?: emptyMap()) }
     val request = buildRequest(name, template, discrete)
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -233,15 +247,13 @@ private fun NewProjectDialog(templates: List<TemplateOption>, onDismiss: () -> U
                 }
                 item { Text(stringResource(R.string.projects_new_template), style = MaterialTheme.typography.titleSmall) }
                 if (templates.isEmpty()) item { Text(stringResource(R.string.projects_new_template_empty)) }
+                item { PhotoSuggest(templates) { id, nd -> templateId = id; pendingDiscrete = nd; suggestionSeq++ } }
                 item {
-                    Column(Modifier.selectableGroup()) {
-                        templates.forEach { t ->
-                            Row(
-                                Modifier.fillMaxWidth().selectable(t.id == template?.id, role = Role.RadioButton, onClick = { templateId = t.id }),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                RadioButton(selected = t.id == template?.id, onClick = null)
-                                Text(t.label, Modifier.padding(start = 8.dp, top = 8.dp, bottom = 8.dp))
+                    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        templates.chunked(2).forEach { pair ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                pair.forEach { t -> TemplateCard(t, t.id == template?.id, Modifier.weight(1f)) { templateId = t.id; pendingDiscrete = emptyMap() } }
+                                if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
                     }
@@ -334,4 +346,114 @@ private fun PreviewList() {
             { CommandResult.Done() }, {},
         )
     }
+}
+
+@Composable
+private fun TemplateCard(t: TemplateOption, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val border = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+    val desc = stringResource(if (selected) R.string.projects_profile_selected else R.string.projects_profile_not_selected, t.label)
+    Column(
+        modifier.border(if (selected) 3.dp else 1.dp, border, RoundedCornerShape(12.dp))
+            .selectable(selected, role = Role.RadioButton, onClick = onClick).padding(8.dp).semantics { contentDescription = desc },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        TemplatePictogram(t.id, Modifier.fillMaxWidth().height(64.dp))
+        Text(t.label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center)
+    }
+}
+
+/** Outline drawings of each template family; schematic, not to scale. */
+@Composable
+internal fun TemplatePictogram(id: String, modifier: Modifier = Modifier) {
+    val ink = MaterialTheme.colorScheme.onSurface
+    val soft = MaterialTheme.colorScheme.onSurfaceVariant
+    Canvas(modifier) {
+        val w = size.width; val h = size.height
+        val cx = w / 2; val cy = h / 2
+        val st = Stroke(width = 3f)
+        val u = h / 2 * 0.9f
+        when (id) {
+            "plate_rect_holes" -> {
+                drawRect(ink, Offset(cx - u * 1.5f, cy - u), Size(u * 3f, u * 2f), style = st)
+                for (dx in listOf(-0.8f, 0.8f)) for (dy in listOf(-0.4f, 0.4f)) drawCircle(soft, u * 0.2f, Offset(cx + dx * u, cy + dy * u), style = st)
+            }
+            "block" -> drawRect(ink, Offset(cx - u * 1.3f, cy - u * 0.8f), Size(u * 2.6f, u * 1.6f), style = st)
+            "cylinder" -> { drawCircle(ink, u * 0.9f, Offset(cx, cy), style = st) }
+            "cylinder_hollow" -> { drawCircle(ink, u * 0.9f, Offset(cx, cy), style = st); drawCircle(soft, u * 0.4f, Offset(cx, cy), style = st) }
+            "cylinder_hollow_blind" -> {
+                drawRect(ink, Offset(cx - u * 1.4f, cy - u * 0.8f), Size(u * 2.8f, u * 1.6f), style = st)
+                drawRect(soft, Offset(cx - u * 0.2f, cy - u * 0.4f), Size(u * 1.6f, u * 0.8f), style = st)
+            }
+            "stepped_shaft" -> {
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(cx - u * 1.6f, cy - u * 0.8f); lineTo(cx - u * 0.6f, cy - u * 0.8f); lineTo(cx - u * 0.6f, cy - u * 0.5f)
+                    lineTo(cx + u * 0.4f, cy - u * 0.5f); lineTo(cx + u * 0.4f, cy - u * 0.25f); lineTo(cx + u * 1.6f, cy - u * 0.25f)
+                    lineTo(cx + u * 1.6f, cy + u * 0.25f); lineTo(cx + u * 0.4f, cy + u * 0.25f); lineTo(cx + u * 0.4f, cy + u * 0.5f)
+                    lineTo(cx - u * 0.6f, cy + u * 0.5f); lineTo(cx - u * 0.6f, cy + u * 0.8f); lineTo(cx - u * 1.6f, cy + u * 0.8f); close()
+                }
+                drawPath(p, ink, style = st)
+            }
+            "l_bracket" -> {
+                val p = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(cx - u * 1.1f, cy - u); lineTo(cx - u * 0.4f, cy - u); lineTo(cx - u * 0.4f, cy + u * 0.3f)
+                    lineTo(cx + u * 1.1f, cy + u * 0.3f); lineTo(cx + u * 1.1f, cy + u); lineTo(cx - u * 1.1f, cy + u); close()
+                }
+                drawPath(p, ink, style = st)
+            }
+            "slot_plate" -> {
+                drawRect(ink, Offset(cx - u * 1.5f, cy - u), Size(u * 3f, u * 2f), style = st)
+                drawRoundRect(soft, Offset(cx - u * 0.9f, cy - u * 0.2f), Size(u * 1.8f, u * 0.4f), CornerRadius(u * 0.2f), style = st)
+            }
+            else -> drawRect(ink, Offset(cx - u, cy - u * 0.7f), Size(u * 2f, u * 1.4f), style = st)
+        }
+    }
+}
+
+/** Photo suggestion (ADR-0013, shape only): a small preview photo is analysed in memory and never stored. */
+@Composable
+private fun PhotoSuggest(templates: List<TemplateOption>, onPick: (String, Map<String, Int>) -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var result by remember { mutableStateOf<ShapeAnalysis?>(null) }
+    var denied by remember { mutableStateOf(false) }
+    val take = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicturePreview()) { bmp ->
+        result = if (bmp != null) analyse(bmp) else ShapeAnalysis(emptyList(), null)
+    }
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok -> denied = !ok; if (ok) take.launch(null) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedButton(onClick = {
+            val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (granted) take.launch(null) else ask.launch(android.Manifest.permission.CAMERA)
+        }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.projects_photo_button)) }
+        Text(stringResource(R.string.projects_photo_hint), style = MaterialTheme.typography.bodySmall)
+        if (denied) Text(stringResource(R.string.projects_photo_denied), style = MaterialTheme.typography.bodySmall)
+        result?.let { r ->
+            val usable = r.proposals.filter { p -> templates.any { it.id == p.templateId } }
+            if (usable.isEmpty()) Text(r.note ?: stringResource(R.string.projects_photo_none), style = MaterialTheme.typography.bodySmall)
+            else {
+                Text(stringResource(R.string.projects_photo_caveat), style = MaterialTheme.typography.bodySmall)
+                usable.forEach { p ->
+                    val label = templates.first { it.id == p.templateId }.label
+                    OutlinedButton(onClick = { onPick(p.templateId, p.discrete) }, modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.fillMaxWidth()) {
+                            Text(stringResource(R.string.projects_photo_use, label))
+                            Text(p.reason, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+                r.note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+    }
+}
+
+private fun analyse(src: android.graphics.Bitmap): ShapeAnalysis {
+    val scale = 160f / maxOf(src.width, src.height)
+    val bmp = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(src, (src.width * scale).toInt().coerceAtLeast(1), (src.height * scale).toInt().coerceAtLeast(1), true) else src
+    val px = IntArray(bmp.width * bmp.height)
+    bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+    val gray = ByteArray(px.size) { i ->
+        val c = px[i]
+        (((c shr 16 and 0xFF) * 299 + (c shr 8 and 0xFF) * 587 + (c and 0xFF) * 114) / 1000).toByte()
+    }
+    return ShapeProposer.propose(gray, bmp.width, bmp.height)
 }

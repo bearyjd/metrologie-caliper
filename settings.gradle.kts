@@ -13,7 +13,7 @@ include(":core:model", ":core:numerics", ":calibration")
 include(":engine:constraints", ":engine:planner")
 include(":drivers:api", ":drivers:decoders")
 include(":project", ":session", ":geometry", ":export")
-include(":perception:api", ":perception:markeronly", ":perception:fiducial")
+include(":perception:api", ":perception:markeronly", ":perception:fiducial", ":perception:shape")
 include(":testing:fixtures")
 // Android
 include(":drivers:android")
