@@ -11,7 +11,9 @@
     <string name="ask_not_ready">%1$s is not ready: %2$s</string>
     <string name="active_contacts">Contacts: %1$s</string>
     <string name="active_pinned">Pinned</string>
-    <string name="ask_no_instrument">No instrument connected. Type the reading below.</string>
+    <string name="ask_no_instrument">No instrument paired. Type the reading below.</string>
+    <string name="ask_not_connected">%1$s is not connected. Connect it, or type the reading below.</string>
+    <string name="ask_connect">Connect %1$s</string>
     <string name="ask_type_instead">Type it instead</string>
     <string name="jaw_change">Change</string>
     <string name="placeholder_short">Uncertainty is a placeholder; nothing is verified. Tap for details.</string>
