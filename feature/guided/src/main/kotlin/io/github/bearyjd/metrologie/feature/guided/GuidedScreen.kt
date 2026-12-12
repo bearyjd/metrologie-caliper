@@ -427,6 +427,11 @@ private fun JawMode(c: ScreenCtx, item: GuidanceItem) {
                 TextButton({ choosing = !choosing }, Modifier.heightIn(min = 48.dp).testTag("jaw_change")) { Text(stringResource(R.string.jaw_change)) }
             }
         }
+        var help by rememberSaveable { mutableStateOf(false) }
+        TextButton({ help = !help }, Modifier.heightIn(min = 48.dp).testTag("jaw_help_toggle")) {
+            Text(stringResource(if (help) R.string.jaw_help_hide else R.string.jaw_help_button))
+        }
+        if (help) Text(stringResource(R.string.jaw_help_text), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("jaw_help_text"))
         if (mismatch) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 GlyphIcon(Glyph.WARNING, MetrologieTheme.colors.conflict, size = 18.dp)
