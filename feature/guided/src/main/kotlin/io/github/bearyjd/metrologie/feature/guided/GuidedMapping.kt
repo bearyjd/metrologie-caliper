@@ -6,7 +6,9 @@ import io.github.bearyjd.metrologie.core.model.PlanRole
 import io.github.bearyjd.metrologie.core.model.PlanStatus
 import io.github.bearyjd.metrologie.session.Attention
 import io.github.bearyjd.metrologie.session.CaptureStatus
+import io.github.bearyjd.metrologie.session.CaptureId
 import io.github.bearyjd.metrologie.session.CaptureView
+import io.github.bearyjd.metrologie.session.ConflictView
 import io.github.bearyjd.metrologie.session.GuidanceItem
 import io.github.bearyjd.metrologie.session.GuidanceState
 import io.github.bearyjd.metrologie.session.InstrumentView
@@ -94,6 +96,18 @@ object GuidedMapping {
         val title = Regex("^[^.:]{1,20}: " + Regex.escape(item.label) + "\\. ")
         return title.find(item.instruction)?.let { item.instruction.substring(it.range.last + 1) } ?: item.instruction
     }
+
+    /** A reading named in a conflict, as the user knows it: what was measured and the value taken. */
+    data class SuspectReading(val captureId: CaptureId, val label: String, val valueText: String, val valueMm: Double)
+
+    /** The captures behind a suspect-reading conflict (those still in the session's view), in the planner's order. */
+    fun suspectReadings(k: ConflictView, captures: List<CaptureView>): List<SuspectReading> =
+        k.captureIds.mapNotNull { id -> captures.firstOrNull { it.id == id } }
+            .map { SuspectReading(it.id, it.itemLabel ?: "reading", it.valueText, it.valueMm) }
+
+    /** How far apart two readings are, formatted like the app's other values; null unless exactly two. */
+    fun spreadText(rs: List<SuspectReading>): String? =
+        if (rs.size == 2) ValueFormat.mm(kotlin.math.abs(rs[0].valueMm - rs[1].valueMm), 2) else null
 
     /** The instrument whose live value and jaw declaration the screen shows: connected with a live value first. */
     fun primaryInstrument(state: SessionViewState): InstrumentView? =

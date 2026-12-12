@@ -76,7 +76,10 @@
     <string name="completed_title">Done</string>
 
     <!-- Conflicts and assumptions. -->
-    <string name="conflicts_title">Conflicts</string>
+    <string name="conflict_reading">%1$s %2$s mm</string>
+    <string name="conflict_plain_two">These readings should match but do not: %1$s. They are %2$s mm apart. Retake the one you trust less, then measure again if needed.</string>
+    <string name="conflict_plain_many">These readings should match but do not: %1$s. Retake the one you trust least.</string>
+    <string name="conflict_retake_value">Retake %1$s</string>
     <string name="conflict_retake">Retake reading</string>
     <string name="conflict_relax">Relax assumption</string>
     <string name="assumptions_title">Assumptions</string>
