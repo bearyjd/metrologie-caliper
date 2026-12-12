@@ -216,12 +216,17 @@ private fun ProgressHeader(c: ScreenCtx) {
     val (n, total) = GuidedMapping.progress(c.g)
     if (c.g.active == null || total == 0) return
     val extra = GuidedMapping.isExtra(c.g)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("progress")) {
-        Text(
-            if (extra) stringResource(R.string.progress_extra, total) else stringResource(R.string.progress_reading, n, total),
-            style = MaterialTheme.typography.labelLarge,
-        )
-        LinearProgressIndicator(progress = { (if (extra) total else n - 1).toFloat() / total }, modifier = Modifier.fillMaxWidth(), drawStopIndicator = {})
+    val allDone = GuidedMapping.requiredDone(c.g)
+    // "All done" only when no required measurement is left; a pinned extra while some remain is just labelled as not counted.
+    val text = when {
+        extra && allDone -> stringResource(R.string.progress_extra, total)
+        extra -> stringResource(R.string.progress_extra_pinned, n - 1, total)
+        else -> stringResource(R.string.progress_reading, n, total)
+    }
+    val fraction = (if (extra && allDone) total else n - 1).toFloat() / total
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.testTag("progress").semantics(mergeDescendants = true) { contentDescription = text }) {
+        Text(text, style = MaterialTheme.typography.labelLarge)
+        LinearProgressIndicator(progress = { fraction }, modifier = Modifier.fillMaxWidth(), drawStopIndicator = {})
     }
 }
 
@@ -264,7 +269,7 @@ private fun Diagram(c: ScreenCtx) {
     DimensionDiagram(
         shape = GuidedMapping.shapeFor(c.s.project?.templateId, c.g),
         dims = GuidedMapping.dims(c.s),
-        activeLabel = c.g.active?.label,
+        activeLabel = c.g.active?.label?.let(GuidedMapping::plainLabel),
     )
 }
 

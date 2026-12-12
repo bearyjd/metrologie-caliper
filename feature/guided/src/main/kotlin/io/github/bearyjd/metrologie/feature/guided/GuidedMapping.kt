@@ -79,7 +79,7 @@ object GuidedMapping {
     fun GuidanceState.allItems(): List<GuidanceItem> = listOfNotNull(active) + queue + completed
 
     /**
-     * "Reading [first] of [second]" for the ask screen. A captured but unconfirmed item does not advance the number,
+     * "Measurement [first] of [second]" for the ask screen (required measurements only). A captured but unconfirmed item does not advance the number,
      * whether it is still active or the user has selected another item.
      */
     fun progress(g: GuidanceState): Pair<Int, Int> {
@@ -91,11 +91,19 @@ object GuidedMapping {
         return (done + 1).coerceAtMost(total.coerceAtLeast(1)) to total
     }
 
-    /** True while the active item is not one of the required measurements (a repeat or double-check). */
+    /** True while the active item is not one of the required measurements (a repeat, refinement or check). */
     fun isExtra(g: GuidanceState): Boolean = g.active?.let { it.role != PlanRole.REQUIRED } == true
 
+    /** True when every required measurement is confirmed (none waiting in the queue or for confirmation). */
+    fun requiredDone(g: GuidanceState): Boolean {
+        val (n, total) = progress(g)
+        val doneCount = g.completed.count { it.role == PlanRole.REQUIRED && it.status != PlanStatus.CAPTURED }
+        return total > 0 && doneCount >= total && n >= 1
+    }
+
     /** Plain wording for the template's own labels ("length, second position" -> "length (again, at another spot)"). Display only: the template text is hashed. */
-    fun plainLabel(label: String): String = label.replace(Regex(",\\s*second position$"), " (again, at another spot)")
+    fun plainLabel(label: String): String = label.replace(secondPosition, " (again, at another spot)")
+    private val secondPosition = Regex(",\\s*second position$")
 
     /**
      * The instruction without its leading "<jaws>: <label>. " title, which the ask card already shows as headline and jaw
@@ -185,7 +193,7 @@ object GuidedMapping {
         sigmaText = if (c.placeholderUncertainty) null else "±" + ValueFormat.mm(c.sigmaMm, 3) + " mm",
         placeholderSigma = c.placeholderUncertainty,
         autoConfirmInMs = c.autoConfirmInMs,
-        choices = c.choices.map { AssignChoice(it.id.v, it.label) },
+        choices = c.choices.map { AssignChoice(it.id.v, plainLabel(it.label)) },
         canConfirm = c.status == CaptureStatus.AWAITING_CONFIRMATION,
         confirmed = c.status == CaptureStatus.CONFIRMED,
     )

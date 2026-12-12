@@ -151,6 +151,13 @@ class GuidedMappingTest {
         assertEquals(2 to 3, GuidedMapping.progress(g)) // three required in all (one done, the active, one queued)
         assertEquals(false, GuidedMapping.isExtra(g))
         assertEquals(true, GuidedMapping.isExtra(g.copy(active = item("a", "x").copy(role = PlanRole.CHECK))))
+        // A pinned extra while required ones remain is not "all done".
+        assertEquals(false, GuidedMapping.requiredDone(g.copy(active = item("a", "x").copy(role = PlanRole.CHECK))))
+        // Every required confirmed, an extra active: done.
+        val all = g.copy(completed = List(3) { item("r$it", "x").copy(status = PlanStatus.CONFIRMED) }, queue = emptyList(), active = item("a", "x").copy(role = PlanRole.CHECK))
+        assertEquals(true, GuidedMapping.requiredDone(all))
+        // No required items at all: nothing to be done.
+        assertEquals(false, GuidedMapping.requiredDone(g.copy(completed = emptyList(), queue = emptyList(), active = item("a", "x").copy(role = PlanRole.CHECK))))
     }
 
     @Test fun templateJargonIsReplacedForDisplayOnly() {
