@@ -7,6 +7,7 @@ dependencies {
     implementation(project(":session"))
     implementation(project(":core:model"))
     implementation(project(":perception:shape"))
+    implementation(project(":perception:fiducial"))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

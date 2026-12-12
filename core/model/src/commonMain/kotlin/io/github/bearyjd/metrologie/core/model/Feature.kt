@@ -67,6 +67,12 @@ public data class TemplateInstance(
     val partFrame: String? = null,
     val features: List<FeatureId> = emptyList(),
     val assumptions: List<AssumptionId> = emptyList(),
+    /**
+     * Visual prior overrides by template parameter name (mm), for example from a photo of the part (ADR-0013). ESTIMATED values,
+     * source VISION or USER_ASSUMPTION: they condition the estimator and make the plausibility check informed, but never count
+     * toward "determined" and are never MEASURED. Empty means template defaults.
+     */
+    val priors: Map<String, Estimate> = emptyMap(),
 )
 
 @Serializable

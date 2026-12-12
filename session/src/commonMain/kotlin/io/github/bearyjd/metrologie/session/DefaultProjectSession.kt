@@ -42,6 +42,7 @@ import io.github.bearyjd.metrologie.core.model.TimingQuality
 import io.github.bearyjd.metrologie.core.model.TransportKind
 import io.github.bearyjd.metrologie.core.model.Uncertainty
 import io.github.bearyjd.metrologie.core.model.ValueClass
+import io.github.bearyjd.metrologie.core.model.Estimate
 import io.github.bearyjd.metrologie.core.model.ValueSource
 import io.github.bearyjd.metrologie.core.model.ExportProfile
 import io.github.bearyjd.metrologie.core.model.InstrumentId
@@ -368,6 +369,11 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         if (doc != null) closeProject()
         val tmpl = cfg.templates.resolve(req.templateId, req.discrete)
             ?: return CommandResult.Rejected("unknown template '${req.templateId}' or choices out of range")
+        val known = tmpl.params.map { it.name }.toSet()
+        for ((name, p) in req.priors) {
+            if (name !in known) return CommandResult.Rejected("unknown parameter '$name' for template ${tmpl.id}")
+            if (!(p.mm.isFinite() && p.mm > 0.0 && p.mm <= 5000.0 && p.sigmaMm.isFinite() && p.sigmaMm > 0.0)) return CommandResult.Rejected("rough size of '$name' is out of range")
+        }
         val pid = cfg.ids.projectId()
         val title = req.partName.trim().ifEmpty { tmpl.label }
         val store = ProjectStore.create(cfg.fs, cfg.projectsRoot / pid, pid, title, storeConfig)
@@ -377,6 +383,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val instance = TemplateInstance(
             id = "ti-0001", revision = 1, templateId = tmpl.id, templateHash = tmpl.hash, discrete = discrete,
             features = tmpl.features.map { FeatureId(it.id) }, assumptions = tmpl.assumptions.map { AssumptionId(it.id) },
+            priors = req.priors.mapValues { (_, p) -> Estimate(p.mm, p.sigmaMm, ValueSource.VISION, "rough size from a photo of the part; ESTIMATED, not measured") },
         )
         val d = ProjectDoc(store, tmpl, instance, appActor, userActor)
         store.put(Ledgers.TEMPLATE_INSTANCES, TemplateInstance.serializer(), instance.id, instance, appActor, instance.revision)
@@ -587,7 +594,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
 
     /** Re-estimates and replans (ConstraintModel.analyse + MeasurementPlanner.plan); optionally persists snapshot and ModelIR. */
     private suspend fun replan(d: ProjectDoc, persist: Boolean) {
-        d.model = ConstraintModel(d.template, d.instance, d.assumptions.values.toList())
+        d.model = ConstraintModel(d.template, d.instance, d.assumptions.values.toList()).withPriors(d.instance.priors)
         val now = cfg.clock.now()
         val n = d.nextSnapshot
         val input = PlanInput(
@@ -654,7 +661,8 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
      * range and jaws-closed checks still apply.
      */
     private fun verdictFor(d: ProjectDoc, item: PlannedMeasurement, valueMm: Double, readSigma: Double): Pair<Verdict, Double?> {
-        val informed = item.targets.isNotEmpty() && item.targets.all { d.plan.analysis.isDetermined(it.name) }
+        // A VISION or user-entered prior (not a template default) is a real, if rough, prediction of this part's size.
+        val informed = item.targets.isNotEmpty() && item.targets.all { d.plan.analysis.isDetermined(it.name) || d.instance.priors[it.name]?.source.let { s -> s == ValueSource.VISION || s == ValueSource.USER_ASSUMPTION } }
         val expected = item.expected?.magnitude?.asDouble?.takeIf { informed }
         val z = Plausibility.z(valueMm, expected, d.plan.predictedSigmaMm[item.id], readSigma)
         return Plausibility.verdict(valueMm, z, opts.planner.inventory.rangeMm, opts.stable.zeroBandMm, opts) to expected

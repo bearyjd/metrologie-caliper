@@ -54,6 +54,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.style.TextAlign
 import io.github.bearyjd.metrologie.perception.shape.ShapeAnalysis
+import io.github.bearyjd.metrologie.perception.fiducial.BoardDetector
+import io.github.bearyjd.metrologie.perception.fiducial.BoardLayout
+import io.github.bearyjd.metrologie.perception.fiducial.GrayImage
+import io.github.bearyjd.metrologie.perception.fiducial.StageRectifier
+import io.github.bearyjd.metrologie.perception.shape.RoughSizes
+import androidx.compose.material3.Switch
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 import io.github.bearyjd.metrologie.perception.shape.ShapeProposer
 import io.github.bearyjd.metrologie.session.UserEvent
 import kotlinx.coroutines.launch
@@ -266,8 +275,11 @@ private fun NewProjectDialog(templates: List<TemplateOption>, onDismiss: () -> U
     val template = selectedTemplate(templates, templateId)
     var pendingDiscrete by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
     var suggestionSeq by remember { mutableStateOf(0) }
+    var photoSizes by remember { mutableStateOf<RoughSizes?>(null) }
+    var useSizes by remember { mutableStateOf(true) }
     var discrete by remember(template?.id, suggestionSeq) { mutableStateOf(template?.let(::initialDiscrete)?.plus(pendingDiscrete.filterKeys { k -> template.discrete.any { it.key == k } }) ?: emptyMap()) }
-    val request = buildRequest(name, template, discrete)
+    val priors = if (useSizes && photoSizes != null && template != null) PhotoPriors.forTemplate(template.id, photoSizes!!, discrete["nx"] ?: 2, discrete["ny"] ?: 2) else emptyMap()
+    val request = buildRequest(name, template, discrete, priors)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.projects_new_title)) },
@@ -283,7 +295,17 @@ private fun NewProjectDialog(templates: List<TemplateOption>, onDismiss: () -> U
                 }
                 item { Text(stringResource(R.string.projects_new_template), style = MaterialTheme.typography.titleSmall) }
                 if (templates.isEmpty()) item { Text(stringResource(R.string.projects_new_template_empty)) }
-                item { PhotoSuggest(templates) { id, nd -> templateId = id; pendingDiscrete = nd; suggestionSeq++ } }
+                item { PhotoSuggest(templates, onSizes = { photoSizes = it }) { id, nd -> templateId = id; pendingDiscrete = nd; suggestionSeq++ } }
+                if (priors.isNotEmpty()) item {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.projects_photo_sizes_title), style = MaterialTheme.typography.titleSmall)
+                            Text(priors.entries.joinToString("; ") { (k, v) -> "$k about ${v.mm.roundToInt()} mm" }, style = MaterialTheme.typography.bodySmall)
+                            Text(stringResource(R.string.projects_photo_sizes_note), style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = useSizes, onCheckedChange = { useSizes = it })
+                    }
+                }
                 item {
                     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         templates.chunked(2).forEach { pair ->
@@ -445,26 +467,48 @@ internal fun TemplatePictogram(id: String, modifier: Modifier = Modifier) {
     }
 }
 
-/** Photo suggestion (ADR-0013, shape only): a small preview photo is analysed in memory and never stored. */
+/** What one analysed photo gave: proposals, and (only with the stage board found) rough sizes. */
+internal class PhotoOutcome(val analysis: ShapeAnalysis, val sizes: RoughSizes?, val boardFound: Boolean)
+
+/**
+ * Photo suggestion (ADR-0013): a full photo of the part on the stage board is analysed in memory, then deleted. With the board
+ * found the part is rectified to a fixed scale (rough sizes become ESTIMATED priors); without it only the outline is judged.
+ */
 @Composable
-private fun PhotoSuggest(templates: List<TemplateOption>, onPick: (String, Map<String, Int>) -> Unit) {
+private fun PhotoSuggest(templates: List<TemplateOption>, onSizes: (RoughSizes?) -> Unit, onPick: (String, Map<String, Int>) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var result by remember { mutableStateOf<ShapeAnalysis?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var result by remember { mutableStateOf<PhotoOutcome?>(null) }
     var denied by remember { mutableStateOf(false) }
-    val take = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicturePreview()) { bmp ->
-        result = if (bmp != null) analyse(bmp) else ShapeAnalysis(emptyList(), null)
+    var working by remember { mutableStateOf(false) }
+    val file = remember { java.io.File(context.cacheDir, "photo/stage.jpg") }
+    val take = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { ok ->
+        if (!ok) { file.delete(); result = PhotoOutcome(ShapeAnalysis(emptyList(), null), null, false); onSizes(null); return@rememberLauncherForActivityResult }
+        working = true
+        scope.launch {
+            val r = try { withContext(kotlinx.coroutines.Dispatchers.Default) { analysePhoto(file) } } catch (_: Exception) { null } finally { file.delete() }
+            working = false
+            result = r ?: PhotoOutcome(ShapeAnalysis(emptyList(), null), null, false)
+            onSizes(r?.sizes)
+        }
     }
-    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok -> denied = !ok; if (ok) take.launch(null) }
+    fun launch() {
+        file.parentFile?.mkdirs(); file.delete()
+        take.launch(androidx.core.content.FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file))
+    }
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok -> denied = !ok; if (ok) launch() }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedButton(onClick = {
             val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            if (granted) take.launch(null) else ask.launch(android.Manifest.permission.CAMERA)
-        }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.projects_photo_button)) }
+            if (granted) launch() else ask.launch(android.Manifest.permission.CAMERA)
+        }, enabled = !working, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.projects_photo_button)) }
         Text(stringResource(R.string.projects_photo_hint), style = MaterialTheme.typography.bodySmall)
         if (denied) Text(stringResource(R.string.projects_photo_denied), style = MaterialTheme.typography.bodySmall)
+        if (working) Text(stringResource(R.string.projects_photo_working), style = MaterialTheme.typography.bodySmall)
         result?.let { r ->
-            val usable = r.proposals.filter { p -> templates.any { it.id == p.templateId } }
-            if (usable.isEmpty()) Text(r.note ?: stringResource(R.string.projects_photo_none), style = MaterialTheme.typography.bodySmall)
+            val usable = r.analysis.proposals.filter { p -> templates.any { it.id == p.templateId } }
+            if (!r.boardFound && (usable.isNotEmpty() || r.analysis.note != null)) Text(stringResource(R.string.projects_photo_no_board), style = MaterialTheme.typography.bodySmall)
+            if (usable.isEmpty()) Text(r.analysis.note ?: stringResource(R.string.projects_photo_none), style = MaterialTheme.typography.bodySmall)
             else {
                 Text(stringResource(R.string.projects_photo_caveat), style = MaterialTheme.typography.bodySmall)
                 usable.forEach { p ->
@@ -476,22 +520,36 @@ private fun PhotoSuggest(templates: List<TemplateOption>, onPick: (String, Map<S
                         }
                     }
                 }
-                r.note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                r.analysis.note?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
             }
         }
     }
 }
 
-private fun analyse(src: android.graphics.Bitmap): ShapeAnalysis {
-    val scale = 160f / maxOf(src.width, src.height)
-    val bmp = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(src, (src.width * scale).toInt().coerceAtLeast(1), (src.height * scale).toInt().coerceAtLeast(1), true) else src
+/** Decodes [file] (EXIF orientation applied), looks for the stage board, and analyses the stage or, failing that, the whole picture. */
+private fun analysePhoto(file: java.io.File): PhotoOutcome {
+    val bmp = android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(file)) { decoder, info, _ ->
+        decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+        val long = maxOf(info.size.width, info.size.height)
+        if (long > 1600) { val k = 1600f / long; decoder.setTargetSize((info.size.width * k).toInt(), (info.size.height * k).toInt()) }
+    }
     val px = IntArray(bmp.width * bmp.height)
     bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-    val gray = ByteArray(px.size) { i ->
-        val c = px[i]
-        (((c shr 16 and 0xFF) * 299 + (c shr 8 and 0xFF) * 587 + (c and 0xFF) * 114) / 1000).toByte()
+    val gray = ByteArray(px.size) { i -> val c = px[i]; (((c shr 16 and 0xFF) * 299 + (c shr 8 and 0xFF) * 587 + (c and 0xFF) * 114) / 1000).toByte() }
+    val img = GrayImage(bmp.width, bmp.height, gray)
+    val stage = BoardLayout.STAGE
+    val rect = StageRectifier.rectify(stage, img, BoardDetector(stage).detectMarkers(img))
+    if (rect != null) {
+        val w = rect.image.width; val h = rect.image.height
+        return PhotoOutcome(ShapeProposer.propose(rect.image.pixels, w, h), ShapeProposer.roughSizes(rect.image.pixels, w, h, rect.pxPerMm), true)
     }
-    return ShapeProposer.propose(gray, bmp.width, bmp.height)
+    // No board: judge the outline of the whole picture at a small size (no scale, so no sizes).
+    val k = 160f / maxOf(bmp.width, bmp.height)
+    val small = if (k < 1f) android.graphics.Bitmap.createScaledBitmap(bmp, (bmp.width * k).toInt().coerceAtLeast(1), (bmp.height * k).toInt().coerceAtLeast(1), true) else bmp
+    val sp = IntArray(small.width * small.height)
+    small.getPixels(sp, 0, small.width, 0, 0, small.width, small.height)
+    val sg = ByteArray(sp.size) { i -> val c = sp[i]; (((c shr 16 and 0xFF) * 299 + (c shr 8 and 0xFF) * 587 + (c and 0xFF) * 114) / 1000).toByte() }
+    return PhotoOutcome(ShapeProposer.propose(sg, small.width, small.height), null, false)
 }
 
 @Composable

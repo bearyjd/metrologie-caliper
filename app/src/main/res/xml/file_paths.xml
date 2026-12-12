@@ -3,4 +3,5 @@
 <paths>
     <files-path name="projects" path="projects/" />
     <cache-path name="shares" path="shares/" />
+    <cache-path name="photo" path="photo/" />
 </paths>
