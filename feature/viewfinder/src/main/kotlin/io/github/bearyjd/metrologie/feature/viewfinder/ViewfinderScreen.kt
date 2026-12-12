@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -30,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,7 +79,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
  * memory only (never stored, logged or sent). UNVERIFIED on device: preview, analysis, permission dialogs, overlay legibility.
  */
 @Composable
-fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifier: Modifier = Modifier, detection: BoardDetectionHooks? = null, onShareBoard: ((PageSize, BoardFormat) -> Unit)? = null) {
+fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifier: Modifier = Modifier, detection: BoardDetectionHooks? = null, onShareBoard: ((PageSize, BoardFormat, BoardKind) -> Unit)? = null) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     val hasCamera = remember { context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
@@ -172,7 +174,14 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
                 })
             }
             ShareBoardSection(onShareBoard)
-            VerifyBoardSection()
+            var verifyKind by rememberSaveable { mutableStateOf(BoardKind.GRID) }
+            Row(Modifier.padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(verifyKind == BoardKind.GRID, { verifyKind = BoardKind.GRID }, { Text(stringResource(R.string.vf_verify_board_grid)) }, Modifier.testTag("verify_board_grid"))
+                FilterChip(verifyKind == BoardKind.STAGE, { verifyKind = BoardKind.STAGE }, { Text(stringResource(R.string.vf_verify_board_stage)) }, Modifier.testTag("verify_board_stage"))
+            }
+            androidx.compose.runtime.key(verifyKind) {
+                VerifyBoardSection(layout = if (verifyKind == BoardKind.STAGE) io.github.bearyjd.metrologie.perception.fiducial.BoardLayout.STAGE else io.github.bearyjd.metrologie.perception.fiducial.BoardLayout.PLACEHOLDER)
+            }
             OverlayLayer(overlay, registration)
         }
         }

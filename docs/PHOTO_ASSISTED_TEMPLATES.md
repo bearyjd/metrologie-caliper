@@ -46,7 +46,8 @@ The scale comes from a printed board of verified size. The current board (4 x 3 
 
 | Item | Design | Status |
 |---|---|---|
-| Marker dictionary | 16 ids (`metrologie-own-5x5-16-v1`); a frame of at most 16 markers | PLAUSIBLE; layout not drawn |
+| Marker dictionary | 16 ids (`metrologie-own-5x5-16-v1`); a frame of at most 16 markers | PLAUSIBLE |
+| Stage board (`BoardLayout.STAGE`, built 2026-12-12) | 12 markers of 30 mm in a 4 x 4 ring at 52 mm pitch, blank 126 x 126 mm stage, outer 186 mm; prints on A4 and Letter (PDF/SVG from the Camera tab). Detected in synthetic views (flat and tilted) by the existing detector told which layout to expect. Not yet printed or photographed; the app does not register against it yet (the viewfinder still assumes the grid board; phase 3 must choose the layout). | DEMONSTRATED on synthetic images only |
 | Page | A4 or Letter, exact-size PDF (PR #29); the print's scale bar measured by the user | DEMONSTRATED for the PDF structure; one print measured 99.5 mm for 100 mm |
 | Stage | Blank white area inside the frame; part lies flat on it, dark or mid-tone against white works best (contrast problem for white or reflective parts) | HYPOTHESIS |
 | Shooting | Phone roughly above the board; the board homography rectifies the stage plane, so the outline is measured in that plane | PLAUSIBLE; height of the part above the paper makes its top face appear larger (parallax), so sizes are priors only |

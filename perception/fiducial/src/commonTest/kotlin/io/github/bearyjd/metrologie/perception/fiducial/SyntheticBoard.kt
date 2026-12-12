@@ -91,6 +91,7 @@ object SyntheticBoard {
         val row = floor(by / layout.pitchMm).toInt().coerceIn(0, layout.rows - 1)
         val lx = bx - col * layout.pitchMm; val ly = by - row * layout.pitchMm
         if (lx < 0 || ly < 0 || lx >= layout.markerMm || ly >= layout.markerMm) return 232.0 // paper
+        if ((row * layout.cols + col) !in layout.printedIds()) return 232.0
         val cell = layout.markerMm / 7
         val j = (lx / cell).toInt().coerceIn(0, 6); val i = (ly / cell).toInt().coerceIn(0, 6)
         if (i == 0 || j == 0 || i == 6 || j == 6) return 25.0

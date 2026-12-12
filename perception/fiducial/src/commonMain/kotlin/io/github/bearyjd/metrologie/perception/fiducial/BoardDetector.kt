@@ -15,8 +15,15 @@ import kotlin.math.sqrt
  * sheet, z into the sheet (right-handed). Sizes are NOMINAL design values (PLACEHOLDER until E8-1 verifies the printed
  * scale against the caliper, DATA_MODEL BoardScale); a metric pose is only as good as the print.
  */
-public data class BoardLayout(val cols: Int, val rows: Int, val markerMm: Double, val pitchMm: Double) {
+public data class BoardLayout(val cols: Int, val rows: Int, val markerMm: Double, val pitchMm: Double, val ring: Boolean = false) {
     init { require(cols > 0 && rows > 0 && cols * rows <= MarkerDictionary.SIZE && markerMm > 0 && pitchMm >= markerMm) }
+
+    /** Ids that are actually printed: all of them, or only the border cells when [ring] (the inside is a blank stage for a part). */
+    public fun printedIds(): List<Int> = (0 until cols * rows).filter { !ring || it % cols == 0 || it % cols == cols - 1 || it / cols == 0 || it / cols == rows - 1 }
+
+    /** Blank stage inside a ring board as (x0, y0, x1, y1) mm in the board frame, or null for a full grid. */
+    public fun stageMm(): DoubleArray? =
+        if (!ring) null else doubleArrayOf(markerMm, markerMm, (cols - 1) * pitchMm, (rows - 1) * pitchMm)
 
     /** Corner k (0 TL, 1 TR, 2 BR, 3 BL, clockwise as seen on the sheet) of marker [id] as (x, y) in mm, or null for an unknown id. */
     public fun corner(id: Int, k: Int): DoubleArray? {
@@ -28,6 +35,13 @@ public data class BoardLayout(val cols: Int, val rows: Int, val markerMm: Double
     public companion object {
         /** 4 x 3 markers, 30 mm markers on a 40 mm pitch: PLACEHOLDER design, not a verified printed board. */
         public val PLACEHOLDER: BoardLayout = BoardLayout(4, 3, 30.0, 40.0)
+
+        /**
+         * Part stage: 12 markers (30 mm) in a ring, 52 mm pitch, around a blank 126 x 126 mm area (outer 186 x 186 mm; fits A4 and Letter
+         * with the scale bar). PLACEHOLDER nominal design like the grid board; the same ids sit at different places than on [PLACEHOLDER],
+         * so a detector must be told which board it looks at.
+         */
+        public val STAGE: BoardLayout = BoardLayout(4, 4, 30.0, 52.0, ring = true)
     }
 }
 
@@ -58,9 +72,14 @@ public class BoardDetector(
     public var lastCandidateCount: Int = 0
         private set
 
+    /** True when the last [detectMarkers] saw markers of a different board layout (HYPOTHESIS heuristic: two or more unprinted ids); [detect] then refuses. */
+    public var lastOtherBoard: Boolean = false
+        private set
+
     /** Full pipeline. Null unless at least two layout markers are decoded (one marker would fit a homography with zero residual by construction). */
     public fun detect(image: GrayImage): BoardDetection? {
         val markers = detectMarkers(image)
+        if (lastOtherBoard) return null
         return estimatePose(image.width, image.height, markers)
     }
 
@@ -93,7 +112,12 @@ public class BoardDetector(
         lastCandidateCount = candidates
         // A repeated id is ambiguous (reflection, or a false positive): drop all copies rather than guess.
         val dup = found.groupBy { it.id }.filterValues { it.size > 1 }.keys
-        return found.filter { it.id !in dup && it.id < layout.cols * layout.rows }
+        val unique = found.filter { it.id !in dup }
+        val printed = layout.printedIds().toSet()
+        // Two or more ids this layout never prints (but the dictionary has) mean a different board is in view (for example the
+        // stage ring seen by the grid detector): fitting those markers to this layout would give a confidently wrong pose.
+        lastOtherBoard = unique.count { it.id !in printed } >= 2
+        return unique.filter { it.id in printed }
     }
 
     /**

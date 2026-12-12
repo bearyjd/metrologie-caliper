@@ -123,8 +123,8 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
         }
         val pickImportArchive: (onPicked: (Path) -> Unit) -> Unit = { cb -> onPicked = cb; picker.launch(arrayOf("*/*")) }
 
-        val shareBoard: (io.github.bearyjd.metrologie.perception.fiducial.PageSize, io.github.bearyjd.metrologie.feature.viewfinder.BoardFormat) -> Unit = { page, format ->
-            val layout = io.github.bearyjd.metrologie.perception.fiducial.BoardLayout.PLACEHOLDER
+        val shareBoard: (io.github.bearyjd.metrologie.perception.fiducial.PageSize, io.github.bearyjd.metrologie.feature.viewfinder.BoardFormat, io.github.bearyjd.metrologie.feature.viewfinder.BoardKind) -> Unit = { page, format, kind ->
+            val layout = if (kind == io.github.bearyjd.metrologie.feature.viewfinder.BoardKind.STAGE) io.github.bearyjd.metrologie.perception.fiducial.BoardLayout.STAGE else io.github.bearyjd.metrologie.perception.fiducial.BoardLayout.PLACEHOLDER
             val now = System.currentTimeMillis()
             val file = when (format) {
                 io.github.bearyjd.metrologie.feature.viewfinder.BoardFormat.PDF ->
@@ -192,7 +192,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
  * exists while this tab is shown.
  */
 @Composable
-private fun CameraDestination(state: io.github.bearyjd.metrologie.session.SessionViewState, modifier: Modifier, shareBoard: (io.github.bearyjd.metrologie.perception.fiducial.PageSize, io.github.bearyjd.metrologie.feature.viewfinder.BoardFormat) -> Unit) {
+private fun CameraDestination(state: io.github.bearyjd.metrologie.session.SessionViewState, modifier: Modifier, shareBoard: (io.github.bearyjd.metrologie.perception.fiducial.PageSize, io.github.bearyjd.metrologie.feature.viewfinder.BoardFormat, io.github.bearyjd.metrologie.feature.viewfinder.BoardKind) -> Unit) {
     val perception = remember { MarkerOnlyPerception() }
     LaunchedEffect(perception) { perception.start(PerceptionConfig()) }
     androidx.compose.runtime.DisposableEffect(perception) { onDispose { perception.close() } }
