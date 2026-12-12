@@ -12,6 +12,7 @@ Status: 2026-12-06. Numbered `OQ-n` (OQ-1 is the HID question referenced from `S
 | OQ-19 | DCO or CLA? **DECIDED 2026-12-08: DCO** (owner). Takes effect when draft PR #22 merges. | B-pub | Before first outside contribution |
 | OQ-20 | Confirm the licence set (AGPL-3.0-or-later, section-7 ARCore permission, planner library, fixtures, docs). **PARTLY DECIDED 2026-12-08:** application tier AGPL-3.0-or-later, copyright holder Ventoux Advisory; library, spec, docs and fixture tiers remain open. The owner reports a lawyer found the section 7 permission wording legally sufficient (wording only, as reported). | B-1 (LICENSE file), B-pub | Before Phase 1 ends |
 | OQ-21 | Priority between plate templates and shaft templates | B-1 (template order) | Before Phase 2 |
+| OQ-44 | Photo-assisted templates (ADR-0013): accept the ADR? Keep the reference photo inside the project, or discard it after the proposal? Plate or shaft proposals first (see OQ-21)? | Whether the feature starts; project format if photos are kept | Owner | No (after Phase 1 picture chooser) | Accept; discard the photo unless the user keeps it; plates first |
 | OQ-23 | Which real parts and which accuracy tier do you need? | B-MVP | Before Phase 3 |
 | OQ-24 | Repo and project name: `metrologie-android` or `metrologie-caliper`? **RESOLVED 2026-12-06: keep `metrologie-caliper`** (owner). Package id and trademark/domain check still open (see detail table). | B-pub | Before first push |
 | OQ-25 | Distribution channels; willing to register with Google if required? | B-pub | Before first release |

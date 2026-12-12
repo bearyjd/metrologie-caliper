@@ -55,7 +55,7 @@ Where the value is weak, stated plainly:
 ### 2.3 Out of scope for the MVP (explicit)
 
 - 3D scanning, point clouds, photogrammetry, depth-based geometry, any "scan to CAD" or learned reconstruction (licence-poisoned and research-only, WS-A/WS-D).
-- Automatic object or feature recognition. The user picks the template; recognition is a later *proposal* feature.
+- Automatic object or feature recognition. The user picks the template; recognition is a later *proposal* feature. (A narrow proposal-only form, photo to template and rough sizes, is proposed in ADR-0013 and [PHOTO_ASSISTED_TEMPLATES.md](PHOTO_ASSISTED_TEMPLATES.md); it is in scope only if the owner accepts that ADR.)
 - ARCore anchors, persistent AR, depth occlusion, Cloud Anchors, Geospatial.
 - Caliper tracking by fiducial tag, automatic association, auto-capture (Levels 4-6, behind Exp 13).
 - Android XR / glasses; hands-free guidance.
