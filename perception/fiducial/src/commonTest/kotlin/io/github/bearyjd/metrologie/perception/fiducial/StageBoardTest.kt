@@ -1,0 +1,45 @@
+package io.github.bearyjd.metrologie.perception.fiducial
+
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Synthetic only: shows the stage board prints and is detected by the same pipeline; no real print or camera has been tried. */
+class StageBoardTest {
+    private val stage = BoardLayout.STAGE
+
+    @Test fun ringPrintsTheBorderCellsOnly() {
+        assertEquals(listOf(0, 1, 2, 3, 4, 7, 8, 11, 12, 13, 14, 15), stage.printedIds())
+        assertEquals(16 - 4, stage.printedIds().size)
+        assertEquals(12, BoardLayout.PLACEHOLDER.printedIds().size) // the grid board still prints every cell
+        assertNull(BoardLayout.PLACEHOLDER.stageMm())
+        assertContentEquals(doubleArrayOf(30.0, 30.0, 156.0, 156.0), stage.stageMm()!!)
+    }
+
+    @Test fun stageSvgHasTwelveMarkersAndFitsBothPages() {
+        for (page in listOf(PageSize.A4, PageSize.LETTER)) {
+            val svg = BoardSvg.render(stage, page)
+            assertEquals(12, Regex("<g id=\"marker-").findAll(svg).count())
+            assertFalse(svg.contains("id=\"marker-5\""))
+            assertTrue(BoardPdf.render(stage, page).isNotEmpty())
+        }
+    }
+
+    @Test fun detectsTheStageBoardInASyntheticView() {
+        val w = 640; val h = 480; val f = 0.8 * 640
+        val view = SyntheticBoard.render(stage, w, h, f, SyntheticBoard.rot(0.0, 0.0, 0.0), 420.0)
+        val d = assertNotNull(BoardDetector(stage).detect(view.image), "stage board not detected")
+        assertTrue(d.markers.size >= 10, "markers=${d.markers.size}")
+        assertTrue(d.markers.all { it.id in stage.printedIds() })
+    }
+
+    @Test fun detectsATiltedStageBoard() {
+        val w = 640; val h = 480; val f = 0.8 * 640
+        val view = SyntheticBoard.render(stage, w, h, f, SyntheticBoard.rot(10.0, 15.0, 20.0), 460.0)
+        assertNotNull(BoardDetector(stage).detect(view.image), "tilted stage board not detected")
+    }
+}

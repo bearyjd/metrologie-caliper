@@ -60,11 +60,11 @@ public object BoardSvg {
         val sb = StringBuilder()
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
         sb.append("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"${num(page.widthMm)}mm\" height=\"${num(page.heightMm)}mm\" viewBox=\"0 0 ${num(page.widthMm)} ${num(page.heightMm)}\">\n")
-        sb.append("<title>Metrologie fiducial board ${layout.cols}x${layout.rows}, ${DICTIONARY_ID}</title>\n")
+        sb.append("<title>Metrologie fiducial board ${layout.cols}x${layout.rows}${if (layout.ring) " ring" else ""}, ${DICTIONARY_ID}</title>\n")
         sb.append("<rect x=\"0\" y=\"0\" width=\"${num(page.widthMm)}\" height=\"${num(page.heightMm)}\" fill=\"#ffffff\"/>\n")
         sb.append("<g id=\"markers\" shape-rendering=\"crispEdges\">\n")
         val cell = layout.markerMm / 7
-        for (id in 0 until layout.cols * layout.rows) {
+        for (id in layout.printedIds()) {
             val mx = ox + (id % layout.cols) * layout.pitchMm; val my = oy + (id / layout.cols) * layout.pitchMm
             sb.append("<g id=\"marker-$id\">")
             sb.append("<rect x=\"${num(mx)}\" y=\"${num(my)}\" width=\"${num(layout.markerMm)}\" height=\"${num(layout.markerMm)}\" fill=\"#000000\"/>")
@@ -91,7 +91,7 @@ public object BoardSvg {
         sb.append("</g>\n")
 
         val lines = listOf(
-            "Metrologie fiducial board ${layout.cols} x ${layout.rows}, marker dictionary id ${DICTIONARY_ID} (ids 0-${layout.cols * layout.rows - 1}, row-major).",
+            "Metrologie fiducial board ${layout.cols} x ${layout.rows}${if (layout.ring) " ring (blank stage inside: lay the part there)" else ""}, marker dictionary id ${DICTIONARY_ID} (ids 0-${layout.cols * layout.rows - 1}, row-major).",
             "Marker side ${num(layout.markerMm)} mm, gap ${num(layout.pitchMm - layout.markerMm)} mm, pitch ${num(layout.pitchMm)} mm (nominal design values). Page ${page.name} ${num(page.widthMm)} x ${num(page.heightMm)} mm.",
             "Scale bar above is ${num(scaleBarMm)} mm long when printed at 100% (actual size, no fit-to-page).",
             VERIFY_NOTICE,

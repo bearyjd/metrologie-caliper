@@ -195,7 +195,7 @@ public data class BoardScaleCorrection(
 ) {
     /** Marker side and pitch scaled to the printed size (cols/rows unchanged), with the correction's provenance kept. */
     public fun apply(layout: BoardLayout): CorrectedBoardLayout =
-        CorrectedBoardLayout(BoardLayout(layout.cols, layout.rows, layout.markerMm * scale, layout.pitchMm * scale), this)
+        CorrectedBoardLayout(BoardLayout(layout.cols, layout.rows, layout.markerMm * scale, layout.pitchMm * scale, layout.ring), this)
 }
 
 /**
