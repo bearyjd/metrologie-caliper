@@ -42,6 +42,7 @@ object SyntheticBoard {
     fun render(
         layout: BoardLayout, w: Int, h: Int, f: Double, rot: DoubleArray, distMm: Double,
         noiseSigma: Double = 0.0, seed: Long = 1, blur: Boolean = false, ids: IntArray? = null,
+        part: ((Double, Double) -> Boolean)? = null,
     ): SyntheticView {
         val cxB = ((layout.cols - 1) * layout.pitchMm + layout.markerMm) / 2
         val cyB = ((layout.rows - 1) * layout.pitchMm + layout.markerMm) / 2
@@ -65,7 +66,8 @@ object SyntheticBoard {
             for (sy in 0 until ss) for (sx in 0 until ss) {
                 val u = x + (sx + 0.5) / ss; val v = y + (sy + 0.5) / ss
                 val wz = inv[6] * u + inv[7] * v + inv[8]
-                acc += shade(layout, ids, (inv[0] * u + inv[1] * v + inv[2]) / wz, (inv[3] * u + inv[4] * v + inv[5]) / wz)
+                val bx = (inv[0] * u + inv[1] * v + inv[2]) / wz; val by = (inv[3] * u + inv[4] * v + inv[5]) / wz
+                acc += if (part != null && part(bx, by)) 55.0 else shade(layout, ids, bx, by)
             }
             px[y * w + x] = acc / (ss * ss)
         }

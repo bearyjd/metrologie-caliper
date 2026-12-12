@@ -27,6 +27,9 @@ public data class ShapeAnalysis(
     val note: String?,
 )
 
+/** Rough, photo-derived sizes in mm: long and short side of the part's oriented box and round-hole diameters. HYPOTHESIS uncertainty policy. */
+public data class RoughSizes(val lengthMm: Double, val widthMm: Double, val holeDiametersMm: List<Double>, val uncertaintyMm: Double)
+
 public object ShapeProposer {
     private const val MIN_PART_FRACTION = 0.02
     private const val MAX_PART_FRACTION = 0.85
@@ -41,6 +44,25 @@ public object ShapeProposer {
         if (part.area > MAX_PART_FRACTION * total) return ShapeAnalysis(emptyList(), "The part fills the whole picture; step back so the background shows.")
         val m = measure(part, width, height)
         return ShapeAnalysis(rank(m), if (m.touchesBorder) "The part touches the edge of the picture; the suggestion may be wrong." else null)
+    }
+
+    /**
+     * Rough sizes from a rectified top-down image at a known scale. ESTIMATED priors, source VISION (ADR-0013): the scale is the nominal
+     * print scale and anything above the paper looks larger (parallax), so treat [uncertaintyMm] as a floor, not a bound.
+     */
+    public fun roughSizes(gray: ByteArray, width: Int, height: Int, pxPerMm: Double): RoughSizes? {
+        require(width > 0 && height > 0 && gray.size == width * height && pxPerMm > 0)
+        val mask = segment(gray, width, height) ?: return null
+        val part = largestComponent(mask, width, height)
+        if (part.area < MIN_PART_FRACTION * width * height || part.area > MAX_PART_FRACTION * width * height) return null
+        val m = measure(part, width, height)
+        if (m.touchesBorder) return null // cut off by the stage edge: the extents would be too small
+        val long = m.longPx / pxPerMm; val short = m.shortPx / pxPerMm
+        return RoughSizes(
+            lengthMm = long, widthMm = short,
+            holeDiametersMm = m.holes.filter { it.aspect <= 1.5 }.map { 2 * sqrt(it.area / kotlin.math.PI) / pxPerMm },
+            uncertaintyMm = max(2.0, 0.06 * long),
+        )
     }
 
     // ------------------------------------------------------------------ segmentation
@@ -117,6 +139,8 @@ public object ShapeProposer {
         val touchesBorder: Boolean,
         val holeNx: Int,
         val holeNy: Int,
+        val longPx: Double = 0.0,
+        val shortPx: Double = 0.0,
     )
 
     private fun measure(part: Component, w: Int, h: Int): Measures {
@@ -181,7 +205,7 @@ public object ShapeProposer {
         val widest = widths.maxOrNull() ?: 1.0
         val steps = distinctLevels(widths.map { it / widest }, 0.12)
         val (nx, ny) = holeGrid(holes, lo = 0.0, tol = sqrt(n) * 0.06)
-        return Measures(extent, solidity, aspect, holes, steps, touches, nx, ny)
+        return Measures(extent, solidity, aspect, holes, steps, touches, nx, ny, longPx = max(lu, lv), shortPx = min(lu, lv))
     }
 
     private fun distinctLevels(values: List<Double>, tol: Double): Int {
