@@ -34,6 +34,13 @@
     <string name="projects_photo_use">Use: %1$s</string>
     <string name="projects_photo_denied">Camera permission was not given, so no photo can be taken. Pick from the pictures below, or allow the camera in system settings.</string>
     <string name="projects_photo_none">No suggestion from that photo. Pick from the pictures below.</string>
+    <string name="projects_menu_label">Project options</string>
+    <string name="projects_rename">Rename</string>
+    <string name="projects_rename_save">Save</string>
+    <string name="projects_delete">Delete</string>
+    <string name="projects_delete_title">Delete \'%1$s\'?</string>
+    <string name="projects_delete_body">This removes the project and all its readings from this phone. It cannot be undone. Share it first if you want a copy.</string>
+    <string name="projects_delete_confirm">Delete</string>
     <string name="projects_new_create">Create</string>
     <string name="projects_cancel">Cancel</string>
     <string name="projects_param_decrease">Decrease %1$s</string>

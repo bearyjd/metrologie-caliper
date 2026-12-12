@@ -40,6 +40,9 @@ import io.github.bearyjd.metrologie.session.ProjectListItem
 import io.github.bearyjd.metrologie.session.SessionViewState
 import io.github.bearyjd.metrologie.session.TemplateOption
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Spacer
@@ -76,6 +79,8 @@ public fun ProjectsScreen(
     var busy by remember { mutableStateOf(false) }
     var showNew by remember { mutableStateOf(false) }
     var showShare by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<ProjectListItem?>(null) }
+    var deleting by remember { mutableStateOf<ProjectListItem?>(null) }
     val noDestination = stringResource(R.string.projects_share_no_destination)
     val importUnavailable = stringResource(R.string.projects_import_unavailable)
 
@@ -140,7 +145,12 @@ public fun ProjectsScreen(
             item { EmptyState() }
         } else {
             items(rows, key = { it.project.id }) { row ->
-                ProjectRowCard(row, busy, onOpen = { run(UserEvent.OpenProject(row.project.id)) { if (it.ok) onOpenGuided() } })
+                ProjectRowCard(
+                    row, busy,
+                    onOpen = { run(UserEvent.OpenProject(row.project.id)) { if (it.ok) onOpenGuided() } },
+                    onRename = { renaming = row.project },
+                    onDelete = { deleting = row.project },
+                )
             }
         }
     }
@@ -153,6 +163,18 @@ public fun ProjectsScreen(
                 showNew = false
                 run(UserEvent.CreateProject(request)) { if (it.ok) onOpenGuided() }
             },
+        )
+    }
+    renaming?.let { p ->
+        RenameDialog(p.title, onDismiss = { renaming = null }, onSave = { t -> renaming = null; run(UserEvent.RenameProject(p.id, t)) })
+    }
+    deleting?.let { p ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text(stringResource(R.string.projects_delete_title, p.title)) },
+            text = { Text(stringResource(R.string.projects_delete_body)) },
+            confirmButton = { TextButton(onClick = { deleting = null; run(UserEvent.DeleteProject(p.id)) }) { Text(stringResource(R.string.projects_delete_confirm)) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.projects_cancel)) } },
         )
     }
     if (showShare) {
@@ -197,14 +219,25 @@ private fun OpenProjectCard(project: ProjectListItem, busy: Boolean, onGuided: (
 /** Enum names are shown as words; the status text proper (with "determined is not verified") lives in guidance. */
 private fun statusWords(s: ModelStatus): String = s.name.lowercase().replace('_', ' ')
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ProjectRowCard(row: ProjectRow, busy: Boolean, onOpen: () -> Unit) {
+private fun ProjectRowCard(row: ProjectRow, busy: Boolean, onOpen: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
     val p = row.project
+    var menu by remember { mutableStateOf(false) }
+    val menuLabel = stringResource(R.string.projects_menu_label)
     val template = row.templateLabel ?: stringResource(R.string.projects_template_unknown)
     val desc = stringResource(R.string.projects_row_description, p.title, template)
-    Card(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = desc }) {
+    Card(
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = desc }
+            .combinedClickable(onLongClickLabel = menuLabel, onLongClick = { menu = true }, onClick = { if (!row.isOpen && !busy) onOpen() }),
+    ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    if (!row.isOpen) DropdownMenuItem(text = { Text(stringResource(R.string.projects_open)) }, onClick = { menu = false; onOpen() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.projects_rename)) }, onClick = { menu = false; onRename() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.projects_delete)) }, onClick = { menu = false; onDelete() })
+                }
                 Text(p.title, style = MaterialTheme.typography.titleSmall)
                 Text(template, style = MaterialTheme.typography.bodySmall)
                 Text(stringResource(R.string.projects_created, p.createdWall), style = MaterialTheme.typography.bodySmall)
@@ -456,4 +489,21 @@ private fun analyse(src: android.graphics.Bitmap): ShapeAnalysis {
         (((c shr 16 and 0xFF) * 299 + (c shr 8 and 0xFF) * 587 + (c and 0xFF) * 114) / 1000).toByte()
     }
     return ShapeProposer.propose(gray, bmp.width, bmp.height)
+}
+
+@Composable
+private fun RenameDialog(current: String, onDismiss: () -> Unit, onSave: (String) -> Unit) {
+    var name by remember { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.projects_rename)) },
+        text = {
+            OutlinedTextField(
+                value = name, onValueChange = { name = it.take(MAX_NAME_LENGTH) },
+                label = { Text(stringResource(R.string.projects_new_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = { TextButton(onClick = { onSave(normaliseName(name)) }, enabled = isValidName(name)) { Text(stringResource(R.string.projects_rename_save)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.projects_cancel)) } },
+    )
 }
