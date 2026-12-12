@@ -42,4 +42,23 @@ class StageBoardTest {
         val view = SyntheticBoard.render(stage, w, h, f, SyntheticBoard.rot(10.0, 15.0, 20.0), 460.0)
         assertNotNull(BoardDetector(stage).detect(view.image), "tilted stage board not detected")
     }
+
+    @Test fun gridDetectorRefusesTheStageBoardInsteadOfMisfitting() {
+        val view = SyntheticBoard.render(stage, 640, 480, 0.8 * 640, SyntheticBoard.rot(0.0, 0.0, 0.0), 420.0)
+        val grid = BoardDetector(BoardLayout.PLACEHOLDER)
+        assertNull(grid.detect(view.image))
+        assertTrue(grid.lastOtherBoard)
+    }
+
+    @Test fun stageDetectorFitsPoseAtTheRightScale() {
+        val view = SyntheticBoard.render(stage, 640, 480, 0.8 * 640, SyntheticBoard.rot(0.0, 0.0, 0.0), 420.0)
+        val d = assertNotNull(BoardDetector(stage).detect(view.image))
+        val dz = kotlin.math.abs(d.pose.pose.tz * 1000 - view.tMm[2]) / view.tMm[2]
+        assertTrue(dz < 0.04, "depth off by ${dz * 100}%")
+    }
+
+    @Test fun captionLinesStayShortEnoughForTheNarrowestPage() {
+        for (line in Regex("<text x=\"10\" y=\"[0-9.]+\">([^<]*)</text>").findAll(BoardSvg.render(stage, PageSize.A4)).map { it.groupValues[1] })
+            assertTrue(line.length <= 110, "caption line of ${line.length} chars: $line")
+    }
 }

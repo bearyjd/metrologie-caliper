@@ -91,7 +91,8 @@ public object BoardSvg {
         sb.append("</g>\n")
 
         val lines = listOf(
-            "Metrologie fiducial board ${layout.cols} x ${layout.rows}${if (layout.ring) " ring (blank stage inside: lay the part there)" else ""}, marker dictionary id ${DICTIONARY_ID} (ids 0-${layout.cols * layout.rows - 1}, row-major).",
+            if (layout.ring) "Metrologie ring board ${layout.cols} x ${layout.rows}, blank stage inside, dictionary ${DICTIONARY_ID}, ids 0-${layout.cols * layout.rows - 1} border only."
+            else "Metrologie fiducial board ${layout.cols} x ${layout.rows}, marker dictionary id ${DICTIONARY_ID} (ids 0-${layout.cols * layout.rows - 1}, row-major).",
             "Marker side ${num(layout.markerMm)} mm, gap ${num(layout.pitchMm - layout.markerMm)} mm, pitch ${num(layout.pitchMm)} mm (nominal design values). Page ${page.name} ${num(page.widthMm)} x ${num(page.heightMm)} mm.",
             "Scale bar above is ${num(scaleBarMm)} mm long when printed at 100% (actual size, no fit-to-page).",
             VERIFY_NOTICE,

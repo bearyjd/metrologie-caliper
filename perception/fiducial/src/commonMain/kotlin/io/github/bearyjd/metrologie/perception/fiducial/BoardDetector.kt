@@ -72,9 +72,14 @@ public class BoardDetector(
     public var lastCandidateCount: Int = 0
         private set
 
+    /** True when the last [detectMarkers] saw markers of a different board layout (HYPOTHESIS heuristic: two or more unprinted ids); [detect] then refuses. */
+    public var lastOtherBoard: Boolean = false
+        private set
+
     /** Full pipeline. Null unless at least two layout markers are decoded (one marker would fit a homography with zero residual by construction). */
     public fun detect(image: GrayImage): BoardDetection? {
         val markers = detectMarkers(image)
+        if (lastOtherBoard) return null
         return estimatePose(image.width, image.height, markers)
     }
 
@@ -107,7 +112,12 @@ public class BoardDetector(
         lastCandidateCount = candidates
         // A repeated id is ambiguous (reflection, or a false positive): drop all copies rather than guess.
         val dup = found.groupBy { it.id }.filterValues { it.size > 1 }.keys
-        return found.filter { it.id !in dup && it.id < layout.cols * layout.rows }
+        val unique = found.filter { it.id !in dup }
+        val printed = layout.printedIds().toSet()
+        // Two or more ids this layout never prints (but the dictionary has) mean a different board is in view (for example the
+        // stage ring seen by the grid detector): fitting those markers to this layout would give a confidently wrong pose.
+        lastOtherBoard = unique.count { it.id !in printed } >= 2
+        return unique.filter { it.id in printed }
     }
 
     /**
