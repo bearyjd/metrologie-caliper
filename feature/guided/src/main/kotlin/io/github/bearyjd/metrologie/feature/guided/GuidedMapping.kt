@@ -83,10 +83,19 @@ object GuidedMapping {
      * whether it is still active or the user has selected another item.
      */
     fun progress(g: GuidanceState): Pair<Int, Int> {
-        val total = g.completed.size + g.queue.size + if (g.active != null) 1 else 0
-        val done = g.completed.count { it.status != PlanStatus.CAPTURED }
+        // Only the required measurements are counted: repeats, checks and assumption tests are extras that would make the total
+        // grow and the number jump while the user is still measuring the dimensions the part needs.
+        fun required(i: GuidanceItem) = i.role == PlanRole.REQUIRED
+        val total = g.completed.count(::required) + g.queue.count(::required) + if (g.active?.let(::required) == true) 1 else 0
+        val done = g.completed.count { required(it) && it.status != PlanStatus.CAPTURED }
         return (done + 1).coerceAtMost(total.coerceAtLeast(1)) to total
     }
+
+    /** True while the active item is not one of the required measurements (a repeat or double-check). */
+    fun isExtra(g: GuidanceState): Boolean = g.active?.let { it.role != PlanRole.REQUIRED } == true
+
+    /** Plain wording for the template's own labels ("length, second position" -> "length (again, at another spot)"). Display only: the template text is hashed. */
+    fun plainLabel(label: String): String = label.replace(Regex(",\\s*second position$"), " (again, at another spot)")
 
     /**
      * The instruction without its leading "<jaws>: <label>. " title, which the ask card already shows as headline and jaw
@@ -103,7 +112,7 @@ object GuidedMapping {
     /** The captures behind a suspect-reading conflict (those still in the session's view), in the planner's order. */
     fun suspectReadings(k: ConflictView, captures: List<CaptureView>): List<SuspectReading> =
         k.captureIds.mapNotNull { id -> captures.firstOrNull { it.id == id } }
-            .map { SuspectReading(it.id, it.itemLabel ?: "reading", it.valueText, it.valueMm) }
+            .map { SuspectReading(it.id, plainLabel(it.itemLabel ?: "reading"), it.valueText, it.valueMm) }
 
     /** How far apart two readings are, formatted like the app's other values; null unless exactly two. */
     fun spreadText(rs: List<SuspectReading>): String? =

@@ -142,6 +142,22 @@ class GuidedMappingTest {
         assertEquals(1 to 6, GuidedMapping.progress(unconfirmed))
     }
 
+    @Test fun progressIgnoresRepeatsAndChecks() {
+        val g = previewState().guidance!!.copy(
+            completed = listOf(item("d0", "x").copy(status = PlanStatus.CONFIRMED), item("d1", "x").copy(status = PlanStatus.CONFIRMED, role = PlanRole.CHECK)),
+            active = item("a", "x"),
+            queue = listOf(item("q0", "x"), item("q1", "x").copy(role = PlanRole.CHECK), item("q2", "x").copy(role = PlanRole.REFINEMENT)),
+        )
+        assertEquals(2 to 3, GuidedMapping.progress(g)) // three required in all (one done, the active, one queued)
+        assertEquals(false, GuidedMapping.isExtra(g))
+        assertEquals(true, GuidedMapping.isExtra(g.copy(active = item("a", "x").copy(role = PlanRole.CHECK))))
+    }
+
+    @Test fun templateJargonIsReplacedForDisplayOnly() {
+        assertEquals("length (again, at another spot)", GuidedMapping.plainLabel("length, second position"))
+        assertEquals("height", GuidedMapping.plainLabel("height"))
+    }
+
     @Test fun suspectReadingsAreNamedByWhatTheyMeasuredAndTheSpreadIsGiven() {
         fun cap(id: String, label: String, text: String) = capture(id, CaptureStatus.CONFIRMED, "pi-$id").copy(itemLabel = label, valueText = text, valueMm = text.toDouble())
         val caps = listOf(cap("a", "height", "20.02"), cap("b", "height, second position", "19.61"), cap("c", "length", "60.00"))
@@ -149,7 +165,7 @@ class GuidedMappingTest {
             io.github.bearyjd.metrologie.session.ConflictKindView.SUSPECT_READING, emptyList(), listOf(CaptureId("b"), CaptureId("a")), null, null, "raw planner text",
         )
         val rs = GuidedMapping.suspectReadings(k, caps)
-        assertEquals(listOf("height, second position", "height"), rs.map { it.label })
+        assertEquals(listOf("height (again, at another spot)", "height"), rs.map { it.label })
         assertEquals("0.41", GuidedMapping.spreadText(rs))
         assertNull(GuidedMapping.spreadText(rs.take(1)), "a spread needs exactly two readings")
         assertEquals(emptyList(), GuidedMapping.suspectReadings(k, listOf(cap("c", "length", "60.00"))), "readings no longer in the view are not invented")
