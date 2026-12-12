@@ -16,6 +16,9 @@
     <string name="ask_connect">Connect %1$s</string>
     <string name="ask_type_instead">Type it instead</string>
     <string name="jaw_change">Change</string>
+    <string name="jaw_help_button">What\'s this?</string>
+    <string name="jaw_help_hide">Hide</string>
+    <string name="jaw_help_text">Your caliper measures in three ways.\n\nOutside: close the two large jaws around the outside of a part (lengths, widths, the diameter of a shaft).\nInside: put the two small upper jaws inside a hole or slot and open them.\nDepth: use the thin rod at the end of the beam for how deep something is.\n\nThe caliper cannot tell the app which one you are using, so you tell it with Change. That is optional. It is recorded with each reading, and the app warns you when a step needs a different one.</string>
     <string name="placeholder_short">Uncertainty is a placeholder; nothing is verified. Tap for details.</string>
     <string name="more_show">Plan and status</string>
     <string name="more_hide">Hide plan and status</string>
