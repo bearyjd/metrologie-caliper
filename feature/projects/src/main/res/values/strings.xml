@@ -28,6 +28,11 @@
     <string name="projects_new_params">Part parameters (optional)</string>
     <string name="projects_new_params_note">These only choose how many features the plan will ask you to measure. Dimensions come from your readings, never from here.</string>
     <string name="projects_new_not_exportable">Guided measuring works for this template, but scripts and meshes cannot be exported for it yet.</string>
+    <string name="projects_photo_button">Take a photo to suggest a type</string>
+    <string name="projects_photo_hint">Lay the part flat on a plain, contrasting surface and photograph it from above. The picture is not saved.</string>
+    <string name="projects_photo_caveat">A guess from the outline only. Check it against the pictures below. It says nothing about sizes.</string>
+    <string name="projects_photo_use">Use: %1$s</string>
+    <string name="projects_photo_none">No suggestion from that photo. Pick from the pictures below.</string>
     <string name="projects_new_create">Create</string>
     <string name="projects_cancel">Cancel</string>
     <string name="projects_param_decrease">Decrease %1$s</string>
