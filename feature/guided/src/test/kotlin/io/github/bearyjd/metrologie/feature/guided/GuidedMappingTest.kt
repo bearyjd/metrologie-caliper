@@ -142,6 +142,19 @@ class GuidedMappingTest {
         assertEquals(1 to 6, GuidedMapping.progress(unconfirmed))
     }
 
+    @Test fun suspectReadingsAreNamedByWhatTheyMeasuredAndTheSpreadIsGiven() {
+        fun cap(id: String, label: String, text: String) = capture(id, CaptureStatus.CONFIRMED, "pi-$id").copy(itemLabel = label, valueText = text, valueMm = text.toDouble())
+        val caps = listOf(cap("a", "height", "20.02"), cap("b", "height, second position", "19.61"), cap("c", "length", "60.00"))
+        val k = io.github.bearyjd.metrologie.session.ConflictView(
+            io.github.bearyjd.metrologie.session.ConflictKindView.SUSPECT_READING, emptyList(), listOf(CaptureId("b"), CaptureId("a")), null, null, "raw planner text",
+        )
+        val rs = GuidedMapping.suspectReadings(k, caps)
+        assertEquals(listOf("height, second position", "height"), rs.map { it.label })
+        assertEquals("0.41", GuidedMapping.spreadText(rs))
+        assertNull(GuidedMapping.spreadText(rs.take(1)), "a spread needs exactly two readings")
+        assertEquals(emptyList(), GuidedMapping.suspectReadings(k, listOf(cap("c", "length", "60.00"))), "readings no longer in the view are not invented")
+    }
+
     @Test fun jawStringsCoverEveryMode() {
         io.github.bearyjd.metrologie.core.model.ContactMode.entries.forEach { assertTrue(GuidedMapping.jawRes(it) != 0) }
         assertEquals(4, GuidedMapping.declarableJaws.size)

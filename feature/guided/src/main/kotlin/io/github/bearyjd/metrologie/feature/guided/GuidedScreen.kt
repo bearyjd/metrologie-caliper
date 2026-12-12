@@ -190,7 +190,7 @@ private fun FocusPane(c: ScreenCtx, pending: CaptureView?, rejection: List<Strin
     g.banner?.let { PlaceholderLine(it) } // ADR-0001: above the fold, before anything is asked or confirmed
     rejection?.let { RejectionCard(it, dismissRejection) }
     NoticeCard(c)
-    if (g.status == ModelStatus.INCONSISTENT || g.active == null) StatusLine(g.status, g.statusText, g.completeness.summary)
+    if ((g.status == ModelStatus.INCONSISTENT && g.conflicts.isEmpty()) || g.active == null) StatusLine(g.status, g.statusText, g.completeness.summary)
     ConflictsSection(c)
 
     if (pending != null) {
@@ -483,16 +483,35 @@ private fun ManualEntry(enabled: Boolean, onTyping: () -> Unit, onEnter: (String
 private fun ConflictsSection(c: ScreenCtx) {
     val g = c.g
     if (g.conflicts.isEmpty()) return
-    Text(stringResource(R.string.conflicts_title), style = MaterialTheme.typography.titleSmall)
     g.conflicts.forEach { k ->
         val cap = k.captureIds.firstOrNull()
         val relax: AssumptionView? = k.assumptionId?.let { id -> g.assumptions.firstOrNull { it.id == id } }
+        // Suspect readings: say which readings disagree and by how much, and offer to retake either. The planner's own
+        // message (technique ids, z-scores) stays for assumption misfits and as a fallback.
+        val suspects = if (k.kind == ConflictKindView.SUSPECT_READING) GuidedMapping.suspectReadings(k, c.s.captures) else emptyList()
+        val named = suspects.size in 2..3
+        val first = suspects.firstOrNull()
+        val second = suspects.getOrNull(1)
+        val spread = GuidedMapping.spreadText(suspects)
+        val described = suspects.map { stringResource(R.string.conflict_reading, it.label, it.valueText) }.joinToString("; ")
         ConflictCard(
-            message = k.message,
-            primaryLabel = if (cap != null) stringResource(R.string.conflict_retake) else null,
-            onPrimary = { cap?.let { c.fire(UserEvent.RetakeCapture(it)) } },
-            secondaryLabel = if (k.kind == ConflictKindView.ASSUMPTION_MISFIT && relax != null && relax.active && relax.relaxingResolvesConflict == true) stringResource(R.string.conflict_relax) else null,
-            onSecondary = { relax?.let { c.fire(UserEvent.ToggleAssumption(it.id, false)) } },
+            message = when {
+                named && spread != null -> stringResource(R.string.conflict_plain_two, described, spread)
+                named -> stringResource(R.string.conflict_plain_many, described)
+                else -> k.message
+            },
+            primaryLabel = when {
+                named && first != null -> stringResource(R.string.conflict_retake_value, first.valueText)
+                cap != null -> stringResource(R.string.conflict_retake)
+                else -> null
+            },
+            onPrimary = { (if (named) first?.captureId else cap)?.let { c.fire(UserEvent.RetakeCapture(it)) } },
+            secondaryLabel = when {
+                named && second != null -> stringResource(R.string.conflict_retake_value, second.valueText)
+                k.kind == ConflictKindView.ASSUMPTION_MISFIT && relax != null && relax.active && relax.relaxingResolvesConflict == true -> stringResource(R.string.conflict_relax)
+                else -> null
+            },
+            onSecondary = { if (named) second?.let { c.fire(UserEvent.RetakeCapture(it.captureId)) } else relax?.let { c.fire(UserEvent.ToggleAssumption(it.id, false)) } },
         )
     }
 }
