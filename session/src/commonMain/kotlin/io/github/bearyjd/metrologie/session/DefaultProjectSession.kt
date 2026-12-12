@@ -259,6 +259,8 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     private suspend fun dispatch(e: UserEvent): CommandResult = when (e) {
         is UserEvent.CreateProject -> createProject(e.request)
         is UserEvent.OpenProject -> openProject(e.projectId)
+        is UserEvent.RenameProject -> renameProject(e.projectId, e.title)
+        is UserEvent.DeleteProject -> deleteProject(e.projectId)
         UserEvent.CloseProject -> if (doc == null) CommandResult.Rejected("no project is open") else closeProject()
         UserEvent.RefreshProjects -> { refreshProjects(); CommandResult.Done() }
         UserEvent.RefreshInstruments -> { refreshOffers(); CommandResult.Done() }
@@ -406,6 +408,34 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         Regex("^plate_rect_holes_(\\d+)x(\\d+)$").matchEntire(t.id)?.let { m["nx"] = it.groupValues[1].toInt(); m["ny"] = it.groupValues[2].toInt() }
         Regex("^stepped_shaft_(\\d+)$").matchEntire(t.id)?.let { m["steps"] = it.groupValues[1].toInt() }
         return m
+    }
+
+    private fun safeProjectDir(id: String): okio.Path? =
+        if (id.isEmpty() || id.startsWith('.') || id.contains('/') || id.contains('\\') || id.contains("..")) null
+        else (cfg.projectsRoot / id).takeIf { cfg.fs.exists(it / ProjectPaths.MANIFEST) }
+
+    private suspend fun renameProject(id: String, raw: String): CommandResult {
+        val title = raw.filter { !it.isISOControl() }.trim().replace(Regex("\\s+"), " ").take(80)
+        if (title.isEmpty()) return CommandResult.Rejected("the name cannot be empty")
+        val dir = safeProjectDir(id) ?: return CommandResult.Rejected("no project '$id'")
+        val open = doc
+        if (open != null && open.store.projectId == id) { if (open.store.manifestSnapshot.title != title) open.store.rename(title) }
+        else {
+            val s = ProjectStore.open(cfg.fs, dir, storeConfig)
+            try { if (s.manifestSnapshot.projectId == id && s.manifestSnapshot.title != title) s.rename(title) } finally { s.close() }
+        }
+        refreshProjects()
+        notice(NoticeLevel.INFO, "Renamed to '$title'")
+        return CommandResult.Done(title)
+    }
+
+    private suspend fun deleteProject(id: String): CommandResult {
+        val dir = safeProjectDir(id) ?: return CommandResult.Rejected("no project '$id'")
+        if (doc?.store?.projectId == id) closeProject()
+        cfg.fs.deleteRecursively(dir)
+        refreshProjects()
+        notice(NoticeLevel.INFO, "Deleted a project from this device")
+        return CommandResult.Done()
     }
 
     private suspend fun openProject(id: String): CommandResult {

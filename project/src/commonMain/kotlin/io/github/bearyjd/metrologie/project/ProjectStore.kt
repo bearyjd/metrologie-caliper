@@ -407,6 +407,15 @@ public class ProjectStore private constructor(
     /** Marks the project as containing simulated data (I-14). Takes effect at the next checkpoint. */
     public suspend fun markSynthetic(): Unit = mutex.withLock { manifest = manifest.copy(synthetic = true); checkpointLocked() }
 
+    /** Changes the part title (manifest only; the ledgers are untouched) and records a `renamed` event. */
+    public suspend fun rename(title: String): Unit = mutex.withLock {
+        writable()
+        val old = manifest.title
+        appendEventLocked("renamed", JsonObject(mapOf("from" to JsonPrimitive(old), "to" to JsonPrimitive(title))))
+        manifest = manifest.copy(title = title)
+        checkpointLocked()
+    }
+
     /** Rewrites `manifest.json` and `manifest.sha256` atomically from the ledger heads and the file table. */
     public suspend fun checkpoint(): Unit = mutex.withLock { checkpointLocked() }
 

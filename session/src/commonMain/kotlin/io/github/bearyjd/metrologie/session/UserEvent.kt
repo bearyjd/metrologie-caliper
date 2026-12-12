@@ -36,6 +36,10 @@ public sealed interface UserEvent {
     public data class CreateProject(val request: NewProjectRequest) : UserEvent
     public data class OpenProject(val projectId: String) : UserEvent
     public data object CloseProject : UserEvent
+    /** Changes the part title only. Readings and the project's history are untouched. */
+    public data class RenameProject(val projectId: String, val title: String) : UserEvent
+    /** Removes the project folder from this device. Not undoable; share an archive first to keep a copy. */
+    public data class DeleteProject(val projectId: String) : UserEvent
     public data object RefreshProjects : UserEvent
 
     // ---- instruments
