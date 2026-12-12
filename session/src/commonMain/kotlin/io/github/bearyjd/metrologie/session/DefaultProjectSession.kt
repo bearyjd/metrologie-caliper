@@ -411,7 +411,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     }
 
     private fun safeProjectDir(id: String): okio.Path? =
-        if (id.isEmpty() || id.contains('/') || id.contains('\\') || id.contains("..")) null
+        if (id.isEmpty() || id.startsWith('.') || id.contains('/') || id.contains('\\') || id.contains("..")) null
         else (cfg.projectsRoot / id).takeIf { cfg.fs.exists(it / ProjectPaths.MANIFEST) }
 
     private suspend fun renameProject(id: String, raw: String): CommandResult {
@@ -419,8 +419,11 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         if (title.isEmpty()) return CommandResult.Rejected("the name cannot be empty")
         val dir = safeProjectDir(id) ?: return CommandResult.Rejected("no project '$id'")
         val open = doc
-        if (open != null && open.store.projectId == id) open.store.rename(title)
-        else ProjectStore.open(cfg.fs, dir, storeConfig).also { it.rename(title); it.close() }
+        if (open != null && open.store.projectId == id) { if (open.store.manifestSnapshot.title != title) open.store.rename(title) }
+        else {
+            val s = ProjectStore.open(cfg.fs, dir, storeConfig)
+            try { if (s.manifestSnapshot.projectId == id && s.manifestSnapshot.title != title) s.rename(title) } finally { s.close() }
+        }
         refreshProjects()
         notice(NoticeLevel.INFO, "Renamed to '$title'")
         return CommandResult.Done(title)

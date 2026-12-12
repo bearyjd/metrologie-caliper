@@ -229,7 +229,7 @@ private fun ProjectRowCard(row: ProjectRow, busy: Boolean, onOpen: () -> Unit, o
     val desc = stringResource(R.string.projects_row_description, p.title, template)
     Card(
         Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = desc }
-            .combinedClickable(onLongClickLabel = menuLabel, onLongClick = { menu = true }, onClick = { if (!row.isOpen && !busy) onOpen() }),
+            .combinedClickable(onLongClickLabel = menuLabel, onLongClick = { if (!busy) menu = true }, onClick = { if (!row.isOpen && !busy) onOpen() }),
     ) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {

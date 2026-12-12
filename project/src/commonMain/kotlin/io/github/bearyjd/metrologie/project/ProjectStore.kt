@@ -411,8 +411,8 @@ public class ProjectStore private constructor(
     public suspend fun rename(title: String): Unit = mutex.withLock {
         writable()
         val old = manifest.title
-        manifest = manifest.copy(title = title)
         appendEventLocked("renamed", JsonObject(mapOf("from" to JsonPrimitive(old), "to" to JsonPrimitive(title))))
+        manifest = manifest.copy(title = title)
         checkpointLocked()
     }
 
