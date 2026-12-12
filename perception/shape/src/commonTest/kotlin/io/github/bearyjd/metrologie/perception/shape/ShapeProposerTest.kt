@@ -63,4 +63,27 @@ class ShapeProposerTest {
         assertTrue(p.zipWithNext().all { (a, b) -> a.score >= b.score })
         assertTrue(abs(p.first().score) <= 1.0)
     }
+
+    private fun rotated(angleDeg: Double, inner: (Double, Double) -> Boolean): (Int, Int) -> Boolean = { x, y ->
+        val a = angleDeg * kotlin.math.PI / 180
+        val dx = x - 100.0; val dy = y - 80.0
+        inner(dx * kotlin.math.cos(a) + dy * kotlin.math.sin(a), -dx * kotlin.math.sin(a) + dy * kotlin.math.cos(a))
+    }
+
+    @Test fun rotatedSlotPlateStillASlotPlate() {
+        val part = rotated(40.0) { u, v -> kotlin.math.abs(u) <= 70 && kotlin.math.abs(v) <= 45 }
+        val slot = rotated(40.0) { u, v -> kotlin.math.abs(u) <= 30 && kotlin.math.abs(v) <= 5 }
+        assertEquals("slot_plate", top(picture(part, slot)))
+    }
+
+    @Test fun rotatedTwoByTwoPlateGuessesTwoByTwo() {
+        val part = rotated(35.0) { u, v -> kotlin.math.abs(u) <= 65 && kotlin.math.abs(v) <= 50 }
+        val holes = rotated(35.0) { u, v -> listOf(-35.0 to -25.0, 35.0 to -25.0, -35.0 to 25.0, 35.0 to 25.0).any { (a, b) -> (u - a) * (u - a) + (v - b) * (v - b) <= 49 } }
+        val p = ShapeProposer.propose(picture(part, holes), w, h).proposals.first()
+        assertEquals("plate_rect_holes", p.templateId)
+        assertEquals(2, p.discrete["nx"]); assertEquals(2, p.discrete["ny"])
+    }
+
+    @Test fun squareRotated45IsStillABlock() =
+        assertEquals("block", top(picture(rotated(45.0) { u, v -> kotlin.math.abs(u) <= 50 && kotlin.math.abs(v) <= 50 })))
 }

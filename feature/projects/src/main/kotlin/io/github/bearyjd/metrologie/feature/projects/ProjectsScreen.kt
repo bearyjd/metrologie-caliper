@@ -229,7 +229,8 @@ private fun NewProjectDialog(templates: List<TemplateOption>, onDismiss: () -> U
     var templateId by remember { mutableStateOf(selectedTemplate(templates, null)?.id) }
     val template = selectedTemplate(templates, templateId)
     var pendingDiscrete by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
-    var discrete by remember(template?.id) { mutableStateOf(template?.let(::initialDiscrete)?.plus(pendingDiscrete.filterKeys { k -> template.discrete.any { it.key == k } }) ?: emptyMap()) }
+    var suggestionSeq by remember { mutableStateOf(0) }
+    var discrete by remember(template?.id, suggestionSeq) { mutableStateOf(template?.let(::initialDiscrete)?.plus(pendingDiscrete.filterKeys { k -> template.discrete.any { it.key == k } }) ?: emptyMap()) }
     val request = buildRequest(name, template, discrete)
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -246,12 +247,12 @@ private fun NewProjectDialog(templates: List<TemplateOption>, onDismiss: () -> U
                 }
                 item { Text(stringResource(R.string.projects_new_template), style = MaterialTheme.typography.titleSmall) }
                 if (templates.isEmpty()) item { Text(stringResource(R.string.projects_new_template_empty)) }
-                item { PhotoSuggest(templates) { id, nd -> templateId = id; if (nd.isNotEmpty()) pendingDiscrete = nd } }
+                item { PhotoSuggest(templates) { id, nd -> templateId = id; pendingDiscrete = nd; suggestionSeq++ } }
                 item {
                     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         templates.chunked(2).forEach { pair ->
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                pair.forEach { t -> TemplateCard(t, t.id == template?.id, Modifier.weight(1f)) { templateId = t.id } }
+                                pair.forEach { t -> TemplateCard(t, t.id == template?.id, Modifier.weight(1f)) { templateId = t.id; pendingDiscrete = emptyMap() } }
                                 if (pair.size == 1) Spacer(Modifier.weight(1f))
                             }
                         }
@@ -413,16 +414,18 @@ internal fun TemplatePictogram(id: String, modifier: Modifier = Modifier) {
 private fun PhotoSuggest(templates: List<TemplateOption>, onPick: (String, Map<String, Int>) -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var result by remember { mutableStateOf<ShapeAnalysis?>(null) }
+    var denied by remember { mutableStateOf(false) }
     val take = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicturePreview()) { bmp ->
-        if (bmp != null) result = analyse(bmp)
+        result = if (bmp != null) analyse(bmp) else ShapeAnalysis(emptyList(), null)
     }
-    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok -> if (ok) take.launch(null) }
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { ok -> denied = !ok; if (ok) take.launch(null) }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedButton(onClick = {
             val granted = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
             if (granted) take.launch(null) else ask.launch(android.Manifest.permission.CAMERA)
         }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.projects_photo_button)) }
         Text(stringResource(R.string.projects_photo_hint), style = MaterialTheme.typography.bodySmall)
+        if (denied) Text(stringResource(R.string.projects_photo_denied), style = MaterialTheme.typography.bodySmall)
         result?.let { r ->
             val usable = r.proposals.filter { p -> templates.any { it.id == p.templateId } }
             if (usable.isEmpty()) Text(r.note ?: stringResource(R.string.projects_photo_none), style = MaterialTheme.typography.bodySmall)

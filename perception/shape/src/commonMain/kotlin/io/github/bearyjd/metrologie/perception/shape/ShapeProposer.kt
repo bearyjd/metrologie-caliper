@@ -124,9 +124,25 @@ public object ShapeProposer {
         var mx = 0.0; var my = 0.0
         for (p in part.pixels) { mx += p % w; my += p / w }
         mx /= n; my /= n
-        var sxx = 0.0; var syy = 0.0; var sxy = 0.0
-        for (p in part.pixels) { val dx = p % w - mx; val dy = p / w - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy }
-        val theta = 0.5 * kotlin.math.atan2(2 * sxy, sxx - syy)
+        // Minimum-area oriented box by angle sweep (a square or disc has no stable principal axis).
+        var theta = 0.0
+        var bestArea = Double.MAX_VALUE
+        run {
+            var a = 0
+            while (a < 90) {
+                val t = a * kotlin.math.PI / 180
+                val cc = kotlin.math.cos(t); val ss = kotlin.math.sin(t)
+                var u0 = Double.MAX_VALUE; var u1 = -Double.MAX_VALUE; var v0 = Double.MAX_VALUE; var v1 = -Double.MAX_VALUE
+                for (p in part.pixels) {
+                    val dx = p % w - mx; val dy = p / w - my
+                    val u = dx * cc + dy * ss; val v = -dx * ss + dy * cc
+                    if (u < u0) u0 = u; if (u > u1) u1 = u; if (v < v0) v0 = v; if (v > v1) v1 = v
+                }
+                val area = (u1 - u0 + 1) * (v1 - v0 + 1)
+                if (area < bestArea - 1e-9) { bestArea = area; theta = t }
+                a += 3
+            }
+        }
         val c = kotlin.math.cos(theta); val s = kotlin.math.sin(theta)
         var minU = Double.MAX_VALUE; var maxU = -Double.MAX_VALUE; var minV = Double.MAX_VALUE; var maxV = -Double.MAX_VALUE
         var touches = false
@@ -141,7 +157,7 @@ public object ShapeProposer {
         }
         val lu = maxU - minU + 1; val lv = maxV - minV + 1
         val aspect = max(lu, lv) / min(lu, lv)
-        val holes = findHoles(inPart, part, w, h)
+        val holes = findHoles(inPart, part, w, h, mx, my, c, s)
         // Outline metrics use the area with the holes filled, so a hole does not make a rectangle or disc look concave.
         val filled = n + holes.sumOf { it.area }
         val extent = filled / (lu * lv)
@@ -182,7 +198,7 @@ public object ShapeProposer {
     }
 
     /** Background pixels not connected to the picture border, inside the part's pixels' bounding region. */
-    private fun findHoles(inPart: BooleanArray, part: Component, w: Int, h: Int): List<Hole> {
+    private fun findHoles(inPart: BooleanArray, part: Component, w: Int, h: Int, mx: Double, my: Double, c: Double, s: Double): List<Hole> {
         var x0 = w; var x1 = 0; var y0 = h; var y1 = 0
         for (p in part.pixels) { val x = p % w; val y = p / w; x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y) }
         val seen = BooleanArray(w * h)
@@ -195,13 +211,15 @@ public object ShapeProposer {
             var head = 0; var tail = 0
             queue[tail++] = start; seen[start] = true
             var open = false
-            var sx = 0.0; var sy = 0.0
-            var bx0 = xx; var bx1 = xx; var by0 = yy; var by1 = yy
+            var su = 0.0; var sv = 0.0
+            var bx0 = Double.MAX_VALUE; var bx1 = -Double.MAX_VALUE; var by0 = Double.MAX_VALUE; var by1 = -Double.MAX_VALUE
             while (head < tail) {
                 val p = queue[head++]
                 val x = p % w; val y = p / w
-                sx += x; sy += y
-                bx0 = min(bx0, x); bx1 = max(bx1, x); by0 = min(by0, y); by1 = max(by1, y)
+                val hu = (x - mx) * c + (y - my) * s
+                val hv = -(x - mx) * s + (y - my) * c
+                su += hu; sv += hv
+                bx0 = min(bx0, hu); bx1 = max(bx1, hu); by0 = min(by0, hv); by1 = max(by1, hv)
                 if (x <= x0 || x >= x1 || y <= y0 || y >= y1) open = true
                 if (x > 0 && !inPart[p - 1] && !seen[p - 1]) { seen[p - 1] = true; queue[tail++] = p - 1 }
                 if (x < w - 1 && !inPart[p + 1] && !seen[p + 1]) { seen[p + 1] = true; queue[tail++] = p + 1 }
@@ -209,8 +227,8 @@ public object ShapeProposer {
                 if (y < h - 1 && !inPart[p + w] && !seen[p + w]) { seen[p + w] = true; queue[tail++] = p + w }
             }
             if (!open && tail >= minHole) {
-                val bw = (bx1 - bx0 + 1).toDouble(); val bh = (by1 - by0 + 1).toDouble()
-                holes += Hole(tail, sx / tail, sy / tail, max(bw, bh) / min(bw, bh))
+                val bw = bx1 - bx0 + 1; val bh = by1 - by0 + 1
+                holes += Hole(tail, su / tail, sv / tail, max(bw, bh) / min(bw, bh))
             }
         }
         return holes
@@ -256,8 +274,8 @@ public object ShapeProposer {
             if (m.aspect > 1.8) out += TemplateProposal("cylinder", 0.45, "Could be a round bar seen from the side.")
         }
         if (m.aspect > 3.0 && m.widthSteps >= 2 && !rect) out += TemplateProposal("stepped_shaft", 0.8, "Long, with different widths along its length.")
-        if (lShape && m.holes.isEmpty()) out += TemplateProposal("l_bracket", 0.75, "An L-shaped outline.")
-        if (lShape && m.holes.isNotEmpty()) out += TemplateProposal("l_bracket", 0.6, "An L-shaped outline with holes.")
+        if (lShape && m.holes.isEmpty()) out += TemplateProposal("l_bracket", 0.75, "An outline with a notch, like an L.")
+        if (lShape && m.holes.isNotEmpty()) out += TemplateProposal("l_bracket", 0.6, "An outline with a notch, like an L, and holes.")
         return out.groupBy { it.templateId }.map { (_, v) -> v.maxBy { it.score } }.sortedByDescending { it.score }.take(3)
     }
 }

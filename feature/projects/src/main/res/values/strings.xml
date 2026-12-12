@@ -32,6 +32,7 @@
     <string name="projects_photo_hint">Lay the part flat on a plain, contrasting surface and photograph it from above. The picture is not saved.</string>
     <string name="projects_photo_caveat">A guess from the outline only. Check it against the pictures below. It says nothing about sizes.</string>
     <string name="projects_photo_use">Use: %1$s</string>
+    <string name="projects_photo_denied">Camera permission was not given, so no photo can be taken. Pick from the pictures below, or allow the camera in system settings.</string>
     <string name="projects_photo_none">No suggestion from that photo. Pick from the pictures below.</string>
     <string name="projects_new_create">Create</string>
     <string name="projects_cancel">Cancel</string>
