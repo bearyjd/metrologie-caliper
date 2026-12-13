@@ -1,5 +1,6 @@
 package io.github.bearyjd.metrologie.session
 
+import io.github.bearyjd.metrologie.core.model.ValueSource
 import io.github.bearyjd.metrologie.core.model.AccuracyClass
 import io.github.bearyjd.metrologie.core.model.ContactMode
 import io.github.bearyjd.metrologie.core.model.ExportProfile
@@ -18,8 +19,11 @@ public data class NewProjectRequest(
     val priors: Map<String, VisualPrior> = emptyMap(),
 )
 
-/** A rough size in mm with its standard deviation. Never a measurement; the user's readings replace it. */
-public data class VisualPrior(val mm: Double, val sigmaMm: Double)
+/**
+ * A rough size in mm with its standard deviation. Never a measurement; the user's readings replace it. [source] is VISION
+ * (read from a photo) or USER_ASSUMPTION (a published size the user confirmed, ADR-0014).
+ */
+public data class VisualPrior(val mm: Double, val sigmaMm: Double, val source: ValueSource = ValueSource.VISION)
 
 /** What an export contains. Everything is labelled when any uncertainty is a PLACEHOLDER. */
 public data class ExportRequest(

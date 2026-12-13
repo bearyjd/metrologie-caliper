@@ -123,6 +123,22 @@ class VisualPriorTest {
         assertTrue(rig.state.guidance!!.parameters.none { it.determined }, "a prior must not determine a parameter")
     }
 
+    @Test fun publishedSizePriorInformsButNeverDetermines() = runTest {
+        val rig = Rig(this)
+        val ua = io.github.bearyjd.metrologie.core.model.ValueSource.USER_ASSUMPTION
+        rig.ok(UserEvent.CreateProject(NewProjectRequest("Phone", "block", emptyMap(), priors = mapOf("L" to VisualPrior(160.0, 3.2, ua), "W" to VisualPrior(76.0, 1.5, ua), "T" to VisualPrior(8.5, 1.5, ua)))))
+        rig.connect()
+        assertTrue(rig.state.guidance!!.parameters.none { it.determined })
+        val label = rig.state.guidance!!.active!!.label
+        rig.press(when { label.startsWith("length") -> 160.4; label.startsWith("width") -> 76.2; else -> 8.6 })
+        assertEquals(VerdictView.PLAUSIBLE, rig.state.captures.single { it.status == CaptureStatus.AWAITING_CONFIRMATION }.verdict, label)
+    }
+
+    @Test fun priorFromAnotherSourceIsRejected() = runTest {
+        val rig = Rig(this)
+        assertFalse(rig.send(UserEvent.CreateProject(NewProjectRequest("x", "block", priors = mapOf("L" to VisualPrior(80.0, 3.0, io.github.bearyjd.metrologie.core.model.ValueSource.INSTRUMENT))))).ok)
+    }
+
     @Test fun unknownParameterOrBadSizeIsRejected() = runTest {
         val rig = Rig(this)
         assertFalse(rig.send(UserEvent.CreateProject(NewProjectRequest("x", "block", priors = mapOf("nope" to VisualPrior(1.0, 1.0))))).ok)
