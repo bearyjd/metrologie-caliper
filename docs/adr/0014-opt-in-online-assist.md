@@ -48,6 +48,6 @@ Build in this order: the prior plumbing (done with this ADR), the plausibility g
 ## Open questions / unverified
 
 - OQ-45: accept this ADR? Is a user-supplied API key acceptable, or should the client call a different route?
-- Exact request format and quotas of the Gemini API: not yet verified in this repository; to be read from Google's documentation before the client is written.
+- Exact request format and quotas of the Gemini API: NOT verified. A summarised read on 2026-12-13 of Google's image-understanding and structured-output pages (both redirected to aistudio.google.com) reported a different request shape from the older generateContent one (an `interactions` endpoint with typed `input` parts and a `response_format` field), an `x-goog-api-key` header, and a 20 MB inline request limit. That was a model-extracted summary and its model names are unconfirmed, so the client must make endpoint and model name configurable and be written only after the live documentation is read directly. Source record to be added under docs/sources/ with an access date.
 - Whether prior sigma (max 1.5 mm or 2 %) is sensible: HYPOTHESIS.
 - ARCore scale error on a phone-sized object: unmeasured.
