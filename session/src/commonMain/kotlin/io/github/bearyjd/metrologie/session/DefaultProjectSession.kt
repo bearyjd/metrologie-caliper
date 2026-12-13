@@ -373,6 +373,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         for ((name, p) in req.priors) {
             if (name !in known) return CommandResult.Rejected("unknown parameter '$name' for template ${tmpl.id}")
             if (!(p.mm.isFinite() && p.mm > 0.0 && p.mm <= 5000.0 && p.sigmaMm.isFinite() && p.sigmaMm > 0.0)) return CommandResult.Rejected("rough size of '$name' is out of range")
+            if (p.source != ValueSource.VISION && p.source != ValueSource.USER_ASSUMPTION) return CommandResult.Rejected("a rough size can only come from a photo or a user-confirmed published size")
         }
         val pid = cfg.ids.projectId()
         val title = req.partName.trim().ifEmpty { tmpl.label }
@@ -383,7 +384,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val instance = TemplateInstance(
             id = "ti-0001", revision = 1, templateId = tmpl.id, templateHash = tmpl.hash, discrete = discrete,
             features = tmpl.features.map { FeatureId(it.id) }, assumptions = tmpl.assumptions.map { AssumptionId(it.id) },
-            priors = req.priors.mapValues { (_, p) -> Estimate(p.mm, p.sigmaMm, ValueSource.VISION, "rough size from a photo of the part; ESTIMATED, not measured") },
+            priors = req.priors.mapValues { (_, p) -> Estimate(p.mm, p.sigmaMm, p.source, if (p.source == ValueSource.VISION) "rough size from a photo of the part; ESTIMATED, not measured" else "published size the user confirmed; ESTIMATED, not measured") },
         )
         val d = ProjectDoc(store, tmpl, instance, appActor, userActor)
         store.put(Ledgers.TEMPLATE_INSTANCES, TemplateInstance.serializer(), instance.id, instance, appActor, instance.revision)
