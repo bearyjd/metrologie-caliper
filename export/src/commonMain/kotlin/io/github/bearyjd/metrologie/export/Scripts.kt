@@ -57,12 +57,14 @@ public object Scripts {
      * (caliper readings). Only the design constants below are ASSUMED; the phone's own corner radius, camera bump,
      * buttons and ports are not measured, so there are no cut-outs. Null for non-block models.
      */
-    public fun phoneCaseOpenScad(m: ExportModel): String? {
-        if (PartGeometry.from(m) !is PartGeometry.Block) return null
+    public fun phoneCaseOpenScad(m: ExportModel, sketch: CaseSketch? = null): String? {
+        val block = PartGeometry.from(m) as? PartGeometry.Block ?: return null
+        if (sketch != null) sketch.problems(block.l, block.w).takeIf { it.isNotEmpty() }?.let { throw ExportRefused(it) }
         val sb = StringBuilder()
         sb.append(banner(m, "//")).append("\n\n")
         sb.append("// PHONE CASE: L = phone length, W = phone width, H = phone thickness (from the caliper).\n")
-        sb.append("// Cut-outs for the camera, buttons and ports are NOT included: they were not measured.\n")
+        if (sketch == null) sb.append("// Cut-outs for the camera, buttons and ports are NOT included: they were not measured.\n")
+        else sb.append("// Corner radius and cut-outs below were sketched on a photo and scaled by the caliper L and W: ESTIMATED, not measured.\n")
         sb.append("// Fit is untested until a print has been tried on the phone; adjust fit and print again.\n\n")
         sb.append("// ---- parameters (millimetres) ----\n")
         sb.append(paramBlock(m, "//") { n, v -> "$n = $v;" }).append("\n\n")
@@ -71,7 +73,11 @@ public object Scripts {
         sb.append("wall = 1.6;    // ASSUMED: wall and back thickness\n")
         sb.append("lip = 0.8;     // ASSUMED: how far the rim folds over the screen edge (0 = no lip)\n")
         sb.append("lip_t = 1.2;   // ASSUMED: thickness of that rim\n")
-        sb.append("corner = 8;    // ASSUMED: phone corner radius (not measured; check against the phone)\n\n")
+        if (sketch == null) sb.append("corner = 8;    // ASSUMED: phone corner radius (not measured; check against the phone)\n\n")
+        else {
+            sb.append("corner = ${Fmt.num(sketch.cornerRadiusMm)};    // ESTIMATED from a photo (not measured)\n")
+            sb.append("cut_margin = 1.0;  // ASSUMED: extra room around every cut-out\n\n")
+        }
         sb.append("\$fn = 64;\n\n")
         sb.append("module rrect(x, y, h, r) {\n")
         sb.append("    rr = max(0.01, min(r, min(x, y) / 2 - 0.01));\n")
@@ -88,7 +94,39 @@ public object Scripts {
         sb.append("    // screen opening, smaller than the pocket by the lip\n")
         sb.append("    translate([wall + lip, wall + lip, wall - 0.01])\n")
         sb.append("        rrect(cav_l - 2 * lip, cav_w - 2 * lip, total_h + 1, max(0.01, corner + fit - lip));\n")
+        if (sketch != null && sketch.cutouts.isNotEmpty()) sb.append(cutoutScad(sketch, block))
         sb.append("}\n")
+        return sb.toString()
+    }
+
+    /**
+     * The picture shows the phone's back from outside; the case is modelled with its back on z = 0 and looked at from +z, so both
+     * picture axes are negated about the case centre (one place, here). Camera: a hole through the back. Others: a notch through the
+     * nearest side wall over the sketched span, open to the rim.
+     */
+    private fun cutoutScad(sk: CaseSketch, b: PartGeometry.Block): String {
+        val sb = StringBuilder()
+        sb.append("    // cut-outs from the photo sketch (ESTIMATED); picture x and y are mirrored through the centre (see above)\n")
+        sb.append("    cx = (cav_l + 2 * wall) / 2; cy = (cav_w + 2 * wall) / 2;\n")
+        for (c in sk.cutouts) {
+            val xa = "cx - ${Fmt.num(c.x1)} - cut_margin"; val xb = "cx - ${Fmt.num(c.x0)} + cut_margin"
+            val ya = "cy - ${Fmt.num(c.y1)} - cut_margin"; val yb = "cy - ${Fmt.num(c.y0)} + cut_margin"
+            if (c.role == CutoutRole.CAMERA) {
+                sb.append("    // ${c.role}\n    translate([$xa, $ya, -1]) cube([($xb) - ($xa), ($yb) - ($ya), wall + 2]);\n")
+                continue
+            }
+            val mx = (c.x0 + c.x1) / 2; val my = (c.y0 + c.y1) / 2
+            val dLeft = mx + b.l / 2; val dRight = b.l / 2 - mx; val dTop = my + b.w / 2; val dBottom = b.w / 2 - my
+            val nearest = minOf(dLeft, dRight, dTop, dBottom)
+            val depth = "wall + fit + 1"
+            sb.append("    // ${c.role}\n")
+            when (nearest) {
+                dLeft -> sb.append("    translate([cav_l + 2 * wall - ($depth), $ya, wall]) cube([($depth) + 1, ($yb) - ($ya), total_h]);\n")
+                dRight -> sb.append("    translate([-1, $ya, wall]) cube([($depth) + 1, ($yb) - ($ya), total_h]);\n")
+                dTop -> sb.append("    translate([$xa, cav_w + 2 * wall - ($depth), wall]) cube([($xb) - ($xa), ($depth) + 1, total_h]);\n")
+                else -> sb.append("    translate([$xa, -1, wall]) cube([($xb) - ($xa), ($depth) + 1, total_h]);\n")
+            }
+        }
         return sb.toString()
     }
 

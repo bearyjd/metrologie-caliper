@@ -26,6 +26,8 @@ public data class ExportOptions(
     val readings: Boolean = true,
     val chordTolMm: Double = 0.005,
     val policy: PlaceholderPolicy = PlaceholderPolicy.LABEL,
+    /** Photo-sketched corner radius and cut-outs for the phone case (ADR-0015); null exports the plain case. */
+    val caseSketch: CaseSketch? = null,
 )
 
 /** Inputs recorded in the provenance header that the exporters cannot derive from the model. */
@@ -78,7 +80,7 @@ public object ExportSuite {
         val stem = model.stem
         if (options.scripts) {
             files += text("$stem.scad", Scripts.openScad(model), ExportLevel.PARAMETRIC_SCRIPT, "text/plain")
-            Scripts.phoneCaseOpenScad(model)?.let { files += text("${stem}_phone_case.scad", it, ExportLevel.PARAMETRIC_SCRIPT, "text/plain") }
+            Scripts.phoneCaseOpenScad(model, options.caseSketch)?.let { files += text("${stem}_phone_case.scad", it, ExportLevel.PARAMETRIC_SCRIPT, "text/plain") }
             files += text("${stem}_cadquery.py", Scripts.cadQuery(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
             files += text("${stem}_build123d.py", Scripts.build123d(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
         }

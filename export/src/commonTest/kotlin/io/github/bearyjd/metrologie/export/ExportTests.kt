@@ -112,6 +112,32 @@ class ScriptTest {
         assertEquals(null, Scripts.phoneCaseOpenScad(cyl))
     }
 
+    @Test fun sketchedCaseLabelsRadiusAndCutsTheRightWalls() {
+        val sk = CaseSketch(9.5, listOf(
+            CaseCutout(CutoutRole.CAMERA, -35.0, -20.0, -15.0, -5.0),
+            CaseCutout(CutoutRole.BUTTON, 38.0, -12.0, 40.0, 0.0),
+            CaseCutout(CutoutRole.PORT, -5.0, 24.0, 5.0, 26.0),
+        ))
+        val scad = Scripts.phoneCaseOpenScad(block, sk)!!
+        assertTrue("corner = 9.5;    // ESTIMATED from a photo" in scad)
+        assertTrue("cut_margin = 1.0;  // ASSUMED" in scad)
+        assertTrue("// CAMERA\n    translate([cx - -15 - cut_margin, cy - -5 - cut_margin, -1])" in scad, scad)
+        // button at the picture's right (x = +39) is the low-X wall in the case; port at the picture's bottom (y = +25) is the low-Y wall
+        assertTrue("// BUTTON\n    translate([-1, " in scad && "// PORT\n    translate([cx - 5 - cut_margin, -1, wall])" in scad, scad)
+        assertTrue("NOT included" !in scad)
+        assertEquals(Scripts.phoneCaseOpenScad(block), Scripts.phoneCaseOpenScad(block, null))
+    }
+
+    @Test fun badSketchesAreRefused() {
+        for (sk in listOf(
+            CaseSketch(60.0, emptyList()),
+            CaseSketch(8.0, listOf(CaseCutout(CutoutRole.CAMERA, 100.0, 0.0, 110.0, 5.0))),
+            CaseSketch(8.0, listOf(CaseCutout(CutoutRole.BUTTON, 1.0, 1.0, 1.1, 1.1))),
+            CaseSketch(8.0, listOf(CaseCutout(CutoutRole.PORT, Double.NaN, 0.0, 1.0, 1.0))),
+            CaseSketch(8.0, List(13) { CaseCutout(CutoutRole.CAMERA, 0.0, 0.0, 2.0, 2.0) }),
+        )) assertFailsWith<ExportRefused> { Scripts.phoneCaseOpenScad(block, sk) }
+    }
+
     @Test fun goldenOpenScadBlock() = assertEquals(Golden.openScadBlock, Scripts.openScad(block))
     @Test fun goldenCadQueryCylinder() = assertEquals(Golden.cadQueryCylinder, Scripts.cadQuery(cyl))
 
