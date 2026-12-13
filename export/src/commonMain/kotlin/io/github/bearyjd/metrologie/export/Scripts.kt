@@ -50,6 +50,48 @@ public object Scripts {
         return sb.toString()
     }
 
+    // ------------------------------------------------------------------ Phone case (OpenSCAD)
+
+    /**
+     * A printable phone case from a block-shaped model: L = phone length, W = phone width, H = phone thickness
+     * (caliper readings). Only the design constants below are ASSUMED; the phone's own corner radius, camera bump,
+     * buttons and ports are not measured, so there are no cut-outs. Null for non-block models.
+     */
+    public fun phoneCaseOpenScad(m: ExportModel): String? {
+        if (PartGeometry.from(m) !is PartGeometry.Block) return null
+        val sb = StringBuilder()
+        sb.append(banner(m, "//")).append("\n\n")
+        sb.append("// PHONE CASE: L = phone length, W = phone width, H = phone thickness (from the caliper).\n")
+        sb.append("// Cut-outs for the camera, buttons and ports are NOT included: they were not measured.\n")
+        sb.append("// Fit is untested until a print has been tried on the phone; adjust fit and print again.\n\n")
+        sb.append("// ---- parameters (millimetres) ----\n")
+        sb.append(paramBlock(m, "//") { n, v -> "$n = $v;" }).append("\n\n")
+        sb.append("// ---- design constants: ASSUMED, not measured; edit freely ----\n")
+        sb.append("fit = 0.3;     // ASSUMED: gap on each side between phone and case\n")
+        sb.append("wall = 1.6;    // ASSUMED: wall and back thickness\n")
+        sb.append("lip = 0.8;     // ASSUMED: how far the rim folds over the screen edge (0 = no lip)\n")
+        sb.append("lip_t = 1.2;   // ASSUMED: thickness of that rim\n")
+        sb.append("corner = 8;    // ASSUMED: phone corner radius (not measured; check against the phone)\n\n")
+        sb.append("\$fn = 64;\n\n")
+        sb.append("module rrect(x, y, h, r) {\n")
+        sb.append("    rr = max(0.01, min(r, min(x, y) / 2 - 0.01));\n")
+        sb.append("    hull() for (i = [0, 1], j = [0, 1])\n")
+        sb.append("        translate([rr + i * (x - 2 * rr), rr + j * (y - 2 * rr), 0]) cylinder(r = rr, h = h);\n")
+        sb.append("}\n\n")
+        sb.append("cav_l = L + 2 * fit;\n")
+        sb.append("cav_w = W + 2 * fit;\n")
+        sb.append("total_h = wall + H + 2 * fit + lip_t;\n\n")
+        sb.append("difference() {\n")
+        sb.append("    rrect(cav_l + 2 * wall, cav_w + 2 * wall, total_h, corner + fit + wall);\n")
+        sb.append("    // pocket for the phone\n")
+        sb.append("    translate([wall, wall, wall]) rrect(cav_l, cav_w, H + 2 * fit, corner + fit);\n")
+        sb.append("    // screen opening, smaller than the pocket by the lip\n")
+        sb.append("    translate([wall + lip, wall + lip, wall - 0.01])\n")
+        sb.append("        rrect(cav_l - 2 * lip, cav_w - 2 * lip, total_h + 1, max(0.01, corner + fit - lip));\n")
+        sb.append("}\n")
+        return sb.toString()
+    }
+
     // ------------------------------------------------------------------ CadQuery
 
     public fun cadQuery(m: ExportModel): String {

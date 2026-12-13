@@ -104,6 +104,14 @@ class ScriptTest {
     @Test fun goldenOpenScadPlate() = assertEquals(Golden.openScadPlate, Scripts.openScad(plate))
     @Test fun goldenCadQueryPlate() = assertEquals(Golden.cadQueryPlate, Scripts.cadQuery(plate))
     @Test fun goldenBuild123dPlate() = assertEquals(Golden.build123dPlate, Scripts.build123d(plate))
+    @Test fun phoneCaseOnlyForBlocksAndLabelsAssumptions() {
+        val scad = Scripts.phoneCaseOpenScad(block)!!
+        assertTrue("L = 80.12;" in scad && "W = 50.02;" in scad && "H = 25.4;" in scad)
+        assertTrue(scad.lines().filter { it.startsWith("fit =") || it.startsWith("wall =") || it.startsWith("lip") || it.startsWith("corner =") }.all { "ASSUMED" in it })
+        assertTrue("NOT included" in scad)
+        assertEquals(null, Scripts.phoneCaseOpenScad(cyl))
+    }
+
     @Test fun goldenOpenScadBlock() = assertEquals(Golden.openScadBlock, Scripts.openScad(block))
     @Test fun goldenCadQueryCylinder() = assertEquals(Golden.cadQueryCylinder, Scripts.cadQuery(cyl))
 
