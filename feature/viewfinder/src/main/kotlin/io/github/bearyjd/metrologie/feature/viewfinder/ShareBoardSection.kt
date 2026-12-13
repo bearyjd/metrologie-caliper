@@ -41,8 +41,8 @@ internal fun ShareBoardSection(onShare: ((PageSize, BoardFormat, BoardKind) -> U
         Text(stringResource(R.string.vf_share_stage_title), style = MaterialTheme.typography.labelLarge)
         Text(stringResource(R.string.vf_share_stage_note), style = MaterialTheme.typography.bodySmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            OutlinedButton({ onShare(PageSize.A4, BoardFormat.PDF, BoardKind.STAGE) }, Modifier.heightIn(min = 48.dp).testTag("share_stage_a4_pdf")) { Text(stringResource(R.string.vf_share_a4_pdf)) }
-            OutlinedButton({ onShare(PageSize.LETTER, BoardFormat.PDF, BoardKind.STAGE) }, Modifier.heightIn(min = 48.dp).testTag("share_stage_letter_pdf")) { Text(stringResource(R.string.vf_share_letter_pdf)) }
+            OutlinedButton({ onShare(PageSize.A4, BoardFormat.PDF, BoardKind.STAGE) }, Modifier.heightIn(min = 48.dp).testTag("share_stage_a4_pdf")) { Text(stringResource(R.string.vf_stage_a4_pdf)) }
+            OutlinedButton({ onShare(PageSize.LETTER, BoardFormat.PDF, BoardKind.STAGE) }, Modifier.heightIn(min = 48.dp).testTag("share_stage_letter_pdf")) { Text(stringResource(R.string.vf_stage_letter_pdf)) }
         }
     }
 }
