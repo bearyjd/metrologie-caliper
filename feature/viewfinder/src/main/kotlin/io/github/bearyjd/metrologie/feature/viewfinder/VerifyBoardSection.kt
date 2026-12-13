@@ -51,7 +51,7 @@ internal const val SCALE_BAR_MM = 100.0
  * uncertainty, not a verification. Persisting a `BoardScaleCalibration` needs a session hook (follow-up). UNVERIFIED on device.
  */
 @Composable
-internal fun VerifyBoardSection(modifier: Modifier = Modifier, layout: BoardLayout = BoardLayout.PLACEHOLDER) {
+internal fun VerifyBoardSection(modifier: Modifier = Modifier, layout: BoardLayout = BoardLayout.PLACEHOLDER, boardChoice: (@Composable () -> Unit)? = null) {
     val started = BoardVerificationFlow.start(layout, SCALE_BAR_MM, null, Uncertainty.placeholder(PLACEHOLDER_CALIPER_SIGMA_MM, TYPED_READING_LABEL))
     val base = (started as? StartResult.Ready)?.flow
     if (base == null) { Text((started as StartResult.Refused).reason, modifier.testTag("verify_unavailable")); return }
@@ -68,6 +68,7 @@ internal fun VerifyBoardSection(modifier: Modifier = Modifier, layout: BoardLayo
         }
         if (!expanded) return@Column
         Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            boardChoice?.invoke()
             Text(stringResource(R.string.vf_verify_intro), style = MaterialTheme.typography.bodySmall)
             when (val s = flow.step) {
                 is VerificationStep.Measure -> {

@@ -61,4 +61,12 @@ class StageBoardTest {
         for (line in Regex("<text x=\"10\" y=\"[0-9.]+\">([^<]*)</text>").findAll(BoardSvg.render(stage, PageSize.A4)).map { it.groupValues[1] })
             assertTrue(line.length <= 110, "caption line of ${line.length} chars: $line")
     }
+
+    @Test fun stageVerificationLengthsAllFitA155mmCaliper() {
+        val targets = BoardVerificationFlow.targetsFor(stage, 100.0)
+        assertEquals(6, targets.size)
+        assertTrue(targets.all { it.nominalMm <= 150.0 }, targets.map { it.nominalMm }.toString())
+        assertEquals(listOf(100.0, 126.0, 126.0, 52.0, 52.0, 30.0), targets.map { it.nominalMm })
+        assertTrue(targets.any { it.axis == BoardAxis.X } && targets.any { it.axis == BoardAxis.Y })
+    }
 }

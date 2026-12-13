@@ -187,7 +187,25 @@ public data class BoardVerificationFlow(
             return StartResult.Ready(BoardVerificationFlow(layout, scaleBarMm, instrument, uncertainty, targets))
         }
 
-        public fun targetsFor(l: BoardLayout, scaleBarMm: Double): List<VerificationTarget> = listOf(
+        public fun targetsFor(l: BoardLayout, scaleBarMm: Double): List<VerificationTarget> = if (l.ring) ringTargets(l, scaleBarMm) else gridTargets(l, scaleBarMm)
+
+        /**
+         * A ring (stage) board is wider than a common 150 mm caliper reaches, so every length here is the scale bar, a marker, an
+         * adjacent-marker pitch or the blank stage itself (all under the stage width). Two X and two Y lengths keep the anisotropy check.
+         */
+        private fun ringTargets(l: BoardLayout, scaleBarMm: Double): List<VerificationTarget> {
+            val stage = l.stageMm()!!
+            return listOf(
+                VerificationTarget("scale-bar", "Printed scale bar, end to end", BoardAxis.X, scaleBarMm),
+                VerificationTarget("stage-width", "Blank stage width: right edge of the top-left marker to left edge of the top-right marker", BoardAxis.X, stage[2] - stage[0]),
+                VerificationTarget("stage-height", "Blank stage height: bottom edge of the top-left marker to top edge of the bottom-left marker", BoardAxis.Y, stage[3] - stage[1]),
+                VerificationTarget("pitch-x", "Top row: left edge of the first marker to left edge of the second marker", BoardAxis.X, l.pitchMm),
+                VerificationTarget("pitch-y", "Left column: top edge of the first marker to top edge of the second marker", BoardAxis.Y, l.pitchMm),
+                VerificationTarget("marker-side", "Side of the top-left marker (black square, outer edge)", BoardAxis.X, l.markerMm),
+            )
+        }
+
+        private fun gridTargets(l: BoardLayout, scaleBarMm: Double): List<VerificationTarget> = listOf(
             VerificationTarget("scale-bar", "Printed scale bar, end to end", BoardAxis.X, scaleBarMm),
             VerificationTarget("board-width", "Board width: left edge of the first marker to right edge of the last marker in the top row", BoardAxis.X, BoardSvg.boardWidthMm(l)),
             VerificationTarget("board-height", "Board height: top edge of the first marker to bottom edge of the last marker in the left column", BoardAxis.Y, BoardSvg.boardHeightMm(l)),

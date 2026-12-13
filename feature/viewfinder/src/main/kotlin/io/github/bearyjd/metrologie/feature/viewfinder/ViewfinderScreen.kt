@@ -175,12 +175,17 @@ fun ViewfinderScreen(state: SessionViewState, registration: Registration, modifi
             }
             ShareBoardSection(onShareBoard)
             var verifyKind by rememberSaveable { mutableStateOf(BoardKind.GRID) }
-            Row(Modifier.padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(verifyKind == BoardKind.GRID, { verifyKind = BoardKind.GRID }, { Text(stringResource(R.string.vf_verify_board_grid)) }, Modifier.testTag("verify_board_grid"))
-                FilterChip(verifyKind == BoardKind.STAGE, { verifyKind = BoardKind.STAGE }, { Text(stringResource(R.string.vf_verify_board_stage)) }, Modifier.testTag("verify_board_stage"))
-            }
             androidx.compose.runtime.key(verifyKind) {
-                VerifyBoardSection(layout = if (verifyKind == BoardKind.STAGE) io.github.bearyjd.metrologie.perception.fiducial.BoardLayout.STAGE else io.github.bearyjd.metrologie.perception.fiducial.BoardLayout.PLACEHOLDER)
+                VerifyBoardSection(
+                    layout = if (verifyKind == BoardKind.STAGE) io.github.bearyjd.metrologie.perception.fiducial.BoardLayout.STAGE else io.github.bearyjd.metrologie.perception.fiducial.BoardLayout.PLACEHOLDER,
+                    boardChoice = {
+                        Text(stringResource(R.string.vf_verify_which), style = MaterialTheme.typography.labelLarge)
+            Row(Modifier.padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(verifyKind == BoardKind.GRID, { verifyKind = BoardKind.GRID }, { Text(stringResource(R.string.vf_verify_board_grid)) }, Modifier.testTag("verify_board_grid"))
+                            FilterChip(verifyKind == BoardKind.STAGE, { verifyKind = BoardKind.STAGE }, { Text(stringResource(R.string.vf_verify_board_stage)) }, Modifier.testTag("verify_board_stage"))
+                        }
+                    },
+                )
             }
             OverlayLayer(overlay, registration)
         }
