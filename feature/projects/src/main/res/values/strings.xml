@@ -29,6 +29,15 @@
     <string name="phone_lookup_preview_body">This is exactly what will be sent to Google. Check that only the phone is in view.</string>
     <string name="phone_lookup_send">Send</string>
     <string name="phone_lookup_retake">Retake</string>
+    <string name="ask_app_share">Ask my Claude or ChatGPT app (photo)</string>
+    <string name="ask_app_paste">Paste the answer</string>
+    <string name="ask_app_hint">Share the photo to your chat app, send it, copy the reply, come back and paste. Uses your own plan; this app sends nothing.</string>
+    <string name="ask_app_working">Preparing the photo…</string>
+    <string name="ask_app_no_chat">No app on this phone can take a shared picture.</string>
+    <string name="ask_app_empty_clip">Nothing copied yet. Copy the assistant\'s reply first.</string>
+    <string name="ask_app_chooser">Ask which app?</string>
+    <string name="ask_app_preview_body">This picture, and the question, will be handed to the chat app you choose next. The question is also copied, so you can paste it if the app does not show it. Check that only the phone is in view.</string>
+    <string name="ask_app_share_send">Choose app</string>
     <string name="projects_new">New project</string>
     <string name="projects_import">Import package</string>
     <string name="projects_import_unavailable">Importing needs a file picker, which this screen was not given.</string>

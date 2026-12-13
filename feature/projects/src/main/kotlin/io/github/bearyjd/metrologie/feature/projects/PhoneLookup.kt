@@ -167,7 +167,7 @@ internal fun PhoneLookup(assist: PhoneAssist, onFound: (PhoneSpec) -> Unit) {
 
 /** Last gate: the user sees the exact picture that will leave the phone. */
 @Composable
-private fun SendPreview(jpeg: ByteArray, onSend: () -> Unit, onRetake: () -> Unit, onCancel: () -> Unit) {
+internal fun SendPreview(jpeg: ByteArray, onSend: () -> Unit, onRetake: () -> Unit, onCancel: () -> Unit, body: Int = R.string.phone_lookup_preview_body, sendLabel: Int = R.string.phone_lookup_send) {
     val bmp = remember(jpeg) { android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)?.asImageBitmap() }
     AlertDialog(
         onDismissRequest = onCancel,
@@ -175,10 +175,10 @@ private fun SendPreview(jpeg: ByteArray, onSend: () -> Unit, onRetake: () -> Uni
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 bmp?.let { androidx.compose.foundation.Image(it, contentDescription = null, modifier = Modifier.fillMaxWidth()) }
-                Text(stringResource(R.string.phone_lookup_preview_body), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(body), style = MaterialTheme.typography.bodySmall)
             }
         },
-        confirmButton = { TextButton(onClick = onSend) { Text(stringResource(R.string.phone_lookup_send)) } },
+        confirmButton = { TextButton(onClick = onSend) { Text(stringResource(sendLabel)) } },
         dismissButton = { Row { TextButton(onClick = onRetake) { Text(stringResource(R.string.phone_lookup_retake)) }; TextButton(onClick = onCancel) { Text(stringResource(R.string.projects_cancel)) } } },
     )
 }
