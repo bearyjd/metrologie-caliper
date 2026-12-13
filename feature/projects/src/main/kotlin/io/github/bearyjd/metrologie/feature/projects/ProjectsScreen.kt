@@ -87,6 +87,7 @@ public fun ProjectsScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var showNew by remember { mutableStateOf(false) }
+    var showPhone by remember { mutableStateOf(false) }
     var showShare by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<ProjectListItem?>(null) }
     var deleting by remember { mutableStateOf<ProjectListItem?>(null) }
@@ -113,7 +114,8 @@ public fun ProjectsScreen(
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { showNew = true }, enabled = !busy) { Text(stringResource(R.string.projects_new)) }
+                Button(onClick = { showPhone = true }, enabled = !busy) { Text(stringResource(R.string.phone_case_button)) }
+                OutlinedButton(onClick = { showNew = true }, enabled = !busy) { Text(stringResource(R.string.projects_new)) }
                 OutlinedButton(
                     onClick = {
                         if (pickImportArchive == null) message = importUnavailable
@@ -170,6 +172,15 @@ public fun ProjectsScreen(
             onDismiss = { showNew = false },
             onCreate = { request ->
                 showNew = false
+                run(UserEvent.CreateProject(request)) { if (it.ok) onOpenGuided() }
+            },
+        )
+    }
+    if (showPhone) {
+        PhoneCaseDialog(
+            onDismiss = { showPhone = false },
+            onCreate = { request ->
+                showPhone = false
                 run(UserEvent.CreateProject(request)) { if (it.ok) onOpenGuided() }
             },
         )
@@ -583,4 +594,33 @@ private fun friendlyPrior(key: String): String = when {
     key == "L" -> "length"; key == "W" -> "width"; key == "D" -> "diameter"; key == "Di" -> "bore"
     key == "d" || key.startsWith("d_") -> "hole diameter"
     else -> key
+}
+
+/** Phone case start (ADR-0014): optionally type the published size as a rough guess; the caliper readings replace it. */
+@Composable
+private fun PhoneCaseDialog(onDismiss: () -> Unit, onCreate: (io.github.bearyjd.metrologie.session.NewProjectRequest) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var l by remember { mutableStateOf("") }
+    var w by remember { mutableStateOf("") }
+    var t by remember { mutableStateOf("") }
+    val request = phoneCaseRequest(name, l, w, t)
+    val problem = phoneCaseProblem(name, l, w, t)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.phone_case_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.phone_case_intro), style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(name, { name = it.take(MAX_NAME_LENGTH) }, label = { Text(stringResource(R.string.phone_case_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(l, { l = it.take(7) }, label = { Text(stringResource(R.string.phone_case_length)) }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(w, { w = it.take(7) }, label = { Text(stringResource(R.string.phone_case_width)) }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(t, { t = it.take(7) }, label = { Text(stringResource(R.string.phone_case_thickness)) }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                if (problem != null) Text(problem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = { request?.let(onCreate) }, enabled = request != null) { Text(stringResource(R.string.phone_case_start)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.projects_cancel)) } },
+    )
 }

@@ -27,3 +27,20 @@ class PhoneSpecTest {
         }
     }
 }
+
+class PhoneCaseRequestTest {
+    @Test fun blankIsAPlainBlockWithoutPriors() {
+        val r = phoneCaseRequest("", "", "", "")!!
+        assertEquals("block", r.templateId); assertEquals(true, r.priors.isEmpty()); assertEquals("Phone case", r.partName)
+    }
+    @Test fun typedSizesBecomeAssumptionPriorsAndCommasWork() {
+        val r = phoneCaseRequest("Example", "160,2", "76", "8.5")!!
+        assertEquals(setOf("L", "W", "T"), r.priors.keys); assertEquals(160.2, r.priors.getValue("L").mm, 0.0); assertEquals("Example case", r.partName)
+    }
+    @Test fun partialOrImplausibleIsRefused() {
+        assertNull(phoneCaseRequest("x", "160", "", ""))
+        assertNull(phoneCaseRequest("x", "16", "7", "0.8"))
+        assertNull(phoneCaseRequest("x", "abc", "76", "8"))
+        assertNotNull(phoneCaseProblem("x", "160", "", ""))
+    }
+}

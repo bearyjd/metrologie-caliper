@@ -3,6 +3,14 @@
     <string name="projects_title">Projects</string>
     <string name="projects_empty_title">No projects yet</string>
     <string name="projects_empty_body">A project holds the readings you take of one part. Start a new project from a template, or import a .metrologie package someone shared with you.</string>
+    <string name="phone_case_button">Phone case</string>
+    <string name="phone_case_title">Phone case</string>
+    <string name="phone_case_intro">Measure your phone with the caliper and get a case file. If you know the published size, type it as a rough guess; your readings replace it. Leave the sizes empty to just measure.</string>
+    <string name="phone_case_name">Phone model (optional)</string>
+    <string name="phone_case_length">Length mm</string>
+    <string name="phone_case_width">Width mm</string>
+    <string name="phone_case_thickness">Thick mm</string>
+    <string name="phone_case_start">Start</string>
     <string name="projects_new">New project</string>
     <string name="projects_import">Import package</string>
     <string name="projects_import_unavailable">Importing needs a file picker, which this screen was not given.</string>
