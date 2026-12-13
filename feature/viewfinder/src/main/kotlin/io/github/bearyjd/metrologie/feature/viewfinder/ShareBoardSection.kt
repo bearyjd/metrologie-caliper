@@ -12,6 +12,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -29,7 +31,12 @@ enum class BoardKind { GRID, STAGE }
 @Composable
 internal fun ShareBoardSection(onShare: ((PageSize, BoardFormat, BoardKind) -> Unit)?, modifier: Modifier = Modifier) {
     if (onShare == null) return
+    var open by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     Column(modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp).testTag("share_board"), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        androidx.compose.material3.TextButton({ open = !open }, Modifier.heightIn(min = 48.dp).testTag("share_board_toggle")) {
+            Text(stringResource(if (open) R.string.vf_boards_hide else R.string.vf_boards_show))
+        }
+        if (!open) return@Column
         Text(stringResource(R.string.vf_share_title), style = MaterialTheme.typography.labelLarge)
         Text(stringResource(R.string.vf_share_caveat), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("share_board_caveat"))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
