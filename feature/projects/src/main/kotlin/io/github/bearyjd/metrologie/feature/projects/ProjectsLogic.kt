@@ -79,3 +79,23 @@ internal fun strippedBy(profile: ExportProfile): List<String> = when (profile) {
     ExportProfile.DATA_ONLY -> listOf("photo.exif", "raw.frames", "instrument.serial", "ble.mac", "inspector.logs")
     ExportProfile.COMPANION_JOB -> listOf("instrument.serial", "ble.mac", "inspector.logs")
 }
+
+private fun mm(text: String): Double? = text.trim().replace(',', '.').toDoubleOrNull()
+
+/** The three typed sizes: all blank means no guess, all filled must pass [PhoneSpec.problem]. Anything between is not a valid start. */
+internal fun phoneCaseProblem(name: String, l: String, w: String, t: String): String? {
+    val blank = listOf(l, w, t).all { it.isBlank() }
+    if (blank) return null
+    val a = mm(l); val b = mm(w); val c = mm(t)
+    if (a == null || b == null || c == null) return "Fill in all three sizes in millimetres, or leave all three empty."
+    return PhoneSpec(name.ifBlank { "phone" }, a, b, c).problem()?.let { "That does not look like a phone: $it." }
+}
+
+/** A block project named after the phone; typed sizes become USER_ASSUMPTION priors (never measurements). Null while the form is invalid. */
+internal fun phoneCaseRequest(name: String, l: String, w: String, t: String): NewProjectRequest? {
+    if (phoneCaseProblem(name, l, w, t) != null) return null
+    val title = name.trim().ifEmpty { "Phone" }.let { "$it case" }
+    if (!isValidName(title)) return null
+    val priors = if (listOf(l, w, t).all { it.isBlank() }) emptyMap() else PhoneSpec(name.ifBlank { "phone" }, mm(l)!!, mm(w)!!, mm(t)!!).blockPriors()
+    return NewProjectRequest(partName = normaliseName(title), templateId = "block", discrete = emptyMap(), priors = priors)
+}
