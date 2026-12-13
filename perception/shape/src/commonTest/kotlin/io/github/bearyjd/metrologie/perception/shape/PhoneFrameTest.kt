@@ -68,4 +68,34 @@ class PhoneFrameTest {
         val r = EdgeSnap.snap(g, gw, gh, EdgeSnap.Rect(50.0, 40.0, 120.0, 90.0))
         assertTrue(r == EdgeSnap.Rect(50.0, 40.0, 120.0, 90.0), "$r")
     }
+
+    private fun cornersOf(len: Double, wid: Double, scale: Double, deg: Double, jitter: Double = 0.0): List<Pair<Double, Double>> {
+        val tt = deg * PI / 180; val c = cos(tt); val s = sin(tt)
+        return listOf(-1 to -1, 1 to -1, 1 to 1, -1 to 1).mapIndexed { i, (a, b) ->
+            val u = a * len * scale / 2; val v = b * wid * scale / 2
+            (w / 2.0 + u * c - v * s + (if (i % 2 == 0) jitter else -jitter)) to (h / 2.0 + u * s + v * c)
+        }
+    }
+
+    @Test fun cornerTapsStraightenInAnyStartAndDirection() {
+        val g = photo(150.0, 70.0, 2.0, 25.0)
+        val base = cornersOf(150.0, 70.0, 2.0, 25.0, jitter = 1.0)
+        for (variant in listOf(base, base.reversed(), base.drop(2) + base.take(2), base.drop(1) + base.take(1))) {
+            val f = assertNotNull(PhoneFrame.fromCorners(g, w, h, variant, 150.0, 70.0))
+            var sx = 0.0; var sy = 0.0; var n = 0
+            for (y in 0 until f.height) for (x in 0 until f.width) if ((f.gray[y * f.width + x].toInt() and 0xFF) < 40) { sx += x; sy += y; n++ }
+            assertTrue(n > 0)
+            val mx = f.xMm(sx / n); val my = f.yMm(sy / n)
+            // The picture may come out turned 180 degrees (which long edge was tapped first); never mirrored.
+            assertTrue((abs(mx - 30) < 2 && abs(my + 10) < 2) || (abs(mx + 30) < 2 && abs(my - 10) < 2), "camera at ($mx, $my) mm for $variant")
+        }
+    }
+
+    @Test fun badCornerTapsAreRefused() {
+        val g = photo(150.0, 70.0, 2.0, 0.0)
+        val c = cornersOf(150.0, 70.0, 2.0, 0.0)
+        assertNull(PhoneFrame.fromCorners(g, w, h, listOf(c[0], c[2], c[1], c[3]), 150.0, 70.0)) // bow-tie order
+        assertNull(PhoneFrame.fromCorners(g, w, h, c.take(3), 150.0, 70.0))
+        assertNull(PhoneFrame.fromCorners(g, w, h, c, 0.0, 70.0))
+    }
 }

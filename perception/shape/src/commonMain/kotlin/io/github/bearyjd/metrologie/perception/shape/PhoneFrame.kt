@@ -55,6 +55,56 @@ public class PhoneFrame(
             return PhoneFrame(out, ow, oh, sqrt(sx * sy), skew, long, short)
         }
 
+        /**
+         * Straightens the photo from four corner taps (the user's own outline of the phone) and the caliper's [lengthMm] x [widthMm].
+         * [corners] are picture pixels in the order tapped, going around the phone from any corner in either direction. A homography
+         * absorbs tilt and perspective for the phone's top face. Null when the four points are not a convex quadrilateral or the
+         * readings are not positive. [pxPerMm] is the output resolution, not a measurement.
+         */
+        public fun fromCorners(gray: ByteArray, w: Int, h: Int, corners: List<Pair<Double, Double>>, lengthMm: Double, widthMm: Double, pxPerMm: Double = 4.0): PhoneFrame? {
+            require(gray.size == w * h)
+            if (corners.size != 4 || !(lengthMm > 0 && widthMm > 0 && lengthMm.isFinite() && widthMm.isFinite())) return null
+            var q = corners
+            fun cross(a: Pair<Double, Double>, b: Pair<Double, Double>, c: Pair<Double, Double>) = (b.first - a.first) * (c.second - b.second) - (b.second - a.second) * (c.first - b.first)
+            val signs = (0 until 4).map { cross(q[it], q[(it + 1) % 4], q[(it + 2) % 4]) }
+            if (!(signs.all { it > 0 } || signs.all { it < 0 })) return null
+            if (signs[0] < 0) q = listOf(q[0], q[3], q[2], q[1]) // make the order clockwise on screen (y down) so the view is not mirrored
+            fun d(a: Pair<Double, Double>, b: Pair<Double, Double>) = sqrt((a.first - b.first) * (a.first - b.first) + (a.second - b.second) * (a.second - b.second))
+            if (d(q[0], q[1]) < d(q[1], q[2])) q = listOf(q[1], q[2], q[3], q[0]) // first edge is a long edge
+            val long = maxOf(lengthMm, widthMm); val short = minOf(lengthMm, widthMm)
+            val pad = 8.0
+            val ow = ceil((long + 2 * pad) * pxPerMm).toInt(); val oh = ceil((short + 2 * pad) * pxPerMm).toInt()
+            // Output (phone-frame pixels) -> source picture: solve the 8 unknowns of H from the four corner pairs.
+            val ox = doubleArrayOf(ow / 2.0 - long / 2 * pxPerMm, ow / 2.0 + long / 2 * pxPerMm, ow / 2.0 + long / 2 * pxPerMm, ow / 2.0 - long / 2 * pxPerMm)
+            val oy = doubleArrayOf(oh / 2.0 - short / 2 * pxPerMm, oh / 2.0 - short / 2 * pxPerMm, oh / 2.0 + short / 2 * pxPerMm, oh / 2.0 + short / 2 * pxPerMm)
+            val hm = solveHomography(ox, oy, DoubleArray(4) { q[it].first }, DoubleArray(4) { q[it].second }) ?: return null
+            val out = ByteArray(ow * oh)
+            for (y in 0 until oh) for (x in 0 until ow) {
+                val den = hm[6] * x + hm[7] * y + 1.0
+                val sx = (hm[0] * x + hm[1] * y + hm[2]) / den
+                val sy = (hm[3] * x + hm[4] * y + hm[5]) / den
+                out[y * ow + x] = sample(gray, w, h, sx, sy)
+            }
+            return PhoneFrame(out, ow, oh, pxPerMm, 0.0, long, short)
+        }
+
+        /** Direct linear solve of the 8-parameter homography mapping (x, y) -> (u, v) for four point pairs; null if singular. */
+        private fun solveHomography(x: DoubleArray, y: DoubleArray, u: DoubleArray, v: DoubleArray): DoubleArray? {
+            val a = Array(8) { DoubleArray(9) }
+            for (i in 0 until 4) {
+                a[2 * i] = doubleArrayOf(x[i], y[i], 1.0, 0.0, 0.0, 0.0, -u[i] * x[i], -u[i] * y[i], u[i])
+                a[2 * i + 1] = doubleArrayOf(0.0, 0.0, 0.0, x[i], y[i], 1.0, -v[i] * x[i], -v[i] * y[i], v[i])
+            }
+            for (c in 0 until 8) {
+                var p = c
+                for (r in c + 1 until 8) if (abs(a[r][c]) > abs(a[p][c])) p = r
+                if (abs(a[p][c]) < 1e-12) return null
+                val t = a[c]; a[c] = a[p]; a[p] = t
+                for (r in 0 until 8) if (r != c) { val f = a[r][c] / a[c][c]; for (k in c until 9) a[r][k] -= f * a[c][k] }
+            }
+            return DoubleArray(8) { a[it][8] / a[it][it] }
+        }
+
         private fun sample(g: ByteArray, w: Int, h: Int, xIn: Double, yIn: Double): Byte {
             val x = xIn.coerceIn(0.0, w - 1.0); val y = yIn.coerceIn(0.0, h - 1.0) // outside the picture: repeat the edge pixel
             val x0 = floor(x).toInt(); val y0 = floor(y).toInt(); val x1 = minOf(x0 + 1, w - 1); val y1 = minOf(y0 + 1, h - 1)

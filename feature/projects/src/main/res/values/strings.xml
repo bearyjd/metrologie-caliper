@@ -40,7 +40,7 @@
     <string name="ask_app_share_send">Choose app</string>
     <string name="sketch_open">Try: sketch cut-outs on a photo</string>
     <string name="sketch_title">Sketch on a photo</string>
-    <string name="sketch_intro">Lay the phone back-up on a plain, contrasting sheet and photograph it straight from above, whole phone in view. Scale comes only from your caliper sizes: %1$s x %2$s mm. Nothing is saved yet; this is a first test.</string>
+    <string name="sketch_intro">Photograph the phone from above on any plain surface. Then tap its four corners, going around. Your caliper sizes %1$s x %2$s mm give the scale. Nothing is saved yet.</string>
     <string name="sketch_take">Take photo</string>
     <string name="sketch_retake">Retake photo</string>
     <string name="sketch_no_phone">Could not find one clear phone shape. Use a plain sheet that contrasts with the phone and avoid shadows.</string>
@@ -52,8 +52,12 @@
     <string name="sketch_button">Button</string>
     <string name="sketch_port">Port</string>
     <string name="sketch_speaker">Speaker</string>
-    <string name="sketch_drag_hint">Pick Camera, Button, Port or Speaker, then drag a box on the photo. The green outline is your phone from the caliper sizes; red boxes snap to nearby edges.</string>
+    <string name="sketch_drag_hint">Pick Camera, Button, Port or Speaker, then drag a box on the photo. Green is the phone outline; red boxes snap to nearby edges.</string>
     <string name="sketch_cut_row">%1$s: %2$s x %3$s mm at (%4$s, %5$s)</string>
+    <string name="sketch_tap_corners">Tap the four corners of the phone, going around (%1$d of 4)</string>
+    <string name="sketch_redo">Start the corners again</string>
+    <string name="sketch_redo_corners">Tap the corners again</string>
+    <string name="sketch_bad_corners">Those corners do not make a four-sided shape. Tap them in order around the phone.</string>
     <string name="sketch_delete">Delete</string>
     <string name="sketch_copy">Copy values and close</string>
     <string name="projects_new">New project</string>

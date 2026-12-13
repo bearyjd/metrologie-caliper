@@ -12,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -73,17 +74,19 @@ private fun decodeGray(file: File, maxSide: Int): Triple<ByteArray, Int, Int> {
     return Triple(g, bmp.width, bmp.height)
 }
 
-private fun analyse(file: File, lengthMm: Double, widthMm: Double): Pair<Analysed?, Int> { // second: message id when null
-    val (g, w, h) = decodeGray(file, 1200)
-    val fit = PhoneOutline.fit(g, w, h) ?: return null to R.string.sketch_no_phone
-    if (fit.touchesBorder) return null to R.string.sketch_cut_off
-    val frame = PhoneFrame.build(g, w, h, fit, lengthMm, widthMm) ?: return null to R.string.sketch_tilted
-    return Analysed(frame, fit.cornerRadiusPx / frame.pxPerMm, !fit.radiusEstimatesAgree) to 0
+private class Raw(val gray: ByteArray, val w: Int, val h: Int)
+
+/** The user's four taps become the outline: straighten from them, then read the corner radius from the straightened picture if it can be found. */
+private fun straighten(raw: Raw, corners: List<Offset>, lengthMm: Double, widthMm: Double): Analysed? {
+    val frame = PhoneFrame.fromCorners(raw.gray, raw.w, raw.h, corners.map { it.x.toDouble() to it.y.toDouble() }, lengthMm, widthMm) ?: return null
+    val fit = PhoneOutline.fit(frame.gray, frame.width, frame.height)
+    return if (fit != null && !fit.touchesBorder) Analysed(frame, fit.cornerRadiusPx / frame.pxPerMm, !fit.radiusEstimatesAgree)
+    else Analysed(frame, 8.0, true)
 }
 
-private fun toBitmap(f: PhoneFrame): Bitmap {
-    val px = IntArray(f.width * f.height) { i -> val v = f.gray[i].toInt() and 0xFF; (0xFF shl 24) or (v shl 16) or (v shl 8) or v }
-    return Bitmap.createBitmap(px, f.width, f.height, Bitmap.Config.ARGB_8888)
+private fun toBitmap(g: ByteArray, w: Int, h: Int): Bitmap {
+    val px = IntArray(w * h) { i -> val v = g[i].toInt() and 0xFF; (0xFF shl 24) or (v shl 16) or (v shl 8) or v }
+    return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
 }
 
 private fun fmt(v: Double) = String.format(Locale.US, "%.1f", v)
@@ -100,6 +103,9 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onClose: () -> Uni
     val file = remember { File(context.cacheDir, "photo/sketch.jpg") }
     DisposableEffect(Unit) { file.delete(); onDispose { file.delete() } }
     var analysed by remember { mutableStateOf<Analysed?>(null) }
+    var raw by remember { mutableStateOf<Raw?>(null) }
+    var rawBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    val corners = remember { mutableStateListOf<Offset>() }
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
@@ -109,12 +115,10 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onClose: () -> Uni
     var dragFrom by remember { mutableStateOf<Offset?>(null) }
     var dragTo by remember { mutableStateOf<Offset?>(null) }
     var box by remember { mutableStateOf(IntSize.Zero) }
+    val badCorners = stringResource(R.string.sketch_bad_corners)
     val badPhoto = stringResource(R.string.phone_lookup_bad_photo)
     val noCamera = stringResource(R.string.phone_lookup_no_camera)
     val denied = stringResource(R.string.projects_photo_denied)
-    val msgNoPhone = stringResource(R.string.sketch_no_phone)
-    val msgCutOff = stringResource(R.string.sketch_cut_off)
-    val msgTilted = stringResource(R.string.sketch_tilted)
 
     val take = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         capturing = false
@@ -122,14 +126,13 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onClose: () -> Uni
         working = true; note = null
         scope.launch {
             val r = try {
-                withContext(Dispatchers.Default) { analyse(file, lengthMm, widthMm) }
+                withContext(Dispatchers.Default) { decodeGray(file, 1200) }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null } finally { file.delete() }
             working = false
             if (r == null) { note = badPhoto; return@launch }
-            val a = r.first
-            if (a == null) { note = when (r.second) { R.string.sketch_no_phone -> msgNoPhone; R.string.sketch_cut_off -> msgCutOff; else -> msgTilted }; return@launch }
-            analysed = a; bitmap = toBitmap(a.frame); cuts.clear()
+            raw = Raw(r.first, r.second, r.third); rawBitmap = toBitmap(r.first, r.second, r.third)
+            analysed = null; bitmap = null; corners.clear(); cuts.clear()
         }
     }
     fun shoot() {
@@ -149,11 +152,40 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onClose: () -> Uni
                 OutlinedButton(onClick = {
                     val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                     if (granted) shoot() else ask.launch(Manifest.permission.CAMERA)
-                }, enabled = !working && !capturing, modifier = Modifier.fillMaxWidth()) { Text(stringResource(if (analysed == null) R.string.sketch_take else R.string.sketch_retake)) }
+                }, enabled = !working && !capturing, modifier = Modifier.fillMaxWidth()) { Text(stringResource(if (raw == null) R.string.sketch_take else R.string.sketch_retake)) }
                 if (working) Text(stringResource(R.string.ask_app_working), style = MaterialTheme.typography.bodySmall)
                 note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                val rw = raw; val rb = rawBitmap
+                if (rw != null && rb != null && analysed == null) {
+                    Text(stringResource(R.string.sketch_tap_corners, corners.size), style = MaterialTheme.typography.bodyMedium)
+                    val rimg = remember(rb) { rb.asImageBitmap() }
+                    Canvas(
+                        Modifier.fillMaxWidth().aspectRatio(rw.w.toFloat() / rw.h).onSizeChanged { box = it }
+                            .pointerInput(rw) {
+                                detectTapGestures { p ->
+                                    if (corners.size < 4 && box.width > 0) {
+                                        val k = rw.w.toFloat() / box.width
+                                        corners += Offset(p.x * k, p.y * k)
+                                        if (corners.size == 4) {
+                                            val a = straighten(rw, corners.toList(), lengthMm, widthMm)
+                                            if (a == null) { note = badCorners; corners.clear() } else { note = null; analysed = a; bitmap = toBitmap(a.frame.gray, a.frame.width, a.frame.height); cuts.clear() }
+                                        }
+                                    }
+                                }
+                            },
+                    ) {
+                        drawImage(rimg, dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()))
+                        val k = size.width / rw.w
+                        corners.forEachIndexed { i, c ->
+                            drawCircle(Color(0xFFFFD600), 14f, Offset(c.x * k, c.y * k), style = Stroke(4f))
+                            if (i > 0) drawLine(Color(0xFFFFD600), Offset(corners[i - 1].x * k, corners[i - 1].y * k), Offset(c.x * k, c.y * k), 3f)
+                        }
+                    }
+                    if (corners.isNotEmpty()) TextButton(onClick = { corners.clear() }) { Text(stringResource(R.string.sketch_redo)) }
+                }
                 val a = analysed; val bmp = bitmap
                 if (a != null && bmp != null) {
+                    TextButton(onClick = { analysed = null; bitmap = null; corners.clear(); cuts.clear() }) { Text(stringResource(R.string.sketch_redo_corners)) }
                     val f = a.frame
                     Text(
                         stringResource(if (a.radiusUnsure) R.string.sketch_radius_unsure else R.string.sketch_radius, fmt(a.radiusMm)),
