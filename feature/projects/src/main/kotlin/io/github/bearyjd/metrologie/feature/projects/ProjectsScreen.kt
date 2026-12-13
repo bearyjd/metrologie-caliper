@@ -82,6 +82,7 @@ public fun ProjectsScreen(
     modifier: Modifier = Modifier,
     shareDestination: () -> Path? = { null },
     pickImportArchive: ((onPicked: (Path) -> Unit) -> Unit)? = null,
+    phoneAssist: PhoneAssist? = null,
 ) {
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
@@ -178,6 +179,7 @@ public fun ProjectsScreen(
     }
     if (showPhone) {
         PhoneCaseDialog(
+            assist = phoneAssist,
             onDismiss = { showPhone = false },
             onCreate = { request ->
                 showPhone = false
@@ -598,7 +600,7 @@ private fun friendlyPrior(key: String): String = when {
 
 /** Phone case start (ADR-0014): optionally type the published size as a rough guess; the caliper readings replace it. */
 @Composable
-private fun PhoneCaseDialog(onDismiss: () -> Unit, onCreate: (io.github.bearyjd.metrologie.session.NewProjectRequest) -> Unit) {
+private fun PhoneCaseDialog(assist: PhoneAssist?, onDismiss: () -> Unit, onCreate: (io.github.bearyjd.metrologie.session.NewProjectRequest) -> Unit) {
     var name by remember { mutableStateOf("") }
     var l by remember { mutableStateOf("") }
     var w by remember { mutableStateOf("") }
@@ -611,6 +613,13 @@ private fun PhoneCaseDialog(onDismiss: () -> Unit, onCreate: (io.github.bearyjd.
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.phone_case_intro), style = MaterialTheme.typography.bodyMedium)
+                if (assist != null) {
+                    PhoneLookup(assist) { spec ->
+                        name = spec.name
+                        l = fmtMm(spec.lengthMm); w = fmtMm(spec.widthMm); t = fmtMm(spec.thicknessMm)
+                    }
+                    Text(stringResource(R.string.phone_lookup_check), style = MaterialTheme.typography.bodySmall)
+                }
                 OutlinedTextField(name, { name = it.take(MAX_NAME_LENGTH) }, label = { Text(stringResource(R.string.phone_case_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(l, { l = it.take(7) }, label = { Text(stringResource(R.string.phone_case_length)) }, singleLine = true, modifier = Modifier.weight(1f))
@@ -624,3 +633,5 @@ private fun PhoneCaseDialog(onDismiss: () -> Unit, onCreate: (io.github.bearyjd.
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.projects_cancel)) } },
     )
 }
+
+private fun fmtMm(v: Double): String = ((v * 100).toLong() / 100.0).toString().removeSuffix(".0")
