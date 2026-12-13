@@ -21,8 +21,14 @@
     <string name="phone_lookup_key_label">API key</string>
     <string name="phone_lookup_key_save">Save</string>
     <string name="phone_lookup_consent_title">Send one photo to Google?</string>
-    <string name="phone_lookup_consent_body">The next photo you take is shrunk, stripped of location and camera details, and sent to Google\'s Gemini service with your key to name the phone and look up its published size. Nothing else is sent. On a free (unpaid) key Google may use what you send to improve its products, and people may read it. Only photograph the phone, on a plain surface, with nothing personal in view.</string>
+    <string name="phone_lookup_consent_body">The photo you take is shrunk, stripped of location and camera details, shown to you, and then, only if you press Send, sent to Google\'s Gemini service with your key to name the phone and look up its published size. Nothing else is sent. On a free (unpaid) key Google may use what you send to improve its products, and people may read it. Only photograph the phone, on a plain surface, with nothing personal in view.</string>
     <string name="phone_lookup_consent_send">Take photo and send</string>
+    <string name="phone_lookup_no_camera">No camera app is available.</string>
+    <string name="phone_lookup_key_bad">That does not look like an API key (letters, digits, - and _ only, 20 to 100 characters).</string>
+    <string name="phone_lookup_preview_title">Send this photo?</string>
+    <string name="phone_lookup_preview_body">This is exactly what will be sent to Google. Check that only the phone is in view.</string>
+    <string name="phone_lookup_send">Send</string>
+    <string name="phone_lookup_retake">Retake</string>
     <string name="projects_new">New project</string>
     <string name="projects_import">Import package</string>
     <string name="projects_import_unavailable">Importing needs a file picker, which this screen was not given.</string>

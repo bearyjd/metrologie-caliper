@@ -8,6 +8,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -51,7 +53,7 @@ internal fun prepareUpload(file: File): ByteArray {
 }
 
 /** Plain-words message for a lookup failure; never includes the key. */
-internal fun lookupFailureText(e: Throwable): String = (e.message ?: "the lookup failed").take(160)
+internal fun lookupFailureText(e: Throwable): String = if (e is LookupFailure) (e.message ?: "the lookup failed").take(160) else "The lookup failed."
 
 /**
  * "Fill from a photo": key (once) -> consent for this one upload -> camera -> lookup -> [onFound]. Nothing is sent
@@ -69,6 +71,7 @@ internal fun PhoneLookup(assist: PhoneAssist, onFound: (PhoneSpec) -> Unit) {
     var note by remember { mutableStateOf<String?>(null) }
     var capturing by remember { mutableStateOf(false) }
     var hasKey by remember { mutableStateOf(assist.hasKey()) }
+    var pending by remember { mutableStateOf<ByteArray?>(null) }
 
     val take = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
         capturing = false
@@ -79,19 +82,19 @@ internal fun PhoneLookup(assist: PhoneAssist, onFound: (PhoneSpec) -> Unit) {
                 withContext(Dispatchers.Default) { prepareUpload(file) }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null } finally { file.delete() }
-            if (jpeg == null) { note = context.getString(R.string.phone_lookup_bad_photo); working = false; return@launch }
-            assist.identify(jpeg).fold(
-                onSuccess = { onFound(it) },
-                onFailure = { if (it is kotlinx.coroutines.CancellationException) throw it; note = lookupFailureText(it) },
-            )
             working = false
+            if (jpeg == null) note = context.getString(R.string.phone_lookup_bad_photo) else pending = jpeg // nothing is sent until the user has seen this exact picture and pressed Send
         }
     }
     fun shoot() {
         if (capturing) return
         capturing = true
         file.parentFile?.mkdirs(); file.delete()
-        take.launch(FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file))
+        try {
+            take.launch(FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file))
+        } catch (_: android.content.ActivityNotFoundException) {
+            capturing = false; file.delete(); note = context.getString(R.string.phone_lookup_no_camera)
+        }
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) shoot() else note = context.getString(R.string.projects_photo_denied) }
 
@@ -105,17 +108,41 @@ internal fun PhoneLookup(assist: PhoneAssist, onFound: (PhoneSpec) -> Unit) {
     }
     if (askKey) {
         var key by remember { mutableStateOf("") }
+        var keyBad by remember { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { askKey = false },
             title = { Text(stringResource(R.string.phone_lookup_key_title)) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.phone_lookup_key_body), style = MaterialTheme.typography.bodyMedium)
-                    OutlinedTextField(key, { key = it.take(200) }, label = { Text(stringResource(R.string.phone_lookup_key_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(
+                        key, { key = it.take(200); keyBad = false }, label = { Text(stringResource(R.string.phone_lookup_key_label)) }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false),
+                        isError = keyBad,
+                    )
+                    if (keyBad) Text(stringResource(R.string.phone_lookup_key_bad), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
             },
-            confirmButton = { TextButton(onClick = { assist.saveKey(key); hasKey = assist.hasKey(); askKey = false; if (hasKey) consent = true }, enabled = key.isNotBlank()) { Text(stringResource(R.string.phone_lookup_key_save)) } },
+            confirmButton = { TextButton(onClick = { if (assist.saveKey(key)) { hasKey = true; askKey = false; consent = true } else keyBad = true }, enabled = key.isNotBlank()) { Text(stringResource(R.string.phone_lookup_key_save)) } },
             dismissButton = { TextButton(onClick = { askKey = false }) { Text(stringResource(R.string.projects_cancel)) } },
+        )
+    }
+    pending?.let { jpeg ->
+        SendPreview(
+            jpeg,
+            onSend = {
+                pending = null; working = true; note = null
+                scope.launch {
+                    assist.identify(jpeg).fold(
+                        onSuccess = { onFound(it) },
+                        onFailure = { if (it is kotlinx.coroutines.CancellationException) throw it; note = lookupFailureText(it) },
+                    )
+                    working = false
+                }
+            },
+            onRetake = { pending = null; shoot() },
+            onCancel = { pending = null },
         )
     }
     if (consent) {
@@ -133,4 +160,22 @@ internal fun PhoneLookup(assist: PhoneAssist, onFound: (PhoneSpec) -> Unit) {
             dismissButton = { TextButton(onClick = { consent = false }) { Text(stringResource(R.string.projects_cancel)) } },
         )
     }
+}
+
+/** Last gate: the user sees the exact picture that will leave the phone. */
+@Composable
+private fun SendPreview(jpeg: ByteArray, onSend: () -> Unit, onRetake: () -> Unit, onCancel: () -> Unit) {
+    val bmp = remember(jpeg) { android.graphics.BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size)?.asImageBitmap() }
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { Text(stringResource(R.string.phone_lookup_preview_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                bmp?.let { androidx.compose.foundation.Image(it, contentDescription = null, modifier = Modifier.fillMaxWidth()) }
+                Text(stringResource(R.string.phone_lookup_preview_body), style = MaterialTheme.typography.bodySmall)
+            }
+        },
+        confirmButton = { TextButton(onClick = onSend) { Text(stringResource(R.string.phone_lookup_send)) } },
+        dismissButton = { Row { TextButton(onClick = onRetake) { Text(stringResource(R.string.phone_lookup_retake)) }; TextButton(onClick = onCancel) { Text(stringResource(R.string.projects_cancel)) } } },
+    )
 }

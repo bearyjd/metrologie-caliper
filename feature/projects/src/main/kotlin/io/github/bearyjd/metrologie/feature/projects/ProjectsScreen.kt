@@ -634,4 +634,4 @@ private fun PhoneCaseDialog(assist: PhoneAssist?, onDismiss: () -> Unit, onCreat
     )
 }
 
-private fun fmtMm(v: Double): String = ((v * 100).toLong() / 100.0).toString().removeSuffix(".0")
+private fun fmtMm(v: Double): String = (kotlin.math.round(v * 100) / 100.0).toString().removeSuffix(".0")

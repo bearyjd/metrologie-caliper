@@ -75,6 +75,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
         val send: suspend (io.github.bearyjd.metrologie.session.UserEvent) -> io.github.bearyjd.metrologie.session.CommandResult = vm::send
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
+        androidx.compose.runtime.LaunchedEffect(Unit) { java.io.File(context.cacheDir, "photo").deleteRecursively() } // a picture left by a crash or process death never stays
         val chooserPackage = stringResource(R.string.share_chooser_package)
         val chooserFile = stringResource(R.string.share_chooser_file)
         val chooserBoard = stringResource(R.string.share_chooser_board)

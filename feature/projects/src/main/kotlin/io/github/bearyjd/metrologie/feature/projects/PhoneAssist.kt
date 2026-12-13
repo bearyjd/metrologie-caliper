@@ -8,9 +8,13 @@ package io.github.bearyjd.metrologie.feature.projects
 interface PhoneAssist {
     /** True once the user has stored a key. */
     fun hasKey(): Boolean
-    fun saveKey(key: String)
+    /** False when [key] does not look like an API key; nothing is stored then. */
+    fun saveKey(key: String): Boolean
     fun forgetKey()
 
     /** Sends [jpeg] (already downscaled, no EXIF) to the service. Only call after the user agreed to that exact upload. */
     suspend fun identify(jpeg: ByteArray): Result<PhoneSpec>
 }
+
+/** A failure whose message was written by this app and is safe to show: it never contains the key or server text. */
+class LookupFailure(message: String) : Exception(message)
