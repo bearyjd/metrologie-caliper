@@ -605,6 +605,7 @@ private fun PhoneCaseDialog(assist: PhoneAssist?, onDismiss: () -> Unit, onCreat
     var l by remember { mutableStateOf("") }
     var w by remember { mutableStateOf("") }
     var t by remember { mutableStateOf("") }
+    var sketching by remember { mutableStateOf(false) }
     val request = phoneCaseRequest(name, l, w, t)
     val problem = phoneCaseProblem(name, l, w, t)
     AlertDialog(
@@ -631,6 +632,9 @@ private fun PhoneCaseDialog(assist: PhoneAssist?, onDismiss: () -> Unit, onCreat
                     OutlinedTextField(t, { t = it.take(7) }, label = { Text(stringResource(R.string.phone_case_thickness)) }, singleLine = true, modifier = Modifier.weight(1f))
                 }
                 if (problem != null) Text(problem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                val sl = l.trim().replace(',', '.').toDoubleOrNull(); val sw = w.trim().replace(',', '.').toDoubleOrNull()
+                if (sl != null && sw != null && sl > 0 && sw > 0) TextButton(onClick = { sketching = true }) { Text(stringResource(R.string.sketch_open)) }
+                if (sketching && sl != null && sw != null) SketchOnPhoto(sl, sw) { sketching = false }
             }
         },
         confirmButton = { TextButton(onClick = { request?.let(onCreate) }, enabled = request != null) { Text(stringResource(R.string.phone_case_start)) } },
