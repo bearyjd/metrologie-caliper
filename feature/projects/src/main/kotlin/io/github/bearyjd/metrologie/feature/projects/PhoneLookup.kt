@@ -71,6 +71,9 @@ internal fun PhoneLookup(assist: PhoneAssist, onFound: (PhoneSpec) -> Unit) {
     var note by remember { mutableStateOf<String?>(null) }
     var capturing by remember { mutableStateOf(false) }
     var hasKey by remember { mutableStateOf(assist.hasKey()) }
+    val badPhotoText = stringResource(R.string.phone_lookup_bad_photo)
+    val noCameraText = stringResource(R.string.phone_lookup_no_camera)
+    val deniedText = stringResource(R.string.projects_photo_denied)
     var pending by remember { mutableStateOf<ByteArray?>(null) }
 
     val take = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -83,7 +86,7 @@ internal fun PhoneLookup(assist: PhoneAssist, onFound: (PhoneSpec) -> Unit) {
             } catch (e: kotlinx.coroutines.CancellationException) { throw e
             } catch (_: Exception) { null } catch (_: OutOfMemoryError) { null } finally { file.delete() }
             working = false
-            if (jpeg == null) note = context.getString(R.string.phone_lookup_bad_photo) else pending = jpeg // nothing is sent until the user has seen this exact picture and pressed Send
+            if (jpeg == null) note = badPhotoText else pending = jpeg // nothing is sent until the user has seen this exact picture and pressed Send
         }
     }
     fun shoot() {
@@ -93,10 +96,10 @@ internal fun PhoneLookup(assist: PhoneAssist, onFound: (PhoneSpec) -> Unit) {
         try {
             take.launch(FileProvider.getUriForFile(context, context.packageName + ".fileprovider", file))
         } catch (_: android.content.ActivityNotFoundException) {
-            capturing = false; file.delete(); note = context.getString(R.string.phone_lookup_no_camera)
+            capturing = false; file.delete(); note = noCameraText
         }
     }
-    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) shoot() else note = context.getString(R.string.projects_photo_denied) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) shoot() else note = deniedText }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedButton(onClick = { if (!hasKey) askKey = true else consent = true }, enabled = !working && !capturing, modifier = Modifier.fillMaxWidth()) {
