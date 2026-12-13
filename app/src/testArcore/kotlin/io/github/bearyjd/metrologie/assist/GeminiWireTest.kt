@@ -31,4 +31,10 @@ class GeminiWireTest {
         assertTrue(GeminiWire.parse("""{"candidates":[]}""").isFailure)
         assertTrue(GeminiWire.parse("""{"error":{"code":400}}""").isFailure)
     }
+
+    @Test fun failureTextNeverEchoesServerContent() {
+        val e = GeminiWire.parse("secret-looking <html>junk").exceptionOrNull()!!
+        assertTrue(e is io.github.bearyjd.metrologie.feature.projects.LookupFailure)
+        assertFalse("junk" in e.message.orEmpty())
+    }
 }

@@ -1,5 +1,6 @@
 package io.github.bearyjd.metrologie.assist
 
+import io.github.bearyjd.metrologie.feature.projects.LookupFailure
 import io.github.bearyjd.metrologie.feature.projects.PhoneSpec
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -44,18 +45,22 @@ internal object GeminiWire {
         put("generationConfig", buildJsonObject { put("responseMimeType", "application/json"); put("temperature", 0) })
     }.toString()
 
-    fun parse(response: String): Result<PhoneSpec> = runCatching {
+    fun parse(response: String): Result<PhoneSpec> = runCatching { parseOrThrow(response) }.recoverCatching { e ->
+        throw if (e is LookupFailure) e else LookupFailure("The answer was not in the expected form.")
+    }
+
+    private fun parseOrThrow(response: String): PhoneSpec {
         val root = Json.parseToJsonElement(response).jsonObject
         val text = (root["candidates"] as? JsonArray)?.firstOrNull()?.jsonObject?.get("content")?.jsonObject?.get("parts")?.jsonArray
             ?.mapNotNull { (it as? JsonObject)?.get("text")?.jsonPrimitive?.contentOrNull }?.joinToString("")
-            ?: error("the service returned no answer")
+            ?: throw LookupFailure("The service returned no answer.")
         val obj = Json.parseToJsonElement(stripFence(text)).jsonObject
         val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-        if (name.isEmpty()) error("the service could not tell which phone this is")
-        fun num(k: String) = (obj[k] as? JsonPrimitive)?.doubleOrNull ?: error("the answer has no usable '$k'")
+        if (name.isEmpty()) throw LookupFailure("The service could not tell which phone this is.")
+        fun num(k: String) = (obj[k] as? JsonPrimitive)?.doubleOrNull ?: throw LookupFailure("The answer has no usable $k.")
         val spec = PhoneSpec(name.take(80), num("length_mm"), num("width_mm"), num("thickness_mm"))
-        spec.problem()?.let { error("the answer does not look like a phone size ($it)") }
-        spec
+        spec.problem()?.let { throw LookupFailure("The answer does not look like a phone size ($it).") }
+        return spec
     }
 
     private fun stripFence(t: String): String {
