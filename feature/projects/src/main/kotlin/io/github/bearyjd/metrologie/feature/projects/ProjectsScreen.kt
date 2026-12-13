@@ -613,13 +613,17 @@ private fun PhoneCaseDialog(assist: PhoneAssist?, onDismiss: () -> Unit, onCreat
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.phone_case_intro), style = MaterialTheme.typography.bodyMedium)
+                AskMyApp { spec ->
+                    name = spec.name
+                    l = fmtMm(spec.lengthMm); w = fmtMm(spec.widthMm); t = fmtMm(spec.thicknessMm)
+                }
                 if (assist != null) {
                     PhoneLookup(assist) { spec ->
                         name = spec.name
                         l = fmtMm(spec.lengthMm); w = fmtMm(spec.widthMm); t = fmtMm(spec.thicknessMm)
                     }
-                    Text(stringResource(R.string.phone_lookup_check), style = MaterialTheme.typography.bodySmall)
                 }
+                Text(stringResource(R.string.phone_lookup_check), style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(name, { name = it.take(MAX_NAME_LENGTH) }, label = { Text(stringResource(R.string.phone_case_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(l, { l = it.take(7) }, label = { Text(stringResource(R.string.phone_case_length)) }, singleLine = true, modifier = Modifier.weight(1f))
