@@ -102,7 +102,7 @@ public object ShapeProposer {
 
     internal class Component(val pixels: IntArray, val area: Int)
 
-    private fun largestComponent(mask: BooleanArray, w: Int, h: Int): Component {
+    internal fun largestComponent(mask: BooleanArray, w: Int, h: Int): Component {
         val seen = BooleanArray(mask.size)
         var best = IntArray(0)
         val queue = IntArray(mask.size)
