@@ -9,6 +9,9 @@ Read by a subagent via page fetch; both ai.google.dev pages 301-redirected to ai
 - A separate "interactions" API appears in the image-understanding pages; the pages do not say generateContent is deprecated.
 - Inline request limit reported: 20 MB.
 
+- Added after a second, wider read (summarising fetch tool, same date): how-to pages now use `POST /v1beta/interactions`, which stores requests by default (`store=true`; 55 days paid, 1 day free); generateContent is called "legacy" but "remains fully supported". The client stays on generateContent.
+- Unpaid tier: submitted content may be used to improve products and reviewed by humans; apps offered to EEA/UK/Swiss users must use paid services. The consent text must say this.
+
 ## Recommendations
 Re-read the live reference before release and run one real call with the owner's key.
 
