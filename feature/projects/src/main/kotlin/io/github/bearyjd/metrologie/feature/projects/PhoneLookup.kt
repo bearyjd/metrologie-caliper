@@ -152,7 +152,7 @@ internal fun PhoneLookup(assist: PhoneAssist, onFound: (PhoneSpec) -> Unit) {
         AlertDialog(
             onDismissRequest = { consent = false },
             title = { Text(stringResource(R.string.phone_lookup_consent_title)) },
-            text = { Text(stringResource(R.string.phone_lookup_consent_body)) },
+            text = { Text(stringResource(R.string.phone_lookup_consent_body, assist.serviceName() ?: "")) },
             confirmButton = {
                 TextButton(onClick = {
                     consent = false
