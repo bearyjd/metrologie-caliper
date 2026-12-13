@@ -154,12 +154,17 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     }
 
     private fun handleTap(frame: Frame, x: Float, y: Float) {
-        val hit = frame.hitTest(x, y).firstOrNull { val t = it.trackable; t is Plane && t.isPoseInPolygon(it.hitPose) && t.type == Plane.Type.HORIZONTAL_UPWARD_FACING }
-        if (hit == null) { say("No table plane under that tap. Keep moving, then tap again."); return }
+        val hits = frame.hitTest(x, y)
+        Log.i(TAG, "hitTest results: " + hits.joinToString { it.trackable.javaClass.simpleName + "@%.3fm".format(it.distance) })
+        val planeHit = hits.firstOrNull { val t = it.trackable; t is Plane && t.isPoseInPolygon(it.hitPose) && t.type == Plane.Type.HORIZONTAL_UPWARD_FACING }
+        // Fallback so a run is not wasted when no plane forms: a depth-image point (labelled in the log; compare plane vs depth hits later).
+        val hit = planeHit ?: hits.firstOrNull { it.trackable is com.google.ar.core.DepthPoint }
+        if (hit == null) { say("Nothing to hit under that tap (no plane, no depth point). Light the table better and keep moving."); return }
+        val kind = if (hit === planeHit) "plane" else "depthpoint"
         val p = hit.hitPose.translation
         val depthMm = depthAt(frame, x, y)
         corners += floatArrayOf(p[0], p[1], p[2])
-        val line = "tap ${corners.size}: world(m)=${p.joinToString(",") { "%.4f".format(it) }} hitDistance(m)=%.4f depthImageMm=$depthMm".format(hit.distance)
+        val line = "tap ${corners.size} [$kind]: world(m)=${p.joinToString(",") { "%.4f".format(it) }} hitDistance(m)=%.4f depthImageMm=$depthMm".format(hit.distance)
         Log.i(TAG, line)
         if (corners.size < 4) { lastInfo += line + "\n"; say("Corner ${corners.size} recorded. Tap corner ${corners.size + 1}.\n$lastInfo"); return }
         val e = (0..3).map { i -> dist(corners[i], corners[(i + 1) % 4]) * 1000.0 }
