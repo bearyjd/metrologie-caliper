@@ -51,21 +51,30 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
     @Volatile private var pendingTap: Pair<Float, Float>? = null
     private val corners = ArrayList<FloatArray>()
     private var lastInfo = ""
+    private var lastTracking: TrackingState? = null
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         surface = GLSurfaceView(this).apply { preserveEGLContextOnPause = true; setEGLContextClientVersion(2); setRenderer(this@MainActivity); renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY }
-        status = TextView(this).apply { setTextColor(0xFFFFFFFF.toInt()); setBackgroundColor(0xAA000000.toInt()); textSize = 13f; setPadding(16, 16, 16, 16) }
+        status = TextView(this).apply { setTextColor(0xFFFFFFFF.toInt()); setBackgroundColor(0xAA000000.toInt()); textSize = 16f; setPadding(24, 24, 24, 24) }
         val reset = Button(this).apply { text = "Reset taps"; setOnClickListener { corners.clear(); say("Taps cleared. Tap corner 1.") } }
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; addView(status); addView(reset) }
         val root = FrameLayout(this)
         root.addView(surface, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        root.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        root.addView(col, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        root.setOnApplyWindowInsetsListener { v, i -> val b = i.getInsets(android.view.WindowInsets.Type.systemBars()); v.setPadding(b.left, b.top, b.right, b.bottom); i }
         setContentView(root)
+        say("Starting ARCore…")
         surface.setOnTouchListener { _, e -> if (e.action == MotionEvent.ACTION_UP) pendingTap = e.x to e.y; true }
     }
 
-    private fun say(s: String) = runOnUiThread { status.text = s }
+    private var lastSay = ""
+    private fun say(s: String) {
+        if (s == lastSay) return
+        lastSay = s
+        Log.i(TAG, "status: " + s.replace("\n", " | "))
+        runOnUiThread { status.text = s }
+    }
 
     override fun onResume() {
         super.onResume()
@@ -126,7 +135,7 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         val s = session ?: return
         s.setCameraTextureName(texId)
-        val frame = try { s.update() } catch (e: Exception) { return }
+        val frame = try { s.update() } catch (e: Exception) { Log.w(TAG, "update failed: ${e.javaClass.simpleName}"); return }
         if (frame.hasDisplayGeometryChanged()) { quad.position(0); uv.position(0); frame.transformCoordinates2d(Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES, quad, Coordinates2d.TEXTURE_NORMALIZED, uv) }
         GLES20.glDisable(GLES20.GL_DEPTH_TEST); GLES20.glDepthMask(false)
         GLES20.glUseProgram(program)
@@ -136,6 +145,8 @@ class MainActivity : Activity(), GLSurfaceView.Renderer {
         GLES20.glVertexAttribPointer(uvLoc, 2, GLES20.GL_FLOAT, false, 0, uv); GLES20.glEnableVertexAttribArray(uvLoc)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         val planes = s.getAllTrackables(Plane::class.java).count { it.trackingState == TrackingState.TRACKING && it.subsumedBy == null }
+        val tr = frame.camera.trackingState
+        if (tr != lastTracking) { lastTracking = tr; Log.i(TAG, "tracking=$tr planes=$planes") }
         if (frame.camera.trackingState != TrackingState.TRACKING) { say("Not tracking (${frame.camera.trackingFailureReason}). Move slowly."); return }
         val tap = pendingTap
         if (tap != null) { pendingTap = null; handleTap(frame, tap.first, tap.second) }
