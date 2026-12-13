@@ -54,6 +54,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.core.ktx)
+    "arcoreImplementation"(libs.kotlinx.serialization.json) // opt-in online assist only (ADR-0014)
     testImplementation(libs.junit)
     testImplementation(kotlin("test"))
+    "testArcoreImplementation"(libs.kotlinx.serialization.json)
 }
