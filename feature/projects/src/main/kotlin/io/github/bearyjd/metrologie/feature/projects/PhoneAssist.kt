@@ -12,6 +12,9 @@ interface PhoneAssist {
     fun saveKey(key: String): Boolean
     fun forgetKey()
 
+    /** Name of the service the stored key belongs to (shown in the consent text), or null without a key. */
+    fun serviceName(): String?
+
     /** Sends [jpeg] (already downscaled, no EXIF) to the service. Only call after the user agreed to that exact upload. */
     suspend fun identify(jpeg: ByteArray): Result<PhoneSpec>
 }

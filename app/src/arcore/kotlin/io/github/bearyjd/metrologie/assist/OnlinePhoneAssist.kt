@@ -17,28 +17,29 @@ import kotlin.coroutines.coroutineContext
  * Opt-in phone lookup against the Gemini API (ADR-0014, arcore flavour only). The user supplies the key; it is kept
  * in app-private storage and sent only in the `x-goog-api-key` header, never logged or put in a URL. Failures are
  * reported with fixed messages only (never the key or server text). Cancelling the caller drops the connection.
- * The model id is a setting because Google's model names change; the default is a guess to be checked (HYPOTHESIS).
+ * Which service is used follows from the key's prefix ([Provider.detect]); model ids are per-provider constants to check.
  */
-internal class GeminiPhoneAssist(context: Context, private val model: () -> String = { DEFAULT_MODEL }) : PhoneAssist {
+internal class OnlinePhoneAssist(context: Context) : PhoneAssist {
     private val prefs = context.applicationContext.getSharedPreferences("online_assist", Context.MODE_PRIVATE)
 
     override fun hasKey(): Boolean = !prefs.getString(KEY, null).isNullOrBlank()
     override fun saveKey(key: String): Boolean {
         val k = key.trim()
-        if (!KEY_SHAPE.matches(k)) return false
+        if (Provider.detect(k) == null) return false
         prefs.edit().putString(KEY, k).apply()
         return true
     }
     override fun forgetKey() { prefs.edit().remove(KEY).apply() }
+    override fun serviceName(): String? = prefs.getString(KEY, null)?.let { Provider.detect(it)?.label }
 
     override suspend fun identify(jpeg: ByteArray): Result<PhoneSpec> = withContext(Dispatchers.IO) {
-        val key = prefs.getString(KEY, null)?.takeIf { KEY_SHAPE.matches(it) } ?: return@withContext Result.failure(LookupFailure("No key is stored."))
+        val key = prefs.getString(KEY, null)?.takeIf { Provider.detect(it) != null } ?: return@withContext Result.failure(LookupFailure("No key is stored."))
+        val provider = Provider.detect(key)!!
         val conn = AtomicReference<HttpURLConnection?>(null)
         val handle = coroutineContext.job.invokeOnCompletion { if (it != null) conn.get()?.disconnect() } // Cancel really stops the upload
         try {
-            val m = model().trim()
-            if (!m.matches(Regex("[A-Za-z0-9._-]{1,64}"))) return@withContext Result.failure(LookupFailure("The model name is not valid."))
-            val c = URL("https://generativelanguage.googleapis.com/v1beta/models/$m:generateContent").openConnection() as HttpURLConnection
+            val m = provider.defaultModel
+            val c = URL(provider.url(m)).openConnection() as HttpURLConnection
             conn.set(c)
             c.instanceFollowRedirects = false // the key header must never follow a redirect to another host
             c.requestMethod = "POST"
@@ -46,11 +47,11 @@ internal class GeminiPhoneAssist(context: Context, private val model: () -> Stri
             c.readTimeout = 45_000
             c.doOutput = true
             c.setRequestProperty("Content-Type", "application/json")
-            c.setRequestProperty("x-goog-api-key", key)
-            c.outputStream.use { it.write(GeminiWire.request(jpeg).toByteArray()) }
+            provider.headers(key).forEach { (k, v) -> c.setRequestProperty(k, v) }
+            c.outputStream.use { it.write(provider.request(jpeg, m).toByteArray()) }
             val code = c.responseCode
             if (code !in 200..299) return@withContext Result.failure(LookupFailure(when (code) {
-                400, 401, 403 -> "The service refused the request. Check the key and the model name (code $code)."
+                400, 401, 403 -> "The service refused the request. Check the key (and that the account can use this service) (code $code)."
                 429 -> "The service is rate limiting this key. Try later."
                 else -> "The service answered with code $code."
             }))
@@ -64,7 +65,7 @@ internal class GeminiPhoneAssist(context: Context, private val model: () -> Stri
                 }
                 buf.toString(Charsets.UTF_8.name())
             }
-            GeminiWire.parse(body)
+            provider.parse(body)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -77,9 +78,7 @@ internal class GeminiPhoneAssist(context: Context, private val model: () -> Stri
     }
 
     companion object {
-        const val DEFAULT_MODEL = "gemini-2.5-flash-lite"
         private const val KEY = "key"
         private const val MAX_RESPONSE = 1_000_000
-        private val KEY_SHAPE = Regex("[A-Za-z0-9_-]{20,100}")
     }
 }
