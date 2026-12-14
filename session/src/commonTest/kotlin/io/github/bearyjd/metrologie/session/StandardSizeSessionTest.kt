@@ -130,6 +130,27 @@ class StandardSizeSessionTest {
         assertTrue("\"standardSizes\"" in header && "\"d_1_1\"" in header, header)
     }
 
+    /** The table's 16 mm would close a wall that the readings leave open. */
+    @Test fun aSizeThatLeavesNoSolidIsRefusedAndWritesNothing() = runTest {
+        val rig = Rig(this)
+        val pid = rig.ok(UserEvent.CreateProject(NewProjectRequest("Sleeve", "cylinder_hollow", emptyMap())))
+            .let { (it as CommandResult.Done).message!! }
+        rig.connect()
+        for ((technique, mm) in listOf("dia_a" to 16.00, "len_H" to 36.80, "dia_i_a" to 15.98)) {
+            rig.ok(UserEvent.SelectItem(rig.item(technique)))
+            val item = rig.guidance.active!!
+            rig.ok(UserEvent.DeclareJawMode(SIM, item.jaw))
+            rig.press(mm)
+            rig.ok(UserEvent.ConfirmCapture(rig.pending.single { it.planItemId == item.id }.id))
+        }
+        val bore = rig.state.captures.first { it.planItemId == rig.item("dia_i_a") }
+        assertTrue(rig.state.export.readiness.canExport, "${rig.state.export.readiness}")
+        val heads = rig.heads(pid)
+        val result = rig.send(UserEvent.AcceptStandardSize(bore.id, size))
+        assertTrue("wall" in (result as CommandResult.Rejected).reasons.joinToString(), "$result")
+        assertEquals(heads, rig.heads(pid))
+    }
+
     @Test fun anUnconfirmedReadingCannotTakeASize() = runTest {
         val rig = Rig(this)
         rig.ok(UserEvent.CreateProject(NewProjectRequest("Spacer", "cylinder_hollow", emptyMap())))

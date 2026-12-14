@@ -1101,9 +1101,14 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         )
         // Other readings of the same diameter can hold the fit away from a size that this one reading looks like.
         val trial = d.plan.analysis.applyStandardSizes(
-            d.plan.analysis.toModelIR("ir-view", d.evidenceHeads(), cfg.clock.now()), listOf(record), d::captureKey,
+            d.plan.analysis.toModelIR("ir-view", d.evidenceHeads(), cfg.clock.now()),
+            d.assumptions.values.filter { it.id != record.id } + record, d::captureKey,
         )
-        if (trial.held.isEmpty()) return CommandResult.Rejected(trial.notApplied)
+        if (target !in trial.held) return CommandResult.Rejected(trial.notApplied)
+        // A table value can close a wall or a web that the fitted values leave open.
+        val noSolid = ExportBridge.geometryRefusal(trial.ir, d.instance, d.accepted())
+        if (noSolid.isNotEmpty() && ExportBridge.geometryRefusal(d.sized.ir, d.instance, d.accepted()).isEmpty())
+            return CommandResult.Rejected(noSolid)
         d.putAssumption(record, actor, "standard size accepted")
         undo += UndoStep("standard size for $target") {
             val current = d.assumptions.getValue(id)
