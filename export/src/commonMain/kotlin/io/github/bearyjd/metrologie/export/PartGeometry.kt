@@ -12,9 +12,9 @@ import kotlin.math.PI
  * x = y = 0. Millimetres.
  *
  * The 4-hole plate template (`rect_plate_4_holes`) has parameters L, W, T (plate), d (hole diameter), ex (edge
- * distance of the first hole column) and px (hole pitch along x). It has no y-pitch parameter, so the hole layout
- * is a documented convention: hole rows sit at y = ey and y = W - ey with ey = ex. That is an ASSUMED layout, not a
- * measured value, and every exporter says so.
+ * distance of the first hole column) and px (hole pitch along x), and optionally ey (edge distance of the first
+ * row) and py (row pitch). When the model has no ey, rows sit at y = ex and W - ex; when it has ey but no py, the
+ * second row sits at W - ey. Both are ASSUMED layouts and every exporter says so.
  */
 public sealed class PartGeometry {
     public abstract val templateId: String
@@ -28,19 +28,24 @@ public sealed class PartGeometry {
     /** Triangle mesh; circles are inscribed polygons within [chordTol] mm. */
     public abstract fun mesh(chordTol: Double = Parts.DEFAULT_CHORD_TOL): Mesh
 
-    public data class Plate(val l: Double, val w: Double, val t: Double, val d: Double, val ex: Double, val px: Double) : PartGeometry() {
+    public data class Plate(
+        val l: Double, val w: Double, val t: Double, val d: Double, val ex: Double, val px: Double,
+        val eyMeasured: Double? = null, val py: Double? = null,
+    ) : PartGeometry() {
         override val templateId: String get() = PLATE
-        /** ASSUMED: y edge margin equals the x edge margin. */
-        val ey: Double get() = ex
-        public fun holeCentres(): List<Pair<Double, Double>> = listOf(ex to ey, ex + px to ey, ex to w - ey, ex + px to w - ey)
+        /** y of the first row: the model's ey, or ASSUMED equal to ex. */
+        val ey: Double get() = eyMeasured ?: ex
+        /** y of the second row: ey + py, or ASSUMED symmetric about the plate. */
+        val secondRowY: Double get() = if (py != null) ey + py else w - ey
+        public fun holeCentres(): List<Pair<Double, Double>> = listOf(ex to ey, ex + px to ey, ex to secondRowY, ex + px to secondRowY)
         override fun analyticVolume(): Double = (l * w - 4 * PI * d * d / 4) * t
         override fun boundingSize(): Triple<Double, Double, Double> = Triple(l, w, t)
         override fun mesh(chordTol: Double): Mesh = Parts.plate(l, w, t, holeCentres().map { HoleSpec(it.first, it.second, d) }, chordTol = chordTol)
         init {
-            require(listOf(l, w, t, d, ex, px).all { it.isFinite() && it > 0 }) { "plate parameters must be positive" }
+            require(listOf(l, w, t, d, ex, px, ey, secondRowY).all { it.isFinite() && it > 0 }) { "plate parameters must be positive" }
             val r = d / 2
-            require(ex - r > 0 && ex + px + r < l && ey - r > 0 && w - ey + r < w) { "holes must lie inside the plate" }
-            require(px > d && w - 2 * ey > d) { "holes overlap" }
+            require(ex - r > 0 && ex + px + r < l && ey - r > 0 && secondRowY + r < w) { "holes must lie inside the plate" }
+            require(px > d && secondRowY - ey > d) { "holes overlap" }
         }
     }
 
@@ -72,7 +77,8 @@ public sealed class PartGeometry {
                 PLATE -> {
                     val nx = m.discrete["nx"]?.substringBefore(' ')
                     if (nx != null && nx != "2") throw ExportRefused(listOf("plate template with nx=$nx is not supported (only 2x2 holes)"))
-                    try { Plate(v("L"), v("W"), v("T"), v("d"), v("ex"), v("px")) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid plate")) }
+                    fun optional(n: String) = m.params.firstOrNull { it.name == n }?.valueMm
+                    try { Plate(v("L"), v("W"), v("T"), v("d"), v("ex"), v("px"), optional("ey"), optional("py")) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid plate")) }
                 }
                 BLOCK -> try { Block(v("L"), v("W"), v("H")) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid block")) }
                 CYLINDER -> try { Cylinder(v("D"), v("L")) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid cylinder")) }

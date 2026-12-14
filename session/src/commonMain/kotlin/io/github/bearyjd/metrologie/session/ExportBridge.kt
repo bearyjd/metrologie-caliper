@@ -23,7 +23,7 @@ internal object ExportBridge {
     private class Mapping(val templateId: String, val renames: Map<String, String>, val discrete: Map<String, String> = emptyMap())
 
     private fun mappingOf(templateId: String): Mapping? = when (templateId) {
-        "plate_rect_holes_2x2" -> Mapping("rect_plate_4_holes", mapOf("sx" to "px"), mapOf("nx" to "2"))
+        "plate_rect_holes_2x2" -> Mapping("rect_plate_4_holes", mapOf("sx" to "px", "sy" to "py"), mapOf("nx" to "2"))
         "block" -> Mapping("rect_block", mapOf("T" to "H"))
         "cylinder" -> Mapping("cylinder", mapOf("H" to "L"))
         else -> null

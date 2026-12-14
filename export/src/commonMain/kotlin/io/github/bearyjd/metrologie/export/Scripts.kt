@@ -8,8 +8,21 @@ package io.github.bearyjd.metrologie.export
  * FreeCAD available when written). They are checked by golden comparison and review only (Experiment 12).
  */
 public object Scripts {
-    private fun layoutNote(m: ExportModel): List<String> =
-        if (m.templateId == PartGeometry.PLATE) listOf("ey = ex is an ASSUMED layout convention (template has no y-edge parameter): rows at y = ey and y = W - ey.") else emptyList()
+    private fun layoutNote(m: ExportModel): List<String> {
+        if (m.templateId != PartGeometry.PLATE) return emptyList()
+        val names = m.params.map { it.name }.toSet()
+        return when {
+            "ey" !in names -> listOf("ey = ex is an ASSUMED layout convention (the model has no y-edge parameter): rows at y = ey and y = W - ey.")
+            "py" !in names -> listOf("The second hole row at y = W - ey is an ASSUMED symmetric layout (the model has no y pitch).")
+            else -> emptyList()
+        }
+    }
+
+    /** `ey = ex` only for a model without a measured ey. */
+    private fun assumedEy(part: PartGeometry.Plate, c: String, stmt: (String, String) -> String): String =
+        if (part.eyMeasured == null) "\n" + assumedLine(c, stmt) else ""
+
+    private fun secondRow(part: PartGeometry.Plate): String = if (part.py != null) "ey + py" else "W - ey"
 
     private fun banner(m: ExportModel, c: String): String =
         (m.bannerLines() + layoutNote(m) + "Level: parametric script (editable source). Not verified in the target tool.")
@@ -33,11 +46,12 @@ public object Scripts {
         sb.append(paramBlock(m, "//", st)).append("\n")
         when (part) {
             is PartGeometry.Plate -> {
-                sb.append(assumedLine("//", st)).append("\n\n")
+                sb.append(assumedEy(part, "//", st).removePrefix("\n")).append(if (part.eyMeasured == null) "\n\n" else "\n")
                 sb.append("\$fn = ${PartGeometry.scriptSegments(part.d / 2)};  // matches the on-device mesh chord tolerance of 0.005 mm\n\n")
                 sb.append("difference() {\n")
                 sb.append("    cube([L, W, T]);\n")
-                sb.append("    for (p = [[ex, ey], [ex + px, ey], [ex, W - ey], [ex + px, W - ey]])\n")
+                val y1 = secondRow(part)
+                sb.append("    for (p = [[ex, ey], [ex + px, ey], [ex, $y1], [ex + px, $y1]])\n")
                 sb.append("        translate([p[0], p[1], -1]) cylinder(d = d, h = T + 2);\n")
                 sb.append("}\n")
             }
@@ -142,8 +156,9 @@ public object Scripts {
         sb.append(paramBlock(m, "#", st)).append("\n")
         when (part) {
             is PartGeometry.Plate -> {
-                sb.append(assumedLine("#", st)).append("\n\n")
-                sb.append("hole_points = [(ex, ey), (ex + px, ey), (ex, W - ey), (ex + px, W - ey)]\n\n")
+                sb.append(assumedEy(part, "#", st).removePrefix("\n")).append(if (part.eyMeasured == null) "\n\n" else "\n")
+                val y1 = secondRow(part)
+                sb.append("hole_points = [(ex, ey), (ex + px, ey), (ex, $y1), (ex + px, $y1)]\n\n")
                 sb.append("result = (\n")
                 sb.append("    cq.Workplane(\"XY\")\n")
                 sb.append("    .box(L, W, T, centered=False)\n")
@@ -172,8 +187,9 @@ public object Scripts {
         sb.append(paramBlock(m, "#", st)).append("\n")
         when (part) {
             is PartGeometry.Plate -> {
-                sb.append(assumedLine("#", st)).append("\n\n")
-                sb.append("hole_points = [(ex, ey, -1), (ex + px, ey, -1), (ex, W - ey, -1), (ex + px, W - ey, -1)]\n\n")
+                sb.append(assumedEy(part, "#", st).removePrefix("\n")).append(if (part.eyMeasured == null) "\n\n" else "\n")
+                val y1 = secondRow(part)
+                sb.append("hole_points = [(ex, ey, -1), (ex + px, ey, -1), (ex, $y1, -1), (ex + px, $y1, -1)]\n\n")
                 sb.append("with BuildPart() as part:\n")
                 sb.append("    Box(L, W, T, align=(Align.MIN, Align.MIN, Align.MIN))\n")
                 sb.append("    with Locations(*hole_points):\n")
@@ -209,7 +225,7 @@ public object Scripts {
         sb.append("import FreeCAD as App\nimport Part\nimport Sketcher\n\n")
         sb.append("# ---- parameters (millimetres) ----\n")
         sb.append(paramBlock(m, "#", st)).append("\n")
-        if (part is PartGeometry.Plate) sb.append(assumedLine("#", st)).append("\n")
+        if (part is PartGeometry.Plate && part.eyMeasured == null) sb.append(assumedLine("#", st)).append("\n")
         sb.append("\nV = App.Vector\n")
         sb.append("doc = App.newDocument(\"${m.stem}\")\n")
         sb.append("body = doc.addObject(\"PartDesign::Body\", \"Body\")\n")
@@ -245,16 +261,16 @@ public object Scripts {
                     sb.append(
                         """
                         # four holes: geometry 4..7, centre = point 3
-                        for cx, cy in [(ex, ey), (ex + px, ey), (ex, W - ey), (ex + px, W - ey)]:
+                        for cx, cy in [(ex, ey), (ex + px, ey), (ex, ${secondRow(part)}), (ex + px, ${secondRow(part)})]:
                             sk.addGeometry(Part.Circle(V(cx, cy, 0), V(0, 0, 1), d / 2), False)
                         for g in (4, 5, 6, 7):
                             named(Sketcher.Constraint("Diameter", g, d), "d_%d" % (g - 4))
                         named(Sketcher.Constraint("DistanceX", -1, 1, 4, 3, ex), "ex")
-                        named(Sketcher.Constraint("DistanceY", -1, 1, 4, 3, ey), "ey_assumed_equal_ex")
+                        named(Sketcher.Constraint("DistanceY", -1, 1, 4, 3, ey), "${if (part.eyMeasured == null) "ey_assumed_equal_ex" else "ey"}")
                         sk.addConstraint(Sketcher.Constraint("Horizontal", 4, 3, 5, 3))
                         named(Sketcher.Constraint("DistanceX", 4, 3, 5, 3, px), "px")
                         sk.addConstraint(Sketcher.Constraint("Vertical", 4, 3, 6, 3))
-                        named(Sketcher.Constraint("DistanceY", 4, 3, 6, 3, W - 2 * ey), "hole_pitch_y_assumed")
+                        named(Sketcher.Constraint("DistanceY", 4, 3, 6, 3, ${if (part.py != null) "py" else "W - 2 * ey"}), "${if (part.py != null) "py" else "hole_pitch_y_assumed"}")
                         sk.addConstraint(Sketcher.Constraint("Horizontal", 6, 3, 7, 3))
                         sk.addConstraint(Sketcher.Constraint("Vertical", 5, 3, 7, 3))
 

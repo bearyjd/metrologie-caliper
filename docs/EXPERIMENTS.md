@@ -1,5 +1,7 @@
 # Technical feasibility experiments (Wave 2)
 
+> **Hardware status, 2026-12-14.** Exp 18 and Exp 1 are partly done for one caliper (GemRed, HID keyboard mode): see [results/2026-12-11-gemred-hid.md](results/2026-12-11-gemred-hid.md). Every other experiment here is not run. A caliper that connects and types readings is not an accuracy characterisation; Exp 20 (gauge blocks) is still required.
+
 Status: 2026-12-06. Inputs: brief §20, `SYNTHESIS.md`, all WS summaries, `VALIDATION.md`, `INSTRUMENT_TRACKING.md` §7/§9, `MEASUREMENT_PLANNER.md` §13, `CONSTRAINT_ENGINE.md` §9, `CAD_INTEGRATION.md` §9, `SPATIAL_ANNOTATIONS.md` §9, `OBJECT_TRACKING.md` §8, `ANDROID_XR.md` §9 (D-1..D-10), `GRAPHENEOS_COMPATIBILITY.md` §7 (G-1..G-10), `HARDWARE_COMPATIBILITY.md` §7. Evidence labels as in `workstreams/_RULES.md`.
 
 **Nothing in this file has been executed.** Every threshold is a pre-registered *proposal* (VALIDATION §1.4). Every number quoted from wave 1 is a PLAUSIBLE/HYPOTHESIS value until an experiment replaces it. Effort is in focused person-days for one engineer who already has the hardware in hand; waiting for parts is not counted.
