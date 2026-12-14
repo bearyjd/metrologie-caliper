@@ -49,6 +49,7 @@ Non-goals for v1: merging concurrent edits from two devices (fast-forward or for
     plan-decisions.jsonl           #   waive / pin decisions only
     calibrations.jsonl             #   CalibrationRecord revisions (metadata; observations are blobs)
     annotations.jsonl              #   user-authored annotations only
+    print-readings.jsonl           #   PrintReading: readings of an object printed from an export; not part evidence
   raw/                             # raw instrument frames: append-only segments (§8)
     <instrumentId>/<session>-0001.jsonl
     <instrumentId>/<session>-0002.jsonl
