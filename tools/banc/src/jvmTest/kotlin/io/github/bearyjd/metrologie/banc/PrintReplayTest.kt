@@ -160,6 +160,20 @@ class PrintReplayTest {
         assertEquals(listOf("file"), tmp.list()!!.toList(), "no staging directory is left behind")
     }
 
+    @Test fun aReportPathEndingInADotIsWrittenWhereItPoints() {
+        val out = File(tmp, "out").apply { mkdirs() }
+        replay(partJob, partTrace, out, File(tmp, "reports/."))
+        assertTrue(File(out, "export.json").isFile)
+        assertEquals(listOf("deviation.json", "deviation.md"), File(tmp, "reports").list()!!.sorted())
+    }
+
+    @Test fun aFailedRunLeavesAnEmptyOutputDirectoryThatWasThere() {
+        val out = File(tmp, "out").apply { mkdirs() }
+        val file = File(tmp, "file").apply { writeText("x") }
+        assertFailsWith<Exception> { replay(partJob, partTrace, out, File(file, "report")) }
+        assertEquals(emptyList(), out.list()!!.toList())
+    }
+
     private fun refused(job: File, trace: File, reports: File?): String {
         val out = File(tmp, "refused")
         val message = assertFailsWith<ReplayFailure> { replay(job, trace, out, reports) }.message!!

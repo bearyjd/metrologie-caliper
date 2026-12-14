@@ -54,10 +54,11 @@ private class QueueDispatcher : CoroutineDispatcher() {
  * readings need it. Throws [ReplayFailure], leaving [out] untouched, on anything unexpected.
  */
 fun replay(jobFile: File, traceFile: File, out: File, report: File? = null) {
-    val target = emptyTarget(out)
-    val reportTarget = report?.let { emptyTarget(it) }
+    // Checked and written by the same spelling: with every link followed and no "." or ".." left.
+    val target = resolved(emptyTarget(out)).toFile()
+    val reportTarget = report?.let { resolved(emptyTarget(it)).toFile() }
     reportTarget?.let {
-        val (a, b) = resolved(it) to resolved(target)
+        val (a, b) = it.toPath() to target.toPath()
         if (a.startsWith(b) || b.startsWith(a)) fail("the report needs a directory of its own, outside the bundle")
     }
     val job = readJob(jobFile)
@@ -120,6 +121,7 @@ private fun resolved(file: File): Path {
 private fun publish(outputs: List<Pair<File, File>>) {
     val stages = ArrayList<File>()
     val moved = ArrayList<File>()
+    val wereThere = outputs.map { it.second }.filter { it.isDirectory }
     try {
         for ((source, target) in outputs) {
             val parent = target.parentFile.apply { mkdirs() }
@@ -135,6 +137,7 @@ private fun publish(outputs: List<Pair<File, File>>) {
         }
     } catch (e: Exception) {
         moved.forEach { it.deleteRecursively() }
+        wereThere.forEach { it.mkdirs() }
         throw e
     } finally {
         stages.forEach { it.deleteRecursively() }
