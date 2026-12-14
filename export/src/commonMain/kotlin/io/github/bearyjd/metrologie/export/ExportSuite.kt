@@ -162,12 +162,13 @@ public object ExportSuite {
         val stem = model.stem
         // Geometry is built only for outputs that need it: a model it refuses can still export its readings.
         val block = if (options.scripts || options.meshes) PartGeometry.from(model) as? PartGeometry.Block else null
-        // A hole grid has a build123d script and meshes only; what else was asked for is named as left out.
-        val scriptOnly = model.templateId == PartGeometry.PLATE_GRID
+        // Some parts have a build123d script and meshes only; what else was asked for is named as left out.
+        val scriptOnly = model.templateId in PartGeometry.build123dOnly
+        val shape = if (model.templateId == PartGeometry.PLATE_GRID) "plate layout" else "bored cylinder"
         val leftOut = if (!scriptOnly) emptyList() else listOfNotNull(
-            "there is no OpenSCAD or CadQuery script for this plate layout, only a build123d script".takeIf { options.scripts },
-            "there is no FreeCAD macro for this plate layout".takeIf { options.freeCadMacro },
-            "there is no drawing for this plate layout".takeIf { options.drawings },
+            "there is no OpenSCAD or CadQuery script for this $shape, only a build123d script".takeIf { options.scripts },
+            "there is no FreeCAD macro for this $shape".takeIf { options.freeCadMacro },
+            "there is no drawing for this $shape".takeIf { options.drawings },
         )
         val wantsCase = block != null
         val noCase = if (wantsCase) CaseDesign.unbuildable(block!!.l, block.w) else null

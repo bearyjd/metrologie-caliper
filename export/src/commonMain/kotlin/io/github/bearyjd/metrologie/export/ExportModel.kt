@@ -97,6 +97,14 @@ public class ExportModel private constructor(
                 " rests on a PLACEHOLDER budget and is unverified; do not rely on these dimensions for fit or tolerance.")
         } else add("Uncertainty budgets of all parameters are non-placeholder; this is still not an accuracy claim.")
         if (assumptions.isNotEmpty()) add("Assumptions: " + assumptions.joinToString("; "))
+        when (templateId) {
+            PartGeometry.CYLINDER_HOLLOW ->
+                add("ASSUMED geometry: the bore is coaxial with the outside and goes through (neither was measured).")
+            PartGeometry.CYLINDER_HOLLOW_BLIND -> add(
+                "ASSUMED geometry: the bore is coaxial with the outside, has a flat floor and opens at the top face z = L " +
+                    "(none of these was measured).",
+            )
+        }
         add("Estimator " + estimatorVersion + ", generated " + generatedAtWall + ", geometry program " + geometryProgramHash)
     }
 

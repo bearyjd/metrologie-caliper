@@ -3,7 +3,7 @@ package io.github.bearyjd.metrologie.export
 /**
  * Parametric source generators: OpenSCAD, CadQuery, build123d and a FreeCAD macro. Pure functions of an
  * [ExportModel]; output is deterministic text with LF line endings. Parameter names equal the template's.
- * A [PartGeometry.PlateGrid] has a build123d script only; the other writers refuse it.
+ * A [PartGeometry.PlateGrid] and a [PartGeometry.BoredCylinder] have a build123d script only; the other writers refuse them.
  *
  * VERIFICATION STATUS: none of these scripts has been run in the real tool (no OpenSCAD, CadQuery, build123d or
  * FreeCAD available when written). They are checked by golden comparison and review only (Experiment 12).
@@ -38,7 +38,8 @@ public object Scripts {
     private fun assumedLine(c: String, stmt: (String, String) -> String): String =
         stmt("ey", "ex") + "  $c ASSUMED (layout convention): y edge margin equals ex"
 
-    private fun noWriter(tool: String): Nothing = throw ExportRefused(listOf("there is no $tool writer for ${PartGeometry.PLATE_GRID}"))
+    private fun noWriter(tool: String, part: PartGeometry): Nothing =
+        throw ExportRefused(listOf("there is no $tool writer for ${part.templateId}"))
 
     /** One cylinder per hole, placed by the grid parameters where the model has them and by the hole's own where not. */
     private fun gridHoles(part: PartGeometry.PlateGrid): String = buildString {
@@ -76,7 +77,7 @@ public object Scripts {
                 sb.append("        translate([p[0], p[1], -1]) cylinder(d = d, h = T + 2);\n")
                 sb.append("}\n")
             }
-            is PartGeometry.PlateGrid -> noWriter("OpenSCAD")
+            is PartGeometry.PlateGrid, is PartGeometry.BoredCylinder -> noWriter("OpenSCAD", part)
             is PartGeometry.Block -> sb.append("\ncube([L, W, H]);\n")
             is PartGeometry.Cylinder -> {
                 sb.append("\n\$fn = ${PartGeometry.scriptSegments(part.d / 2)};  // matches the on-device mesh chord tolerance of 0.005 mm\n")
@@ -256,7 +257,7 @@ public object Scripts {
                 sb.append("    .hole(d)\n")
                 sb.append(")\n")
             }
-            is PartGeometry.PlateGrid -> noWriter("CadQuery")
+            is PartGeometry.PlateGrid, is PartGeometry.BoredCylinder -> noWriter("CadQuery", part)
             is PartGeometry.Block -> sb.append("\nresult = cq.Workplane(\"XY\").box(L, W, H, centered=False)\n")
             is PartGeometry.Cylinder -> sb.append("\nresult = cq.Workplane(\"XY\").circle(D / 2).extrude(L)\n")
         }
@@ -297,6 +298,14 @@ public object Scripts {
                 sb.append("\nwith BuildPart() as part:\n")
                 sb.append("    Cylinder(D / 2, L, align=(Align.CENTER, Align.CENTER, Align.MIN))\n")
             }
+            is PartGeometry.BoredCylinder -> {
+                // The cut runs past each open end so that no zero-thickness skin is left there.
+                val (at, height) = if (part.depth == null) "-1" to "L + 2" else "L - Hb" to "Hb + 1"
+                sb.append("\nwith BuildPart() as part:\n")
+                sb.append("    Cylinder(D / 2, L, align=(Align.CENTER, Align.CENTER, Align.MIN))\n")
+                sb.append("    with Locations((0, 0, $at)):\n")
+                sb.append("        Cylinder(Di / 2, $height, align=(Align.CENTER, Align.CENTER, Align.MIN), mode=Mode.SUBTRACT)\n")
+            }
         }
         sb.append("\nresult = part.part\n")
         sb.append("# export_step(result, \"${m.stem}.step\")  # build123d exporters on a workstation\n")
@@ -328,7 +337,7 @@ public object Scripts {
         sb.append("sk.MapMode = \"FlatFace\"\n\n")
         sb.append("def named(constraint, name):\n    idx = sk.addConstraint(constraint)\n    sk.renameConstraint(idx, name)\n    return idx\n\n")
         when (part) {
-            is PartGeometry.PlateGrid -> noWriter("FreeCAD")
+            is PartGeometry.PlateGrid, is PartGeometry.BoredCylinder -> noWriter("FreeCAD", part)
             is PartGeometry.Plate, is PartGeometry.Block -> {
                 val (w, len, thick) = if (part is PartGeometry.Plate) Triple("W", "L", "T") else Triple("W", "L", "H")
                 sb.append(

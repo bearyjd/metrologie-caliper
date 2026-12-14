@@ -18,7 +18,8 @@ import kotlin.math.hypot
  * row) and py (row pitch). When the model has no ey, rows sit at y = ex and W - ex; when it has ey but no py, the
  * second row sits at W - ey. Both are ASSUMED layouts and every exporter says so.
  *
- * Every other plate is a `rect_plate_hole_grid`, see [PlateGrid].
+ * Every other plate is a `rect_plate_hole_grid`, see [PlateGrid]. `cylinder_hollow` (D, L, Di) and
+ * `cylinder_hollow_blind` (D, L, Di, Hb) are a [BoredCylinder].
  */
 public sealed class PartGeometry {
     public abstract val templateId: String
@@ -98,6 +99,23 @@ public sealed class PartGeometry {
         init { require(listOf(d, len).all { it.isFinite() && it > 0 }) { "cylinder parameters must be positive" } }
     }
 
+    /**
+     * Cylinder with a bore of diameter [bore]. Without [depth] the bore goes through (`cylinder_hollow`); with it the bore
+     * is blind (`cylinder_hollow_blind`). No reading says where the bore sits, what its floor looks like or which end it
+     * opens on, so it is ASSUMED coaxial and flat-floored, opening at the top face z = [len].
+     */
+    public data class BoredCylinder(val d: Double, val len: Double, val bore: Double, val depth: Double? = null) : PartGeometry() {
+        override val templateId: String get() = if (depth == null) CYLINDER_HOLLOW else CYLINDER_HOLLOW_BLIND
+        override fun analyticVolume(): Double = PI / 4 * (d * d * len - bore * bore * (depth ?: len))
+        override fun boundingSize(): Triple<Double, Double, Double> = Triple(d, d, len)
+        override fun mesh(chordTol: Double): Mesh = Parts.cylinder(d, len, bore, chordTol, depth)
+        init {
+            require(listOfNotNull(d, len, bore, depth).all { it.isFinite() && it > 0 }) { "cylinder parameters must be positive" }
+            require((d - bore) / 2 >= MIN_WEB) { "the bore leaves no wall" }
+            require(depth == null || len - depth >= MIN_WEB) { "the blind bore leaves no floor" }
+        }
+    }
+
     public companion object {
         /** Design limit, mm: a thinner web could close up when a writer rounds coordinates. Not a print tolerance. */
         internal const val MIN_WEB: Double = 0.001
@@ -105,7 +123,17 @@ public sealed class PartGeometry {
         public const val BLOCK: String = "rect_block"
         public const val CYLINDER: String = "cylinder"
         public const val PLATE_GRID: String = "rect_plate_hole_grid"
-        public val supportedTemplates: List<String> = listOf(PLATE, PLATE_GRID, BLOCK, CYLINDER)
+        public const val CYLINDER_HOLLOW: String = "cylinder_hollow"
+        public const val CYLINDER_HOLLOW_BLIND: String = "cylinder_hollow_blind"
+        public val supportedTemplates: List<String> =
+            listOf(PLATE, PLATE_GRID, BLOCK, CYLINDER, CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND)
+
+        /** Templates with a build123d script and meshes only: no other script, macro or drawing is written for them. */
+        internal val build123dOnly: Set<String> = setOf(PLATE_GRID, CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND)
+
+        private val CYLINDER_PARAMETERS = mapOf(
+            CYLINDER to setOf("D", "L"), CYLINDER_HOLLOW to setOf("D", "L", "Di"), CYLINDER_HOLLOW_BLIND to setOf("D", "L", "Di", "Hb"),
+        )
 
         /** Holes along one side of a [PlateGrid], as the engine's plate template allows. */
         private val GRID = 1..6
@@ -145,6 +173,19 @@ public sealed class PartGeometry {
             return PlateGrid(v("L"), v("W"), v("T"), nx, ny, holes, ex, sx, ey, sy, d)
         }
 
+        /** The cylinder family. A parameter the shape has no place for refuses it rather than being dropped. */
+        private fun cylinder(m: ExportModel): PartGeometry {
+            fun v(n: String) = m.param(n).valueMm
+            val used = CYLINDER_PARAMETERS.getValue(m.templateId)
+            val unused = m.params.map { it.name }.filterNot { it in used }
+            if (unused.isNotEmpty()) throw ExportRefused(listOf("parameters ${unused.joinToString()} would not reach the geometry"))
+            return when (m.templateId) {
+                CYLINDER -> Cylinder(v("D"), v("L"))
+                CYLINDER_HOLLOW -> BoredCylinder(v("D"), v("L"), v("Di"))
+                else -> BoredCylinder(v("D"), v("L"), v("Di"), v("Hb"))
+            }
+        }
+
         public fun from(m: ExportModel): PartGeometry {
             fun v(n: String) = m.param(n).valueMm
             return when (m.templateId) {
@@ -156,7 +197,7 @@ public sealed class PartGeometry {
                 }
                 PLATE_GRID -> try { plateGrid(m) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid plate")) }
                 BLOCK -> try { Block(v("L"), v("W"), v("H")) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid block")) }
-                CYLINDER -> try { Cylinder(v("D"), v("L")) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid cylinder")) }
+                CYLINDER, CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND -> try { cylinder(m) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid cylinder")) }
                 else -> throw ExportRefused(listOf("unsupported template '${m.templateId}'"))
             }
         }
