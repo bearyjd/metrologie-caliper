@@ -49,7 +49,7 @@ Rules: no module above `:drivers:android` imports Android; nothing in `foss` get
 `core:model` `Measurement` (exists, do not fork it): `value` (canonical mm or deg), `quantity`, `source` (INSTRUMENT, MANUAL_ENTRY, IMPORTED, SIMULATED), `instrument`, `contactMode`, `timing.received` (`ClockStamp`), `raw` (frame refs, decoder id and version, raw text), `uncertainty` (basis includes `PLACEHOLDER`), `confirmation`, `supersedes`. Readings are immutable; a correction is a new revision.
 
 ### 3.2 Part model
-`TemplateDef` (parameters, constraints, measurement techniques) plus `TemplateInstance` (discrete choices) plus assumptions. The estimator yields `ModelIR`: per parameter a posterior, a `ValueClass` and the evidence ids that drive it. A dimension with no reading is exported only as ASSUMED with the assumption named. Phone case design constants (fit, wall, lip) are design choices, not measurements: listed in `export.json` as `assumed` (planned M5).
+`TemplateDef` (parameters, constraints, measurement techniques) plus `TemplateInstance` (discrete choices) plus assumptions. The estimator yields `ModelIR`: per parameter a posterior, a `ValueClass` and the evidence ids that drive it. A dimension with no reading is exported only as ASSUMED with the assumption named. Phone case design constants (fit, wall, lip) are design choices, not measurements: listed in `export.json` as `assumed`. The on-device case 3MF is an export option, off by default (DECISIONS D10).
 
 Planned additions, each needing its own ADR before code: free-form profile features (photo outline corrected by readings), `ai-proposed` as a provenance source. An AI or vision proposal can never become a determining value without a user confirmation recorded in the ledger.
 

@@ -19,4 +19,5 @@ Fillets in BRep differ from the SDF surface. Sketch cut-outs are not wired from 
 
 ## Amendments after the plan review (2026-12-14; these override the text above)
 - Depends on M2: a phone-case job and trace give the end-to-end test. Without sketch cut-outs the result is labelled "no camera, button or port openings".
+- The case 3MF is an export option, off by default (decision D10). A case mesh that fails `validate()` is left out with a stated reason instead of refusing the export; the part mesh still refuses (D11). This replaces "export refuses a mesh that fails `validate()`" for the case mesh.
 - Compare case geometry by probes at named locations (wall, floor, pocket, screen opening, lip), not by volume alone.
