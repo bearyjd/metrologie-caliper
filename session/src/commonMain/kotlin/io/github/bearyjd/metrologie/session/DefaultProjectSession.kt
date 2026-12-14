@@ -50,6 +50,7 @@ import io.github.bearyjd.metrologie.core.model.Uncertainty
 import io.github.bearyjd.metrologie.core.model.ValueClass
 import io.github.bearyjd.metrologie.core.model.Estimate
 import io.github.bearyjd.metrologie.core.model.ValueSource
+import io.github.bearyjd.metrologie.core.model.isSimulated
 import io.github.bearyjd.metrologie.core.model.ExportProfile
 import io.github.bearyjd.metrologie.core.model.InstrumentId
 import io.github.bearyjd.metrologie.core.model.isAccepted
@@ -1346,6 +1347,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             expectedMm = if (showExpected) note.expectedMm else null, confirmation = m.confirmation, timing = m.timing.quality,
             placeholderUncertainty = m.uncertainty.isPlaceholder, sigmaMm = m.uncertainty.standard,
             autoConfirmInMs = note.autoConfirmAtNanos?.let { ((it - now.bootNanos) / 1_000_000).coerceAtLeast(0) }, note = m.notes, atNanos = m.timing.received.bootNanos,
+            source = if (m.isSimulated) ValueSource.SIMULATED else m.source,
         )
     }
 

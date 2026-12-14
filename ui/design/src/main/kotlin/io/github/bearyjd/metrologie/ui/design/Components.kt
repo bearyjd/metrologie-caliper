@@ -84,13 +84,13 @@ fun StatusLine(status: ModelStatus, statusText: String, counts: String, modifier
 
 /** Icon + text label for a plan-item status. */
 @Composable
-fun StatusChip(kind: StatusKind, modifier: Modifier = Modifier) {
+fun StatusChip(kind: StatusKind, modifier: Modifier = Modifier, tone: Tone = kind.tone) {
     val colors = MetrologieTheme.colors
     val label = stringResource(kind.label)
     Row(modifier.semantics(mergeDescendants = true) { contentDescription = label }, verticalAlignment = Alignment.CenterVertically) {
-        GlyphIcon(kind.glyph, colors.of(kind.tone), size = 16.dp)
+        GlyphIcon(kind.glyph, colors.of(tone), size = 16.dp)
         Spacer(Modifier.size(4.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = colors.textOf(kind.tone, MaterialTheme.colorScheme.onSurfaceVariant))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = colors.textOf(tone, MaterialTheme.colorScheme.onSurfaceVariant))
     }
 }
 
