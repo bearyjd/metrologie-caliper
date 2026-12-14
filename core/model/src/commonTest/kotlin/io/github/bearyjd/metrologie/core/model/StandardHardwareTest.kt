@@ -67,7 +67,7 @@ class StandardHardwareTest {
     @Test fun nothingIsOfferedForOtherJawsOrUnusableNumbers() {
         for (jaw in listOf(ContactMode.DEPTH, ContactMode.STEP, ContactMode.UNSPECIFIED))
             assertEquals(emptyList(), StandardHardware.propose(3.4, 0.05, jaw))
-        for ((reading, sigma) in listOf(Double.NaN to 0.05, 3.4 to Double.POSITIVE_INFINITY, 3.4 to 0.0, 3.4 to -1.0, 3.4 to Double.NaN))
+        for ((reading, sigma) in listOf(Double.NaN to 0.05, 3.4 to Double.POSITIVE_INFINITY, 3.4 to 0.0, 3.4 to -1.0, 3.4 to Double.NaN, 0.0 to 1.0, -0.1 to 1.0))
             assertEquals(emptyList(), StandardHardware.propose(reading, sigma, ContactMode.INSIDE))
     }
 }

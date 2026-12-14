@@ -151,6 +151,31 @@ class StandardSizeSessionTest {
         assertEquals(heads, rig.heads(pid))
     }
 
+    /** Accepted while the outside is unmeasured, when no one can yet tell that 16 mm closes the wall. */
+    @Test fun aSizeThatLaterWouldLeaveNoSolidStopsApplying() = runTest {
+        val rig = Rig(this)
+        val pid = rig.ok(UserEvent.CreateProject(NewProjectRequest("Sleeve", "cylinder_hollow", emptyMap())))
+            .let { (it as CommandResult.Done).message!! }
+        rig.connect()
+        suspend fun measure(technique: String, mm: Double) {
+            rig.ok(UserEvent.SelectItem(rig.item(technique)))
+            val item = rig.guidance.active!!
+            rig.ok(UserEvent.DeclareJawMode(SIM, item.jaw))
+            rig.press(mm)
+            rig.ok(UserEvent.ConfirmCapture(rig.pending.single { it.planItemId == item.id }.id))
+        }
+        measure("dia_i_a", 15.98)
+        rig.ok(UserEvent.AcceptStandardSize(rig.state.captures.first { it.planItemId == rig.item("dia_i_a") }.id, size))
+        assertEquals(ValueClass.ASSUMED, rig.parameter("Di").valueClass)
+        measure("dia_a", 16.00)
+        measure("len_H", 36.80)
+        assertTrue(abs(rig.parameter("Di").valueMm - 15.98) < 0.005, "${rig.parameter("Di")}")
+        assertFalse(rig.parameter("Di").valueClass == ValueClass.ASSUMED)
+        assertTrue("wall" in rig.guidance.sizesNotApplied.single(), "${rig.guidance.sizesNotApplied}")
+        val header = rig.exportedText(pid, "export.json")
+        assertTrue("sizesNotApplied" in header && "\"standardSizes\"" !in header, header)
+    }
+
     @Test fun anUnconfirmedReadingCannotTakeASize() = runTest {
         val rig = Rig(this)
         rig.ok(UserEvent.CreateProject(NewProjectRequest("Spacer", "cylinder_hollow", emptyMap())))

@@ -58,7 +58,9 @@ import io.github.bearyjd.metrologie.drivers.api.DecodedEvent
 import io.github.bearyjd.metrologie.drivers.api.LinkState
 import io.github.bearyjd.metrologie.drivers.api.MeasureMode
 import io.github.bearyjd.metrologie.drivers.decoders.ManualEntryDecoder
+import io.github.bearyjd.metrologie.engine.constraints.Analysis
 import io.github.bearyjd.metrologie.engine.constraints.ConstraintModel
+import io.github.bearyjd.metrologie.engine.constraints.StandardSizeResult
 import io.github.bearyjd.metrologie.engine.constraints.Reading
 import io.github.bearyjd.metrologie.engine.constraints.TemplateDef
 import io.github.bearyjd.metrologie.engine.constraints.Templates
@@ -625,11 +627,11 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             d.nextSnapshot = n + 1
             d.store.putPlanSnapshot(res.snapshot)
             val fitted = res.analysis.toModelIR("ir-${pad(n)}", d.evidenceHeads(), now)
-            val ir = res.analysis.applyStandardSizes(fitted, d.assumptions.values, d::captureKey).ir
+            val ir = withSizes(d, res.analysis, fitted, d.assumptions.values).ir
             d.store.putModelIr(ir)
             d.lastIr = ir
         }
-        d.sized = res.analysis.applyStandardSizes(res.analysis.toModelIR("ir-view", d.evidenceHeads(), now), d.assumptions.values, d::captureKey)
+        d.sized = withSizes(d, res.analysis, res.analysis.toModelIR("ir-view", d.evidenceHeads(), now), d.assumptions.values)
         dirty = true
         exportView = exportView.copy(readiness = readiness(d, d.sized.ir))
     }
@@ -1100,15 +1102,11 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             standardSize = StandardSizeChoice(proposal.id, m.id, reading.valueMm, proposal.differenceMm),
         )
         // Other readings of the same diameter can hold the fit away from a size that this one reading looks like.
-        val trial = d.plan.analysis.applyStandardSizes(
-            d.plan.analysis.toModelIR("ir-view", d.evidenceHeads(), cfg.clock.now()),
-            d.assumptions.values.filter { it.id != record.id } + record, d::captureKey,
+        val trial = withSizes(
+            d, d.plan.analysis, d.plan.analysis.toModelIR("ir-view", d.evidenceHeads(), cfg.clock.now()),
+            d.assumptions.values.filter { it.id != record.id } + record,
         )
         if (target !in trial.held) return CommandResult.Rejected(trial.notApplied)
-        // A table value can close a wall or a web that the fitted values leave open.
-        val noSolid = ExportBridge.geometryRefusal(trial.ir, d.instance, d.accepted())
-        if (noSolid.isNotEmpty() && ExportBridge.geometryRefusal(d.sized.ir, d.instance, d.accepted()).isEmpty())
-            return CommandResult.Rejected(noSolid)
         d.putAssumption(record, actor, "standard size accepted")
         undo += UndoStep("standard size for $target") {
             val current = d.assumptions.getValue(id)
@@ -1118,6 +1116,29 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         replan(d, persist = true)
         refreshActive(d, afterConfirm = false)
         return CommandResult.Done("$target is now ASSUMED: ${proposal.label}")
+    }
+
+    /**
+     * [fitted] with the accepted sizes of [records], taken one at a time: a table value can close a wall or a web that the
+     * fitted values leave open, and one that does so is not applied. Later readings can bring that about, so it is checked
+     * each time and not only on acceptance.
+     */
+    private fun withSizes(d: ProjectDoc, analysis: Analysis, fitted: ModelIR, records: Collection<Assumption>): StandardSizeResult {
+        fun apply(some: List<Assumption>) = analysis.applyStandardSizes(fitted, some, d::captureKey)
+        fun noSolid(ir: ModelIR) = ExportBridge.geometryRefusal(ir, d.instance, d.accepted())
+        // A model with no solid as fitted has nothing for a size to spoil.
+        val buildable by lazy { noSolid(fitted).isEmpty() }
+        val kept = ArrayList<Assumption>()
+        val spoilers = ArrayList<String>()
+        for (record in records.filter { it.kind == AssumptionKind.STANDARD_SIZE }.sortedBy { it.id.v }) {
+            val trial = apply(kept + record)
+            val reasons = if (trial.held.isNotEmpty() && buildable) noSolid(trial.ir) else emptyList()
+            if (reasons.isEmpty()) kept += record
+            else spoilers += "the accepted standard size for ${record.targets.single().name} was not applied: " +
+                "with it no solid can be built (${reasons.joinToString("; ")})"
+        }
+        val result = apply(kept)
+        return result.copy(notApplied = result.notApplied + spoilers)
     }
 
     private suspend fun removeStandardSize(d: ProjectDoc, parameter: String): CommandResult {

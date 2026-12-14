@@ -160,7 +160,7 @@ public object StandardHardware {
      * numbers that are not usable give nothing. A proposal is a resemblance, not an identification.
      */
     public fun propose(readingMm: Double, sigmaMm: Double, jaw: ContactMode): List<Proposal> {
-        if (!readingMm.isFinite() || !sigmaMm.isFinite() || sigmaMm <= 0.0) return emptyList()
+        if (!readingMm.isFinite() || readingMm <= 0.0 || !sigmaMm.isFinite() || sigmaMm <= 0.0) return emptyList()
         if (jaw != ContactMode.INSIDE && jaw != ContactMode.OUTSIDE) return emptyList()
         return sizes.filter { (it.kind == HardwareKind.BEARING_BORE) == (jaw == ContactMode.OUTSIDE) }
             .filter { abs(readingMm - it.nominalMm) < WINDOW_SIGMAS * sigmaMm }
