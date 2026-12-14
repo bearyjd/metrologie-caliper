@@ -20,8 +20,15 @@ def _face_distances(part: Part, points: np.ndarray):
         radius, height = part.radius, part.upper[2]
         rho = np.hypot(x, y)
         yield np.hypot(rho - radius, _overflow(z, 0, height))
+        inner, floor = part.bore or (0, 0)
+        if part.bore:
+            yield np.hypot(rho - inner, _overflow(z, floor, height))
+        if floor:
+            yield np.hypot(z - floor, np.maximum(rho - inner, 0))
         for level in (0, height):
-            yield np.hypot(z - level, np.maximum(rho - radius, 0))
+            # The bore opens the top face, and the bottom face too when it goes through.
+            mouth = inner if level == height or not floor else 0
+            yield np.hypot(z - level, _overflow(rho, mouth, radius))
         return
 
     in_a_mouth = np.zeros_like(x)
@@ -47,3 +54,62 @@ def triangles_off_the_part(part: Part, vertices: np.ndarray, triangles: np.ndarr
     for distance in _face_distances(part, samples):
         on_a_face |= distance.max(axis=1) <= tolerance
     return int((~on_a_face).sum())
+
+
+def _bore_tolerance(part: Part, limit: float) -> float:
+    """How far a vertex of a bored cylinder may be from a wall or a level: a tenth of the thinnest of wall, floor and
+    depth, at most `limit`, and never less than single precision moves a coordinate of this size."""
+    inner, floor = part.bore
+    height = part.upper[2]
+    thinnest = min(part.radius - inner, height - floor, floor or height)
+    return max(min(limit, thinnest / 10), 2 * float(np.spacing(np.float32(max(part.radius, height)))))
+
+
+def vertices_off_the_bore(part: Part, vertices: np.ndarray, triangles: np.ndarray, limit: float) -> int:
+    """For a bored cylinder: how many mesh vertices are not on a wall or the axis, at the height of an end or the floor.
+
+    Volume, probes and faces cannot tell one thin wall or floor from another. A mesh with vertices anywhere else is
+    refused.
+    """
+    inner, floor = part.bore
+    tolerance = _bore_tolerance(part, limit)
+    used = vertices[np.unique(triangles)]
+    rho, z = np.hypot(used[:, 0], used[:, 1]), used[:, 2]
+    radial = np.min([np.abs(rho - radius) for radius in (0, inner, part.radius)], axis=0)
+    height = np.min([np.abs(z - level) for level in (0, floor, part.upper[2])], axis=0)
+    return int(((radial > tolerance) | (height > tolerance)).sum())
+
+
+def bore_corners_outside(part: Part, vertices: np.ndarray, triangles: np.ndarray, limit: float) -> int:
+    """For a bored cylinder: how often a corner of the bore is on or beyond a chord of the outer wall.
+
+    A wall thinner than the sag of a chord only stays a wall while the two polygons are aligned; vertices on the right
+    circles do not show that they are.
+    """
+    tolerance = _bore_tolerance(part, limit)
+    used = vertices[np.unique(triangles)]
+    corners = used[np.abs(np.hypot(used[:, 0], used[:, 1]) - part.bore[0]) <= tolerance][:, :2]
+    angles = np.arctan2(corners[:, 1], corners[:, 0])
+    order = np.argsort(angles)
+    # Twice round, so that a chord across the half turn finds its corners in one slice.
+    angles = np.concatenate([angles[order], angles[order] + 2 * np.pi])
+    corners = np.concatenate([corners[order], corners[order]])
+
+    on_outer = np.abs(np.hypot(vertices[:, 0], vertices[:, 1]) - part.radius) <= tolerance
+    wall = triangles[on_outer[triangles].all(axis=1)]
+    wall = wall[np.ptp(vertices[wall, 2], axis=1) > tolerance]
+    a, b = (vertices[wall[:, i].ravel(), :2] for i in ([0, 1, 2], [1, 2, 0]))
+    start = np.arctan2(a[:, 1], a[:, 0])
+    turn = (np.arctan2(b[:, 1], b[:, 0]) - start + np.pi) % (2 * np.pi) - np.pi
+    backwards = turn < 0
+    a, b = np.where(backwards[:, None], b, a), np.where(backwards[:, None], a, b)
+    start = np.arctan2(a[:, 1], a[:, 0])
+    first = np.searchsorted(angles, start)
+    last = np.searchsorted(angles, start + np.abs(turn), side="right")
+
+    outside = 0
+    for p, q, i, j in zip(a, b, first, last):
+        if np.any(p != q):
+            along, from_p = q - p, corners[i:j] - p
+            outside += int((along[0] * from_p[:, 1] - along[1] * from_p[:, 0] <= 0).sum())
+    return outside

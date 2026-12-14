@@ -16,13 +16,27 @@ public object Parts {
 
     public fun block(l: Double, w: Double, h: Double): Mesh = Extrude.extrude(Profile(Profiles.rect(0.0, 0.0, l, w)), h)
 
-    /** Cylinder of diameter [d] and length [len], optionally with a coaxial through bore of diameter [bore]. */
-    public fun cylinder(d: Double, len: Double, bore: Double? = null, chordTol: Double = DEFAULT_CHORD_TOL): Mesh {
-        val holes = if (bore != null) {
-            if (bore <= 0 || bore >= d) throw GeometryException("bore must satisfy 0 < bore < d")
-            listOf(Profiles.circle(0.0, 0.0, bore / 2, chordTol))
-        } else emptyList()
-        return Extrude.extrude(Profile(Profiles.circle(0.0, 0.0, d / 2, chordTol), holes), len)
+    /**
+     * Cylinder of diameter [d] and length [len], optionally with a coaxial bore of diameter [bore]. The bore goes through,
+     * or with [boreDepth] is blind: it opens at the top face z = [len] and has a flat floor.
+     */
+    public fun cylinder(d: Double, len: Double, bore: Double? = null, chordTol: Double = DEFAULT_CHORD_TOL, boreDepth: Double? = null): Mesh {
+        if (bore == null) {
+            if (boreDepth != null) throw GeometryException("a bore depth needs a bore")
+            return Extrude.extrude(Profile(Profiles.circle(0.0, 0.0, d / 2, chordTol)), len)
+        }
+        if (!(bore > 0 && bore < d)) throw GeometryException("bore must satisfy 0 < bore < d")
+        if (!(len > 0.0)) throw GeometryException("height must be positive")
+        if (boreDepth != null && !(boreDepth > 0 && boreDepth < len)) throw GeometryException("bore depth must satisfy 0 < depth < len")
+        val outer = d / 2
+        val inner = bore / 2
+        val meridian = if (boreDepth == null) {
+            listOf(Vec2(inner, 0.0), Vec2(outer, 0.0), Vec2(outer, len), Vec2(inner, len))
+        } else {
+            val floor = len - boreDepth
+            listOf(Vec2(0.0, 0.0), Vec2(outer, 0.0), Vec2(outer, len), Vec2(inner, len), Vec2(inner, floor), Vec2(0.0, floor))
+        }
+        return Revolve.revolve(meridian, Profiles.circle(0.0, 0.0, outer, chordTol).map { Vec2(it.x / outer, it.y / outer) })
     }
 
     /** Plate l x w x t with round through holes and stadium slots. Features must lie strictly inside the plate and not overlap. */

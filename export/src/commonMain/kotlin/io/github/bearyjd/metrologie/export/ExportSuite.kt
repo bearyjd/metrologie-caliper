@@ -100,6 +100,8 @@ public object ExportSuite {
 
     /** An STL header holds 80 bytes, so SYNTHETIC goes first and the wording after it is shorter. */
     private fun stlHeader(m: ExportModel): String = when {
+        m.geometryAssumption != null -> (if (m.synthetic) "SYNTHETIC " else "") + m.templateId +
+            (if (m.hasPlaceholder) " mm PLACEHOLDER UNVERIFIED" else " units mm determined unverified") + " bore ASSUMED"
         m.synthetic -> "SYNTHETIC Metrologie ${m.templateId} mm" + if (m.hasPlaceholder) " PLACEHOLDER UNVERIFIED" else " unverified"
         m.hasPlaceholder -> "Metrologie ${m.templateId} units mm PLACEHOLDER-UNCERTAINTY UNVERIFIED"
         else -> "Metrologie ${m.templateId} units mm determined unverified"
@@ -162,12 +164,13 @@ public object ExportSuite {
         val stem = model.stem
         // Geometry is built only for outputs that need it: a model it refuses can still export its readings.
         val block = if (options.scripts || options.meshes) PartGeometry.from(model) as? PartGeometry.Block else null
-        // A hole grid has a build123d script and meshes only; what else was asked for is named as left out.
-        val scriptOnly = model.templateId == PartGeometry.PLATE_GRID
+        // Some parts have a build123d script and meshes only; what else was asked for is named as left out.
+        val scriptOnly = model.templateId in PartGeometry.build123dOnly
+        val shape = if (model.templateId == PartGeometry.PLATE_GRID) "plate layout" else "bored cylinder"
         val leftOut = if (!scriptOnly) emptyList() else listOfNotNull(
-            "there is no OpenSCAD or CadQuery script for this plate layout, only a build123d script".takeIf { options.scripts },
-            "there is no FreeCAD macro for this plate layout".takeIf { options.freeCadMacro },
-            "there is no drawing for this plate layout".takeIf { options.drawings },
+            "there is no OpenSCAD or CadQuery script for this $shape, only a build123d script".takeIf { options.scripts },
+            "there is no FreeCAD macro for this $shape".takeIf { options.freeCadMacro },
+            "there is no drawing for this $shape".takeIf { options.drawings },
         )
         val wantsCase = block != null
         val noCase = if (wantsCase) CaseDesign.unbuildable(block!!.l, block.w) else null
@@ -222,6 +225,7 @@ public object ExportHeader {
         val readingsPlaceholder = measurements.any { it.uncertainty.isPlaceholder }
         val placeholder = model.hasPlaceholder || readingsPlaceholder
         val instruments = (model.params.mapNotNull { it.instrument }.flatMap { it.split("; ") }).distinct().sorted()
+        val geometryAssumptions = model.geometryAssumption?.let { mapOf("geometryAssumptions" to listOf(it)) }.orEmpty()
         val header = linkedMapOf<String, Any?>(
             "format" to FORMAT,
             "formatVersion" to FORMAT_VERSION,
@@ -241,7 +245,7 @@ public object ExportHeader {
                         "instrument" to p.instrument, "evidence" to p.evidence,
                     )
                 },
-            ),
+            ) + geometryAssumptions,
             "synthetic" to (model.synthetic || measurements.any { it.isSimulated }),
             "placeholderUncertainty" to placeholder,
             "placeholderParameters" to model.placeholderParams.map { it.name },

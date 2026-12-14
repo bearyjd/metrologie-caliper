@@ -17,9 +17,9 @@ from build123d import import_step  # noqa: E402
 from atelier.allowlist import ScriptRefused, validate, validate_case  # noqa: E402
 from atelier.case import CaseVerifier  # noqa: E402
 from atelier.checks import Checks, check_amount, check_probes  # noqa: E402
-from atelier.geometry import CHORD_TOL_MM, Part, Point, part_for  # noqa: E402
+from atelier.geometry import CHORD_TOL_MM, Part, Point, as_scripted, part_for  # noqa: E402
 from atelier.meshes import Mesh, MeshError, read_3mf, read_3mf_package, read_stl  # noqa: E402
-from atelier.surfaces import triangles_off_the_part  # noqa: E402
+from atelier.surfaces import bore_corners_outside, triangles_off_the_part, vertices_off_the_bore  # noqa: E402
 
 SCRIPT_PARAMETER_TOL_MM = 1e-6
 """The script carries six decimals, export.json nine."""
@@ -28,9 +28,12 @@ BREP_BBOX_TOL_MM = 0.001
 BREP_RELATIVE_TOL = 1e-6
 MESH_BBOX_TOL_MM = 0.01
 MESH_RELATIVE_TOL = 0.002
+MESH_WIDEST_RELATIVE_TOL = 0.5
+"""A thin wall widens the mesh tolerance, but never so far that a mesh of nothing, or one inside out, would pass."""
 
 
-def _check_parameters(checks: Checks, parameters: dict, expected: dict | None, in_script: dict) -> None:
+def _check_parameters(checks: Checks, parameters: dict, expected: dict | None, in_script: dict) -> bool:
+    """Returns whether the script matches export.json."""
     if "ey" not in parameters and in_script.get("ey") == in_script.get("ex"):
         in_script.pop("ey", None)
     wrong = sorted(
@@ -39,14 +42,16 @@ def _check_parameters(checks: Checks, parameters: dict, expected: dict | None, i
         if name not in in_script or name not in parameters or abs(in_script[name] - parameters[name]) > SCRIPT_PARAMETER_TOL_MM
     )
     checks.add("parameters", "script matches export.json", not wrong, f"differs: {wrong}" if wrong else "")
+    matches = not wrong
     if expected is None:
-        return
+        return matches
     wrong = [
         f"{name}: expected {value}, export.json {parameters.get(name, 'has none')}"
         for name, value in expected["parameters"].items()
         if name not in parameters or abs(parameters[name] - value) > EXPECTED_PARAMETER_TOL_MM
     ]
     checks.add("parameters", "expected parameters", not wrong, "; ".join(wrong))
+    return matches
 
 
 class Verifier:
@@ -74,19 +79,26 @@ class Verifier:
 
     def mesh_tolerances(self) -> tuple[float, float]:
         """For volume and surface area: 0.2 %, widened for a cylinder so thin that the chord tolerance alone takes more
-        (area deficit 4c / 3r), and for a hole grid whose holes are so small or leave so little plate that their polygons
-        alone take more."""
-        if self.part.shape != "cylinder":
+        (area deficit 4c / 3r), for a bored cylinder whose wall is so thin that its polygons alone take more, and for a
+        hole grid whose holes are so small or leave so little plate that theirs do."""
+        if self.part.shape != "cylinder" or self.part.bore:
             deficits = (self.part.chord_deficit, self.part.area_deficit)
         else:
             deficits = (4 * CHORD_TOL_MM / (3 * self.part.radius),) * 2
-        volume, area = (max(MESH_RELATIVE_TOL, 1.05 * deficit) for deficit in deficits)
+        volume, area = (min(MESH_WIDEST_RELATIVE_TOL, max(MESH_RELATIVE_TOL, 1.05 * deficit)) for deficit in deficits)
         return volume, area
 
     def mesh(self, subject: str, mesh: Mesh, manifold: bool) -> None:
         self.checks.add(subject, "manifold and oriented", manifold)
+        # A globally reversed winding is still manifold, and the winding number of a probe does not see its sign.
+        self.checks.add(subject, "wound outwards", mesh.volume() > 0)
         off = triangles_off_the_part(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
         self.checks.add(subject, "surface on the template", off == 0, f"{off} of {len(mesh.triangles)} triangles on no face")
+        if self.part.bore:
+            off = vertices_off_the_bore(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
+            self.checks.add(subject, "vertices on the walls and levels", off == 0, f"{off} vertices off them")
+            crossed = bore_corners_outside(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
+            self.checks.add(subject, "walls apart", crossed == 0, f"{crossed} corners of the bore outside the outer wall")
         lower, upper = mesh.bounds()
         self.shape(subject, lower, upper, mesh.volume(), mesh.area(), mesh.contains, MESH_BBOX_TOL_MM, *self.mesh_tolerances())
 
@@ -151,9 +163,10 @@ def main() -> None:
     except ScriptRefused as error:
         raise SystemExit(f"script refused: {error}") from error
     checks = Checks()
-    _check_parameters(checks, job["parameters"], job["expected"], in_script)
-    verifier = Verifier(checks, part_for(job["templateId"], job["parameters"], job["grid"]), job["expected"])
-    verifier.brep(Path("part.step"))
+    matches = _check_parameters(checks, job["parameters"], job["expected"], in_script)
+    part = part_for(job["templateId"], job["parameters"], job["grid"])
+    Verifier(checks, as_scripted(part, in_script) if matches else part, job["expected"]).brep(Path("part.step"))
+    verifier = Verifier(checks, part, job["expected"])
     verifier.stl("device_stl", Path("device.stl").read_bytes())
     verifier.three_mf("device_3mf", Path("device.3mf").read_bytes())
     verifier.three_mf("atelier_3mf", Path("part.3mf").read_bytes())

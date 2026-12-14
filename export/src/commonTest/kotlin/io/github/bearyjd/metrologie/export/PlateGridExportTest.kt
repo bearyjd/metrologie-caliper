@@ -18,20 +18,23 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-/**
- * A hole-grid model with invented sizes, resolved the way an export resolves one: the readings it cites are simulated, so it
- * is labelled SYNTHETIC.
- */
+/** A hole-grid model with invented sizes, see [syntheticModel]. */
 internal fun gridModel(
     nx: Int, ny: Int, values: Map<String, Double>,
     discrete: Map<String, String> = mapOf("nx" to "$nx", "ny" to "$ny"),
-): ExportModel {
+): ExportModel = syntheticModel(PartGeometry.PLATE_GRID, values, discrete)
+
+/**
+ * A model with invented sizes, resolved the way an export resolves one: the readings it cites are simulated, so it is
+ * labelled SYNTHETIC.
+ */
+internal fun syntheticModel(templateId: String, values: Map<String, Double>, discrete: Map<String, String> = emptyMap()): ExportModel {
     val block = GoldenProjects.block()
     val base = block.state.modelIRs.single()
     val state = base.parameters.first()
     val cited = block.state.measurements.first()
     val ir = base.copy(
-        id = "ir-0001", templateId = PartGeometry.PLATE_GRID, status = ModelStatus.DETERMINED_UNVERIFIED, assumptions = emptyList(),
+        id = "ir-0001", templateId = templateId, status = ModelStatus.DETERMINED_UNVERIFIED, assumptions = emptyList(),
         parameters = values.map { (name, v) ->
             state.copy(
                 name = name, posterior = state.posterior.copy(mean = v, sigma = 0.02), valueClass = ValueClass.MEASURED,
@@ -40,7 +43,7 @@ internal fun gridModel(
         },
     )
     val instance = TemplateInstance(
-        "ti-0001", 1, PartGeometry.PLATE_GRID, ir.templateHash,
+        "ti-0001", 1, templateId, ir.templateHash,
         discrete.mapValues { DiscreteChoice(it.value, Confirmation.CONFIRMED_BY_USER, ValueSource.USER_ASSUMPTION) },
     )
     return ExportModel.from(ir, instance, listOf(cited))
