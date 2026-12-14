@@ -39,6 +39,28 @@ public object Parts {
         return Revolve.revolve(meridian, Profiles.circle(0.0, 0.0, outer, chordTol).map { Vec2(it.x / outer, it.y / outer) })
     }
 
+    /**
+     * Shaft on the z axis made of coaxial steps, the first one from z = 0, each with its own diameter and length.
+     * Neighbours must differ in diameter: the shoulder between them is a face of its own.
+     */
+    public fun steppedShaft(diameters: List<Double>, lengths: List<Double>, chordTol: Double = DEFAULT_CHORD_TOL): Mesh {
+        if (diameters.size < 2 || diameters.size != lengths.size) throw GeometryException("a stepped shaft needs a diameter and a length for two steps or more")
+        if ((diameters + lengths).any { !(it > 0.0) }) throw GeometryException("diameters and lengths must be positive")
+        if (diameters.zipWithNext().any { (a, b) -> a == b }) throw GeometryException("neighbouring steps must differ in diameter")
+        val meridian = ArrayList<Vec2>()
+        meridian += Vec2(0.0, 0.0)
+        var z = 0.0
+        for ((d, length) in diameters.zip(lengths)) {
+            meridian += Vec2(d / 2, z)
+            z += length
+            meridian += Vec2(d / 2, z)
+        }
+        meridian += Vec2(0.0, z)
+        // One polygon for every ring, fine enough for the largest, so that no shoulder can fold over.
+        val largest = diameters.maxOf { it } / 2
+        return Revolve.revolve(meridian, Profiles.circle(0.0, 0.0, largest, chordTol).map { Vec2(it.x / largest, it.y / largest) })
+    }
+
     /** Plate l x w x t with round through holes and stadium slots. Features must lie strictly inside the plate and not overlap. */
     public fun plate(
         l: Double, w: Double, t: Double,

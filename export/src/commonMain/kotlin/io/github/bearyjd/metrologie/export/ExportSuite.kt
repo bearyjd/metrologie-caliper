@@ -102,7 +102,11 @@ public object ExportSuite {
     private fun stlHeader(m: ExportModel): String = when {
         m.geometryAssumption != null -> (if (m.synthetic) "SYNTHETIC " else "") + m.templateId +
             (if (m.hasPlaceholder) " mm PLACEHOLDER UNVERIFIED" else " units mm determined unverified") +
-            (if (m.templateId == PartGeometry.SLOT_PLATE) " ends ASSUMED" else " bore ASSUMED")
+            when (m.templateId) {
+                PartGeometry.SLOT_PLATE -> " ends ASSUMED"
+                in PartGeometry.steppedShaftTemplates -> " coaxial ASSUMED"
+                else -> " bore ASSUMED"
+            }
         m.synthetic -> "SYNTHETIC Metrologie ${m.templateId} mm" + if (m.hasPlaceholder) " PLACEHOLDER UNVERIFIED" else " unverified"
         m.hasPlaceholder -> "Metrologie ${m.templateId} units mm PLACEHOLDER-UNCERTAINTY UNVERIFIED"
         else -> "Metrologie ${m.templateId} units mm determined unverified"
@@ -170,6 +174,7 @@ public object ExportSuite {
         val shape = when (model.templateId) {
             PartGeometry.PLATE_GRID -> "plate layout"
             PartGeometry.SLOT_PLATE -> "slotted plate"
+            in PartGeometry.steppedShaftTemplates -> "stepped shaft"
             else -> "bored cylinder"
         }
         val leftOut = if (!scriptOnly) emptyList() else listOfNotNull(
