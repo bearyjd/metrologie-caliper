@@ -4,7 +4,7 @@
 
 Status: 2026-12-06. Inputs: brief §20, `SYNTHESIS.md`, all WS summaries, `VALIDATION.md`, `INSTRUMENT_TRACKING.md` §7/§9, `MEASUREMENT_PLANNER.md` §13, `CONSTRAINT_ENGINE.md` §9, `CAD_INTEGRATION.md` §9, `SPATIAL_ANNOTATIONS.md` §9, `OBJECT_TRACKING.md` §8, `ANDROID_XR.md` §9 (D-1..D-10), `GRAPHENEOS_COMPATIBILITY.md` §7 (G-1..G-10), `HARDWARE_COMPATIBILITY.md` §7. Evidence labels as in `workstreams/_RULES.md`.
 
-**Nothing in this file has been executed.** Every threshold is a pre-registered *proposal* (VALIDATION §1.4). Every number quoted from wave 1 is a PLAUSIBLE/HYPOTHESIS value until an experiment replaces it. Effort is in focused person-days for one engineer who already has the hardware in hand; waiting for parts is not counted.
+**Apart from the status note above, nothing in this file has been executed.** Every threshold is a pre-registered *proposal* (VALIDATION §1.4). Every number quoted from wave 1 is a PLAUSIBLE/HYPOTHESIS value until an experiment replaces it. Effort is in focused person-days for one engineer who already has the hardware in hand; waiting for parts is not counted.
 
 Numbering: Exp 1-15 are the brief's §20 list in its order. Exp 0 and Exp 16-20 are the extra experiments wave 1 surfaced (Exp 0 board and calibration artefact; Exp 16 ChArUco near-orthographic photo accuracy; Exp 17 ARCore raw-depth bias/sigma vs distance; Exp 18 HID key-sink and F24; Exp 19 ARCore install on GrapheneOS; Exp 20 caliper characterisation vs gauge blocks).
 
