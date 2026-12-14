@@ -6,6 +6,8 @@ import io.github.bearyjd.metrologie.core.model.PrintReading
 import io.github.bearyjd.metrologie.core.model.ReadingSubject
 import io.github.bearyjd.metrologie.core.model.ValueSource
 import io.github.bearyjd.metrologie.project.Ledgers
+import io.github.bearyjd.metrologie.project.ProjectStore
+import io.github.bearyjd.metrologie.project.StoreConfig
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -91,6 +93,33 @@ class RetoucheSessionTest {
         assertEquals("pr-3", done.message)
         assertEquals(listOf("pr-2", "pr-3"), printedIds(rig, exportId))
         assertNoProblems(rig.problems(pid))
+    }
+
+    @Test fun aPrintReadingWrittenAgainAfterItsRetractionStands() = runTest {
+        val (rig, pid) = measuredBlock(this)
+        val exportId = export(rig)
+        assertTrue(print(rig, exportId, "len_L", "61.20").ok)
+        rig.ok(UserEvent.RetractPrintReading("pr-1", "typed for the wrong print"))
+        rig.ok(UserEvent.CloseProject)
+        val store = ProjectStore.open(rig.fs, rig.root / pid, StoreConfig(testTool, { rig.clock.now() }))
+        val first = store.entries(Ledgers.PRINT_READINGS).first().payload!!
+        store.put(Ledgers.PRINT_READINGS, PrintReading.serializer(), "pr-1", ModelJson.json.decodeFromJsonElement(PrintReading.serializer(), first))
+        store.close()
+        rig.ok(UserEvent.OpenProject(pid))
+        assertEquals(listOf("pr-1"), printedIds(rig, exportId))
+    }
+
+    @Test fun aChangedModelSnapshotIsNotReportedOn() = runTest {
+        val (rig, pid) = measuredBlock(this)
+        val exportId = export(rig)
+        val header = ModelJson.json.parseToJsonElement(rig.fs.read(rig.root / pid / "exports" / exportId / "export.json") { readUtf8() })
+        val model = header.jsonObject.getValue("model").jsonObject.getValue("id").string()
+        val path = rig.root / pid / "snapshots" / "model" / "$model.json"
+        val text = rig.fs.read(path) { readUtf8() }
+        val changed = text.replaceFirst("61.25", "62.25")
+        assertTrue(changed != text, text)
+        rig.fs.write(path) { writeUtf8(changed) }
+        assertTrue(!rig.send(UserEvent.Report(exportId)).ok)
     }
 
     @Test fun anInventedPrintReadingMarksAProjectOfTypedReadingsSynthetic() = runTest {

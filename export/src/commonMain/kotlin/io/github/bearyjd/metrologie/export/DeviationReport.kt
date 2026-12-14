@@ -83,7 +83,14 @@ public class DeviationReport(
                 return
             }
             // A print smaller than designed inside, or thicker than designed, is corrected by the opposite amount.
-            val value = round((current - share * used.sumOf { it.residualMm } / used.size) * 1000) / 1000
+            val mean = used.sumOf { it.residualMm } / used.size
+            // Readings within their own display step can still outweigh a finer one and turn the correction round.
+            if (mean * off.first().residualMm < 0) {
+                refused += "$constant: the mean of the readings points the other way than the readings that differ from the " +
+                    "design; measure again with one display step"
+                return
+            }
+            val value = round((current - share * mean) * 1000) / 1000
             if (value == round(current * 1000) / 1000) return
             if (value in range) found += OffsetSuggestion(constant, current, value, used.map { it.id })
             else refused += "$constant ${Fmt.num(value, 3)} mm follows from the readings but is outside what a fit profile " +

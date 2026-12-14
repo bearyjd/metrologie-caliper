@@ -113,6 +113,16 @@ class DeviationReportTest {
         assertTrue("fitMm" in r.withheld.single() && "opposite" in r.withheld.single(), r.withheld.toString())
     }
 
+    @Test fun aCoarseReadingCannotTurnASuggestionRound() {
+        // Only the fine reading differs on display, and it asks for a thinner wall; the coarse one would pull the mean the other way.
+        val r = report(
+            case = CaseConstants(fitMm = 0.3, wallMm = 1.64),
+            printed = listOf(reading(CaseDimension.WALL, 1.65, 1.64, id = "pr-1"), reading(CaseDimension.WALL, 1.6, 1.64, id = "pr-2", step = 0.1)),
+        )
+        assertTrue(r.suggestions.isEmpty(), r.markdown())
+        assertTrue("wallMm" in r.withheld.single(), r.withheld.toString())
+    }
+
     @Test fun aSuggestionEqualToTheCurrentValueIsNotMade() {
         // 0.001 apart on a 0.001 caliper: it differs on display, but half of it rounds to the same clearance.
         val r = report(case = constants, printed = listOf(reading(CaseDimension.INNER_L, 150.6008, 150.6, step = 0.001)))

@@ -65,6 +65,7 @@ import io.github.bearyjd.metrologie.export.PlaceholderPolicy
 import io.github.bearyjd.metrologie.project.ImportOutcome
 import io.github.bearyjd.metrologie.project.Ledgers
 import io.github.bearyjd.metrologie.project.ProjectException
+import io.github.bearyjd.metrologie.core.model.LedgerOp
 import io.github.bearyjd.metrologie.project.ProjectPackager
 import io.github.bearyjd.metrologie.project.ProjectPaths
 import io.github.bearyjd.metrologie.project.ProjectStore
@@ -1124,13 +1125,20 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
 
     /**
      * Only an export this project lists can be read, so an id cannot name another path, and only as it was written:
-     * null when its header no longer matches the manifest or names another export.
+     * null when its header or the model snapshot it names no longer matches the manifest, or it names another export.
      */
     private fun exported(d: ProjectDoc, exportId: String): ExportRecord? {
         val path = "exports/$exportId/export.json"
         if (d.store.blobs("export").none { it.path == path }) return null
-        val header = try { d.store.readBlob(path).decodeToString() } catch (_: ProjectException) { return null }
-        return ExportRecord.of(exportId, header, d.template, d.instance, d.store.fold().state.modelIRs)
+        return try {
+            ExportRecord.of(exportId, d.store.readBlob(path).decodeToString(), d.template, d.instance) { id ->
+                val snapshot = "${ProjectPaths.SNAPSHOT_MODEL_DIR}/$id.json"
+                if (d.store.blobs().none { it.path == snapshot }) null
+                else ModelJson.json.decodeFromString(ModelIR.serializer(), d.store.readBlob(snapshot).decodeToString())
+            }
+        } catch (_: ProjectException) {
+            null
+        }
     }
 
     private suspend fun recordPrint(d: ProjectDoc, e: UserEvent.RecordPrintReading): CommandResult {
@@ -1162,8 +1170,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
 
     /** The print readings that stand: the last revision of each, without the retracted ones. */
     private fun printReadings(d: ProjectDoc): Collection<PrintReading> {
-        val fold = d.store.fold()
-        return fold.state.printReadings.associateBy { it.id }.values.filter { "${Ledgers.PRINT_READINGS.name}/${it.id}" !in fold.retracted }
+        return d.store.fold().state.printReadings.associateBy { it.id }.values.filter { d.store.latest(Ledgers.PRINT_READINGS, it.id)?.op != LedgerOp.RETRACT.name }
     }
 
     private suspend fun retractPrint(d: ProjectDoc, e: UserEvent.RetractPrintReading): CommandResult {

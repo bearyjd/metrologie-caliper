@@ -132,14 +132,16 @@ internal class ExportRecord private constructor(
 
     companion object {
         /** Millimetres per millimetre: below this a reading does not move a parameter, above the rounding of the solve. */
-        private const val NO_EFFECT = 1e-6
+        private const val NO_EFFECT = 1e-9
 
         /** Null when the model snapshot that the export names is not in the project. */
-        fun of(exportId: String, headerText: String, template: TemplateDef, instance: TemplateInstance, snapshots: List<ModelIR>): ExportRecord? {
+        fun of(
+            exportId: String, headerText: String, template: TemplateDef, instance: TemplateInstance, snapshot: (String) -> ModelIR?,
+        ): ExportRecord? {
             val header = ModelJson.json.parseToJsonElement(headerText).jsonObject
             if (header.getValue("exportId").jsonPrimitive.content != exportId) return null
             val id = header.getValue("model").jsonObject.getValue("id").jsonPrimitive.content
-            val ir = snapshots.firstOrNull { it.id == id } ?: return null
+            val ir = snapshot(id) ?: return null
             val model = ConstraintModel(template, instance, ir.assumptions).withPriors(instance.priors)
             val estimates = ir.parameters.associate { it.name to it.posterior.mean }
             val theta = DoubleArray(model.n) { estimates[model.parameters[it].name] ?: return null }
