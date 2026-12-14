@@ -138,15 +138,15 @@ def _post(host, port, timeout, key, stored, digest, data) -> tuple[int, bytes]:
         unsent = None
         try:
             connection.request("POST", _UPLOAD_PATH, body=body(), headers=headers)
-        except ConnectionError as error:
-            # A server may refuse from the headers alone and close; its answer can still be there to read.
+        except (ConnectionError, TimeoutError) as error:
+            # A server may refuse from the headers alone and close or stop reading; its answer can still be there.
             unsent = error
         try:
             response = connection.getresponse()
-            status, answer = response.status, response.read(_ANSWER_LIMIT_BYTES)
-            if status == 201 and response.length:
-                # A bounded read returns a short body without complaint; a cut answer confirms nothing.
-                raise http.client.IncompleteRead(answer, response.length)
+            status, answer = response.status, response.read(_ANSWER_LIMIT_BYTES + 1)
+            if status == 201 and (response.length or len(answer) > _ANSWER_LIMIT_BYTES):
+                # A bounded read returns a cut or over-long body without complaint; neither confirms anything.
+                raise http.client.IncompleteRead(answer)
         except (OSError, http.client.HTTPException) as error:
             raise unsent or error
         if unsent and status == 201:

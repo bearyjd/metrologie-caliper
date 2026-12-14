@@ -38,6 +38,10 @@ class FakeMoonraker:
         """False: answer from the headers alone and close, leaving the body unread."""
         self.missing = 0
         """Bytes announced in Content-Length beyond those sent before closing."""
+        self.raw = None
+        """A whole response written as it is, before closing."""
+        self.hold = None
+        """An event to wait for after answering, with the connection open and the body unread."""
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -66,8 +70,11 @@ class FakeMoonraker:
             self.check_headers(request)
             if self.read_body:
                 self.check(request, body, record)
-        if not self.read_body or self.missing:
+        if not self.read_body or self.missing or self.raw:
             request.close_connection = True
+        if self.raw:
+            request.wfile.write(self.raw)
+            return
         reply = self.reply
         if reply is None:
             reply = json.dumps({
@@ -80,6 +87,8 @@ class FakeMoonraker:
         request.send_header("Content-Length", str(len(reply) + self.missing))
         request.end_headers()
         request.wfile.write(reply)
+        if self.hold:
+            self.hold.wait(30)
 
     def check_headers(self, request):
         names = [name.lower() for name in request.headers.keys()]
@@ -343,6 +352,35 @@ def test_a_confirmation_of_a_body_that_was_not_taken_is_a_failure(printer, gcode
     assert send(printer, gcode(content=LARGE)) == 1
     captured = capsys.readouterr()
     assert "the connection failed" in captured.err
+    assert "nothing was started" not in captured.out
+
+
+def test_a_refusal_on_a_connection_left_open_is_reported(printer, gcode, capsys):
+    printer.read_body = False
+    printer.hold = threading.Event()
+    printer.status = 401
+    printer.reply = b"Unauthorized"
+    try:
+        assert send(printer, gcode(content=LARGE), "--timeout", "1") == 1
+    finally:
+        printer.hold.set()
+    error = capsys.readouterr().err
+    assert "answered 401" in error
+    assert KEY_VARIABLE in error
+
+
+def test_a_chunked_confirmation_cut_inside_a_chunk_is_a_failure(printer, gcode, capsys):
+    confirmation = json.dumps(NOT_STARTED | {"item": ITEM}).encode()
+    # One chunk announced a byte longer than what is sent: exactly as much as a bounded read takes.
+    size = 64 * 1024
+    printer.raw = (
+        b"HTTP/1.1 201 Created\r\nTransfer-Encoding: chunked\r\n\r\n"
+        + f"{size + 1:x}\r\n".encode()
+        + confirmation.ljust(size)
+    )
+    assert send(printer, gcode()) == 1
+    captured = capsys.readouterr()
+    assert "check the printer" in captured.err
     assert "nothing was started" not in captured.out
 
 
