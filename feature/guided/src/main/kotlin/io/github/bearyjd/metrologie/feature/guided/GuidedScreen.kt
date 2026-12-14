@@ -354,6 +354,8 @@ private fun AskCard(c: ScreenCtx) {
     val connected = inst != null && inst.connected
     val ready = connected && inst?.link == LinkView.READY
     // Asked while a reading for another item is unconfirmed: a press would only land in the tray (association rule).
+    val declaredJaw = inst?.declaredJaw
+    val jawMismatch = declaredJaw != null && declaredJaw != item.jaw && item.jaw != ContactMode.UNSPECIFIED && item.jaw != ContactMode.NOT_APPLICABLE
     val blocked = GuidedMapping.pendingCapture(c.s.captures)?.status == CaptureStatus.AWAITING_CONFIRMATION
     Card(
         Modifier.fillMaxWidth().testTag("active_card"),
@@ -369,7 +371,7 @@ private fun AskCard(c: ScreenCtx) {
             if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = MaterialTheme.typography.labelMedium)
             Text(GuidedMapping.plainLabel(item.label).replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.headlineMedium)
             Text(GuidedMapping.shortInstruction(item), style = MaterialTheme.typography.bodyLarge)
-            JawMode(c, item)
+            if (jawMismatch) JawMode(c, item)
             if (inst != null && !connected) {
                 Button(
                     { c.fire(UserEvent.ConnectInstrument(inst.id)) },
@@ -398,17 +400,12 @@ private fun AskCard(c: ScreenCtx) {
             onCapture = { c.fire(UserEvent.CaptureLive(inst.id)) },
         )
     }
-    var typing by rememberSaveable(item.id.v) { mutableStateOf(false) }
-    if (typing || !ready) {
-        // Once typing has started the field stays, even if the link becomes ready meanwhile.
-        ManualEntry(true, onTyping = { typing = true }) { c.fire(UserEvent.EnterManualReading(it)) }
-    } else {
-        TextButton({ typing = true }, Modifier.heightIn(min = 48.dp).testTag("type_instead")) { Text(stringResource(R.string.ask_type_instead)) }
-    }
-    if (item.why.isNotBlank()) {
-        var open by rememberSaveable(item.id.v) { mutableStateOf(false) }
-        TextButton({ open = !open }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.active_why)) }
-        if (open) {
+    ManualEntry(true, onTyping = {}) { c.fire(UserEvent.EnterManualReading(it)) }
+    var more by rememberSaveable(item.id.v) { mutableStateOf(false) }
+    TextButton({ more = !more }, Modifier.heightIn(min = 48.dp).testTag("details_toggle")) { Text(stringResource(if (more) R.string.details_hide else R.string.details_show)) }
+    if (more) {
+        if (!jawMismatch) JawMode(c, item)
+        if (item.why.isNotBlank()) {
             if (item.contacts.isNotEmpty()) Text(stringResource(R.string.active_contacts, item.contacts.joinToString(" → ")), style = MaterialTheme.typography.bodySmall)
             Text(item.why, style = MaterialTheme.typography.bodySmall)
         }

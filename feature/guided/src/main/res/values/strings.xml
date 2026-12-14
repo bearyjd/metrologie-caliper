@@ -16,7 +16,8 @@
     <string name="ask_no_instrument">No instrument paired. Type the reading below.</string>
     <string name="ask_not_connected">%1$s is not connected. Connect it, or type the reading below.</string>
     <string name="ask_connect">Connect %1$s</string>
-    <string name="ask_type_instead">Type it instead</string>
+    <string name="details_show">Show details</string>
+    <string name="details_hide">Hide details</string>
     <string name="jaw_change">Change</string>
     <string name="jaw_help_button">What\'s this?</string>
     <string name="jaw_help_hide">Hide</string>
@@ -43,7 +44,6 @@
 
     <!-- Active item. -->
     <string name="active_none">Nothing is waiting for a reading.</string>
-    <string name="active_why">Why this item</string>
     <string name="active_settling">Settling. Take the next reading in a moment.</string>
     <string name="jaw_needed">Jaw mode needed: %1$s</string>
     <string name="jaw_declared">Declared: %1$s</string>
