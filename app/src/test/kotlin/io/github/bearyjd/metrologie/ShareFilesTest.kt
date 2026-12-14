@@ -50,6 +50,19 @@ class ShareFilesTest {
         assertFalse(t.exists()); assertEquals("import-6.metrologie", t2.name)
     }
 
+    @Test fun traceIsWrittenAsJsonlAndOnlyOldTracesArePruned() {
+        val cache = tmp()
+        val now = 10L * ShareFiles.SHARE_RETENTION_MS
+        val old = ShareFiles.writeTrace(cache, "old\n", 1).also { it.setLastModified(1) }
+        val other = File(cache, "shares/project-1.metrologie").also { it.writeText("x"); it.setLastModified(1) }
+        val t = ShareFiles.writeTrace(cache, "{}\n", now)
+        assertEquals(File(cache, "shares/metrologie-trace-$now.jsonl"), t)
+        assertEquals("{}\n", t.readText())
+        assertEquals("application/x-ndjson", ShareFiles.mimeFor(t.name))
+        assertFalse(old.exists())
+        assertTrue(other.exists())
+    }
+
     @Test fun mimeTypes() {
         assertEquals("application/json", ShareFiles.mimeFor("a.JSON"))
         assertEquals("text/plain", ShareFiles.mimeFor("m.scad"))
