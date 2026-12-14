@@ -1,9 +1,15 @@
 package io.github.bearyjd.metrologie.session
 
 import io.github.bearyjd.metrologie.core.model.ExportProfile
+import io.github.bearyjd.metrologie.core.model.FrameKind
+import io.github.bearyjd.metrologie.core.model.RawFrame
+import io.github.bearyjd.metrologie.project.ProjectStore
+import io.github.bearyjd.metrologie.project.StoreConfig
+import io.github.bearyjd.metrologie.project.ImportLimits
 import io.github.bearyjd.metrologie.project.ZipArchiveCodec
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -70,4 +76,45 @@ class SharePackageTest {
         assertEquals("UPDATED", b.state.export.lastImport!!.outcome)
     }
 
+    @Test
+    fun aRedactedPackageCarriesNoSerialInAnyFile() = runTest {
+        val a = Rig(this, codec = ZipArchiveCodec)
+        a.createPlate()
+        a.connect()
+        while (a.guidance.active != null) a.measureAndConfirm()
+        a.ok(UserEvent.Export(ExportRequest()))
+        val serial = a.caliper.identity.value.serial!!
+        a.ok(UserEvent.CloseProject)
+        // As a real caliper's connection leaves them: the serial read as bytes, and an address in a frame's metadata.
+        val address = "AA:BB:CC:DD:EE:FF"
+        val serialHex = serial.encodeToByteArray().joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+        val pid = a.state.projects.single().id
+        val store = ProjectStore.open(a.fs, a.root / pid, StoreConfig(testTool, { a.clock.now() }))
+        store.appendRawFrames(
+            SIM.v,
+            listOf(RawFrame(SIM, "ble-1", 1, "00002a25-0000-1000-8000-00805f9b34fb", FrameKind.READ_RESPONSE, serialHex, a.clock.now(), mapOf("address" to address))),
+        )
+        store.close()
+        a.ok(UserEvent.OpenProject(pid))
+        val archive = "/out/redacted.zip".toPath()
+        a.fs.createDirectories(archive.parent!!)
+        a.ok(UserEvent.SharePackage(ExportProfile.SHARE, archive))
+
+        val out = "/unzipped".toPath()
+        a.fs.createDirectories(out)
+        val names = ZipArchiveCodec.extract(a.fs, archive, out, ImportLimits())
+        assertTrue(names.any { "ble-1" in a.fs.read(out / it) { readByteArray() }.decodeToString() }, "the frame itself is kept")
+        for (n in names) {
+            val text = a.fs.read(out / n) { readByteArray() }.decodeToString()
+            for (secret in listOf(serial, serialHex, address)) assertFalse(secret in text, "$n holds $secret")
+        }
+        assertTrue("exports" in a.state.export.lastShare!!.redactions)
+
+        val b = Rig(this, codec = ZipArchiveCodec)
+        b.fs.createDirectories(archive.parent!!)
+        b.fs.write(archive) { write(a.fs.read(archive) { readByteArray() }) }
+        b.ok(UserEvent.ImportPackage(archive))
+        assertNoProblemsExceptHistoricSnapshots(b.problems(b.state.export.lastImport!!.projectId!!))
+    }
 }
+
