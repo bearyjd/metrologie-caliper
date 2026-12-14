@@ -10,6 +10,7 @@ import io.github.bearyjd.metrologie.project.ProjectStore
 import io.github.bearyjd.metrologie.project.StoreConfig
 import io.github.bearyjd.metrologie.project.errors
 import io.github.bearyjd.metrologie.session.Attention
+import io.github.bearyjd.metrologie.session.CaptureId
 import io.github.bearyjd.metrologie.session.CaptureStatus
 import io.github.bearyjd.metrologie.session.CommandResult
 import io.github.bearyjd.metrologie.session.ExportRequest
@@ -167,9 +168,14 @@ private class Run(
         val projectId = checkNotNull(send(UserEvent.CreateProject(NewProjectRequest(job.name, job.template, job.discrete))).message)
         job.relax.forEach { send(UserEvent.ToggleAssumption(it, on = false)) }
         send(UserEvent.ConnectInstrument(instrument.id))
-        job.steps.forEachIndexed { i, step -> read("step ${i + 1} (${step.item})", step, trace.bursts[i]) }
+        val captures = job.steps.mapIndexed { i, step -> step.item to read("step ${i + 1} (${step.item})", step, trace.bursts[i]) }.toMap()
         // With print readings, what follows the last burst follows them, not the part's readings, and is left alone.
         if (job.print.isEmpty()) trace.rest.forEach { feed(it) }
+
+        job.sizes.forEach { size ->
+            val capture = captures[size.item] ?: fail("size for ${size.item}: no step reads it")
+            send(UserEvent.AcceptStandardSize(capture, size.size, automated = true), "size for ${size.item}")
+        }
 
         val guidance = checkNotNull(state.guidance)
         if (guidance.status == ModelStatus.UNDER_CONSTRAINED || guidance.status == ModelStatus.INCONSISTENT)
@@ -207,7 +213,7 @@ private class Run(
         send(UserEvent.RecordPrintReading(exportId, step.item, checkNotNull(reading.rawText), step.jawMode, synthetic = true, rawBytesHex = bytes), where)
     }
 
-    private fun read(where: String, step: Step, burst: List<RawFrame>) {
+    private fun read(where: String, step: Step, burst: List<RawFrame>): CaptureId {
         val guidance = checkNotNull(state.guidance)
         val waiting = listOfNotNull(guidance.active) + guidance.queue
         val item = waiting.firstOrNull { it.techniqueId == step.item }
@@ -221,6 +227,7 @@ private class Run(
         if (capture.attention != Attention.NONE || capture.planItemId != item.id)
             fail("$where: unexpected reading ${capture.valueText} mm needs attention (${capture.attention})")
         send(UserEvent.ConfirmCapture(capture.id, automated = true), where)
+        return capture.id
     }
 
     /** Hands one frame to the instrument at its recorded time; any warning from the pipeline ends the run. */
