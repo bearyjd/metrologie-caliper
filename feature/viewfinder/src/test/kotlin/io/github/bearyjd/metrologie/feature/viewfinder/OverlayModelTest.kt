@@ -25,23 +25,24 @@ import io.github.bearyjd.metrologie.session.GuidanceState
 import io.github.bearyjd.metrologie.session.ItemValueView
 import io.github.bearyjd.metrologie.session.SessionViewState
 import io.github.bearyjd.metrologie.session.VerdictView
+import io.github.bearyjd.metrologie.ui.design.Tone
 import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-private fun item(id: String, status: PlanStatus, contacts: List<String> = emptyList(), value: Double? = null) = GuidanceItem(
+private fun item(id: String, status: PlanStatus, contacts: List<String> = emptyList(), value: Double? = null, from: String = "m-$id") = GuidanceItem(
     PlanItemId(id), PlanRole.REQUIRED, status, "label $id", "f", "len_L", ContactMode.OUTSIDE, "do it", null, contacts, "why",
     expectedMm = 59.9, predictedSigmaMm = 0.1, detectionLimitMm = null, dependsOn = emptyList(), alternatives = emptyList(),
-    measurementIds = emptyList(), value = value?.let { ItemValueView(it, it, 0.0, 0.1, 0.0, 0.5, false, false, true) }, pinned = false,
+    measurementIds = emptyList(), value = value?.let { ItemValueView(it, it, 0.0, 0.1, 0.0, 0.5, false, false, true, MeasurementId(from)) }, pinned = false,
 )
 
 private fun capture(
     item: String?, text: String, confirmation: Confirmation, status: CaptureStatus = CaptureStatus.CONFIRMED,
-    source: ValueSource = ValueSource.INSTRUMENT,
+    source: ValueSource = ValueSource.INSTRUMENT, measurement: String = "m-$item",
 ) = CaptureView(
-    CaptureId("c-$item-$text"), MeasurementId("m-$item"), 1, status, Attention.NONE, VerdictView.PLAUSIBLE, text, text.toDouble(),
+    CaptureId("c-$measurement-$text"), MeasurementId(measurement), 1, status, Attention.NONE, VerdictView.PLAUSIBLE, text, text.toDouble(),
     CaptureMethod.BUTTON_ON_INSTRUMENT, InstrumentId("sim"), item?.let { PlanItemId(it) }, item, emptyList(), null, confirmation, TimingQuality.FINE, true, 0.5, null, null, 0L, source,
 )
 
@@ -126,7 +127,7 @@ class OverlayModelTest {
         // Retaken: the item's determined value is 59.98; a later accepted capture for the item (59.50) must not replace it.
         val s = state(
             guidance(null, completed = listOf(item("a", PlanStatus.CONFIRMED, value = 59.98))),
-            capture("a", "59.98", Confirmation.CONFIRMED_BY_USER), capture("a", "59.50", Confirmation.CONFIRMED_BY_USER),
+            capture("a", "59.98", Confirmation.CONFIRMED_BY_USER), capture("a", "59.50", Confirmation.CONFIRMED_BY_USER, measurement = "m-a-retake"),
         )
         val r = OverlayModel.of(s, none).rows.single()
         assertEquals(OverlayValue.MEASURED, r.value)
@@ -216,4 +217,36 @@ class OverlayModelTest {
         assertEquals(listOf(SourceNote.SIMULATED, SourceNote.SIMULATED), rows.map { it.note })
     }
 
+    @Test fun equalReadingsNeverBorrowEachOthersSource() {
+        for ((used, other) in listOf(ValueSource.SIMULATED to ValueSource.MANUAL_ENTRY, ValueSource.MANUAL_ENTRY to ValueSource.SIMULATED)) {
+            val s = state(
+                guidance(null, completed = listOf(item("a", PlanStatus.CONFIRMED, value = 59.98))),
+                capture("a", "59.98", Confirmation.CONFIRMED_BY_USER, source = used),
+                capture("a", "59.98", Confirmation.CONFIRMED_BY_USER, source = other, measurement = "m-other"),
+            )
+            val r = OverlayModel.of(s, none).rows.single()
+            assertEquals(if (used == ValueSource.SIMULATED) SourceNote.SIMULATED else null, r.note, "$used")
+            assertEquals(if (used == ValueSource.SIMULATED) OverlayValue.NOT_MEASURED else OverlayValue.MEASURED, r.value, "$used")
+        }
+    }
+
+    @Test fun readingAssociatedByTechniqueAloneKeepsItsSource() {
+        val s = state(
+            guidance(null, completed = listOf(item("a", PlanStatus.CONFIRMED, value = 59.98))),
+            capture(null, "59.98", Confirmation.CONFIRMED_BY_USER, measurement = "m-a"),
+        )
+        val r = OverlayModel.of(s, none).rows.single()
+        assertEquals(OverlayValue.MEASURED, r.value)
+        assertNull(r.note)
+    }
+
+    @Test fun onlyRowsWithoutASourceNoteMayBeGreen() {
+        assertEquals(Tone.CONFIRMED, confirmedRow(ValueSource.INSTRUMENT).chipTone)
+        for (source in ValueSource.entries.filter { !it.canBeMeasured }) assertEquals(Tone.PENDING, confirmedRow(source).chipTone, "$source")
+        val conflict = state(
+            guidance(null, completed = listOf(item("a", PlanStatus.CONFLICT, value = 2.0))),
+            capture("a", "2.00", Confirmation.CONFIRMED_BY_USER, source = ValueSource.SIMULATED),
+        )
+        assertEquals(Tone.CONFLICT, OverlayModel.of(conflict, none).rows.single().chipTone)
+    }
 }

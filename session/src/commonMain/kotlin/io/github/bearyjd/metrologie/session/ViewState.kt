@@ -190,6 +190,8 @@ public data class ItemValueView(
     val critical: Boolean,
     val flagged: Boolean,
     val placeholder: Boolean,
+    /** The reading this value is, so a screen can show that reading's own text and source. */
+    val measurementId: MeasurementId,
 )
 
 public enum class ConflictKindView { SUSPECT_READING, ASSUMPTION_MISFIT }

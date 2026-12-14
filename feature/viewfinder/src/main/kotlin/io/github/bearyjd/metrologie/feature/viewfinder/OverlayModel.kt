@@ -12,6 +12,8 @@ import io.github.bearyjd.metrologie.session.CaptureStatus
 import io.github.bearyjd.metrologie.session.CaptureView
 import io.github.bearyjd.metrologie.session.GuidanceItem
 import io.github.bearyjd.metrologie.session.SessionViewState
+import io.github.bearyjd.metrologie.ui.design.StatusKind
+import io.github.bearyjd.metrologie.ui.design.Tone
 
 /** What kind of number (if any) an overlay row carries. Never an estimate: priors are not shown on the camera view. */
 enum class OverlayValue {
@@ -51,7 +53,14 @@ data class OverlayRow(
     val pendingCount: Int = 0,
     /** Null for instrument and typed readings, and when [value] is NONE. */
     val note: SourceNote? = null,
-)
+) {
+    /** Status chip colour. Green is for confirmed instrument or typed readings only (VIEWFINDER_UX rule G1). */
+    val chipTone: Tone
+        get() {
+            val tone = StatusKind.of(status ?: PlanStatus.PENDING).tone
+            return if (tone == Tone.CONFIRMED && note != null) Tone.PENDING else tone
+        }
+}
 
 /** Why the overlay is or is not positioned on the image. */
 enum class PlacementNote {
@@ -106,18 +115,17 @@ object OverlayModel {
         OverlayRow(OverlayRole.ACTIVE, i.id, i.label, i.status, i.jaw, i.contacts, OverlayValue.NONE, null)
 
     /**
-     * CONFIRMED / CONFLICT rows show the item's determined value (GuidanceItem.value, what the estimator used), using the exact
-     * capture text when an accepted capture for this item carries the same number. CAPTURED rows show the newest bound capture
-     * that is not yet confirmed and are labelled UNCONFIRMED. A capture that is not bound to this item (NEEDS_ASSIGNMENT or
-     * another planItemId) is never shown. An unconfirmed value is never labelled MEASURED, nor is a confirmed one unless its
+     * CONFIRMED / CONFLICT rows show the item's determined value (GuidanceItem.value, what the estimator used), with the text
+     * and source of the accepted capture it names; equal numbers from other captures are never consulted. CAPTURED rows show
+     * the newest capture bound to the item that is not yet confirmed and are labelled UNCONFIRMED. An unconfirmed value is never labelled MEASURED, nor is a confirmed one unless its
      * source can be MEASURED; a simulated or otherwise sourced reading carries a [SourceNote].
      */
     private fun doneRow(i: GuidanceItem, captures: List<CaptureView>): OverlayRow {
         val mine = captures.filter { it.planItemId == i.id && it.status != CaptureStatus.NEEDS_ASSIGNMENT }
         val accepted = mine.filter { it.status == CaptureStatus.CONFIRMED && it.confirmation.isAccepted }
-        // The reading shown and the capture it came from; the source is null when no accepted capture carries the number.
+        // The reading shown and its source; the source is null when the value names no accepted capture.
         fun determined(): Pair<String, ValueSource?>? = i.value?.let { v ->
-            val capture = accepted.lastOrNull { it.valueMm == v.valueMm }
+            val capture = captures.firstOrNull { it.measurementId == v.measurementId && it.status == CaptureStatus.CONFIRMED && it.confirmation.isAccepted }
             (capture?.valueText ?: java.math.BigDecimal.valueOf(v.valueMm).toPlainString()) to capture?.source
         }
         val shown: Triple<OverlayValue, String, ValueSource?>? = when (i.status) {

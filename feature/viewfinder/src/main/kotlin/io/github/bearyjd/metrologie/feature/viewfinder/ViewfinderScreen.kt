@@ -312,7 +312,7 @@ private fun OverlayRowView(row: OverlayRow) {
     val desc = stringResource(R.string.vf_row_description, row.label, stringResource(kind.label), valueLine)
     Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = desc }) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatusChip(kind)
+            StatusChip(kind, tone = row.chipTone)
             if (active) Text(stringResource(R.string.vf_next), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
             Text(row.label, style = MaterialTheme.typography.bodyMedium, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
         }

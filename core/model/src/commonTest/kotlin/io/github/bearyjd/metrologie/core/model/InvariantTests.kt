@@ -161,6 +161,14 @@ class InvariantTests {
         assertEquals(emptyList(), s.copy(synthetic = true).violations(Invariant.I14_SIMULATED_LABELLED))
     }
 
+    @Test fun everySimulationMarkerMakesAReadingSimulated() {
+        assertTrue(!T.measurement().isSimulated)
+        assertTrue(T.measurement(source = ValueSource.SIMULATED).isSimulated)
+        assertTrue(T.measurement(capture = CaptureMethod.SIMULATED).isSimulated)
+        assertTrue(T.measurement(instr = T.instrument.copy(transport = TransportKind.SIMULATED)).isSimulated)
+        assertTrue(T.measurement(confirmedBy = ActorInfo(Actor.SIMULATOR)).isSimulated)
+    }
+
     @Test fun simulatedReadingThroughADecoderIsEvidenceOnlyInASyntheticProject() {
         val replayed = T.measurement(source = ValueSource.SIMULATED)
         val s = base.copy(measurements = listOf(replayed), synthetic = true)
