@@ -84,6 +84,23 @@ def test_bad_json(bundle, text):
     refused(copy, "export.json")
 
 
+@pytest.mark.parametrize("limit, value, match", [
+    ("MAX_BUNDLE_BYTES", 10_000, "too large"),
+    ("MAX_FILES", 3, "too many files"),
+    ("MAX_FILE_BYTES", 10_000, "too large"),
+    ("MAX_HEADER_BYTES", 100, "too large"),
+])
+def test_limits(bundle, monkeypatch, limit, value, match):
+    monkeypatch.setattr(f"atelier.bundle.{limit}", value)
+    refused(bundle(), match)
+
+
+def test_script_size_limit(bundle):
+    copy = bundle()
+    copy.script = copy.script + "#" * 20_000
+    refused(copy, "too large")
+
+
 def test_missing_file(bundle):
     copy = bundle()
     (copy.path / "ir-0001.3mf").unlink()

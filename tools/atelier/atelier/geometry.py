@@ -15,8 +15,12 @@ class Part:
     lower: Point
     upper: Point
     volume: float
+    area: float
+    shape: str
+    """"box" (with `bores` along z through it) or "cylinder" (axis z through the origin)."""
     radius: float | None
     """Radius of the part's circles (all equal in every template), None for a part without curves."""
+    bores: list[tuple[float, float]]
     solid: list[Point]
     empty: list[Point]
     assumed: list[str]
@@ -35,10 +39,14 @@ def _box_probes(upper: Point) -> tuple[list[Point], list[Point]]:
     return solid, empty
 
 
+def _box_area(length: float, width: float, height: float) -> float:
+    return 2 * (length * width + length * height + width * height)
+
+
 def _block(p: dict[str, float]) -> Part:
     upper = (p["L"], p["W"], p["H"])
     solid, empty = _box_probes(upper)
-    return Part((0, 0, 0), upper, p["L"] * p["W"] * p["H"], None, solid, empty, [])
+    return Part((0, 0, 0), upper, p["L"] * p["W"] * p["H"], _box_area(*upper), "box", None, [], solid, empty, [])
 
 
 def _cylinder(p: dict[str, float]) -> Part:
@@ -48,7 +56,8 @@ def _cylinder(p: dict[str, float]) -> Part:
     for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         solid.append((dx * (r - PROBE_DELTA_MM), dy * (r - PROBE_DELTA_MM), length / 2))
         empty.append((dx * (r + PROBE_DELTA_MM), dy * (r + PROBE_DELTA_MM), length / 2))
-    return Part((-r, -r, 0), (r, r, length), math.pi * r * r * length, r, solid, empty, [])
+    area = 2 * math.pi * r * (r + length)
+    return Part((-r, -r, 0), (r, r, length), math.pi * r * r * length, area, "cylinder", r, [], solid, empty, [])
 
 
 def _plate(p: dict[str, float]) -> Part:
@@ -61,15 +70,17 @@ def _plate(p: dict[str, float]) -> Part:
     elif "py" not in p:
         assumed.append("second hole row at y = W - ey (layout convention, no y pitch)")
     solid, empty = _box_probes((length, width, thickness))
-    for x in (p["ex"], p["ex"] + p["px"]):
-        for y in (first, second):
-            z = thickness / 2
-            empty.append((x, y, z))
-            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                empty.append((x + dx * (r - PROBE_DELTA_MM), y + dy * (r - PROBE_DELTA_MM), z))
-                solid.append((x + dx * (r + PROBE_DELTA_MM), y + dy * (r + PROBE_DELTA_MM), z))
+    bores = [(x, y) for x in (p["ex"], p["ex"] + p["px"]) for y in (first, second)]
+    for x, y in bores:
+        z = thickness / 2
+        empty.append((x, y, z))
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            empty.append((x + dx * (r - PROBE_DELTA_MM), y + dy * (r - PROBE_DELTA_MM), z))
+            solid.append((x + dx * (r + PROBE_DELTA_MM), y + dy * (r + PROBE_DELTA_MM), z))
+    upper = (length, width, thickness)
     volume = (length * width - 4 * math.pi * r * r) * thickness
-    return Part((0, 0, 0), (length, width, thickness), volume, r, solid, empty, assumed)
+    area = _box_area(*upper) + 4 * (2 * math.pi * r * thickness - 2 * math.pi * r * r)
+    return Part((0, 0, 0), upper, volume, area, "box", r, bores, solid, empty, assumed)
 
 
 # The estimator solves the ties exactly; this only absorbs the nine-decimal rounding of export.json.

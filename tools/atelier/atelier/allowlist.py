@@ -12,6 +12,9 @@ PARAMETER_NAMES = frozenset({"L", "W", "H", "T", "D", "d", "ex", "ey", "px", "py
 # The 2x2 plate also lists the engine's per-hole values; no other name matches.
 HOLE_PARAMETER_NAME = re.compile(r"[xyd]_[01]_[01]")
 MAX_VALUE_MM = 10_000.0
+# The exporter emits about two dozen statements and four hole points.
+MAX_STATEMENTS = 64
+MAX_HOLE_POINTS = 16
 
 
 class ScriptRefused(Exception):
@@ -68,7 +71,7 @@ class _Grammar:
             self.parameter(node)
 
     def hole_points(self, node: ast.Assign) -> None:
-        if not isinstance(node.value, ast.List):
+        if not (isinstance(node.value, ast.List) and len(node.value.elts) <= MAX_HOLE_POINTS):
             raise _refuse(node)
         for point in node.value.elts:
             if not (isinstance(point, ast.Tuple) and len(point.elts) == 3):
@@ -147,6 +150,8 @@ def validate(source: str) -> tuple[ast.Module, dict[str, float]]:
     grammar = _Grammar()
     try:
         tree = ast.parse(source)
+        if sum(isinstance(node, ast.stmt) for node in ast.walk(tree)) > MAX_STATEMENTS:
+            raise ScriptRefused("the script has too many statements")
         grammar.module(tree.body)
     except (SyntaxError, ValueError, RecursionError, MemoryError) as error:
         raise ScriptRefused(f"the script cannot be parsed: {type(error).__name__}") from error

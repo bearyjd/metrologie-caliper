@@ -1,4 +1,4 @@
-"""Child process: run one checked build123d script and export its solid. Started by `atelier.sandbox`.
+"""Worker process: run one checked build123d script and export its solid. Started by `atelier.sandbox`.
 
 Reads `job.json` and `script.py` from the current directory; writes `part.step` and `part.3mf` there.
 """
@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from build123d import Mesher, export_step  # noqa: E402
 
-from atelier.allowlist import validate  # noqa: E402
+from atelier.allowlist import ScriptRefused, validate  # noqa: E402
 
 METADATA_NAMESPACE = "metrologie"
 
@@ -45,7 +45,10 @@ def write_3mf(part, job: dict) -> None:
 
 def main() -> None:
     job = json.loads(Path("job.json").read_text())
-    tree, _ = validate(Path("script.py").read_text(encoding="utf-8"))
+    try:
+        tree, _ = validate(Path("script.py").read_text(encoding="utf-8"))
+    except ScriptRefused as error:
+        raise SystemExit(f"script refused: {error}") from error
     namespace = {"__builtins__": {"__import__": __import__}, "__name__": "bundle_script"}
     exec(compile(tree, "script.py", "exec"), namespace)
     part = namespace["result"]

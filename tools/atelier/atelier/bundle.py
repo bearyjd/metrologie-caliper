@@ -11,9 +11,15 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from atelier.files import UnsafeFile, open_directory, read_regular
 from atelier.geometry import Part, part_for
 
-MAX_FILE_BYTES = 64 * 1024 * 1024
+# A phone case STL is tens of megabytes; the other files of a bundle are small.
+MAX_FILE_BYTES = 64 * 1024**2
+MAX_BUNDLE_BYTES = 128 * 1024**2
+MAX_FILES = 32
+MAX_HEADER_BYTES = 1024**2
+MAX_SCRIPT_BYTES = 16 * 1024
 SCRIPT_SUFFIX = "_build123d.py"
 
 
@@ -36,10 +42,6 @@ class Bundle:
     instruments: list[str]
     reading_sources: list[str]
 
-    @property
-    def script(self) -> str:
-        return self.files[self.stem + SCRIPT_SUFFIX].decode("utf-8")
-
 
 def read_json(data: bytes, what: str):
     """Strict JSON: no duplicate keys, no NaN or Infinity."""
@@ -56,22 +58,6 @@ def read_json(data: bytes, what: str):
         return json.loads(data.decode("utf-8"), object_pairs_hook=unique, parse_constant=constant)
     except (ValueError, RecursionError) as error:
         raise BundleRefused(f"{what}: not valid JSON") from error
-
-
-def _read(root: Path, relative: object) -> bytes:
-    if not isinstance(relative, str) or "\\" in relative or "\0" in relative:
-        raise BundleRefused(f"unsafe path {relative!r}")
-    names = relative.split("/")
-    if any(name in ("", ".", "..") for name in names):
-        raise BundleRefused(f"unsafe path {relative!r}")
-    path = root
-    for name in names:
-        path = path / name
-        if os.path.islink(path):
-            raise BundleRefused(f"{relative}: symlink in a bundle is not allowed")
-    if not path.is_file() or path.stat().st_size > MAX_FILE_BYTES:
-        raise BundleRefused(f"{relative}: missing, not a regular file, or too large")
-    return path.read_bytes()
 
 
 def _field(container: object, name: str, kind: type, where: str = "export.json"):
@@ -109,11 +95,17 @@ def _parameters(model: dict) -> tuple[dict[str, float], list[str]]:
     return values, assumed
 
 
-def _files(root: Path, header: dict) -> dict[str, bytes]:
+def _files(root: int, header: dict) -> dict[str, bytes]:
     files: dict[str, bytes] = {}
-    for entry in _field(header, "files", list):
+    entries = _field(header, "files", list)
+    if len(entries) > MAX_FILES:
+        raise BundleRefused(f"export.json: too many files (limit {MAX_FILES})")
+    remaining = MAX_BUNDLE_BYTES
+    for entry in entries:
         path = entry.get("path") if isinstance(entry, dict) else None
-        data = _read(root, path)
+        script = isinstance(path, str) and path.endswith(SCRIPT_SUFFIX)
+        data = read_regular(root, path, min(remaining, MAX_SCRIPT_BYTES if script else MAX_FILE_BYTES))
+        remaining -= len(data)
         if path in files:
             raise BundleRefused(f"export.json: {path} listed twice")
         if len(data) != _field(entry, "size", int) or hashlib.sha256(data).hexdigest() != _field(entry, "sha256", str):
@@ -130,8 +122,19 @@ def _reading_sources(files: dict[str, bytes]) -> list[str]:
 
 
 def load(directory: Path) -> Bundle:
-    root = Path(directory).resolve()
-    header = read_json(_read(root, "export.json"), "export.json")
+    """Read the bundle below one held directory, following no link and within the size limits."""
+    try:
+        root = open_directory(Path(directory).resolve())
+        try:
+            return _load(root)
+        finally:
+            os.close(root)
+    except (UnsafeFile, OSError) as error:
+        raise BundleRefused(str(error)) from error
+
+
+def _load(root: int) -> Bundle:
+    header = read_json(read_regular(root, "export.json", MAX_HEADER_BYTES), "export.json")
     if not isinstance(header, dict) or header.get("format") != "metrologie-export":
         raise BundleRefused("export.json: format is not metrologie-export")
     if _field(header, "formatVersion", int) != 1:

@@ -1,12 +1,20 @@
 import io
 import json
+import math
+import os
 import re
+import struct
+import subprocess
+import sys
 import zipfile
+from pathlib import Path
 
+import numpy as np
 import pytest
 from build123d import import_step
 from lib3mf import get_wrapper
 
+from atelier import sandbox
 from atelier.__main__ import main
 from conftest import DATA
 
@@ -22,7 +30,8 @@ def test_golden_bundle_succeeds(bundle, build, name):
     assert report["passed"] is True
     assert report["title"] == "geometry consistency, not verification of the part"
     assert {c["subject"] for c in report["checks"]} == SUBJECTS
-    assert report["sandbox"] in {"bwrap", "none"}
+    assert report["sandbox"] == "bwrap"
+    assert report["outputs"] == ["ir-0001.step", "ir-0001.3mf"]
     assert (run.out / "ir-0001.step").is_file() and (run.out / "ir-0001.3mf").is_file()
 
 
@@ -90,6 +99,11 @@ MUTATIONS = [
 ]
 
 
+def assert_no_geometry(run):
+    assert run.report["outputs"] == []
+    assert [p.name for p in run.out.iterdir()] == ["consistency.json"]
+
+
 def mutate(script, name):
     mutated, count = re.subn(rf"^{name} = ([0-9.]+)", lambda m: f"{name} = {float(m[1]) + 0.1:.6f}", script, flags=re.M)
     assert count == 1
@@ -108,6 +122,7 @@ def test_each_wrong_parameter_is_caught_by_the_geometry(bundle, build, name, par
     assert any(subject == "brep" for subject, _ in failed), failed
     assert any(subject == "atelier_3mf" for subject, _ in failed), failed
     assert not any(subject.startswith("device") for subject, _ in failed), failed
+    assert_no_geometry(run)
 
 
 def test_wrong_expression_is_caught(bundle, build):
@@ -257,3 +272,109 @@ def test_out_must_not_be_in_the_bundle(bundle, inside):
     before = copy.read("ir-0001.3mf")
     assert main(["build", str(copy.path), "--out", str(copy.path / inside)]) == 2
     assert copy.read("ir-0001.3mf") == before
+
+
+def test_the_parent_loads_no_native_parser():
+    probe = "import atelier.__main__, sys; print(sorted({'OCP', 'build123d', 'lib3mf', 'numpy'} & set(sys.modules)))"
+    out = subprocess.run([sys.executable, "-c", probe], cwd=Path(__file__).parent.parent, capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "[]"
+
+
+def test_both_workers_run_in_the_sandbox(bundle, build, monkeypatch):
+    calls, real = [], sandbox.run
+
+    def recording(arguments, work, timeout, **options):
+        calls.append(Path(arguments[0]).name)
+        return real(arguments, work, timeout, **options)
+
+    monkeypatch.setattr(sandbox, "run", recording)
+    assert build(bundle("block")).code == 0
+    assert calls == ["runner.py", "verify.py"]
+
+
+def test_time_limit_is_enforced(bundle, build, capsys):
+    run = build(bundle("block"), extra=("--timeout", "0.05"))
+    assert run.code == 2
+    assert "timed out" in capsys.readouterr().err
+    assert not list(run.out.iterdir())
+
+
+def test_without_bwrap_only_on_request(bundle, build, monkeypatch, capsys):
+    monkeypatch.setattr(sandbox, "bwrap_works", lambda: False)
+    copy = bundle("block")
+    run = build(copy)
+    assert run.code == 2 and not list(run.out.iterdir())
+    assert "--allow-unsandboxed" in capsys.readouterr().err
+    run = build(copy, extra=("--allow-unsandboxed",))
+    assert run.code == 0 and run.report["sandbox"] == "none"
+    assert "without a sandbox" in capsys.readouterr().err
+
+
+def test_output_links_are_replaced_not_followed(bundle, build, tmp_path):
+    copy = bundle("block")
+    out = tmp_path / "out" / "block"
+    out.mkdir(parents=True)
+    victim = tmp_path / "victim"
+    victim.write_text("keep")
+    os.symlink(victim, out / "ir-0001.step")
+    os.symlink(victim, out / "ir-0001.3mf")
+    os.symlink(tmp_path / "created-through-a-link", out / "consistency.json")
+    run = build(copy)
+    assert run.code == 0
+    assert victim.read_text() == "keep" and not (tmp_path / "created-through-a-link").exists()
+    assert not any(p.is_symlink() for p in out.iterdir())
+
+
+@pytest.mark.parametrize("transform", ['transform="2 0 0 0 1 0 0 0 1 0 0 0"', ""])
+def test_build_item_must_be_the_checked_mesh(bundle, build, transform):
+    copy = bundle("block")
+    assembly = f'<object id="7" type="model"><components><component objectid="1" {transform}/></components></object></resources>'
+    patched_3mf(copy, rb"</resources>", assembly.encode())
+    patched_3mf(copy, rb'<item objectid="1"', b'<item objectid="7"')
+    run = build(copy)
+    assert run.code == 1
+    assert ("device_3mf", "readable") in run.failed()
+
+
+def clipped_block(length, width, height, cut):
+    """A closed, outward-wound box whose corner at (length, width, height) is cut off with legs of `cut` mm."""
+    far = (length, width, height)
+    vertices = [(x, y, z) for x in (0, length) for y in (0, width) for z in (0, height) if (x, y, z) != far]
+    on_edge = [tuple(far[i] - (cut if i == axis else 0) for i in range(3)) for axis in range(3)]
+    vertices += on_edge
+
+    faces = []
+    for axis in range(3):
+        for level in (0, far[axis]):
+            u, v = (axis + 1) % 3, (axis + 2) % 3
+            face = [p for p in vertices if p[axis] == level]
+            centre = [sum(p[i] for p in face) / len(face) for i in range(3)]
+            face.sort(key=lambda p: math.atan2(p[v] - centre[v], p[u] - centre[u]))
+            faces.append(face if level else face[::-1])
+    # The cut: normal (1, 1, 1); the three edge points in x, y, z order wind outwards when reversed.
+    faces.append(on_edge)
+    triangles = [(f[0], f[i], f[i + 1]) for f in faces for i in range(1, len(f) - 1)]
+    a, b, c = (np.array(p) for p in triangles[-1])
+    if np.cross(b - a, c - a).sum() < 0:
+        triangles[-1] = triangles[-1][::-1]
+    indices = [[vertices.index(p) for p in t] for t in triangles]
+    return vertices, indices
+
+
+def test_a_clipped_corner_that_no_probe_touches(bundle, build):
+    copy = bundle("block")
+    vertices, triangles = clipped_block(80.12, 50.02, 25.4, 0.5)
+    records = b"".join(
+        struct.pack("<12fH", 0, 0, 0, *(c for i in t for c in vertices[i]), 0) for t in triangles
+    )
+    copy.write("ir-0001.stl", bytes(80) + struct.pack("<I", len(triangles)) + records)
+    mesh = "<vertices>" + "".join(f'<vertex x="{x}" y="{y}" z="{z}"/>' for x, y, z in vertices) + "</vertices>"
+    mesh += "<triangles>" + "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in triangles) + "</triangles>"
+    copy.write("ir-0001.3mf", rezip(copy.read("ir-0001.3mf"), "3D/3dmodel.model",
+               lambda xml: re.sub(rb"<vertices>.*</triangles>", mesh.encode(), xml, flags=re.DOTALL)))
+
+    run = build(copy, expected=False)
+    assert run.code == 1
+    # Bounding box, volume, probes and manifoldness all pass: only the surface comparison sees the cut.
+    assert run.failed() == {(subject, "surface on the template") for subject in ("device_stl", "device_3mf")}
+    assert_no_geometry(run)

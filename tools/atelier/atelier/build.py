@@ -1,46 +1,34 @@
-"""Build STEP and 3MF from a bundle and check that every geometry agrees with the parameters.
+"""Build STEP and 3MF from a bundle and report whether every geometry agrees with the parameters.
 
-This checks geometry consistency only. It says nothing about the physical part or about any slicer.
+This process parses only JSON. The script runs in one sandboxed worker (`runner`), and the geometry it and the
+device produced is parsed and checked in a second one (`verify`). Geometry is published only when every check
+passes. This checks geometry consistency only: it says nothing about the physical part or about any slicer.
 """
 
 import json
 import math
-import shutil
+import os
 import tempfile
-from dataclasses import dataclass
 from pathlib import Path
 
-import numpy as np
-from build123d import import_step
-
 from atelier import sandbox
-from atelier.allowlist import validate
-from atelier.bundle import Bundle, BundleRefused, load, read_json
-from atelier.geometry import CHORD_TOL_MM, Point
-from atelier.meshes import Mesh, MeshError, read_3mf, read_3mf_package, read_stl
+from atelier.bundle import SCRIPT_SUFFIX, Bundle, BundleRefused, load, read_json
+from atelier.files import UnsafeFile, open_directory, read_regular, remove, replace_file
+from atelier.geometry import CHORD_TOL_MM
 
 TITLE = "geometry consistency, not verification of the part"
 GEOMETRY_TITLE = "Metrologie geometry: " + TITLE
 REPORT = "consistency.json"
-
-SCRIPT_PARAMETER_TOL_MM = 1e-6
-"""The script carries six decimals, export.json nine."""
-EXPECTED_PARAMETER_TOL_MM = 0.0015
-BREP_BBOX_TOL_MM = 0.001
-BREP_VOLUME_TOL = 1e-6
-MESH_BBOX_TOL_MM = 0.01
-MESH_VOLUME_TOL = 0.002
+_GEOMETRY_LIMIT_BYTES = 32 * 1024**2
+_REPORT_LIMIT_BYTES = 1024**2
 
 
-@dataclass(frozen=True)
-class Expected:
-    parameters: dict[str, float]
-    solid: list[Point]
-    empty: list[Point]
-
-
-def read_expected(path: Path) -> Expected:
-    data = read_json(Path(path).read_bytes(), "expected file")
+def read_expected(path: Path) -> dict:
+    with open(path, "rb") as stream:
+        content = stream.read(_REPORT_LIMIT_BYTES + 1)
+    if len(content) > _REPORT_LIMIT_BYTES:
+        raise BundleRefused("expected file: too large")
+    data = read_json(content, "expected file")
     try:
         parameters = {name: _finite(value) for name, value in data["parameters"].items()}
         solid, empty = ([_point(p) for p in data[key]] for key in ("solid", "empty"))
@@ -48,7 +36,7 @@ def read_expected(path: Path) -> Expected:
             raise ValueError
     except (KeyError, TypeError, ValueError, AttributeError) as error:
         raise BundleRefused('expected file: need {"parameters": {name: mm}, "solid": [[x,y,z]], "empty": [...]}') from error
-    return Expected(parameters, solid, empty)
+    return {"parameters": parameters, "solid": solid, "empty": empty}
 
 
 def _finite(value) -> float:
@@ -57,113 +45,9 @@ def _finite(value) -> float:
     return float(value)
 
 
-def _point(value) -> Point:
+def _point(value) -> list[float]:
     x, y, z = value
-    return _finite(x), _finite(y), _finite(z)
-
-
-class Checks:
-    def __init__(self) -> None:
-        self.results: list[dict] = []
-
-    def add(self, subject: str, name: str, passed: bool, detail: str = "") -> bool:
-        self.results.append({"subject": subject, "name": name, "passed": bool(passed), "detail": detail})
-        return bool(passed)
-
-    @property
-    def passed(self) -> bool:
-        return all(result["passed"] for result in self.results)
-
-
-def _check_parameters(checks: Checks, bundle: Bundle, expected: Expected | None, in_script: dict[str, float]) -> None:
-    in_script = dict(in_script)
-    if "ey" not in bundle.parameters and in_script.get("ey") == in_script.get("ex"):
-        in_script.pop("ey", None)
-    wrong = sorted(
-        name
-        for name in in_script.keys() | bundle.parameters.keys()
-        if name not in in_script
-        or name not in bundle.parameters
-        or abs(in_script[name] - bundle.parameters[name]) > SCRIPT_PARAMETER_TOL_MM
-    )
-    checks.add("parameters", "script matches export.json", not wrong, f"differs: {wrong}" if wrong else "")
-    if expected is None:
-        return
-    wrong = [
-        f"{name}: expected {value}, export.json {bundle.parameters.get(name, 'has none')}"
-        for name, value in expected.parameters.items()
-        if name not in bundle.parameters or abs(bundle.parameters[name] - value) > EXPECTED_PARAMETER_TOL_MM
-    ]
-    checks.add("parameters", "expected parameters", not wrong, "; ".join(wrong))
-
-
-def _check_probes(checks: Checks, subject: str, name: str, contains, solid: list[Point], empty: list[Point]) -> None:
-    wrong = [f"{p} should be solid" for p in solid if not contains(p)]
-    wrong += [f"{p} should be empty" for p in empty if contains(p)]
-    checks.add(subject, name, not wrong, "; ".join(wrong[:5]) if wrong else f"{len(solid)} solid, {len(empty)} empty")
-
-
-def _check_shape(checks, subject, bundle, expected, lower, upper, volume, contains, bbox_tol, volume_tol) -> None:
-    part = bundle.part
-    error = float(max(np.abs(np.subtract(lower, part.lower)).max(), np.abs(np.subtract(upper, part.upper)).max()))
-    checks.add(subject, "bounding box", error <= bbox_tol, f"largest corner error {error:.6f} mm, limit {bbox_tol}")
-    relative = (volume - part.volume) / part.volume
-    checks.add(subject, "volume", abs(relative) <= volume_tol, f"relative error {relative:.2e}, limit {volume_tol:.2e}")
-    _check_probes(checks, subject, "feature probes", contains, part.solid, part.empty)
-    if expected is not None:
-        _check_probes(checks, subject, "expected probes", contains, expected.solid, expected.empty)
-
-
-def _check_brep(checks: Checks, bundle: Bundle, expected: Expected | None, step: Path) -> None:
-    shape = import_step(step)
-    solids = shape.solids()
-    if not checks.add("brep", "one valid solid", len(solids) == 1 and solids[0].is_valid, f"{len(solids)} solid(s)"):
-        return
-    solid = solids[0]
-    box = solid.bounding_box()
-    _check_shape(checks, "brep", bundle, expected, tuple(box.min), tuple(box.max), solid.volume,
-                 lambda point: solid.is_inside(point), BREP_BBOX_TOL_MM, BREP_VOLUME_TOL)
-
-
-def _mesh_volume_tolerance(bundle: Bundle) -> float:
-    """0.2 %, widened for a cylinder so thin that the chord tolerance alone takes more (area deficit 4c / 3r)."""
-    if bundle.template_id != "cylinder":
-        return MESH_VOLUME_TOL
-    return max(MESH_VOLUME_TOL, 1.05 * 4 * CHORD_TOL_MM / (3 * bundle.part.radius))
-
-
-def _check_mesh(checks: Checks, subject: str, bundle: Bundle, expected: Expected | None, mesh: Mesh, manifold: bool) -> None:
-    checks.add(subject, "manifold and oriented", manifold)
-    lower, upper = mesh.bounds()
-    _check_shape(checks, subject, bundle, expected, lower, upper, mesh.volume(), mesh.contains,
-                 MESH_BBOX_TOL_MM, _mesh_volume_tolerance(bundle))
-
-
-def _check_stl(checks: Checks, subject: str, bundle: Bundle, expected: Expected | None, data: bytes) -> None:
-    try:
-        mesh = read_stl(data)
-    except MeshError as error:
-        checks.add(subject, "readable", False, str(error))
-        return
-    checks.add(subject, "readable", True)
-    _check_mesh(checks, subject, bundle, expected, mesh, mesh.is_manifold_and_oriented())
-
-
-def _check_3mf(checks: Checks, subject: str, bundle: Bundle, expected: Expected | None, data: bytes) -> None:
-    try:
-        unit = read_3mf_package(data)
-    except MeshError as error:
-        checks.add(subject, "package", False, str(error))
-        return
-    checks.add(subject, "package", True)
-    checks.add(subject, "unit", unit == "millimeter", f"unit {unit!r}")
-    try:
-        mesh, manifold = read_3mf(data)
-    except MeshError as error:
-        checks.add(subject, "readable", False, str(error))
-        return
-    checks.add(subject, "readable", True)
-    _check_mesh(checks, subject, bundle, expected, mesh, manifold)
+    return [_finite(x), _finite(y), _finite(z)]
 
 
 def _provenance(bundle: Bundle) -> dict[str, tuple[str, str]]:
@@ -181,10 +65,12 @@ def _provenance(bundle: Bundle) -> dict[str, tuple[str, str]]:
     }
 
 
-def _export(bundle: Bundle, out: Path, timeout: float) -> tuple[str, Path, Path]:
-    """Run the script in the sandbox and put the STEP and 3MF files into `out`."""
+def _job(bundle: Bundle, expected: dict | None) -> dict:
     radius = bundle.part.radius
-    job = {
+    return {
+        "templateId": bundle.template_id,
+        "parameters": bundle.parameters,
+        "expected": expected,
         "title": GEOMETRY_TITLE,
         "timestamp": bundle.created_wall,
         "provenance": _provenance(bundle),
@@ -192,57 +78,76 @@ def _export(bundle: Bundle, out: Path, timeout: float) -> tuple[str, Path, Path]
         # The angle at which a chord of the largest circle sags by the chord tolerance.
         "angularDeflection": min(0.1, 2 * math.acos(1 - min(CHORD_TOL_MM / radius, 1))) if radius else 0.1,
     }
+
+
+def _worker(module: str, inputs: dict[str, bytes], outputs: dict[str, int], timeout: float, allow_unsandboxed: bool):
+    """Run a worker in a fresh directory holding `inputs`; return the sandbox used and the files named in `outputs`."""
     with tempfile.TemporaryDirectory(prefix="atelier-") as directory:
         work = Path(directory)
-        (work / "job.json").write_text(json.dumps(job))
-        (work / "script.py").write_text(bundle.script, encoding="utf-8")
-        used = sandbox.run([str(sandbox.PACKAGE_ROOT / "atelier" / "runner.py")], work, timeout)
-        step, mesh = out / f"{bundle.stem}.step", out / f"{bundle.stem}.3mf"
-        for source, target in ((work / "part.step", step), (work / "part.3mf", mesh)):
-            if source.is_symlink() or not source.is_file():
-                raise sandbox.SandboxFailed(f"the script produced no {source.name}")
-            shutil.copyfile(source, target)
-    return used, step, mesh
+        for name, data in inputs.items():
+            (work / name).write_bytes(data)
+        script = str(sandbox.PACKAGE_ROOT / "atelier" / f"{module}.py")
+        used = sandbox.run([script], work, timeout, allow_unsandboxed=allow_unsandboxed)
+        held = open_directory(work)
+        try:
+            return used, {name: read_regular(held, name, limit) for name, limit in outputs.items()}
+        except UnsafeFile as error:
+            raise sandbox.SandboxFailed(f"the {module} worker left no usable output: {error}") from error
+        finally:
+            os.close(held)
 
 
-def _remove_earlier_outputs(out: Path) -> None:
+def _results(data: bytes) -> list[dict]:
+    results = read_json(data, "checks.json")
+    fields = {"subject": str, "name": str, "passed": bool, "detail": str}
+    if not (isinstance(results, list) and results and all(
+        isinstance(r, dict) and {k: type(v) for k, v in r.items()} == fields for r in results
+    )):
+        raise sandbox.SandboxFailed("the verification worker returned a malformed report")
+    return results
+
+
+def _remove_earlier_outputs(out: int) -> None:
     """Delete what a previous run listed in its report, so that a refused run leaves nothing that looks current."""
-    report = out / REPORT
-    if not report.is_file():
-        return
     try:
-        names = json.loads(report.read_text())["outputs"]
+        names = json.loads(read_regular(out, REPORT, _REPORT_LIMIT_BYTES))["outputs"]
         for name in names:
             if Path(name).name == name and name.endswith((".step", ".3mf")):
-                (out / name).unlink(missing_ok=True)
-    except (ValueError, KeyError, TypeError):
-        pass
-    report.unlink()
+                remove(out, name)
+    except (UnsafeFile, ValueError, KeyError, TypeError):
+        pass  # no report of ours to go by
+    remove(out, REPORT)
 
 
-def build(bundle_directory: Path, out: Path, expected_path: Path | None, timeout: float) -> dict:
-    """Write STEP, 3MF and consistency.json into `out` and return the report. Raises when the input is refused."""
+def build(bundle_directory: Path, out: Path, expected_path: Path | None, timeout: float, allow_unsandboxed: bool) -> dict:
+    """Write consistency.json and, if it passed, STEP and 3MF into `out`. Raises when the input is refused."""
     bundle_directory, out = Path(bundle_directory).resolve(), Path(out).resolve()
     if out.is_relative_to(bundle_directory):
         raise BundleRefused("--out must not be inside the bundle")
     out.mkdir(parents=True, exist_ok=True)
-    _remove_earlier_outputs(out)
+    held = open_directory(out)
+    try:
+        _remove_earlier_outputs(held)
+        return _build(load(bundle_directory), held, expected_path, timeout, allow_unsandboxed)
+    finally:
+        os.close(held)
 
-    bundle = load(bundle_directory)
+
+def _build(bundle: Bundle, out: int, expected_path: Path | None, timeout: float, allow_unsandboxed: bool) -> dict:
     expected = read_expected(expected_path) if expected_path else None
-    _, in_script = validate(bundle.script)  # refuse before anything runs; the child checks again
-    used, step, mesh = _export(bundle, out, timeout)
+    inputs = {"job.json": json.dumps(_job(bundle, expected)).encode(), "script.py": bundle.files[bundle.stem + SCRIPT_SUFFIX]}
+    geometry = {"part.step": _GEOMETRY_LIMIT_BYTES, "part.3mf": _GEOMETRY_LIMIT_BYTES}
+    used, produced = _worker("runner", inputs, geometry, timeout, allow_unsandboxed)
+    inputs |= produced
+    inputs |= {"device.stl": bundle.files[f"{bundle.stem}.stl"], "device.3mf": bundle.files[f"{bundle.stem}.3mf"]}
+    _, verified = _worker("verify", inputs, {"checks.json": _REPORT_LIMIT_BYTES}, timeout, allow_unsandboxed)
+    checks = _results(verified["checks.json"])
 
-    checks = Checks()
-    _check_parameters(checks, bundle, expected, in_script)
-    _check_brep(checks, bundle, expected, step)
-    _check_stl(checks, "device_stl", bundle, expected, bundle.files[f"{bundle.stem}.stl"])
-    _check_3mf(checks, "device_3mf", bundle, expected, bundle.files[f"{bundle.stem}.3mf"])
-    _check_3mf(checks, "atelier_3mf", bundle, expected, mesh.read_bytes())
-
+    passed = all(check["passed"] for check in checks)
+    published = {f"{bundle.stem}.step": produced["part.step"], f"{bundle.stem}.3mf": produced["part.3mf"]} if passed else {}
     report = {
         "title": TITLE,
-        "passed": checks.passed,
+        "passed": passed,
         "exportId": bundle.export_id,
         "templateId": bundle.template_id,
         "placeholderUncertainty": bundle.placeholder,
@@ -250,9 +155,11 @@ def build(bundle_directory: Path, out: Path, expected_path: Path | None, timeout
         "assumed": bundle.assumed,
         "dataOrigin": {"readingSources": bundle.reading_sources, "instruments": bundle.instruments},
         "sandbox": used,
-        "outputs": [step.name, mesh.name],
+        "outputs": list(published),
         "notChecked": ["the physical part", "behaviour in any slicer"],
-        "checks": checks.results,
+        "checks": checks,
     }
-    (out / REPORT).write_text(json.dumps(report, indent=2) + "\n")
+    for name, data in published.items():
+        replace_file(out, name, data)
+    replace_file(out, REPORT, (json.dumps(report, indent=2) + "\n").encode())
     return report

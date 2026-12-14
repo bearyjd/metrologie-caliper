@@ -13,7 +13,8 @@ from lib3mf import get_wrapper
 
 _CORE = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
 _MODEL_PATH = "3D/3dmodel.model"
-_MAX_UNPACKED_BYTES = 256 * 1024 * 1024
+_MAX_UNPACKED_BYTES = 64 * 1024 * 1024
+MAX_TRIANGLES = 500_000
 
 
 class MeshError(Exception):
@@ -33,6 +34,10 @@ class Mesh:
         """Signed: negative when the triangles are wound inwards."""
         a, b, c = (self.vertices[self.triangles[:, i]] for i in range(3))
         return float(np.einsum("ij,ij->i", a, np.cross(b, c)).sum() / 6)
+
+    def area(self) -> float:
+        a, b, c = (self.vertices[self.triangles[:, i]] for i in range(3))
+        return float(np.linalg.norm(np.cross(b - a, c - a), axis=1).sum() / 2)
 
     def is_manifold_and_oriented(self) -> bool:
         """Every edge is used once in each direction."""
@@ -55,10 +60,16 @@ class Mesh:
         return bool(abs(winding) > 0.5)
 
 
+def _limit_triangles(count: int) -> None:
+    if count > MAX_TRIANGLES:
+        raise MeshError(f"more than {MAX_TRIANGLES} triangles")
+
+
 def read_stl(data: bytes) -> Mesh:
     """Binary STL; vertices with identical coordinates are one vertex."""
     if len(data) < 84 or len(data) != 84 + 50 * struct.unpack_from("<I", data, 80)[0] or len(data) == 84:
         raise MeshError("not a complete binary STL")
+    _limit_triangles((len(data) - 84) // 50)
     record = np.dtype([("normal", "<f4", 3), ("corners", "<f4", (3, 3)), ("attributes", "<u2")])
     corners = np.frombuffer(data, dtype=record, offset=84)["corners"].reshape(-1, 3).astype(float)
     if not np.isfinite(corners).all():
@@ -104,6 +115,10 @@ def read_3mf(data: bytes) -> tuple[Mesh, bool]:
             raise MeshError("3MF build item must not be transformed")
         objects.MoveNext()
         mesh = objects.GetCurrentMeshObject()
+        # A components object could place transformed copies of the mesh: the build must be the mesh itself.
+        if items.GetCurrent().GetObjectResource().GetResourceID() != mesh.GetResourceID():
+            raise MeshError("3MF build item must reference the mesh object directly")
+        _limit_triangles(mesh.GetTriangleCount())
         vertices = np.array([list(v.Coordinates) for v in mesh.GetVertices()], dtype=float)
         triangles = np.array([list(t.Indices) for t in mesh.GetTriangleIndices()], dtype=np.int64)
         if not len(triangles):

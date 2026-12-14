@@ -67,9 +67,9 @@ def bundle(tmp_path):
 def build(tmp_path):
     from atelier.__main__ import main
 
-    def run(copy, expected: bool | Path = True) -> Run:
+    def run(copy, expected: bool | Path = True, extra: tuple[str, ...] = ()) -> Run:
         out = tmp_path / "out" / copy.path.name
-        args = ["build", str(copy.path), "--out", str(out)]
+        args = ["build", str(copy.path), "--out", str(out), *extra]
         if expected:
             args += ["--expected", str(copy.expected if expected is True else expected)]
         return Run(main(args), out)

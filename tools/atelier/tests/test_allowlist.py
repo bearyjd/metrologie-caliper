@@ -61,6 +61,8 @@ HOSTILE = {
     "no result": PLATE.replace("result = part.part", ""),
     "syntax error": PLATE + "\n(",
     "null byte": PLATE + "\0",
+    "too many statements": PLATE.replace("    with Locations", "    Box(L, W, T, align=(Align.MIN, Align.MIN, Align.MIN))\n" * 60 + "    with Locations"),
+    "too many hole points": PLATE.replace("hole_points = [", "hole_points = [" + "(ex, ey, -1), " * 20),
     "deep nesting": PLATE + "\nx = " + "-" * 100000 + "1\n",
 }
 
