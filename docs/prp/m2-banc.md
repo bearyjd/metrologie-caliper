@@ -16,3 +16,9 @@ Fixtures for block, cylinder, plate built from synthetic traces (labelled synthe
 
 ## Risks
 Planner order may differ from trace order: the job assigns captures to named items. Synthetic timing is invented and says so.
+
+## Amendments after the plan review (2026-12-14; these override the text above)
+- A synthetic trace must yield a synthetic project: readings are `SIMULATED`, never `INSTRUMENT`; a test asserts no synthetic run emits an instrument reading. Captured traces record that confirmation was automated.
+- Use the same export entry point as the app (`UserEvent.Export`), so both write the same bundle.
+- Each fixture carries hand-written expected features (hole centres, diameters, step positions), derived from the typed values and not from the exporter.
+- Units: the job declares the caliper unit mode (mm only). The HID refusal rule stays the decoder's; where an inch string is a well-formed millimetre string, user confirmation is the only protection.

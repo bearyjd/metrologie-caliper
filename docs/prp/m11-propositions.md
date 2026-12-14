@@ -16,3 +16,6 @@ A proposal cannot determine a parameter.
 
 ## Risks
 Hallucinated dimensions.
+
+## Amendments after the plan review (2026-12-14; these override the text above)
+- Cloud proposals need a new ADR and per-upload consent; ADR-0014 does not cover them. No network code in `foss`.

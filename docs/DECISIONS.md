@@ -13,3 +13,15 @@ Decisions taken without asking. Architecture decisions that outlive this run als
 | D7 | xr3d contributes ideas only | port code | its public repo has no Android code |
 | D8 | No OrcaSlicer download to run locally | fetch and run a release binary | brief forbids running downloaded code and no slicer is installed; 3MF checked with lib3mf instead, slicer check left as H3 |
 | D9 | Third-party Python packages (build123d, lib3mf) installed only in a throwaway virtualenv and in CI | vendor them | registry installs, pinned versions |
+
+## Plan review (independent agent that saw only the plan files)
+
+15 findings. All accepted and folded into the PRPs as amendments, with these limits:
+
+| Finding | Disposition |
+|---|---|
+| Never execute bundle Python at all | Not taken: the brief wants the script run headless. Contained by AST allow-list plus sandbox instead |
+| Require a unit field on every value | Existing names `valueMm`/`sigmaMm` already carry it; stated in the architecture doc |
+| M4 is undersized | Split per family; CadQuery/OpenSCAD writers for new families deferred |
+| Phone-side contract never exercised | `banc` uses the app's export entry point; on-device bundle transfer stays unverified (H3 session) |
+| Claims tests have no milestone | Added to M3 (markers in STEP, 3MF, report) |

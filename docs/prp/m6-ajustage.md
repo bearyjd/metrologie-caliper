@@ -16,3 +16,6 @@ Coupon mesh valid; applying a profile changes design constants only.
 
 ## Risks
 Clearance values offered are choices, not recommendations; no print has been tried.
+
+## Amendments after the plan review (2026-12-14; these override the text above)
+- Offsets are millimetres per side, positive = more clearance. The applied profile is recorded in `export.json`.

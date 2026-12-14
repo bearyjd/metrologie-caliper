@@ -16,3 +16,6 @@ No proposal without source; no value changes without acceptance.
 
 ## Risks
 Wrong snap on a non-standard part.
+
+## Amendments after the plan review (2026-12-14; these override the text above)
+- An accepted proposal exports as ASSUMED with nominal, reading and difference recorded; it is never reported as MEASURED.

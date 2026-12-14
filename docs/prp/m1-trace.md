@@ -16,3 +16,6 @@ Round trip: recorded keys replay through `HidWedgeDecoder` to the same readings;
 
 ## Risks
 The HID sink consumes any external keyboard, so a trace may hold typed text: show the content before sharing. Recording without a project needs the sink connected. UNVERIFIED-ON-HARDWARE.
+
+## Amendments after the plan review (2026-12-14; these override the text above)
+- Record only from the selected device id, only while the recording screen is visible, with a visible indicator; show the decoded preview before Share. Store relative timestamps. Tests: other-device input dropped; identifiers absent from decoded payload bytes as well as fields.

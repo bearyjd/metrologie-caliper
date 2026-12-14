@@ -16,3 +16,6 @@ Per template: distinct values for every parameter appear in geometry; mesh valid
 
 ## Risks
 Triangulating faces with holes or slots; templates' parameter semantics must be read from `Templates.kt`, not guessed.
+
+## Amendments after the plan review (2026-12-14; these override the text above)
+- One family per PR, each with its own `banc` fixture (depends on M2 and M3). Mesh and build123d only; CadQuery and OpenSCAD for new families wait for a CI job that runs them. Order: NxM plate, hollow cylinder, slot plate, stepped shaft, L-bracket.

@@ -16,3 +16,6 @@ Fixtures: exact model gives zeros; perturbed model flagged.
 
 ## Risks
 Differences are not errors with placeholder uncertainty; say so.
+
+## Amendments after the plan review (2026-12-14; these override the text above)
+- Depends on M2; offset suggestions depend on M6 (so M6 lands first). Readings of a printed part are stored with subject `PRINT` and the source export id, outside the part's ledger; a test shows the estimator ignores them. Model-versus-readings differences are residuals, not independent evidence.
