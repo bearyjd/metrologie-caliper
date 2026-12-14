@@ -348,7 +348,7 @@ Create the following documentation:
 - `docs/VALIDATION.md`
 - `docs/EXPERIMENTS.md`
 - `docs/MVP.md`
-- `docs/ROADMAP.md`
+- `docs/ROADMAP_RESEARCH.md`
 - `docs/TECHNICAL_RISKS.md`
 - `docs/OPEN_QUESTIONS.md`
 - `docs/DECISION_MEMORANDUM.md`
