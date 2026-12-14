@@ -111,6 +111,21 @@ class StandardSizeSessionTest {
         assertEquals(heads, part.rig.heads(part.pid))
     }
 
+    /** The four holes share one diameter, so all of them take the size and the plate still exports. */
+    @Test fun aSharedHoleDiameterTakesTheSizeForEveryHole() = runTest {
+        val rig = Rig(this)
+        val pid = rig.createPlate()
+        rig.connect()
+        var guard = 0
+        while (rig.guidance.active != null && guard++ < 30) rig.measureAndConfirm()
+        val hole = rig.state.captures.first { it.planItemId == rig.item("dia_0_0") }
+        // The holes read 5.03, within the window of the 5 mm tapping hole.
+        rig.ok(UserEvent.AcceptStandardSize(hole.id, "tap:M6-1:soft"))
+        for (name in listOf("d", "d_0_0", "d_1_1")) assertEquals(5.0 to ValueClass.ASSUMED, rig.parameter(name).valueMm to rig.parameter(name).valueClass, name)
+        val header = rig.exportedText(pid, "export.json")
+        assertTrue("\"standardSizes\"" in header && "\"d_1_1\"" in header, header)
+    }
+
     @Test fun anUnconfirmedReadingCannotTakeASize() = runTest {
         val rig = Rig(this)
         rig.ok(UserEvent.CreateProject(NewProjectRequest("Spacer", "cylinder_hollow", emptyMap())))
