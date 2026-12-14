@@ -1,5 +1,7 @@
 package io.github.bearyjd.metrologie.core.model
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -61,6 +63,7 @@ public enum class AssumptionKind { EQUAL_DIAMETER, REGULAR_GRID, CENTRED_PATTERN
 public enum class AssumptionTestStatus { UNTESTED, PASSED, FAILED, WAIVED }
 
 /** First-class, toggleable, testable assumption (MEASUREMENT_PLANNER recommendation 5). */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 public data class Assumption(
     val id: AssumptionId,
@@ -76,7 +79,16 @@ public data class Assumption(
     val waiveReason: String? = null,
     val proposedBy: ValueSource,
     val decidedBy: ActorInfo? = null,
+    /** Set for [AssumptionKind.STANDARD_SIZE] only, and left out of the JSON when null. */
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val standardSize: StandardSizeChoice? = null,
 )
+
+/**
+ * The table size a person accepted ([StandardHardware] id) and the reading it was accepted for. The reading stays in its
+ * ledger as it was; [differenceMm] is [readingMm] minus the nominal in [Assumption.nominal].
+ */
+@Serializable
+public data class StandardSizeChoice(val sizeId: String, val measurementId: MeasurementId, val readingMm: Double, val differenceMm: Double)
 
 @Serializable
 public enum class ConstraintMode { SOFT, HARD_AT_EXPORT }
