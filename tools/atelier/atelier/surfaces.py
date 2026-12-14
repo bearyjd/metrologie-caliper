@@ -13,6 +13,12 @@ def _overflow(values: np.ndarray, low: float, high: float) -> np.ndarray:
     return np.maximum(np.maximum(low - values, values - high), 0)
 
 
+def _bracket_outline(part: Part) -> list[tuple[float, float]]:
+    """The six corners of the outline of an L-bracket, anticlockwise from the outer corner."""
+    (a, b, _), (t1, t2) = part.upper, part.legs
+    return [(0, 0), (a, 0), (a, t1), (t2, t1), (t2, b), (0, b)]
+
+
 def _face_distances(part: Part, points: np.ndarray, sag: np.ndarray | float = 0.0):
     """For each face of the part, the distance of every point from that face.
 
@@ -42,6 +48,20 @@ def _face_distances(part: Part, points: np.ndarray, sag: np.ndarray | float = 0.
             yield np.hypot(z - level, _overflow(rho, 0, radius))
         for (below, _, level), (above, _, _) in zip(part.steps, part.steps[1:]):
             yield np.hypot(z - level, _overflow(rho, min(below, above), max(below, above)))
+        return
+
+    if part.legs:
+        a, b, width = part.upper
+        t1, t2 = part.legs
+        outline = _bracket_outline(part)
+        beyond = _overflow(z, 0, width)
+        for (px, py), (qx, qy) in zip(outline, outline[1:] + outline[:1]):
+            # Every side of the outline runs along x or along y.
+            off_the_side = np.hypot(_overflow(x, min(px, qx), max(px, qx)), _overflow(y, min(py, qy), max(py, qy)))
+            yield np.hypot(off_the_side, beyond)
+        outside = np.minimum(*(np.hypot(_overflow(x, 0, u), _overflow(y, 0, v)) for u, v in ((a, t1), (t2, b))))
+        for level in (0, width):
+            yield np.hypot(z - level, outside)
         return
 
     in_a_mouth = np.zeros_like(x)
@@ -234,3 +254,50 @@ def step_corners_outside(part: Part, vertices: np.ndarray, triangles: np.ndarray
     return sum(
         _corners_outside(vertices, triangles, min(a, b), max(a, b), tolerance) for a, b in zip(radii, radii[1:])
     )
+
+
+def _bracket_tolerance(part: Part, limit: float) -> float:
+    """What the thinnest leg, the width or the shortest reach of one leg past the other allows."""
+    (a, b, width), (t1, t2) = part.upper, part.legs
+    return _thin_tolerance(min(width, t1, t2, a - t2, b - t1), max(part.upper), limit)
+
+
+def triangles_off_the_bracket(part: Part, vertices: np.ndarray, triangles: np.ndarray, limit: float) -> int:
+    """For an L-bracket: how many triangles are off its faces by more than its thinnest feature allows."""
+    return triangles_off_the_part(part, vertices, triangles, _bracket_tolerance(part, limit))
+
+
+def _bracket_corner_distances(part: Part, vertices: np.ndarray, triangles: np.ndarray) -> np.ndarray:
+    """For every used vertex, how far it is from each of the twelve corners, along the axis where it is farthest."""
+    corners = np.array([(x, y, z) for z in (0, part.upper[2]) for x, y in _bracket_outline(part)], dtype=float)
+    return np.abs(vertices[np.unique(triangles)][:, None, :] - corners[None, :, :]).max(axis=2)
+
+
+def vertices_off_the_bracket(part: Part, vertices: np.ndarray, triangles: np.ndarray, limit: float) -> int:
+    """For an L-bracket: how many mesh vertices are on none of its corners. It has no curve that would need another."""
+    near = _bracket_corner_distances(part, vertices, triangles).min(axis=1)
+    return int((near > _bracket_tolerance(part, limit)).sum())
+
+
+def bracket_corners_missing(part: Part, vertices: np.ndarray, triangles: np.ndarray, limit: float) -> int:
+    """For an L-bracket: how many of its corners have no vertex, so a leg or its end is not where it belongs."""
+    near = _bracket_corner_distances(part, vertices, triangles).min(axis=0)
+    return int((near > _bracket_tolerance(part, limit)).sum())
+
+
+def triangles_into_the_notch(part: Part, vertices: np.ndarray, triangles: np.ndarray, limit: float) -> int:
+    """For an L-bracket: how many triangles reach between the inner faces of the legs.
+
+    With thick legs a cap triangle can cut across the inner corner while its corners, midpoints and centre stay on the
+    cap, so this looks at the whole triangle.
+    """
+    t1, t2 = part.legs
+    # Positive where a point is past both inner faces. On a triangle the smaller of the two distances is largest at a
+    # corner, or on an edge where the two are equal.
+    depth = vertices[triangles][..., :2] - (t2, t1) - _bracket_tolerance(part, limit)
+    u, v = depth[..., 0], depth[..., 1]
+    step_u, step_v = np.roll(u, -1, axis=1) - u, np.roll(v, -1, axis=1) - v
+    closing = step_u - step_v
+    along = np.clip((v - u) / np.where(closing == 0, 1, closing), 0, 1)
+    deepest = np.maximum(np.minimum(u, v), np.minimum(u + along * step_u, v + along * step_v))
+    return int((deepest.max(axis=1) > 0).sum())
