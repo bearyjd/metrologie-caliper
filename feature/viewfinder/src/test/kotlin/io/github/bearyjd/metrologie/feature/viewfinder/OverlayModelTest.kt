@@ -9,7 +9,9 @@ import io.github.bearyjd.metrologie.core.model.ModelStatus
 import io.github.bearyjd.metrologie.core.model.PlanItemId
 import io.github.bearyjd.metrologie.core.model.PlanRole
 import io.github.bearyjd.metrologie.core.model.PlanStatus
+import io.github.bearyjd.metrologie.core.model.canBeMeasured
 import io.github.bearyjd.metrologie.core.model.TimingQuality
+import io.github.bearyjd.metrologie.core.model.ValueSource
 import io.github.bearyjd.metrologie.perception.PoseSource
 import io.github.bearyjd.metrologie.perception.Registration
 import io.github.bearyjd.metrologie.perception.RegistrationState
@@ -35,9 +37,12 @@ private fun item(id: String, status: PlanStatus, contacts: List<String> = emptyL
     measurementIds = emptyList(), value = value?.let { ItemValueView(it, it, 0.0, 0.1, 0.0, 0.5, false, false, true) }, pinned = false,
 )
 
-private fun capture(item: String?, text: String, confirmation: Confirmation, status: CaptureStatus = CaptureStatus.CONFIRMED) = CaptureView(
+private fun capture(
+    item: String?, text: String, confirmation: Confirmation, status: CaptureStatus = CaptureStatus.CONFIRMED,
+    source: ValueSource = ValueSource.INSTRUMENT,
+) = CaptureView(
     CaptureId("c-$item-$text"), MeasurementId("m-$item"), 1, status, Attention.NONE, VerdictView.PLAUSIBLE, text, text.toDouble(),
-    CaptureMethod.BUTTON_ON_INSTRUMENT, InstrumentId("sim"), item?.let { PlanItemId(it) }, item, emptyList(), null, confirmation, TimingQuality.FINE, true, 0.5, null, null, 0L,
+    CaptureMethod.BUTTON_ON_INSTRUMENT, InstrumentId("sim"), item?.let { PlanItemId(it) }, item, emptyList(), null, confirmation, TimingQuality.FINE, true, 0.5, null, null, 0L, source,
 )
 
 private val completeness = CompletenessView("determined 0/1", 1, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, emptyList())
@@ -162,4 +167,53 @@ class OverlayModelTest {
     @Test fun bridgedPlacementIsNotYetProjectedAndNeverPositioned() {
         assertEquals(PlacementNote.REGISTERED_NOT_YET_PROJECTED, OverlayModel.placement(Registration(RegistrationState.BRIDGED, PoseSource.MARKER_PNP)))
     }
+
+    private fun confirmedRow(source: ValueSource): OverlayRow {
+        val s = state(
+            guidance(null, completed = listOf(item("a", PlanStatus.CONFIRMED, value = 59.98))),
+            capture("a", "59.98", Confirmation.CONFIRMED_BY_USER, source = source),
+        )
+        return OverlayModel.of(s, none).rows.single()
+    }
+
+    @Test fun instrumentAndTypedReadingsAreMeasuredWithoutASourceNote() {
+        for (source in listOf(ValueSource.INSTRUMENT, ValueSource.MANUAL_ENTRY)) {
+            val r = confirmedRow(source)
+            assertEquals(OverlayValue.MEASURED, r.value, "$source")
+            assertNull(r.note, "$source")
+        }
+    }
+
+    @Test fun confirmedSimulatedReadingIsNeverMeasured() {
+        val r = confirmedRow(ValueSource.SIMULATED)
+        assertEquals(OverlayValue.NOT_MEASURED, r.value)
+        assertEquals(SourceNote.SIMULATED, r.note)
+        assertEquals("59.98", r.valueText)
+    }
+
+    @Test fun everyOtherSourceIsNeverMeasured() {
+        for (source in ValueSource.entries.filter { !it.canBeMeasured && it != ValueSource.SIMULATED }) {
+            val r = confirmedRow(source)
+            assertEquals(OverlayValue.NOT_MEASURED, r.value, "$source")
+            assertEquals(SourceNote.NOT_INSTRUMENT_OR_TYPED, r.note, "$source")
+        }
+    }
+
+    @Test fun determinedValueWithNoCaptureBehindItIsNotMeasured() {
+        val r = OverlayModel.of(state(guidance(null, completed = listOf(item("a", PlanStatus.CONFIRMED, value = 59.98)))), none).rows.single()
+        assertEquals(OverlayValue.NOT_MEASURED, r.value)
+        assertEquals(SourceNote.NOT_INSTRUMENT_OR_TYPED, r.note)
+    }
+
+    @Test fun unconfirmedAndConflictingSimulatedReadingsSayTheyAreSimulated() {
+        val s = state(
+            guidance(null, completed = listOf(item("a", PlanStatus.CAPTURED), item("b", PlanStatus.CONFLICT, value = 2.0))),
+            capture("a", "1.00", Confirmation.PROPOSED, CaptureStatus.AWAITING_CONFIRMATION, ValueSource.SIMULATED),
+            capture("b", "2.00", Confirmation.CONFIRMED_BY_USER, source = ValueSource.SIMULATED),
+        )
+        val rows = OverlayModel.of(s, none).rows
+        assertEquals(listOf(OverlayValue.UNCONFIRMED, OverlayValue.CONFLICTING), rows.map { it.value })
+        assertEquals(listOf(SourceNote.SIMULATED, SourceNote.SIMULATED), rows.map { it.note })
+    }
+
 }

@@ -3,6 +3,8 @@ package io.github.bearyjd.metrologie.feature.viewfinder
 import io.github.bearyjd.metrologie.core.model.ContactMode
 import io.github.bearyjd.metrologie.core.model.PlanItemId
 import io.github.bearyjd.metrologie.core.model.PlanStatus
+import io.github.bearyjd.metrologie.core.model.ValueSource
+import io.github.bearyjd.metrologie.core.model.canBeMeasured
 import io.github.bearyjd.metrologie.core.model.isAccepted
 import io.github.bearyjd.metrologie.perception.Registration
 import io.github.bearyjd.metrologie.perception.RegistrationState
@@ -19,12 +21,18 @@ enum class OverlayValue {
     /** A confirmed instrument (or typed) reading: ValueClass MEASURED. */
     MEASURED,
 
+    /** Confirmed, but not from an instrument or typed entry (DATA_MODEL 3.2): never MEASURED. */
+    NOT_MEASURED,
+
     /** A reading bound to the item but not yet confirmed. Not evidence. */
     UNCONFIRMED,
 
     /** A reading the estimator flags as conflicting. */
     CONFLICTING,
 }
+
+/** Said next to a reading whose source is not an instrument or typed entry, whatever its confirmation state. */
+enum class SourceNote { SIMULATED, NOT_INSTRUMENT_OR_TYPED }
 
 enum class OverlayRole { ACTIVE, DONE, PENDING_SUMMARY }
 
@@ -41,6 +49,8 @@ data class OverlayRow(
     val valueText: String?,
     /** For PENDING_SUMMARY: the number of items collapsed into it. */
     val pendingCount: Int = 0,
+    /** Null for instrument and typed readings, and when [value] is NONE. */
+    val note: SourceNote? = null,
 )
 
 /** Why the overlay is or is not positioned on the image. */
@@ -99,21 +109,33 @@ object OverlayModel {
      * CONFIRMED / CONFLICT rows show the item's determined value (GuidanceItem.value, what the estimator used), using the exact
      * capture text when an accepted capture for this item carries the same number. CAPTURED rows show the newest bound capture
      * that is not yet confirmed and are labelled UNCONFIRMED. A capture that is not bound to this item (NEEDS_ASSIGNMENT or
-     * another planItemId) is never shown. An unconfirmed value is never labelled MEASURED.
+     * another planItemId) is never shown. An unconfirmed value is never labelled MEASURED, nor is a confirmed one unless its
+     * source can be MEASURED; a simulated or otherwise sourced reading carries a [SourceNote].
      */
     private fun doneRow(i: GuidanceItem, captures: List<CaptureView>): OverlayRow {
         val mine = captures.filter { it.planItemId == i.id && it.status != CaptureStatus.NEEDS_ASSIGNMENT }
         val accepted = mine.filter { it.status == CaptureStatus.CONFIRMED && it.confirmation.isAccepted }
-        fun determinedText(): String? = i.value?.let { v ->
-            accepted.lastOrNull { it.valueMm == v.valueMm }?.valueText ?: java.math.BigDecimal.valueOf(v.valueMm).toPlainString()
+        // The reading shown and the capture it came from; the source is null when no accepted capture carries the number.
+        fun determined(): Pair<String, ValueSource?>? = i.value?.let { v ->
+            val capture = accepted.lastOrNull { it.valueMm == v.valueMm }
+            (capture?.valueText ?: java.math.BigDecimal.valueOf(v.valueMm).toPlainString()) to capture?.source
         }
-        val (kind, text) = when (i.status) {
-            PlanStatus.CONFIRMED -> determinedText()?.let { OverlayValue.MEASURED to it } ?: (OverlayValue.NONE to null)
-            PlanStatus.CAPTURED -> mine.lastOrNull { it !in accepted }?.let { OverlayValue.UNCONFIRMED to it.valueText } ?: (OverlayValue.NONE to null)
-            PlanStatus.CONFLICT -> determinedText()?.let { OverlayValue.CONFLICTING to it } ?: (OverlayValue.NONE to null)
-            else -> OverlayValue.NONE to null
+        val shown: Triple<OverlayValue, String, ValueSource?>? = when (i.status) {
+            PlanStatus.CONFIRMED -> determined()?.let { (text, source) ->
+                Triple(if (source?.canBeMeasured == true) OverlayValue.MEASURED else OverlayValue.NOT_MEASURED, text, source)
+            }
+            PlanStatus.CAPTURED -> mine.lastOrNull { it !in accepted }?.let { Triple(OverlayValue.UNCONFIRMED, it.valueText, it.source) }
+            PlanStatus.CONFLICT -> determined()?.let { (text, source) -> Triple(OverlayValue.CONFLICTING, text, source) }
+            else -> null
         }
-        return OverlayRow(OverlayRole.DONE, i.id, i.label, i.status, i.jaw, emptyList(), kind, text)
+        val note = shown?.let { (_, _, source) ->
+            when {
+                source == ValueSource.SIMULATED -> SourceNote.SIMULATED
+                source?.canBeMeasured == true -> null
+                else -> SourceNote.NOT_INSTRUMENT_OR_TYPED
+            }
+        }
+        return OverlayRow(OverlayRole.DONE, i.id, i.label, i.status, i.jaw, emptyList(), shown?.first ?: OverlayValue.NONE, shown?.second, note = note)
     }
 }
 
