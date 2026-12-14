@@ -2,8 +2,10 @@ package io.github.bearyjd.metrologie.drivers.android
 
 import android.view.InputDevice
 import android.view.KeyEvent
+import io.github.bearyjd.metrologie.core.model.InstrumentId
 import io.github.bearyjd.metrologie.drivers.api.HidDeviceInfo
 import io.github.bearyjd.metrologie.drivers.api.StampClock
+import io.github.bearyjd.metrologie.drivers.api.TraceRecorder
 import io.github.bearyjd.metrologie.drivers.decoders.KeyInput
 import io.github.bearyjd.metrologie.drivers.decoders.KeyKind
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -61,6 +63,33 @@ object HidEligibility {
     }
 }
 
+/** A keyboard that can be chosen for a trace. */
+data class KeyboardDevice(val source: InstrumentId, val name: String)
+
+private const val KEYBOARD_SOURCE = "keyboard:"
+
+/**
+ * Trace source of one connected input device. Bound to the runtime device id, not the descriptor, which Android lets
+ * two keyboards share. The id changes on reconnect, so the keyboard has to be chosen again.
+ */
+fun keyboardTraceSource(deviceId: Int): InstrumentId = InstrumentId(KEYBOARD_SOURCE + deviceId)
+
+/**
+ * The connected keyboards that pass [HidEligibility]. UNVERIFIED-ON-HARDWARE: which of the several input devices a
+ * caliper registers (keyboard, consumer control, mouse) show up here.
+ */
+object HidKeyboards {
+    fun connected(): List<KeyboardDevice> = InputDevice.getDeviceIds().toList()
+        .mapNotNull { InputDevice.getDevice(it) }
+        .filter { it.isKeyboard() && HidEligibility.ineligibleReason(it.sourceInfo()) == null }
+        .map { KeyboardDevice(keyboardTraceSource(it.id), it.name) }
+}
+
+private fun InputDevice.isKeyboard(): Boolean = (sources and InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD
+
+private fun InputDevice.sourceInfo() =
+    HidSourceInfo(id, name, vendorId, productId, isVirtual, keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC)
+
 /** Pure mapping from Android key data to the platform-neutral [KeyInput]; no framework calls, JVM-testable. */
 object KeyClassifier {
     /** Linux `KEY_F24` scan code. Android's `KeyEvent` has no F13-F24 constants, so the F24 prefix some iGaging units type is identified by scan code (HYPOTHESIS, BLUETOOTH_PROTOCOLS section 4). */
@@ -101,13 +130,28 @@ object KeyClassifier {
  * code 194 or as KEYCODE_UNKNOWN? are unmapped keys delivered at all? any keyboard-layout prompt?). Settle with the
  * inspector's HID mode (log of [seen]) on the target phone. [handle] is the pure core and is unit tested.
  */
-class HidKeySink(private val filter: HidDeviceFilter, private val clock: StampClock, private val log: RawInputLog? = null) {
+class HidKeySink(
+    private val filter: HidDeviceFilter,
+    private val clock: StampClock,
+    private val log: RawInputLog? = null,
+    private val trace: TraceRecorder? = null,
+) {
     /**
      * While true, any eligible external keyboard ([HidEligibility]) counts as the instrument and its keys are consumed;
      * set by the HID instrument while it is open. While false nothing is consumed (the user's keyboard keeps working)
      * and events are only logged.
      */
     @Volatile var captureAnyEligible: Boolean = false
+
+    /**
+     * The source chosen for a trace, or null. While [trace] is recording a keyboard source, that device's keys are
+     * recorded and consumed, and it alone feeds [keys], so the live decoder and the trace see one stream. While not
+     * recording only its Enter is consumed, so that it cannot press the focused button.
+     */
+    @Volatile var traceSource: InstrumentId? = null
+
+    /** Presses the trace consumed, so that their repeats and release go the same way. Main thread only. */
+    private val held = HashSet<Pair<Int, Int>>()
 
     private val bus = MutableSharedFlow<KeyInput>(extraBufferCapacity = 1024)
     val keys: SharedFlow<KeyInput> = bus.asSharedFlow()
@@ -120,13 +164,8 @@ class HidKeySink(private val filter: HidDeviceFilter, private val clock: StampCl
     fun onKeyEvent(event: KeyEvent): Boolean {
         val dev = event.device
         val info = dev?.let { HidDeviceInfo(it.name, it.vendorId, it.productId, it.descriptor) }
-        val isKeyboard = dev != null && (dev.sources and InputDevice.SOURCE_KEYBOARD) == InputDevice.SOURCE_KEYBOARD
-        if (dev == null || !isKeyboard) return false
-        val src = HidSourceInfo(
-            dev.id, dev.name, dev.vendorId, dev.productId, dev.isVirtual,
-            dev.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC,
-        )
-        return handle(info, event.action == KeyEvent.ACTION_DOWN, event.keyCode, event.scanCode, event.unicodeChar, event.repeatCount, src)
+        if (dev == null || !dev.isKeyboard()) return false
+        return handle(info, event.action == KeyEvent.ACTION_DOWN, event.keyCode, event.scanCode, event.unicodeChar, event.repeatCount, dev.sourceInfo())
     }
 
     /** Pure core. Key repeats are dropped (a held key must not duplicate digits). */
@@ -140,9 +179,26 @@ class HidKeySink(private val filter: HidDeviceFilter, private val clock: StampCl
         val matched = reason == null && (filter.matches(info) || (captureAnyEligible && source != null))
         seenBus.tryEmit(info to key)
         log?.hidKey(info, key, matched, reason)
-        if (!matched) return false
-        if (down && repeatCount == 0) bus.tryEmit(key)
-        else if (!down) bus.tryEmit(key)
+        val keyboardRecording = trace?.state?.value?.recording == true && traceSource?.v?.startsWith(KEYBOARD_SOURCE) == true
+        val chosen = reason == null && source != null && keyboardTraceSource(source.deviceId) == traceSource
+        val claimed = source != null && claim(source.deviceId to keyCode, down, repeatCount) {
+            chosen && (keyboardRecording || kind == KeyKind.ENTER)
+        }
+        val first = !down || repeatCount == 0
+        if (claimed && first) {
+            val frame = key.toRawFrame("live", 0, keyboardTraceSource(source!!.deviceId), clock.now().copy(bootNanos = key.timeNanos))
+            trace?.record(frame, listOfNotNull(info?.name, info?.descriptor))
+        }
+        if (!matched) return claimed
+        if (first && (!keyboardRecording || chosen)) bus.tryEmit(key)
         return true
+    }
+
+    /** Decided at the first press of a key; repeats and the release follow that decision. */
+    private fun claim(press: Pair<Int, Int>, down: Boolean, repeatCount: Int, decide: () -> Boolean): Boolean = when {
+        !down -> held.remove(press)
+        repeatCount > 0 -> press in held
+        decide() -> { held.add(press); true }
+        else -> { held.remove(press); false }
     }
 }

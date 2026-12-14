@@ -11,7 +11,6 @@ import androidx.compose.ui.platform.LocalContext
 import io.github.bearyjd.metrologie.session.ExportFileView
 import io.github.bearyjd.metrologie.session.UserEvent
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okio.Path
@@ -36,14 +35,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.bearyjd.metrologie.feature.export.ExportScreen
 import io.github.bearyjd.metrologie.feature.guided.GuidedScreen
-import io.github.bearyjd.metrologie.feature.instruments.InstrumentsScreen
 import io.github.bearyjd.metrologie.assist.phoneAssistFor
 import io.github.bearyjd.metrologie.feature.projects.ProjectsScreen
 import io.github.bearyjd.metrologie.feature.viewfinder.BoardDetectionHooks
@@ -87,18 +82,6 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
         val chooserPackage = stringResource(R.string.share_chooser_package)
         val chooserFile = stringResource(R.string.share_chooser_file)
         val chooserBoard = stringResource(R.string.share_chooser_board)
-
-        // Instruments screen: re-read the offers every 2 s while it is visible (this also starts the BLE scan once the
-        // Nearby devices permission is held).
-        // Only while the app is STARTED: the loop (and the BLE scan it drives) pauses when the app is stopped.
-        val lifecycleOwner = LocalLifecycleOwner.current
-        LaunchedEffect(dest, lifecycleOwner) {
-            if (dest == Dest.INSTRUMENTS) {
-                lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                    while (true) { vm.send(UserEvent.RefreshInstruments); delay(2_000) }
-                }
-            }
-        }
 
         // Share: the session writes the package to the destination we handed out; then open the share sheet once.
         val lastShare = state.export.lastShare
@@ -188,7 +171,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                             Dest.PROJECTS -> ProjectsScreen(state, send, openPhoneCase = launchPhoneCase, onPhoneCaseOpened = { launchPhoneCase = false }, onOpenGuided = { dest = Dest.GUIDED }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive, phoneAssist = remember { phoneAssistFor(context) })
                             Dest.GUIDED -> GuidedScreen(state, send, modifier = body)
                             Dest.CAMERA -> CameraDestination(state, body, shareBoard)
-                            Dest.INSTRUMENTS -> InstrumentsScreen(state, send, modifier = body, rawLog = vm.rawLog.lines, onClearRawLog = vm.rawLog::clear)
+                            Dest.INSTRUMENTS -> InstrumentsDestination(vm, state, body)
                             Dest.EXPORT -> ExportScreen(state, send, modifier = body, onShare = shareExportFile)
                         }
                     }

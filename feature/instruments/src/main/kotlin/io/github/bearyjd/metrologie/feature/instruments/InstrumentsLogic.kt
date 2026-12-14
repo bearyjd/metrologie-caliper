@@ -15,6 +15,11 @@ internal fun canConnect(i: InstrumentView): Boolean = !i.connected && i.link in 
 
 internal fun canDisconnect(i: InstrumentView): Boolean = i.connected || i.link in setOf(LinkView.CONNECTING, LinkView.BONDING, LinkView.SETTING_UP, LinkView.RECONNECTING)
 
+internal fun canRecord(t: TraceUi): Boolean = !t.recording && t.sources.any { it.key == t.selected }
+
+/** Only what has been previewed can be shared. */
+internal fun canShare(t: TraceUi): Boolean = !t.recording && t.preview.isNotEmpty()
+
 /** Battery as 0..100, or null when the instrument does not report it. */
 internal fun batteryPercent(i: InstrumentView): Int? = i.battery?.coerceIn(0, 100)
 

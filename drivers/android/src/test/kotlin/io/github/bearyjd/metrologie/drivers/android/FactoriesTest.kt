@@ -1,5 +1,13 @@
 package io.github.bearyjd.metrologie.drivers.android
 
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import io.github.bearyjd.metrologie.drivers.decoders.PublicTracePolicy
+import io.github.bearyjd.metrologie.drivers.api.TraceRecorder
+import io.github.bearyjd.metrologie.core.model.InstrumentId
+import io.github.bearyjd.metrologie.core.model.FrameKind
 import io.github.bearyjd.metrologie.core.model.TransportKind
 import io.github.bearyjd.metrologie.drivers.api.Advert
 import io.github.bearyjd.metrologie.drivers.api.DeviceTable
@@ -91,6 +99,72 @@ class FactoriesTest {
         assertFalse(sink.handle(HidDeviceInfo("Virtual", 0, 0), true, 8, 3, '1'.code, source = imeSrc), "on-screen keyboard never captured")
         assertFalse(sink.handle(HidDeviceInfo("gpio-keys", 0, 0), true, 24, 115, 0, source = gpioSrc), "volume keys never captured")
         assertFalse(sink.handle(caliperInfo, true, 8, 3, '1'.code), "no source info and empty filter: not ours")
+    }
+
+    private val source = keyboardTraceSource(caliperSrc.deviceId)
+    private val twinSrc = caliperSrc.copy(deviceId = caliperSrc.deviceId + 1) // same name, same descriptor
+
+    private fun tracingSink(): Pair<HidKeySink, TraceRecorder> {
+        val trace = TraceRecorder(PublicTracePolicy)
+        return HidKeySink(HidDeviceFilter(), ManualStampClock(), trace = trace).also { it.traceSource = source } to trace
+    }
+
+    private fun HidKeySink.digit(down: Boolean, from: HidSourceInfo = caliperSrc, repeat: Int = 0) =
+        handle(caliperInfo, down, 8, 3, '1'.code, repeat, from)
+
+    private fun HidKeySink.enter(down: Boolean, from: HidSourceInfo = caliperSrc) = handle(caliperInfo, down, 66, 28, 0, source = from)
+
+    @Test fun sinkRecordsAndConsumesOnlyTheChosenDeviceAndOnlyWhileRecording() {
+        val (sink, trace) = tracingSink()
+        assertFalse(sink.digit(true), "selected but not recording: typing works")
+        assertFalse(sink.digit(false))
+        trace.start(source, 0)
+        assertFalse(sink.digit(true, twinSrc), "a second keyboard with the same descriptor")
+        assertFalse(sink.digit(false, twinSrc))
+        assertTrue(sink.digit(true))
+        assertTrue(sink.digit(true, repeat = 1), "a repeat is consumed")
+        assertTrue(sink.digit(false))
+        trace.stop()
+        assertFalse(sink.digit(true))
+        assertEquals(listOf(FrameKind.KEY_DOWN, FrameKind.KEY_UP), trace.export().frames.map { it.kind })
+    }
+
+    @Test fun aPressKeepsItsRouteWhenRecordingStartsOrStopsWhileItIsHeld() {
+        val (sink, trace) = tracingSink()
+        assertFalse(sink.digit(true))
+        trace.start(source, 0)
+        assertFalse(sink.digit(true, repeat = 1))
+        assertFalse(sink.digit(false))
+        assertTrue(sink.digit(true))
+        trace.stop()
+        sink.traceSource = null
+        assertTrue(sink.digit(true, repeat = 1))
+        assertTrue(sink.digit(false))
+    }
+
+    @Test fun enterFromTheChosenDeviceNeverReachesTheScreen() {
+        val (sink, _) = tracingSink()
+        assertTrue(sink.enter(true))
+        assertTrue(sink.enter(false))
+        assertFalse(sink.enter(true, twinSrc))
+        sink.traceSource = null
+        assertFalse(sink.enter(true))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun whileRecordingAKeyboardTheLiveInstrumentSeesTheSameStreamAsTheTrace() = runTest {
+        val (sink, trace) = tracingSink()
+        sink.captureAnyEligible = true
+        val live = ArrayList<KeyInput>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { sink.keys.collect { live += it } }
+        trace.start(source, 0)
+        assertTrue(sink.digit(true))
+        assertTrue(sink.enter(true, twinSrc), "still consumed while the instrument is open")
+        assertEquals(listOf(KeyKind.CHAR), live.map { it.kind })
+        assertEquals(1, trace.state.value.frameCount)
+        trace.stop()
+        sink.enter(true, twinSrc)
+        assertEquals(listOf(KeyKind.CHAR, KeyKind.ENTER), live.map { it.kind })
     }
 
     @Test fun logRecordsIgnoredAndMatchedKeysWithReason() {

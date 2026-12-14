@@ -67,6 +67,8 @@ public fun InstrumentsScreen(
     rawLog: Flow<List<String>>? = null,
     /** Clears the log, if the app supports it; null hides the button. */
     onClearRawLog: (() -> Unit)? = null,
+    /** The caliper trace recorder; null hides it. */
+    trace: TraceUi? = null,
 ) {
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
@@ -80,51 +82,55 @@ public fun InstrumentsScreen(
     val list = visibleInstruments(state.instruments, showSimulated)
     val refreshDesc = stringResource(R.string.instruments_refresh_description)
 
-    LazyColumn(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Text(stringResource(R.string.instruments_title), style = MaterialTheme.typography.headlineSmall) }
-        item {
-            OutlinedButton(onClick = { run(UserEvent.RefreshInstruments) }, modifier = Modifier.semantics { contentDescription = refreshDesc }) {
-                Text(stringResource(R.string.instruments_refresh))
+    Column(modifier) {
+    if (trace?.recording == true) RecordingBanner(trace)
+        LazyColumn(Modifier.weight(1f).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            item { Text(stringResource(R.string.instruments_title), style = MaterialTheme.typography.headlineSmall) }
+            item {
+                OutlinedButton(onClick = { run(UserEvent.RefreshInstruments) }, modifier = Modifier.semantics { contentDescription = refreshDesc }) {
+                    Text(stringResource(R.string.instruments_refresh))
+                }
             }
-        }
-        if (state.project == null) item { Text(stringResource(R.string.instruments_open_project_note), style = MaterialTheme.typography.bodySmall) }
-        message?.let { m -> item { Text(m, color = MaterialTheme.colorScheme.error) } }
-        if (list.isEmpty()) {
+            if (state.project == null) item { Text(stringResource(R.string.instruments_open_project_note), style = MaterialTheme.typography.bodySmall) }
+            message?.let { m -> item { Text(m, color = MaterialTheme.colorScheme.error) } }
+            if (trace != null) item(key = "trace") { TraceCard(trace) }
+            if (list.isEmpty()) {
+                item {
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(stringResource(R.string.instruments_empty_title), style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(R.string.instruments_empty_body), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+            items(list, key = { it.id.v }) { i ->
+                InstrumentCard(
+                    i,
+                    onConnect = { run(UserEvent.ConnectInstrument(i.id)) },
+                    onDisconnect = { run(UserEvent.DisconnectInstrument(i.id)) },
+                    onJaw = { run(UserEvent.DeclareJawMode(i.id, it)) },
+                )
+            }
+            item { PolicyCard(state.settings, onSelect = { run(UserEvent.SetConfirmationPolicy(it)) }) }
+            item { HidHelpCard(showUnverifiedNote = true) }
+            item { InfoCard(R.string.instruments_manual_title, R.string.instruments_manual_body) }
             item {
                 Card(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.instruments_empty_title), style = MaterialTheme.typography.titleMedium)
-                        Text(stringResource(R.string.instruments_empty_body), style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(R.string.instruments_sim_title), style = MaterialTheme.typography.titleSmall)
+                        Text(stringResource(R.string.instruments_sim_body), style = MaterialTheme.typography.bodySmall)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Switch(checked = showSimulated, onCheckedChange = { showSimulated = it })
+                            Text(stringResource(R.string.instruments_sim_show))
+                        }
                     }
                 }
             }
+            item { InfoCard(R.string.instruments_inspector_title, R.string.instruments_inspector_body) }
+            // Keyed: devices above come and go while scanning, and an index key would drop the card's open state.
+            if (rawLog != null) item(key = "raw-input-log") { RawLogCard(rawLog, onClearRawLog) }
         }
-        items(list, key = { it.id.v }) { i ->
-            InstrumentCard(
-                i,
-                onConnect = { run(UserEvent.ConnectInstrument(i.id)) },
-                onDisconnect = { run(UserEvent.DisconnectInstrument(i.id)) },
-                onJaw = { run(UserEvent.DeclareJawMode(i.id, it)) },
-            )
-        }
-        item { PolicyCard(state.settings, onSelect = { run(UserEvent.SetConfirmationPolicy(it)) }) }
-        item { HidHelpCard(showUnverifiedNote = true) }
-        item { InfoCard(R.string.instruments_manual_title, R.string.instruments_manual_body) }
-        item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.instruments_sim_title), style = MaterialTheme.typography.titleSmall)
-                    Text(stringResource(R.string.instruments_sim_body), style = MaterialTheme.typography.bodySmall)
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Switch(checked = showSimulated, onCheckedChange = { showSimulated = it })
-                        Text(stringResource(R.string.instruments_sim_show))
-                    }
-                }
-            }
-        }
-        item { InfoCard(R.string.instruments_inspector_title, R.string.instruments_inspector_body) }
-        // Keyed: devices above come and go while scanning, and an index key would drop the card's open state.
-        if (rawLog != null) item(key = "raw-input-log") { RawLogCard(rawLog, onClearRawLog) }
     }
 }
 

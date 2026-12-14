@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.InputStream
+import java.util.UUID
 
 /**
  * File handling for share and import (no broad storage permission: shares go through a `FileProvider` with a read
@@ -21,6 +22,7 @@ object ShareFiles {
 
     /** Earlier shares younger than this are kept: the receiving app may still be reading or uploading them. */
     const val SHARE_RETENTION_MS: Long = 24L * 60 * 60 * 1000
+    const val TRACE_PREFIX = "metrologie-trace-"
     const val BOARD_PREFIX = "metrologie-board-"
     const val BOARD_RETENTION_MS: Long = SHARE_RETENTION_MS
 
@@ -51,9 +53,20 @@ object ShareFiles {
 
     private fun writeBoardFile(cacheDir: File, pageName: String, extension: String, bytes: ByteArray, wallMs: Long): File {
         require(safeSegment.matches(pageName)) { "unsafe page name" }
+        return writeCopy(cacheDir, BOARD_PREFIX, "${pageName.lowercase()}-$wallMs.$extension", bytes, wallMs)
+    }
+
+    /** `<cache>/shares/metrologie-trace-<random>.jsonl`. The recipient sees the name: no device identifier, no time. */
+    fun writeTrace(cacheDir: File, jsonl: String, wallMs: Long): File {
+        val suffix = UUID.randomUUID().toString().take(8)
+        return writeCopy(cacheDir, TRACE_PREFIX, "$suffix.jsonl", jsonl.toByteArray(Charsets.UTF_8), wallMs)
+    }
+
+    /** Writes a shareable copy, after removing earlier ones of the same [prefix] past their retention. */
+    private fun writeCopy(cacheDir: File, prefix: String, suffix: String, bytes: ByteArray, wallMs: Long): File {
         val dir = File(cacheDir, SHARES_DIR).also { it.mkdirs() }
-        dir.listFiles()?.forEach { if (it.name.startsWith(BOARD_PREFIX) && wallMs - it.lastModified() > BOARD_RETENTION_MS) it.delete() }
-        return File(dir, "$BOARD_PREFIX${pageName.lowercase()}-$wallMs.$extension").also { it.writeBytes(bytes) }
+        dir.listFiles()?.forEach { if (it.name.startsWith(prefix) && wallMs - it.lastModified() > SHARE_RETENTION_MS) it.delete() }
+        return File(dir, prefix + suffix).also { it.writeBytes(bytes) }
     }
 
     /** Copies [input] to [target]; deletes the partial file and rethrows on failure. */
