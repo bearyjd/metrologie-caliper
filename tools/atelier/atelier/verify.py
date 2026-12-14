@@ -16,7 +16,7 @@ from build123d import import_step  # noqa: E402
 
 from atelier.allowlist import ScriptRefused, validate, validate_case  # noqa: E402
 from atelier.case import CaseVerifier  # noqa: E402
-from atelier.checks import Checks, check_amount, check_probes  # noqa: E402
+from atelier.checks import Checks, check_amount, check_expected_parameters, check_probes  # noqa: E402
 from atelier.geometry import CHORD_TOL_MM, Part, Point, as_scripted, part_for  # noqa: E402
 from atelier.meshes import Mesh, MeshError, read_3mf, read_3mf_package, read_stl  # noqa: E402
 from atelier.surfaces import (  # noqa: E402
@@ -32,7 +32,6 @@ from atelier.surfaces import (  # noqa: E402
 
 SCRIPT_PARAMETER_TOL_MM = 1e-6
 """The script carries six decimals, export.json nine."""
-EXPECTED_PARAMETER_TOL_MM = 0.0015
 BREP_BBOX_TOL_MM = 0.001
 BREP_RELATIVE_TOL = 1e-6
 MESH_BBOX_TOL_MM = 0.01
@@ -54,12 +53,7 @@ def _check_parameters(checks: Checks, parameters: dict, expected: dict | None, i
     matches = not wrong
     if expected is None:
         return matches
-    wrong = [
-        f"{name}: expected {value}, export.json {parameters.get(name, 'has none')}"
-        for name, value in expected["parameters"].items()
-        if name not in parameters or abs(parameters[name] - value) > EXPECTED_PARAMETER_TOL_MM
-    ]
-    checks.add("parameters", "expected parameters", not wrong, "; ".join(wrong))
+    check_expected_parameters(checks, parameters, expected["parameters"])
     return matches
 
 

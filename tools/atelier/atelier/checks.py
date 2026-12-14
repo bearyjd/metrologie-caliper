@@ -2,6 +2,8 @@
 
 from atelier.geometry import Point
 
+EXPECTED_PARAMETER_TOL_MM = 0.0015
+
 
 class Checks:
     def __init__(self) -> None:
@@ -21,3 +23,12 @@ def check_probes(checks: Checks, subject: str, name: str, contains, solid: list[
 def check_amount(checks: Checks, subject: str, name: str, value: float, wanted: float, tolerance: float) -> None:
     relative = (value - wanted) / wanted
     checks.add(subject, name, abs(relative) <= tolerance, f"relative error {relative:.2e}, limit {tolerance:.2e}")
+
+
+def check_expected_parameters(checks: Checks, parameters: dict[str, float], expected: dict[str, float]) -> None:
+    wrong = [
+        f"{name}: expected {value}, export.json {parameters.get(name, 'has none')}"
+        for name, value in expected.items()
+        if name not in parameters or abs(parameters[name] - value) > EXPECTED_PARAMETER_TOL_MM
+    ]
+    checks.add("parameters", "expected parameters", not wrong, "; ".join(wrong))
