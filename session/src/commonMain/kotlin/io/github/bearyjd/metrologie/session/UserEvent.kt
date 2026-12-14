@@ -110,6 +110,25 @@ public sealed interface UserEvent {
     // ---- export and sharing
     public data class Export(val request: ExportRequest = ExportRequest()) : UserEvent
 
+    // ---- the printed object
+
+    /**
+     * Stores a reading of an object printed from [exportId], apart from the part's readings: the estimator never sees it.
+     * [item] is a technique id of the template, or a case dimension of an export that holds a phone case. [synthetic] marks
+     * a replayed or invented value; otherwise it is typed. The app does not send this yet.
+     */
+    public data class RecordPrintReading(
+        val exportId: String,
+        val item: String,
+        val text: String,
+        val jawMode: ContactMode,
+        val synthetic: Boolean = false,
+        val rawBytesHex: List<String> = emptyList(),
+    ) : UserEvent
+
+    /** Puts the deviation report of [exportId] into the export view. Nothing is written. The app does not ask for it yet. */
+    public data class Report(val exportId: String) : UserEvent
+
     /** Writes a `.metrologie` package of the open project with the given redaction profile to [destination]. */
     public data class SharePackage(val profile: ExportProfile, val destination: Path, val salt: String? = null) : UserEvent
     public data class ImportPackage(val archive: Path) : UserEvent

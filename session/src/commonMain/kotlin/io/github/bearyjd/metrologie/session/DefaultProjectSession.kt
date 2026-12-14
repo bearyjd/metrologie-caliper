@@ -27,6 +27,7 @@ import io.github.bearyjd.metrologie.core.model.MeasuredQuantity
 import io.github.bearyjd.metrologie.core.model.Measurement
 import io.github.bearyjd.metrologie.core.model.ModeDeclaredBy
 import io.github.bearyjd.metrologie.core.model.ModelIR
+import io.github.bearyjd.metrologie.core.model.PrintReading
 import io.github.bearyjd.metrologie.core.model.PlanDecision
 import io.github.bearyjd.metrologie.core.model.PlanDecisionKind
 import io.github.bearyjd.metrologie.core.model.PlanItemId
@@ -282,6 +283,8 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         UserEvent.Undo -> withDoc { undoLast() }
         is UserEvent.SetConfirmationPolicy -> { opts = opts.copy(confirmation = e.policy); CommandResult.Done() }
         is UserEvent.Export -> withDoc { export(it, e.request) }
+        is UserEvent.RecordPrintReading -> withDoc { recordPrint(it, e) }
+        is UserEvent.Report -> withDoc { report(it, e.exportId) }
         is UserEvent.SharePackage -> withDoc { share(it, e) }
         is UserEvent.ImportPackage -> importPackage(e)
     }
@@ -1114,6 +1117,43 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             ),
         )
         return CommandResult.Done(bundle.exportId)
+    }
+
+    // ============================================================ the printed object
+
+    /** Only an export this project lists can be read, so an id cannot name another path. */
+    private fun exported(d: ProjectDoc, exportId: String): ExportRecord? {
+        val path = "exports/$exportId/export.json"
+        if (d.store.blobs("export").none { it.path == path }) return null
+        val header = cfg.fs.read(d.store.root / path) { readUtf8() }
+        return ExportRecord.of(exportId, header, d.template, d.instance, d.store.fold().state.modelIRs)
+    }
+
+    private suspend fun recordPrint(d: ProjectDoc, e: UserEvent.RecordPrintReading): CommandResult {
+        val export = exported(d, e.exportId) ?: return CommandResult.Rejected("this project has no export ${e.exportId}")
+        if (export.modelMm(e.item) == null) return CommandResult.Rejected("'${e.item}' is nothing that export ${e.exportId} gives a size for")
+        val now = cfg.clock.now()
+        val parsed = ManualEntryDecoder.parse(e.text, now)
+        val r = parsed as? DecodedEvent.Reading ?: return CommandResult.Rejected((parsed as? DecodedEvent.Diagnostic)?.message ?: "not a number: '${e.text}'")
+        val value = r.value?.takeIf { it.dimension == Dimension.LENGTH && it.magnitude.asDouble > 0 }
+            ?: return CommandResult.Rejected("a length above zero is needed, not '${e.text}'")
+        val id = "pr-${d.store.fold().state.printReadings.size + 1}"
+        val reading = PrintReading(
+            id = id, exportId = e.exportId, item = e.item, source = if (e.synthetic) ValueSource.SIMULATED else ValueSource.MANUAL_ENTRY,
+            contactMode = e.jawMode, value = value, display = r.display, rawText = e.text.trim(), rawBytesHex = e.rawBytesHex, received = now,
+        )
+        d.store.put(Ledgers.PRINT_READINGS, PrintReading.serializer(), id, reading, if (e.synthetic) simActor else d.userActor)
+        exportView = exportView.copy(report = null)
+        dirty = true
+        return CommandResult.Done(id)
+    }
+
+    private fun report(d: ProjectDoc, exportId: String): CommandResult {
+        val export = exported(d, exportId) ?: return CommandResult.Rejected("this project has no export $exportId")
+        val printed = d.store.fold().state.printReadings.filter { it.exportId == exportId }
+        val report = export.report(d.measurements, d.associations, printed)
+        exportView = exportView.copy(report = ReportView(exportId, report.json(), report.markdown()))
+        return CommandResult.Done(exportId)
     }
 
     private suspend fun share(d: ProjectDoc, e: UserEvent.SharePackage): CommandResult {
