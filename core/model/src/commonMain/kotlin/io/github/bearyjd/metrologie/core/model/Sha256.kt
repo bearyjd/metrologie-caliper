@@ -31,16 +31,19 @@ public object Sha256 {
         0x510e527f.toInt(), 0x9b05688c.toInt(), 0x1f83d9ab.toInt(), 0x5be0cd19.toInt(),
         )
         val bitLen = data.size.toLong() * 8
-        val padded = ByteArray(((data.size + 9 + 63) / 64) * 64)
-        data.copyInto(padded)
-        padded[data.size] = 0x80.toByte()
-        for (i in 0 until 8) padded[padded.size - 1 - i] = (bitLen ushr (8 * i)).toByte()
+        // Full blocks are read from [data]; only the padded end is copied, since exports hash files of tens of megabytes.
+        val full = data.size / 64
+        val tail = ByteArray(((data.size % 64 + 9 + 63) / 64) * 64)
+        data.copyInto(tail, 0, full * 64)
+        tail[data.size % 64] = 0x80.toByte()
+        for (i in 0 until 8) tail[tail.size - 1 - i] = (bitLen ushr (8 * i)).toByte()
         val w = IntArray(64)
-        for (block in 0 until padded.size / 64) {
-            val o = block * 64
+        for (block in 0 until full + tail.size / 64) {
+            val source = if (block < full) data else tail
+            val o = (if (block < full) block else block - full) * 64
             for (t in 0 until 16) {
-                w[t] = ((padded[o + 4 * t].toInt() and 0xff) shl 24) or ((padded[o + 4 * t + 1].toInt() and 0xff) shl 16) or
-                    ((padded[o + 4 * t + 2].toInt() and 0xff) shl 8) or (padded[o + 4 * t + 3].toInt() and 0xff)
+                w[t] = ((source[o + 4 * t].toInt() and 0xff) shl 24) or ((source[o + 4 * t + 1].toInt() and 0xff) shl 16) or
+                    ((source[o + 4 * t + 2].toInt() and 0xff) shl 8) or (source[o + 4 * t + 3].toInt() and 0xff)
             }
             for (t in 16 until 64) {
                 val s0 = w[t - 15].rotateRight(7) xor w[t - 15].rotateRight(18) xor (w[t - 15] ushr 3)
