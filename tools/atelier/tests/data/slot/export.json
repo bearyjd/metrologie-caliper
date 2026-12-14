@@ -1,0 +1,161 @@
+{
+  "format": "metrologie-export",
+  "formatVersion": 1,
+  "exportId": "ex-0a0774a5698f",
+  "profile": "foss",
+  "createdWall": "2026-01-01T00:00:00Z",
+  "source": {
+    "manifestSha256": null,
+    "ledgerHeads": {
+      "measurements": "9be60f3bbc5d8e2e6b416abf176d3909e38e65381205261ad037aea2ee9e2ba4"
+    }
+  },
+  "app": {
+    "version": "0.1.0",
+    "estimatorVersion": "estimator-0.0.0-fixture",
+    "plannerVersion": null
+  },
+  "model": {
+    "id": "ir-0001",
+    "templateId": "slot_plate",
+    "templateHash": "538d2f24c0f00c778621e15bb054b6346cd9700569c7c41c4422fd5e60c674dc",
+    "geometryProgramHash": "gp-block",
+    "status": "DETERMINED_UNVERIFIED",
+    "accuracyClass": "ROUGH",
+    "statement": "model status: determined, unverified (not an accuracy claim)",
+    "assumptions": [],
+    "discrete": {},
+    "parameters": [
+      {
+        "name": "L",
+        "valueMm": 72.4,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "W",
+        "valueMm": 38.6,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "T",
+        "valueMm": 4.2,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "sw",
+        "valueMm": 6.8,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "sl",
+        "valueMm": 31.4,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "ex",
+        "valueMm": 14.6,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "ey",
+        "valueMm": 11.3,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      }
+    ],
+    "geometryAssumptions": [
+      "ASSUMED geometry: the slot has semicircular ends, runs straight along x and goes through the plate (none of these was measured)."
+    ]
+  },
+  "synthetic": true,
+  "placeholderUncertainty": true,
+  "placeholderParameters": [
+    "L",
+    "W",
+    "T",
+    "sw",
+    "sl",
+    "ex",
+    "ey"
+  ],
+  "placeholderStatement": "This export contains values whose uncertainty is a PLACEHOLDER; they are unverified and make no accuracy claim.",
+  "assumed": [],
+  "instruments": [
+    "Simulated fixture caliper 0.01 mm (FIXTURE-0001)"
+  ],
+  "redactions": [],
+  "files": [
+    {
+      "path": "ir-0001_build123d.py",
+      "size": 2292,
+      "sha256": "063834b2c590ccc833faf06e4215f83af895b916b65047e30a40aaf06cf96ec8",
+      "role": "export",
+      "level": "PARAMETRIC_SCRIPT",
+      "mediaType": "text/x-python"
+    },
+    {
+      "path": "ir-0001.stl",
+      "size": 13284,
+      "sha256": "266d41e2134e8b3ba72f2432614d2f4fdd42f3b7ff2e0d5a36d7b77574029069",
+      "role": "export",
+      "level": "MESH",
+      "mediaType": "model/stl"
+    },
+    {
+      "path": "ir-0001.3mf",
+      "size": 21279,
+      "sha256": "c60f5c8aeb80177c430696c1e8d03f62759d678343d6a60968e00f46da2532ce",
+      "role": "export",
+      "level": "MESH",
+      "mediaType": "model/3mf"
+    }
+  ]
+}

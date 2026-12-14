@@ -101,7 +101,8 @@ public object ExportSuite {
     /** An STL header holds 80 bytes, so SYNTHETIC goes first and the wording after it is shorter. */
     private fun stlHeader(m: ExportModel): String = when {
         m.geometryAssumption != null -> (if (m.synthetic) "SYNTHETIC " else "") + m.templateId +
-            (if (m.hasPlaceholder) " mm PLACEHOLDER UNVERIFIED" else " units mm determined unverified") + " bore ASSUMED"
+            (if (m.hasPlaceholder) " mm PLACEHOLDER UNVERIFIED" else " units mm determined unverified") +
+            (if (m.templateId == PartGeometry.SLOT_PLATE) " ends ASSUMED" else " bore ASSUMED")
         m.synthetic -> "SYNTHETIC Metrologie ${m.templateId} mm" + if (m.hasPlaceholder) " PLACEHOLDER UNVERIFIED" else " unverified"
         m.hasPlaceholder -> "Metrologie ${m.templateId} units mm PLACEHOLDER-UNCERTAINTY UNVERIFIED"
         else -> "Metrologie ${m.templateId} units mm determined unverified"
@@ -166,7 +167,11 @@ public object ExportSuite {
         val block = if (options.scripts || options.meshes) PartGeometry.from(model) as? PartGeometry.Block else null
         // Some parts have a build123d script and meshes only; what else was asked for is named as left out.
         val scriptOnly = model.templateId in PartGeometry.build123dOnly
-        val shape = if (model.templateId == PartGeometry.PLATE_GRID) "plate layout" else "bored cylinder"
+        val shape = when (model.templateId) {
+            PartGeometry.PLATE_GRID -> "plate layout"
+            PartGeometry.SLOT_PLATE -> "slotted plate"
+            else -> "bored cylinder"
+        }
         val leftOut = if (!scriptOnly) emptyList() else listOfNotNull(
             "there is no OpenSCAD or CadQuery script for this $shape, only a build123d script".takeIf { options.scripts },
             "there is no FreeCAD macro for this $shape".takeIf { options.freeCadMacro },

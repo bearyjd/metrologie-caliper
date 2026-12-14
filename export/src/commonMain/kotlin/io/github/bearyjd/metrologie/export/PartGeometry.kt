@@ -4,6 +4,7 @@ import io.github.bearyjd.metrologie.geometry.HoleSpec
 import io.github.bearyjd.metrologie.geometry.Mesh
 import io.github.bearyjd.metrologie.geometry.Parts
 import io.github.bearyjd.metrologie.geometry.Profiles
+import io.github.bearyjd.metrologie.geometry.SlotSpec
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -19,7 +20,7 @@ import kotlin.math.hypot
  * second row sits at W - ey. Both are ASSUMED layouts and every exporter says so.
  *
  * Every other plate is a `rect_plate_hole_grid`, see [PlateGrid]. `cylinder_hollow` (D, L, Di) and
- * `cylinder_hollow_blind` (D, L, Di, Hb) are a [BoredCylinder].
+ * `cylinder_hollow_blind` (D, L, Di, Hb) are a [BoredCylinder]. `slot_plate` (L, W, T, sw, sl, ex, ey) is a [SlotPlate].
  */
 public sealed class PartGeometry {
     public abstract val templateId: String
@@ -121,6 +122,33 @@ public sealed class PartGeometry {
         }
     }
 
+    /**
+     * Plate L x W x T with one through slot along x (`slot_plate`). [slotLength] is end to end; [ex] runs from the edge
+     * x = 0 to the near end and [ey] from the edge y = 0 to the near side. The template is an obround slot (MVP section 3),
+     * so its ends are ASSUMED semicircles of diameter [slotWidth]: no reading tells them from any other end.
+     */
+    public data class SlotPlate(
+        val l: Double, val w: Double, val t: Double, val slotWidth: Double, val slotLength: Double, val ex: Double, val ey: Double,
+    ) : PartGeometry() {
+        override val templateId: String get() = SLOT_PLATE
+        override fun analyticVolume(): Double =
+            (l * w - (slotLength - slotWidth) * slotWidth - PI * slotWidth * slotWidth / 4) * t
+        override fun boundingSize(): Triple<Double, Double, Double> = Triple(l, w, t)
+        override fun mesh(chordTol: Double): Mesh {
+            val r = slotWidth / 2
+            val slot = SlotSpec(ex + r, ey + r, ex + slotLength - r, ey + r, slotWidth)
+            return Parts.plate(l, w, t, slots = listOf(slot), chordTol = chordTol)
+        }
+        init {
+            require(listOf(l, w, t, slotWidth, slotLength, ex, ey).all { it.isFinite() && it > 0 }) { "slot plate parameters must be positive" }
+            // The sizes are decimals: a difference that lands on the limit must not fall under it in binary.
+            val least = MIN_WEB - ROUNDING
+            require(slotWidth >= least) { "the slot is narrower than the design limit of $MIN_WEB mm" }
+            require(slotLength - slotWidth >= least) { "the slot is not longer than it is wide" }
+            require(listOf(ex, l - ex - slotLength, ey, w - ey - slotWidth).all { it >= least }) { "the slot must lie inside the plate" }
+        }
+    }
+
     public companion object {
         /** Design limit, mm: a thinner web could close up when a writer rounds coordinates. Not a print tolerance. */
         internal const val MIN_WEB: Double = 0.001
@@ -132,15 +160,18 @@ public sealed class PartGeometry {
         public const val PLATE_GRID: String = "rect_plate_hole_grid"
         public const val CYLINDER_HOLLOW: String = "cylinder_hollow"
         public const val CYLINDER_HOLLOW_BLIND: String = "cylinder_hollow_blind"
+        public const val SLOT_PLATE: String = "slot_plate"
         public val supportedTemplates: List<String> =
-            listOf(PLATE, PLATE_GRID, BLOCK, CYLINDER, CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND)
+            listOf(PLATE, PLATE_GRID, BLOCK, CYLINDER, CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND, SLOT_PLATE)
 
         /** Templates with a build123d script and meshes only: no other script, macro or drawing is written for them. */
-        internal val build123dOnly: Set<String> = setOf(PLATE_GRID, CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND)
+        internal val build123dOnly: Set<String> = setOf(PLATE_GRID, CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND, SLOT_PLATE)
 
         private val CYLINDER_PARAMETERS = mapOf(
             CYLINDER to setOf("D", "L"), CYLINDER_HOLLOW to setOf("D", "L", "Di"), CYLINDER_HOLLOW_BLIND to setOf("D", "L", "Di", "Hb"),
         )
+
+        private val SLOT_PARAMETERS = listOf("L", "W", "T", "sw", "sl", "ex", "ey")
 
         /** Holes along one side of a [PlateGrid], as the engine's plate template allows. */
         private val GRID = 1..6
@@ -193,6 +224,14 @@ public sealed class PartGeometry {
             }
         }
 
+        /** Every parameter must reach the geometry, so one the slot plate has no place for refuses it. */
+        private fun slotPlate(m: ExportModel): SlotPlate {
+            val unused = m.params.map { it.name }.filterNot { it in SLOT_PARAMETERS }
+            if (unused.isNotEmpty()) throw ExportRefused(listOf("parameters ${unused.joinToString()} would not reach the geometry"))
+            val (l, w, t, sw, sl) = SLOT_PARAMETERS.map { m.param(it).valueMm }
+            return SlotPlate(l, w, t, sw, sl, m.param("ex").valueMm, m.param("ey").valueMm)
+        }
+
         public fun from(m: ExportModel): PartGeometry {
             fun v(n: String) = m.param(n).valueMm
             return when (m.templateId) {
@@ -205,6 +244,7 @@ public sealed class PartGeometry {
                 PLATE_GRID -> try { plateGrid(m) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid plate")) }
                 BLOCK -> try { Block(v("L"), v("W"), v("H")) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid block")) }
                 CYLINDER, CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND -> try { cylinder(m) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid cylinder")) }
+                SLOT_PLATE -> try { slotPlate(m) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid slot plate")) }
                 else -> throw ExportRefused(listOf("unsupported template '${m.templateId}'"))
             }
         }

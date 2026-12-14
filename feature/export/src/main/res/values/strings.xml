@@ -15,11 +15,11 @@
 
     <string name="export_formats_title">What is in an export</string>
     <string name="export_format_scripts">Scripts (OpenSCAD, CadQuery, build123d)</string>
-    <string name="export_format_scripts_body">Parametric source text for the part, with each dimension as a named parameter. Edit it, then run it in OpenSCAD, CadQuery or build123d yourself; the app does not run it. Hollow cylinders, and plates with holes other than a regular 2 by 2 grid of equal holes, get a build123d script only.</string>
+    <string name="export_format_scripts_body">Parametric source text for the part, with each dimension as a named parameter. Edit it, then run it in OpenSCAD, CadQuery or build123d yourself; the app does not run it. Slotted plates, hollow cylinders, and plates with holes other than a regular 2 by 2 grid of equal holes, get a build123d script only.</string>
     <string name="export_format_freecad">FreeCAD macro</string>
     <string name="export_format_freecad_body">A macro that rebuilds the part as a constrained sketch in FreeCAD. Included only when available for this template.</string>
     <string name="export_format_drawings">SVG and DXF drawings</string>
-    <string name="export_format_drawings_body">Flat 2D outlines for viewing, printing or laser cutting. Dimensions are the measured values. Hollow cylinders, and plates with holes other than a regular 2 by 2 grid of equal holes, get no drawing yet.</string>
+    <string name="export_format_drawings_body">Flat 2D outlines for viewing, printing or laser cutting. Dimensions are the measured values. Slotted plates, hollow cylinders, and plates with holes other than a regular 2 by 2 grid of equal holes, get no drawing yet.</string>
     <string name="export_format_meshes">STL and 3MF meshes</string>
     <string name="export_format_meshes_body">3D shapes for a slicer. Meshes are approximations of curves, so only the parameters in the scripts are exact.</string>
     <string name="export_format_readings">JSON and CSV readings</string>
