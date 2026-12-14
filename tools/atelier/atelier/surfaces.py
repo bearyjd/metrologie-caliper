@@ -36,6 +36,19 @@ def _face_distances(part: Part, points: np.ndarray):
         rho = np.hypot(x - cx, y - cy)
         in_a_mouth = np.maximum(in_a_mouth, radius - rho)
         yield np.hypot(rho - radius, _overflow(z, 0, part.upper[2]))
+    if part.slot:
+        x0, y0, length, width = part.slot
+        r = width / 2
+        first, last, cy = x0 + r, x0 + length - r, y0 + r
+        through = _overflow(z, 0, part.upper[2])
+        in_a_mouth = np.maximum(in_a_mouth, r - np.hypot(x - np.clip(x, first, last), y - cy))
+        for wall in (y0, y0 + width):
+            yield np.hypot(np.hypot(y - wall, _overflow(x, first, last)), through)
+        for centre, outward in ((first, -1), (last, 1)):
+            # Half a cylinder: on the other side of its centre the nearest points are where it meets the straight walls.
+            half = np.where(outward * (x - centre) >= 0, np.abs(np.hypot(x - centre, y - cy) - r),
+                            np.hypot(x - centre, np.abs(y - cy) - r))
+            yield np.hypot(half, through)
     for axis in range(3):
         u, v = (i for i in range(3) if i != axis)
         outside = np.hypot(_overflow(points[..., u], 0, part.upper[u]), _overflow(points[..., v], 0, part.upper[v]))
