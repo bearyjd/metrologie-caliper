@@ -1,6 +1,8 @@
 # Thursday runbook: first hardware session (GemRed I-DCB + Pixel 10 Pro Fold)
 
-Status: 2026-12-07. Evidence labels per AGENTS.md: every behaviour described below is HYPOTHESIS until observed on the hardware; the point of the session is to find out. Maps to Exp 1/2/3/18/20 in [EXPERIMENTS.md](EXPERIMENTS.md). Budget about 1–2 hours. Write results into `docs/results/` (one file per run) so the plan's placeholder numbers can be replaced.
+Status: 2026-12-07. Evidence labels per AGENTS.md: every behaviour described below is HYPOTHESIS until observed on the hardware; the point of the session is to find out.
+
+**Update 2026-12-14.** Parts of steps 1 and 2 have been done once ([results/2026-12-11-gemred-hid.md](results/2026-12-11-gemred-hid.md)): the GemRed is a HID keyboard that types the value and Enter, with no unit and no F24. An inch press was refused by the app. The owner reports the caliper connects and works. Still to record: a millimetre press confirmed into a project (step 3), reconnect, and steps 4 to 5. Maps to Exp 1/2/3/18/20 in [EXPERIMENTS.md](EXPERIMENTS.md). Budget about 1–2 hours. Write results into `docs/results/` (one file per run) so the plan's placeholder numbers can be replaced.
 
 ## 0. Install
 ```sh
