@@ -73,9 +73,10 @@ class Verifier:
                    lambda point: solid.is_inside(point), BREP_BBOX_TOL_MM, BREP_RELATIVE_TOL)
 
     def mesh_tolerance(self) -> float:
-        """0.2 %, widened for a cylinder so thin that the chord tolerance alone takes more (area deficit 4c / 3r)."""
+        """0.2 %, widened for a cylinder so thin that the chord tolerance alone takes more (area deficit 4c / 3r), and
+        for a hole grid whose holes leave so little plate that their polygons alone take more."""
         if self.part.shape != "cylinder":
-            return MESH_RELATIVE_TOL
+            return max(MESH_RELATIVE_TOL, 1.05 * self.part.chord_deficit)
         return max(MESH_RELATIVE_TOL, 1.05 * 4 * CHORD_TOL_MM / (3 * self.part.radius))
 
     def mesh(self, subject: str, mesh: Mesh, manifold: bool) -> None:
@@ -147,7 +148,7 @@ def main() -> None:
         raise SystemExit(f"script refused: {error}") from error
     checks = Checks()
     _check_parameters(checks, job["parameters"], job["expected"], in_script)
-    verifier = Verifier(checks, part_for(job["templateId"], job["parameters"]), job["expected"])
+    verifier = Verifier(checks, part_for(job["templateId"], job["parameters"], job["grid"]), job["expected"])
     verifier.brep(Path("part.step"))
     verifier.stl("device_stl", Path("device.stl").read_bytes())
     verifier.three_mf("device_3mf", Path("device.3mf").read_bytes())

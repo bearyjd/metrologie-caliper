@@ -1,7 +1,7 @@
 """What a template's parameters mean: the part `PartGeometry` (export module) describes, derived independently."""
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 Point = tuple[float, float, float]
 
@@ -19,12 +19,15 @@ class Part:
     shape: str
     """"box" (with `bores` along z through it) or "cylinder" (axis z through the origin)."""
     radius: float | None
-    """Radius of the part's circles (all equal in every template), None for a part without curves."""
-    bores: list[tuple[float, float]]
+    """Radius of the part's largest circle, None for a part without curves."""
+    bores: list[tuple[float, float, float]]
+    """Centre x, centre y and radius of each through hole."""
     solid: list[Point]
     empty: list[Point]
     assumed: list[str]
     """Layout conventions the geometry relies on because the model has no such parameter."""
+    chord_deficit: float = 0.0
+    """Upper bound of the relative volume a mesh may differ by because holes are polygons; set for the hole grid."""
 
 
 def _box_probes(upper: Point) -> tuple[list[Point], list[Point]]:
@@ -69,18 +72,64 @@ def _plate(p: dict[str, float]) -> Part:
         assumed.append("ey = ex (layout convention, no y-edge parameter); hole rows at y = ey and y = W - ey")
     elif "py" not in p:
         assumed.append("second hole row at y = W - ey (layout convention, no y pitch)")
-    solid, empty = _box_probes((length, width, thickness))
-    bores = [(x, y) for x in (p["ex"], p["ex"] + p["px"]) for y in (first, second)]
-    for x, y in bores:
+    bores = [(x, y, r) for x in (p["ex"], p["ex"] + p["px"]) for y in (first, second)]
+    return _drilled((length, width, thickness), bores, assumed)
+
+
+def _drilled(upper: Point, bores: list[tuple[float, float, float]], assumed: list[str]) -> Part:
+    """A plate from the origin to `upper` with through holes along z."""
+    length, width, thickness = upper
+    solid, empty = _box_probes(upper)
+    for x, y, r in bores:
         z = thickness / 2
         empty.append((x, y, z))
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
             empty.append((x + dx * (r - PROBE_DELTA_MM), y + dy * (r - PROBE_DELTA_MM), z))
             solid.append((x + dx * (r + PROBE_DELTA_MM), y + dy * (r + PROBE_DELTA_MM), z))
-    upper = (length, width, thickness)
-    volume = (length * width - 4 * math.pi * r * r) * thickness
-    area = _box_area(*upper) + 4 * (2 * math.pi * r * thickness - 2 * math.pi * r * r)
-    return Part((0, 0, 0), upper, volume, area, "box", r, bores, solid, empty, assumed)
+    mouths = sum(math.pi * r * r for _, _, r in bores)
+    volume = (length * width - mouths) * thickness
+    area = _box_area(*upper) + sum(2 * math.pi * r * thickness for _, _, r in bores) - 2 * mouths
+    return Part((0, 0, 0), upper, volume, area, "box", max(r for _, _, r in bores), bores, solid, empty, assumed)
+
+
+GRID = range(1, 7)
+"""Holes along one side of a plate, as the engine's plate template allows."""
+MIN_WEB_MM = 0.001
+
+
+def _plate_grid(p: dict[str, float], nx: int, ny: int) -> Part:
+    """Every hole from its own values; each grid parameter present must describe the holes it stands for."""
+    cells = [(i, j) for j in range(ny) for i in range(nx)]
+    needed = {"L", "W", "T"} | {f"{n}_{i}_{j}" for i, j in cells for n in "xyd"}
+    needed |= {pitch for edge, pitch, count in (("ex", "sx", nx), ("ey", "sy", ny)) if edge in p and count > 1}
+    allowed = needed | {"d", "ex", "ey"}
+    if not (needed <= p.keys() <= allowed):
+        raise ValueError(f"a {nx} by {ny} hole grid cannot have the parameters {sorted(p)}")
+
+    wrong = []
+    for i, j in cells:
+        wanted = {}
+        if "ex" in p:
+            wanted[f"x_{i}_{j}"] = p["ex"] + i * p.get("sx", 0)
+        if "ey" in p:
+            wanted[f"y_{i}_{j}"] = p["ey"] + j * p.get("sy", 0)
+        if "d" in p:
+            wanted[f"d_{i}_{j}"] = p["d"]
+        wrong += [name for name, value in wanted.items() if abs(p[name] - value) > DERIVED_TOLERANCE_MM]
+    if wrong:
+        raise ValueError(f"hole values {sorted(wrong)} disagree with the grid parameters")
+
+    upper = (p["L"], p["W"], p["T"])
+    bores = [(p[f"x_{i}_{j}"], p[f"y_{i}_{j}"], p[f"d_{i}_{j}"] / 2) for i, j in cells]
+    for k, (x, y, r) in enumerate(bores):
+        if min(x - r, upper[0] - x - r, y - r, upper[1] - y - r) < MIN_WEB_MM:
+            raise ValueError("holes must lie inside the plate")
+        if any(math.hypot(x - u, y - v) - r - s < MIN_WEB_MM for u, v, s in bores[k + 1 :]):
+            raise ValueError("holes overlap")
+    part = _drilled(upper, bores, [])
+    # An inscribed polygon of chord error c loses at most 4 pi r c / 3 of the area of its circle.
+    lost = sum(4 * math.pi * r * CHORD_TOL_MM / 3 for _, _, r in bores) * upper[2]
+    return replace(part, chord_deficit=lost / part.volume)
 
 
 # The estimator solves the ties exactly; this only absorbs the nine-decimal rounding of export.json.
@@ -105,7 +154,14 @@ def _plate_hole_parameters(p: dict[str, float]) -> dict[str, float]:
     return expected
 
 
-def part_for(template_id: str, parameters: dict[str, float]) -> Part:
+PLATE_GRID = "rect_plate_hole_grid"
+
+
+def part_for(template_id: str, parameters: dict[str, float], grid: tuple[int, int] | None = None) -> Part:
+    if template_id == PLATE_GRID:
+        if grid is None or not all(count in GRID for count in grid):
+            raise ValueError("the hole grid size is missing or out of range")
+        return _plate_grid(parameters, *grid)
     if template_id not in _TEMPLATES:
         raise ValueError(f"unsupported template {template_id!r}")
     make, required, optional = _TEMPLATES[template_id]

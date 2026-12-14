@@ -15,7 +15,8 @@ kotlin {
 }
 
 tasks.named<Test>("jvmTest") {
-    val caseData = rootProject.file("tools/atelier/tests/data/case")
-    inputs.dir(caseData)
-    systemProperty("atelier.case.data", caseData.absolutePath)
+    val data = rootProject.file("tools/atelier/tests/data")
+    inputs.dir(data)
+    systemProperty("atelier.data", data.absolutePath)
+    systemProperty("atelier.case.data", data.resolve("case").absolutePath)
 }
