@@ -2,6 +2,9 @@
 
 import math
 from dataclasses import dataclass, replace
+from itertools import accumulate
+
+from atelier.allowlist import MAX_VALUE_MM
 
 Point = tuple[float, float, float]
 
@@ -21,8 +24,8 @@ class Part:
     volume: float
     area: float
     shape: str
-    """"box" (with `bores` or a `slot` along z through it) or "cylinder" (axis z through the origin, with at most one
-    `bore`)."""
+    """"box" (with `bores` or a `slot` along z through it), "cylinder" (axis z through the origin, with at most one
+    `bore`) or "shaft" (coaxial `steps` along z)."""
     radius: float | None
     """Radius of the part's largest circle, None for a part without curves."""
     bores: list[tuple[float, float, float]]
@@ -33,13 +36,16 @@ class Part:
     """Layout conventions the geometry relies on because the model has no such parameter."""
     chord_deficit: float = 0.0
     """Upper bound of the relative volume a mesh may differ by because holes are polygons; set where walls or webs can be
-    thin: the hole grid, the slotted plate and the bored cylinder."""
+    thin: the hole grid, the slotted plate, the bored cylinder and the stepped shaft. For the shaft it includes the
+    single-precision rounding of a binary STL."""
     area_deficit: float = 0.0
     """The same bound for the surface area."""
     bore: tuple[float, float] | None = None
     """Radius and floor height of the coaxial bore of a cylinder, open at the top; a floor at 0 means it goes through."""
     slot: tuple[float, float, float, float] | None = None
     """Near end x, near side y, end-to-end length and width of a through slot along x with semicircular ends."""
+    steps: tuple[tuple[float, float, float], ...] = ()
+    """Radius, bottom and top of each step of a stepped shaft, from the datum end face z = 0."""
 
 
 def _box_probes(upper: Point, delta: float = PROBE_DELTA_MM) -> tuple[list[Point], list[Point]]:
@@ -91,6 +97,21 @@ def _slot_amounts(upper: Point, length: float, width: float) -> tuple[float, flo
     return (upper[0] * upper[1] - mouth) * upper[2], _box_area(*upper) + perimeter * upper[2] - 2 * mouth
 
 
+def _shaft_steps(p: dict[str, float]) -> tuple[tuple[float, float, float], ...]:
+    numbers = range(1, len(p) // 2 + 1)
+    tops = list(accumulate(p[f"l_{k}"] for k in numbers))
+    return tuple((p[f"D_{k}"] / 2, bottom, top) for k, bottom, top in zip(numbers, [0.0, *tops], tops))
+
+
+def _shaft_amounts(steps: tuple[tuple[float, float, float], ...]) -> tuple[float, float]:
+    """Volume and surface area: each step's disk and wall, the two end faces and the ring of every shoulder."""
+    volume = sum(math.pi * r * r * (top - bottom) for r, bottom, top in steps)
+    walls = sum(2 * math.pi * r * (top - bottom) for r, bottom, top in steps)
+    ends = math.pi * (steps[0][0] ** 2 + steps[-1][0] ** 2)
+    shoulders = sum(math.pi * abs(a[0] ** 2 - b[0] ** 2) for a, b in zip(steps, steps[1:]))
+    return volume, walls + ends + shoulders
+
+
 def as_scripted(part: Part, values: dict[str, float]) -> Part:
     """The part with the volume and area of the script's own values, for the solid built from that script.
 
@@ -98,6 +119,9 @@ def as_scripted(part: Part, values: dict[str, float]) -> Part:
     the wall, which is more than a B-rep is allowed to differ, and so does the volume of a very thin slotted plate. Only
     for values that already match export.json.
     """
+    if part.steps:
+        volume, area = _shaft_amounts(_shaft_steps(values))
+        return replace(part, volume=volume, area=area)
     if part.slot is not None:
         volume, area = _slot_amounts((values["L"], values["W"], values["T"]), values["sl"], values["sw"])
         return replace(part, volume=volume, area=area)
@@ -207,6 +231,59 @@ def _slot_plate(p: dict[str, float]) -> Part:
                 slot=(x0, y0, length, width))
 
 
+def _stepped_shaft(p: dict[str, float]) -> Part:
+    """Coaxial steps along z from the datum end face, `D_k` across and `l_k` long."""
+    # Before any arithmetic: a hostile size overflows the sums and squares below.
+    if max(p.values()) > MAX_VALUE_MM:
+        raise ValueError("a step size is above the design maximum")
+    steps = _shaft_steps(p)
+    length = steps[-1][2]
+    largest = max(r for r, _, _ in steps)
+    least = MIN_WEB_MM - ROUNDING_MM
+    shortest = min(p[f"l_{k}"] for k in range(1, len(steps) + 1))
+    narrowest = 2 * min(r for r, _, _ in steps)
+    shoulder = min(abs(a[0] - b[0]) for a, b in zip(steps, steps[1:]))
+    if shortest < least:
+        raise ValueError("a step is shorter than the design limit")
+    if narrowest < least:
+        raise ValueError("a step is narrower than the design limit")
+    if shoulder < least:
+        raise ValueError("neighbouring steps have no shoulder between them")
+    # Binary STL holds single precision: far from the origin it is too coarse for a very thin feature.
+    spacing = math.ldexp(1, math.frexp(max(largest, length))[1] - 24)
+    if 2 * spacing > min(shortest, narrowest, shoulder) / 4:
+        raise ValueError("the shaft is too large for a single-precision STL to hold its thinnest feature")
+
+    delta = min(PROBE_DELTA_MM, shoulder / 2, narrowest / 4)
+    axial = min(PROBE_DELTA_MM, shortest / 2)
+    solid = [(0, 0, axial), (0, 0, length - axial)]
+    empty = [(0, 0, -axial), (0, 0, length + axial)]
+    for r, bottom, top in steps:
+        middle = (bottom + top) / 2
+        solid.append((0, 0, middle))
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            solid.append((dx * (r - delta), dy * (r - delta), middle))
+            empty.append((dx * (r + delta), dy * (r + delta), middle))
+    for (below, _, z), (above, _, _) in zip(steps, steps[1:]):
+        # Between the two radii only the wider step is there.
+        rho, wider = (below + above) / 2, -1 if below > above else 1
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            solid.append((dx * rho, dy * rho, z + wider * axial))
+            empty.append((dx * rho, dy * rho, z - wider * axial))
+
+    volume, area = _shaft_amounts(steps)
+    # Every ring of the device mesh is one polygon, fine enough for the largest circle, so each circle loses the same
+    # fraction: at most that of the largest (see `_plate_grid`).
+    deficit = 4 * CHORD_TOL_MM / (3 * largest)
+    # A binary STL also rounds every level, which can lengthen or shorten a step by one single-precision spacing: a
+    # visible part of the volume of a thin wide step far from the origin.
+    volume_rounding = spacing * sum(math.pi * r * r for r, _, _ in steps) / volume
+    area_rounding = spacing * sum(2 * math.pi * r for r, _, _ in steps) / area
+    return Part((-largest, -largest, 0), (largest, largest, length), volume, area, "shaft", largest, [], solid, empty,
+                ["steps round and coaxial with flat square shoulders, no chamfer, fillet or groove (not measured)"],
+                chord_deficit=deficit + volume_rounding, area_deficit=deficit + area_rounding, steps=steps)
+
+
 def _plate(p: dict[str, float]) -> Part:
     length, width, thickness, r = p["L"], p["W"], p["T"], p["d"] / 2
     first = p.get("ey", p["ex"])
@@ -294,6 +371,9 @@ _TEMPLATES = {
     "cylinder_hollow": (_bored_cylinder, {"D", "L", "Di"}, set()),
     "cylinder_hollow_blind": (_bored_cylinder, {"D", "L", "Di", "Hb"}, set()),
     "slot_plate": (_slot_plate, {"L", "W", "T", "sw", "sl", "ex", "ey"}, set()),
+} | {
+    f"stepped_shaft_{steps}": (_stepped_shaft, {f"{name}_{k}" for k in range(1, steps + 1) for name in ("D", "l")}, set())
+    for steps in range(2, 9)
 }
 
 

@@ -6,13 +6,14 @@ script cannot reach builtins, attributes or other imports.
 """
 
 import ast
-import math
 import re
 
 PARAMETER_NAMES = frozenset({"L", "W", "H", "T", "D", "d", "ex", "ey", "px", "py"})
 # The 2x2 plate also lists the engine's per-hole values; no other name matches.
 HOLE_PARAMETER_NAME = re.compile(r"[xyd]_[01]_[01]")
 MAX_VALUE_MM = 10_000.0
+MIN_SHAFT_VALUE_MM = 0.001
+"""The exporter's design limit of a step size."""
 # The exporter emits about two dozen statements and four hole points.
 MAX_STATEMENTS = 64
 MAX_HOLE_POINTS = 16
@@ -21,6 +22,7 @@ MAX_GRID_STATEMENTS = 256
 GRID_HOLE_NAME = re.compile(r"[xyd]_([0-5])_([0-5])")
 GRID_NAMES = frozenset({"L", "W", "T", "d", "ex", "ey", "sx", "sy"})
 SLOT_NAMES = frozenset({"L", "W", "T", "sw", "sl", "ex", "ey"})
+SHAFT_NAME = re.compile(r"[Dl]_[1-8]")
 
 
 class ScriptRefused(Exception):
@@ -39,7 +41,7 @@ def _refuse(node: ast.AST) -> ScriptRefused:
 
 def _number(node: ast.AST) -> float:
     if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-        if math.isfinite(node.value) and 0 < node.value <= MAX_VALUE_MM:
+        if 0 < node.value <= MAX_VALUE_MM:
             return float(node.value)
     raise _refuse(node)
 
@@ -283,6 +285,50 @@ def _slot_module(body: list[ast.stmt]) -> dict[str, float]:
     return values
 
 
+def _is_stepped(body: list[ast.stmt]) -> bool:
+    """Whether the script names a step diameter; only the stepped shaft has one."""
+    return any(SHAFT_NAME.fullmatch(_assigned_name(node) or "") for node in body)
+
+
+def _shaft_part(steps: int) -> ast.stmt:
+    """The one BuildPart statement `Scripts.build123d` writes for a shaft of this many steps."""
+    lines = ["with BuildPart() as part:"]
+    for k in range(1, steps + 1):
+        cylinder = f"Cylinder(D_{k} / 2, l_{k}, align=(Align.CENTER, Align.CENTER, Align.MIN))"
+        if k == 1:
+            lines.append(f"    {cylinder}")
+        else:
+            below = " + ".join(f"l_{q}" for q in range(1, k))
+            lines.append(f"    with Locations((0, 0, {below})):")
+            lines.append(f"        {cylinder}")
+    return ast.parse("\n".join(lines)).body[0]
+
+
+def _shaft_module(body: list[ast.stmt]) -> dict[str, float]:
+    """The stepped shaft script: D_k and l_k of two to eight steps, then exactly the part that many steps make."""
+    structure = ScriptRefused("the script does not have the exporter's structure")
+    if len(body) < 3 or not _same(body[0], "from build123d import *"):
+        raise structure
+    *assignments, build, result = body[1:]
+    values: dict[str, float] = {}
+    for node in assignments:
+        name = _assigned_name(node)
+        if name is None or name in values or not SHAFT_NAME.fullmatch(name):
+            raise _refuse(node)
+        values[name] = _number(node.value)
+        # Halved in the script: a tiny number would reach the kernel as a cylinder of no size.
+        if values[name] < MIN_SHAFT_VALUE_MM:
+            raise _refuse(node)
+    steps = len(values) // 2
+    if steps < 2 or values.keys() != {f"{n}_{k}" for k in range(1, steps + 1) for n in "Dl"}:
+        raise structure
+    if ast.dump(build) != ast.dump(_shaft_part(steps)):
+        raise _refuse(build)
+    if not _same(result, "result = part.part"):
+        raise _refuse(result)
+    return values
+
+
 def validate(source: str) -> tuple[ast.Module, dict[str, float]]:
     """Return the checked tree (compile that, not the text again) and the script's parameter values."""
     grammar = _Grammar()
@@ -290,13 +336,16 @@ def validate(source: str) -> tuple[ast.Module, dict[str, float]]:
         tree = ast.parse(source)
         bored = _is_bored(tree.body)
         slotted = not bored and _is_slotted(tree.body)
-        grid = not bored and not slotted and _is_hole_grid(tree.body)
+        stepped = not bored and not slotted and _is_stepped(tree.body)
+        grid = not bored and not slotted and not stepped and _is_hole_grid(tree.body)
         if sum(isinstance(node, ast.stmt) for node in ast.walk(tree)) > (MAX_GRID_STATEMENTS if grid else MAX_STATEMENTS):
             raise ScriptRefused("the script has too many statements")
         if bored:
             return tree, _bored_module(tree.body)
         if slotted:
             return tree, _slot_module(tree.body)
+        if stepped:
+            return tree, _shaft_module(tree.body)
         if grid:
             return tree, _grid_module(tree.body)
         grammar.module(tree.body)
@@ -372,7 +421,7 @@ def _signed(node: ast.AST) -> float | None:
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
         sign, node = -1.0, node.operand
     if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-        if math.isfinite(node.value) and 0 <= node.value <= MAX_VALUE_MM:
+        if 0 <= node.value <= MAX_VALUE_MM:
             return sign * float(node.value)
     return None
 

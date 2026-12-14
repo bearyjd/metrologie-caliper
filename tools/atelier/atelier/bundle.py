@@ -188,7 +188,7 @@ def load(directory: Path) -> Bundle:
             return _load(root)
         finally:
             os.close(root)
-    except (UnsafeFile, OSError) as error:
+    except (UnsafeFile, OSError, OverflowError) as error:  # OverflowError: a number too large for the arithmetic
         raise BundleRefused(str(error)) from error
 
 

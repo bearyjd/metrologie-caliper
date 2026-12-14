@@ -82,6 +82,8 @@ public class ExportModel private constructor(
             "opens at the top face z = L (none of these was measured)."
         PartGeometry.SLOT_PLATE -> "ASSUMED geometry: the slot has semicircular ends, runs straight along x and goes " +
             "through the plate (none of these was measured)."
+        in PartGeometry.steppedShaftTemplates -> "ASSUMED geometry: the steps are round and coaxial and meet at flat square " +
+            "shoulders with no chamfer, fillet or groove (none of this was measured)."
         else -> null
     }
 

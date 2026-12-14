@@ -1,0 +1,34 @@
+{
+  "name": "Synthetic stepped shaft",
+  "template": "stepped_shaft",
+  "discrete": {
+    "steps": 3
+  },
+  "units": "mm",
+  "steps": [
+    {
+      "item": "dia_1",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "dia_2",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "dia_3",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "seg_1",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "seg_2",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "pos_3",
+      "jawMode": "DEPTH"
+    }
+  ]
+}

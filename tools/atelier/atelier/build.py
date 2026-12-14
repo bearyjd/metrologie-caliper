@@ -112,6 +112,11 @@ def _job(bundle: Bundle, expected: dict | None) -> dict:
         # The probes of a bored cylinder sit up to half a wall, or half the bore's radius, from a curved face, so the mesh
         # may not sag further than a quarter of either.
         deflection = min(deflection, (radius - bundle.part.bore[0]) / 4, bundle.part.bore[0] / 4)
+    if bundle.part.steps:
+        # The probes of a shaft sit up to half a shoulder, or a quarter of a diameter, from a curved face.
+        radii = [step_radius for step_radius, _, _ in bundle.part.steps]
+        shoulder = min(abs(a - b) for a, b in zip(radii, radii[1:]))
+        deflection = min(deflection, shoulder / 4, min(radii) / 4)
     if bundle.part.slot:
         # The probes inside a narrow slot sit half a radius from its ends.
         deflection = min(deflection, radius / 4)

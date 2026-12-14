@@ -1,0 +1,278 @@
+{
+  "format": "metrologie-export",
+  "formatVersion": 1,
+  "exportId": "ex-0a0774a5698f",
+  "profile": "foss",
+  "createdWall": "2026-01-01T00:00:00Z",
+  "source": {
+    "manifestSha256": null,
+    "ledgerHeads": {
+      "measurements": "9be60f3bbc5d8e2e6b416abf176d3909e38e65381205261ad037aea2ee9e2ba4"
+    }
+  },
+  "app": {
+    "version": "0.1.0",
+    "estimatorVersion": "estimator-0.0.0-fixture",
+    "plannerVersion": null
+  },
+  "model": {
+    "id": "ir-0001",
+    "templateId": "stepped_shaft_8",
+    "templateHash": "538d2f24c0f00c778621e15bb054b6346cd9700569c7c41c4422fd5e60c674dc",
+    "geometryProgramHash": "gp-block",
+    "status": "DETERMINED_UNVERIFIED",
+    "accuracyClass": "ROUGH",
+    "statement": "model status: determined, unverified (not an accuracy claim)",
+    "assumptions": [],
+    "discrete": {},
+    "parameters": [
+      {
+        "name": "D_1",
+        "valueMm": 12,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "l_1",
+        "valueMm": 2.5,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "D_2",
+        "valueMm": 11.998,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "l_2",
+        "valueMm": 0.001,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "D_3",
+        "valueMm": 12,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "l_3",
+        "valueMm": 0.001,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "D_4",
+        "valueMm": 11.998,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "l_4",
+        "valueMm": 0.001,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "D_5",
+        "valueMm": 12,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "l_5",
+        "valueMm": 0.001,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "D_6",
+        "valueMm": 11.998,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "l_6",
+        "valueMm": 0.001,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "D_7",
+        "valueMm": 12,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "l_7",
+        "valueMm": 0.001,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "D_8",
+        "valueMm": 11.998,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "l_8",
+        "valueMm": 2.5,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      }
+    ],
+    "geometryAssumptions": [
+      "ASSUMED geometry: the steps are round and coaxial and meet at flat square shoulders with no chamfer, fillet or groove (none of this was measured)."
+    ]
+  },
+  "synthetic": true,
+  "placeholderUncertainty": true,
+  "placeholderParameters": [
+    "D_1",
+    "l_1",
+    "D_2",
+    "l_2",
+    "D_3",
+    "l_3",
+    "D_4",
+    "l_4",
+    "D_5",
+    "l_5",
+    "D_6",
+    "l_6",
+    "D_7",
+    "l_7",
+    "D_8",
+    "l_8"
+  ],
+  "placeholderStatement": "This export contains values whose uncertainty is a PLACEHOLDER; they are unverified and make no accuracy claim.",
+  "assumed": [],
+  "instruments": [
+    "Simulated fixture caliper 0.01 mm (FIXTURE-0001)"
+  ],
+  "redactions": [],
+  "files": [
+    {
+      "path": "ir-0001_build123d.py",
+      "size": 4500,
+      "sha256": "e003aa92677515295b9d14f54fd91345ec5cc82f56384d8b6735170b4ad25a52",
+      "role": "export",
+      "level": "PARAMETRIC_SCRIPT",
+      "mediaType": "text/x-python"
+    },
+    {
+      "path": "ir-0001.stl",
+      "size": 128084,
+      "sha256": "ab9087efd6ea2afaa6207e4f2c5c2295a3d3057de76c985383ae44b32fd02dd6",
+      "role": "export",
+      "level": "MESH",
+      "mediaType": "model/stl"
+    },
+    {
+      "path": "ir-0001.3mf",
+      "size": 200090,
+      "sha256": "bdf0cf4a00639689ca01140771e382f8906360b88a94503370bf7d719f0f05f1",
+      "role": "export",
+      "level": "MESH",
+      "mediaType": "model/3mf"
+    }
+  ]
+}

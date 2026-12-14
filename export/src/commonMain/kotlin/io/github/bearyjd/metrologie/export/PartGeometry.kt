@@ -22,6 +22,7 @@ import kotlin.math.ulp
  *
  * Every other plate is a `rect_plate_hole_grid`, see [PlateGrid]. `cylinder_hollow` (D, L, Di) and
  * `cylinder_hollow_blind` (D, L, Di, Hb) are a [BoredCylinder]. `slot_plate` (L, W, T, sw, sl, ex, ey) is a [SlotPlate].
+ * `stepped_shaft_<n>` (D_k, l_k for k = 1..n, n from 2 to 8) is a [SteppedShaft].
  */
 public sealed class PartGeometry {
     public abstract val templateId: String
@@ -156,9 +157,48 @@ public sealed class PartGeometry {
         }
     }
 
+    /**
+     * Coaxial steps along z (`stepped_shaft_<n>`). The first starts at the datum end face z = 0 and each next one where
+     * the one before ends; [diameters] and [lengths] are in that order. The steps are ASSUMED round and coaxial with flat
+     * square shoulders: no reading says anything about a chamfer, a fillet or a groove.
+     */
+    public data class SteppedShaft(val diameters: List<Double>, val lengths: List<Double>) : PartGeometry() {
+        override val templateId: String get() = steppedShaftId(diameters.size)
+        override fun analyticVolume(): Double = diameters.indices.sumOf { PI * diameters[it] * diameters[it] / 4 * lengths[it] }
+        override fun boundingSize(): Triple<Double, Double, Double> {
+            val widest = diameters.maxOf { it }
+            return Triple(widest, widest, lengths.sum())
+        }
+        override fun mesh(chordTol: Double): Mesh = Parts.steppedShaft(diameters, lengths, chordTol)
+        init {
+            require(diameters.size in STEPS && lengths.size == diameters.size) { "stepped shaft step count out of range" }
+            require((diameters + lengths).all { it.isFinite() && it > 0 }) { "stepped shaft parameters must be positive" }
+            require((diameters + lengths).all { it <= MAX_SIZE }) { "a step size is above the design maximum of $MAX_SIZE mm" }
+            // The sizes are decimals: a difference that lands on the limit must not fall under it in binary.
+            val least = MIN_WEB - ROUNDING
+            require(lengths.all { it >= least }) { "a step is shorter than the design limit of $MIN_WEB mm" }
+            require(diameters.all { it >= least }) { "a step is narrower than the design limit of $MIN_WEB mm" }
+            val shoulders = diameters.zipWithNext { a, b -> abs(a - b) / 2 }
+            // Without a shoulder only the sum of the two lengths would be in the part.
+            require(shoulders.all { it >= least }) { "neighbouring steps have no shoulder of at least $MIN_WEB mm between them" }
+            // Binary STL holds single precision: far from the origin it is too coarse for a very thin feature.
+            val farthest = maxOf(diameters.maxOf { it } / 2, lengths.sum())
+            require(2 * farthest.toFloat().ulp <= minOf(lengths.min(), diameters.min(), shoulders.min()) / 4) {
+                "the shaft is too large for a single-precision STL to hold its thinnest feature"
+            }
+        }
+    }
+
     public companion object {
+        /** Steps of a [SteppedShaft], as the engine's template allows. */
+        private val STEPS = 2..8
+        private fun steppedShaftId(steps: Int) = "stepped_shaft_$steps"
+        internal val steppedShaftTemplates: List<String> = STEPS.map(::steppedShaftId)
+
         /** Design limit, mm: a thinner web could close up when a writer rounds coordinates. Not a print tolerance. */
         internal const val MIN_WEB: Double = 0.001
+        /** Design limit, mm, of each step size: atelier's script allow-list holds no larger number. */
+        private const val MAX_SIZE: Double = 10_000.0
         /** More than binary arithmetic moves a difference of two sizes. */
         private const val ROUNDING: Double = 1e-8
         public const val PLATE: String = "rect_plate_4_holes"
@@ -169,10 +209,11 @@ public sealed class PartGeometry {
         public const val CYLINDER_HOLLOW_BLIND: String = "cylinder_hollow_blind"
         public const val SLOT_PLATE: String = "slot_plate"
         public val supportedTemplates: List<String> =
-            listOf(PLATE, PLATE_GRID, BLOCK, CYLINDER, CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND, SLOT_PLATE)
+            listOf(PLATE, PLATE_GRID, BLOCK, CYLINDER, CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND, SLOT_PLATE) + steppedShaftTemplates
 
         /** Templates with a build123d script and meshes only: no other script, macro or drawing is written for them. */
-        internal val build123dOnly: Set<String> = setOf(PLATE_GRID, CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND, SLOT_PLATE)
+        internal val build123dOnly: Set<String> =
+            setOf(PLATE_GRID, CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND, SLOT_PLATE) + steppedShaftTemplates
 
         private val CYLINDER_PARAMETERS = mapOf(
             CYLINDER to setOf("D", "L"), CYLINDER_HOLLOW to setOf("D", "L", "Di"), CYLINDER_HOLLOW_BLIND to setOf("D", "L", "Di", "Hb"),
@@ -239,6 +280,16 @@ public sealed class PartGeometry {
             return SlotPlate(l, w, t, sw, sl, m.param("ex").valueMm, m.param("ey").valueMm)
         }
 
+        /** Every parameter must reach the geometry, so one the shaft has no step for refuses it. */
+        private fun steppedShaft(m: ExportModel): SteppedShaft {
+            val steps = STEPS.first { steppedShaftId(it) == m.templateId }
+            val diameters = (1..steps).map { "D_$it" }
+            val lengths = (1..steps).map { "l_$it" }
+            val unused = m.params.map { it.name }.filterNot { it in diameters || it in lengths }
+            if (unused.isNotEmpty()) throw ExportRefused(listOf("parameters ${unused.joinToString()} would not reach the geometry"))
+            return SteppedShaft(diameters.map { m.param(it).valueMm }, lengths.map { m.param(it).valueMm })
+        }
+
         public fun from(m: ExportModel): PartGeometry {
             fun v(n: String) = m.param(n).valueMm
             return when (m.templateId) {
@@ -252,6 +303,7 @@ public sealed class PartGeometry {
                 BLOCK -> try { Block(v("L"), v("W"), v("H")) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid block")) }
                 CYLINDER, CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND -> try { cylinder(m) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid cylinder")) }
                 SLOT_PLATE -> try { slotPlate(m) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid slot plate")) }
+                in steppedShaftTemplates -> try { steppedShaft(m) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid stepped shaft")) }
                 else -> throw ExportRefused(listOf("unsupported template '${m.templateId}'"))
             }
         }
