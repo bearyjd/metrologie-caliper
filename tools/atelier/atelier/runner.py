@@ -1,7 +1,7 @@
 """Worker process: run one checked build123d script and export its solid. Started by `atelier.sandbox`.
 
-Reads `job.json`, `script.py` and, when the bundle has a phone case, `case.py` from the current directory; writes
-`part.step` and `part.3mf` (and `case.step` and `case.3mf`) there.
+Reads `job.json`, `script.py` and, when the bundle has them, `case.py` and `coupon.py` from the current directory;
+writes `part.step` and `part.3mf` (and `case.*` and `coupon.*` likewise) there.
 """
 
 import json
@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from build123d import Mesher, export_step  # noqa: E402
 
-from atelier.allowlist import ScriptRefused, validate, validate_case  # noqa: E402
+from atelier.allowlist import ScriptRefused, validate, validate_case, validate_coupon  # noqa: E402
 
 METADATA_NAMESPACE = "metrologie"
 
@@ -63,6 +63,9 @@ def main() -> None:
     case = job["case"]
     if case is not None:
         run_script("case.py", validate_case, job, "case", case["title"], case["provenance"])
+    coupon = job["coupon"]
+    if coupon is not None:
+        run_script("coupon.py", validate_coupon, job, "coupon", coupon["title"], coupon["provenance"])
 
 
 if __name__ == "__main__":

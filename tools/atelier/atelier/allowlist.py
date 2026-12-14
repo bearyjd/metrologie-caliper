@@ -8,6 +8,8 @@ script cannot reach builtins, attributes or other imports.
 import ast
 import re
 
+from atelier.coupon import GAP_MM, HOLE_MM, MAX_PIECES, MIN_PIECES, STRAIGHT_MM, hole_inset
+
 PARAMETER_NAMES = frozenset({"L", "W", "H", "T", "D", "d", "ex", "ey", "px", "py"})
 # The 2x2 plate also lists the engine's per-hole values; no other name matches.
 HOLE_PARAMETER_NAME = re.compile(r"[xyd]_[01]_[01]")
@@ -407,6 +409,8 @@ MAX_CUTS = 12
 """`CaseSketch.MAX_CUTOUTS` (export module)."""
 _CASE_NAMES = ["L", "W", "H", "fit", "wall", "lip", "lip_t", "corner"]
 _MAY_BE_ZERO = frozenset({"lip", "corner"})
+MIN_FIT_MM, MAX_FIT_MM = -0.5, 2.0
+"""The clearances `CaseDesign` accepts; a negative one is written with a minus sign."""
 
 # The fixed part of the case script, statement for statement. Only the numbers above it and the cut-outs vary.
 _CASE_BODY = """
@@ -489,6 +493,21 @@ def _matches(pattern: object, node: object, found: dict[str, float]) -> bool:
 Box = tuple[tuple[float, float, float], tuple[float, float, float]]
 
 
+def _clearance(node: ast.stmt) -> float:
+    value = _signed(node.value)
+    if value is None or not MIN_FIT_MM <= value <= MAX_FIT_MM:
+        raise _refuse(node)
+    return value
+
+
+def _size(node: ast.stmt, name: str) -> float:
+    """A number without a sign, above zero unless the name may be zero."""
+    value = _signed(node.value)
+    if value is None or isinstance(node.value, ast.UnaryOp) or (value == 0 and name not in _MAY_BE_ZERO):
+        raise _refuse(node)
+    return value
+
+
 def _cut_box(node: ast.stmt, values: dict[str, float]) -> Box:
     """The low corner and size of the box that the cut-out statement removes."""
     for pattern in _CUTS:
@@ -532,9 +551,7 @@ def _case_module(body: list[ast.stmt]) -> tuple[dict[str, float], list[Box]]:
         raise structure
     values = {}
     for name, node in zip(expected_names, body[1 : 1 + count]):
-        value = _signed(node.value)
-        if value is None or isinstance(node.value, ast.UnaryOp) or (value == 0 and name not in _MAY_BE_ZERO):
-            raise _refuse(node)
+        value = _clearance(node) if name == "fit" else _size(node, name)
         values[name] = value
     *assignments, part, result = body[1 + count :]
     for node, wanted in zip(assignments, assignments_expected):
@@ -562,3 +579,85 @@ def validate_case(source: str) -> tuple[ast.Module, dict[str, float], list[Box]]
     except (SyntaxError, ValueError, RecursionError, MemoryError) as error:
         raise ScriptRefused(f"the script cannot be parsed: {type(error).__name__}") from error
     return tree, values, cuts
+
+
+# ------------------------------------------------------------------ fit coupon
+
+_COUPON_NAMES = ["H", "wall", "lip", "lip_t", "corner", "straight", "gap", "hole"]
+_COUPON_FIXED = {"straight": STRAIGHT_MM, "gap": GAP_MM, "hole": HOLE_MM}
+MAX_COUPON_STATEMENTS = 256
+
+
+def _coupon_piece(k: int) -> str:
+    """The statements `Scripts.fitCouponBuild123d` writes inside BuildPart for piece k."""
+
+    def sketch(shape: str, side: str, plane: str = "") -> str:
+        return (f"    with BuildSketch({plane}):\n"
+                f"        with Locations((x_{k} + s_{k}, s_{k})):\n"
+                f"            RectangleRounded({shape})\n"
+                f"        with Locations((x_{k}, 0)):\n"
+                f"            Rectangle({side}, {side}, align=(Align.MIN, Align.MIN), mode=Mode.INTERSECT)\n")
+
+    height = f"wall + H + 2 * fit_{k} + lip_t"
+    cavity = f"2 * s_{k} - 2 * wall"
+    opening = f"{cavity} - 2 * lip"
+    text = sketch(f"2 * s_{k}, 2 * s_{k}, corner + fit_{k} + wall", f"s_{k}")
+    text += f"    extrude(amount={height})\n"
+    text += sketch(f"{cavity}, {cavity}, max(0.01, corner + fit_{k})", f"s_{k} + 1", "Plane.XY.offset(wall)")
+    text += f"    extrude(amount=H + 2 * fit_{k}, mode=Mode.SUBTRACT)\n"
+    text += sketch(f"{opening}, {opening}, max(0.01, corner + fit_{k} - lip)", f"s_{k} + 1", "Plane.XY.offset(wall - 0.01)")
+    text += f"    extrude(amount={height} + 1, mode=Mode.SUBTRACT)\n"
+    for index in range(k):
+        dx, dy = hole_inset(index)
+        text += (f"    with Locations((x_{k} + s_{k} - {dx:g}, s_{k} - {dy:g}, -1)):\n"
+                 "        Cylinder(hole / 2, wall + 2, align=(Align.CENTER, Align.CENTER, Align.MIN), mode=Mode.SUBTRACT)\n")
+    return text
+
+
+def _coupon_body(pieces: int) -> str:
+    """Everything after the numbers, for this many pieces."""
+    numbers = range(1, pieces + 1)
+    text = ""
+    for k in numbers:
+        text += f"s_{k} = corner + fit_{k} + wall + straight\n"
+        text += "x_1 = 0\n" if k == 1 else f"x_{k} = x_{k - 1} + s_{k - 1} + gap\n"
+    text += "with BuildPart() as part:\n" + "".join(map(_coupon_piece, numbers))
+    return text + "result = part.part\n"
+
+
+def _coupon_module(body: list[ast.stmt]) -> tuple[dict[str, float], list[float]]:
+    structure = ScriptRefused("the script does not have the exporter's structure")
+    if not body or not _same(body[0], "from build123d import *"):
+        raise structure
+    names = [_assigned_name(node) for node in body[1:]]
+    pieces = 0
+    while names[len(_COUPON_NAMES) + pieces : len(_COUPON_NAMES) + pieces + 1] == [f"fit_{pieces + 1}"]:
+        pieces += 1
+    if names[: len(_COUPON_NAMES)] != _COUPON_NAMES or not MIN_PIECES <= pieces <= MAX_PIECES:
+        raise structure
+    count = len(_COUPON_NAMES) + pieces
+    values = {}
+    for name, node in zip(_COUPON_NAMES, body[1:]):
+        values[name] = _size(node, name)
+        # A profile cannot ask for a coupon without a lip.
+        if (name == "lip" and values[name] == 0) or name in _COUPON_FIXED and values[name] != _COUPON_FIXED[name]:
+            raise _refuse(node)
+    fits = [_clearance(node) for node in body[1 + len(_COUPON_NAMES) : 1 + count]]
+    if any(not a < b for a, b in zip(fits, fits[1:])):
+        raise ScriptRefused("the clearances of the coupon do not increase")
+    rest = body[1 + count :]
+    if [ast.dump(n) for n in rest] != [ast.dump(n) for n in ast.parse(_coupon_body(pieces)).body]:
+        raise structure
+    return values, fits
+
+
+def validate_coupon(source: str) -> tuple[ast.Module, dict[str, float], list[float]]:
+    """Return the checked tree, the script's numbers and its clearances."""
+    try:
+        tree = ast.parse(source)
+        if sum(isinstance(node, ast.stmt) for node in ast.walk(tree)) > MAX_COUPON_STATEMENTS:
+            raise ScriptRefused("the script has too many statements")
+        values, fits = _coupon_module(tree.body)
+    except (SyntaxError, ValueError, RecursionError, MemoryError) as error:
+        raise ScriptRefused(f"the script cannot be parsed: {type(error).__name__}") from error
+    return tree, values, fits

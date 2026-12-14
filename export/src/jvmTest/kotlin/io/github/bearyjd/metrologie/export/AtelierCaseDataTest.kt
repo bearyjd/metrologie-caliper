@@ -14,4 +14,6 @@ class AtelierCaseDataTest {
     @Test fun plainCase() = assertEquals(data("plain.py"), Scripts.phoneCaseBuild123d(block))
 
     @Test fun sketchedCase() = assertEquals(data("sketched.py"), Scripts.phoneCaseBuild123d(block, FIVE_WAYS))
+
+    @Test fun coupon() = assertEquals(data("coupon.py"), Scripts.fitCouponBuild123d(block, listOf(-0.2, 0.1, 0.3)))
 }
