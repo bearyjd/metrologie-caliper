@@ -203,6 +203,15 @@ class FitCouponTest {
         assertTrue("no fit coupon" in b.omissions.single())
     }
 
+    @Test fun aCouponWithNoFileIsSaidToBeOmitted() {
+        val b = bundle(listOf(0.1, 0.3), options = ExportOptions(scripts = false, meshes = false))
+        assertEquals(emptyList(), b.coupon())
+        val reason = b.omissions.single()
+        assertTrue("no fit coupon" in reason, reason)
+        val header = b.text("export.json")
+        assertTrue("\"omitted\": \"$reason\"" in header && "\"pieces\"" !in header, header)
+    }
+
     @Test fun scriptsAndMeshesSelectTheCouponFilesToo() {
         assertEquals(listOf("${stem}_fit_coupon.stl"), bundle(listOf(0.1, 0.3), options = ExportOptions(scripts = false)).coupon())
         assertEquals(listOf("${stem}_fit_coupon_build123d.py"), bundle(listOf(0.1, 0.3), options = ExportOptions(meshes = false)).coupon())

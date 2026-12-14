@@ -114,6 +114,12 @@ class FitProfileExportTest {
         assertTrue("\"assumed\": []" in header, header)
     }
 
+    @Test fun profilesWhoseTextsRunTogetherGetDifferentExportIds() {
+        val one = bundle(FitProfile("A, material=B", "C", fitMm = 0.2))
+        val other = bundle(FitProfile("A", "B, material=C", fitMm = 0.2))
+        assertTrue(one.exportId != other.exportId, one.exportId)
+    }
+
     @Test fun theExportIdDependsOnTheProfile() {
         assertTrue(bundle(PROFILE).exportId != bundle(PROFILE.copy(fitMm = 0.4)).exportId)
     }

@@ -39,8 +39,8 @@ def coupon_probes(values: dict, fits: list[float]) -> tuple[tuple, list[tuple[st
         rim = under_lip + lip_t / 2
         middle = wall + height / 2 + fit
         along = side - STRAIGHT_MM / 2
-        # A place of the floor that is clear of every wall and hole, whatever the corner radius.
-        floor = (max(radius, wall + lip) + _OFFSET, width / 4)
+        # A place of the floor past the corner arcs, beside a side wall: clear of every wall and hole at any size.
+        floor = (max(radius, wall + lip) + _OFFSET, wall + _OFFSET)
 
         def add(location: str, u: float, v: float, z: float, solid: bool) -> None:
             probes.append((f"piece {number} {location}", (x + u, v, z), solid))
@@ -52,7 +52,7 @@ def coupon_probes(values: dict, fits: list[float]) -> tuple[tuple, list[tuple[st
         add("past the end along x", side + _TIGHT, floor[1], wall / 2, False)
         # The three walls, each at a point `depth` in from its outer face.
         for name, at in (
-            ("end wall", lambda depth: (depth, floor[1])),
+            ("end wall", lambda depth: (depth, width / 2)),  # its middle is straight at any radius
             ("low side wall", lambda depth: (along, depth)),
             ("high side wall", lambda depth: (along, width - depth)),
         ):

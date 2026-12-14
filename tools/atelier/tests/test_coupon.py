@@ -4,12 +4,14 @@ As in test_case, the device meshes here are stand-ins tessellated from a script;
 of the bench bundles. data/case/coupon.py is kept equal to the writer's output by a jvmTest of `export`.
 """
 
+import re
 from pathlib import Path
 
 import pytest
 from build123d import Mesher
 
 from atelier.allowlist import ScriptRefused, validate, validate_case, validate_coupon
+from atelier.coupon import coupon_probes
 from atelier.meshes import MeshError, read_3mf
 from conftest import DATA
 from test_case import ASSUMED, PLAIN, _device, _stl
@@ -207,6 +209,31 @@ def test_a_sharp_corner_with_interference_is_accepted(coupon_bundle, build, wall
     copy = coupon_bundle(script, record=_record(fits), script=script, corner=0, wall=wall, lip=lip)
     run = build(copy, expected=False)
     assert not [f for f in run.failed() if f[0].startswith("coupon")], run.failed()
+
+
+@pytest.mark.parametrize(
+    "numbers",
+    [
+        {"corner": 23},  # nearly half the width: the corner arcs almost meet in the end wall
+        {"W": 17, "wall": 10, "lip": 0.6},  # a wall thicker than a quarter of the width
+        {"W": 12, "corner": 0, "wall": 10},
+        {"W": 17, "corner": 8, "wall": 0.9, "lip": 5},
+    ],
+    ids=["large radius", "thick wall", "thick wall, narrow and sharp", "wide lip"],
+)
+def test_every_probe_agrees_with_the_script_at_the_limits(numbers):
+    script = COUPON
+    for name, value in numbers.items():
+        script, changed = re.subn(rf"(?m)^{name} = \S+", f"{name} = {value:g}", script)
+        assert changed == 1
+    _, values, fits = validate_coupon(script)
+    namespace = {}
+    exec(script, namespace)
+    solids = namespace["result"].solids()
+    assert len(solids) == len(fits) and all(solid.is_valid for solid in solids)
+    _, probes = coupon_probes(values, fits)
+    wrong = [f"{name} at {point}" for name, point, solid in probes if any(s.is_inside(point) for s in solids) != solid]
+    assert not wrong
 
 
 def test_a_record_that_disagrees_with_the_script_fails(coupon_bundle, build):

@@ -69,8 +69,15 @@ public object ExportSuite {
     private const val WRITER_REVISION: Int = 6
 
     /** A deterministic function of what is exported: `ex-` + 12 hex of SHA-256(model id, template, ledger heads, options, writer revision). */
-    public fun exportId(model: ExportModel, options: ExportOptions = ExportOptions()): String =
-        "ex-" + Sha256.hex(listOf(model.modelId, model.templateHash, model.ledgerHeads.entries.joinToString(",") { it.key + "=" + it.value }, options.toString(), WRITER_REVISION.toString()).joinToString("\u001f")).substring(0, 12)
+    public fun exportId(model: ExportModel, options: ExportOptions = ExportOptions()): String {
+        // The profile's texts are free text: toString alone lets one run into the other, so their lengths are hashed too.
+        val textLengths = options.fitProfile?.let { "${it.printer.length},${it.material.length}" }.orEmpty()
+        val parts = listOf(
+            model.modelId, model.templateHash, model.ledgerHeads.entries.joinToString(",") { it.key + "=" + it.value },
+            options.toString() + textLengths, WRITER_REVISION.toString(),
+        )
+        return "ex-" + Sha256.hex(parts.joinToString("\u001f")).substring(0, 12)
+    }
 
     /** Every mesh that goes into a file passes here: one that is not a closed, oriented solid refuses the export. */
     internal fun validated(mesh: Mesh, what: String): Mesh {
@@ -252,14 +259,14 @@ public object ExportSuite {
         }
         val id = exportId(model, options)
         val meshOmitted = caseMeshes?.omitted
-        val hasCase = files.any { "_phone_case" in it.path }
+        val hasCase = wantsCase && noCase == null && (options.scripts || meshOmitted == null)
         // The coupon takes wall and lip from the profile even when the bundle holds no case file.
         val applied = options.fitProfile.takeIf { hasCase || !coupon?.files.isNullOrEmpty() }
         val header = ExportHeader.build(
             id, model, context, files, measurements, hasCase, options.caseSketch, noCase, meshOmitted, applied, coupon?.record,
         )
         files += ExportFile("export.json", header.encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
-        val unapplied = "the fit profile was not applied: this export holds no phone case or coupon file".takeIf { options.fitProfile != null && applied == null }
+        val unapplied = "the fit profile was not applied: this export has no phone case".takeIf { options.fitProfile != null && applied == null }
         val noCoupon = coupon?.record?.run { omitted ?: meshOmitted }
         return ExportBundle(id, files, listOfNotNull(noCase, meshOmitted, unapplied, noCoupon) + leftOut)
     }
