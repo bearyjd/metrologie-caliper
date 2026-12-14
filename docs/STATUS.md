@@ -1,0 +1,43 @@
+# Where we are (2026-12-14)
+
+Labels per AGENTS.md. DEMONSTRATED = ran in this repo's tests or on the owner's device in the stated way; VERIFIED = read; UNVERIFIED = not run. The problem statement is in [PROBLEM.md](PROBLEM.md).
+
+## Built and merged on `main` (last PR #64)
+
+| Area | State | Evidence |
+|---|---|---|
+| Planner, estimator, project store, drivers, exporters | Built, JVM unit tests green | DEMONSTRATED (`./gradlew check`, CI) |
+| Phone case from caliper readings: OpenSCAD script and **on-device STL** (signed-distance case, surface nets, 0.3 mm step), assumed fit constants (fit 0.3, wall 1.6, lip 0.8, corner 8, cut margin 1.0) | Built | DEMONSTRATED in unit tests (closed, manifold, plausible volume); **never opened in a slicer, never printed** |
+| Photo sketch: outline fit, corner radius, four-corner straighten, edge snap, cut-out boxes (camera, button, port, speaker) feeding the case export (ADR-0015) | Built | DEMONSTRATED on synthetic images; **never confirmed on a real photo**; sketch is not yet saved in the project |
+| Phone lookup: share-sheet route "ask my Claude/ChatGPT app" (all flavours, no network code) | Built | DEMONSTRATED in tests |
+| Phone lookup: opt-in online (arcore flavour only; Gemini, Claude, OpenAI keys; ADR-0014) | Built | **No live call was ever made**; default model names are guesses (UNVERIFIED) |
+| ARCore scale experiment | Done, **dropped**: no stable plane, mixed hit kinds; caliper scale is used instead | `docs/results/2026-12-13-arcore-scale-spike.md` |
+| UI design system v2 (indigo, type scale, shapes, tokens, buttons, cards, step dots, readout) with contrast tests | Merged (#61) | contrast tests DEMONSTRATED |
+| Three-tab shell: Home (Make a phone case card, recent), Library, Settings (tools as rows) | Merged (#62) | built and installed on the owner's Pixel 10 Pro Fold; owner feedback pending |
+| Phone case wizard (4 steps: phone, size guess, optional photo, start measuring), replaces the dialog | Merged (#63) | same |
+| Measure screen: typed entry always visible, jaw help and "why" behind Details | Merged (#64) | same |
+
+## Not done yet
+
+- Big live readout turning green on confirm; caliper pairing step; cut-outs as a full-screen step; 3D preview; result screen with Share STL / OpenSCAD (UI_PLAN PRs 5b-10).
+- Saving the sketch into the project (needs a session event and a check that the validator accepts features not in the template).
+- Cut-outs with more than four tap points (polygon).
+- Replacing the prior label in `DefaultProjectSession`, which calls non-VISION priors "published size the user confirmed".
+- Real-caliper session (Exp 20); every uncertainty is still `PLACEHOLDER`.
+
+## Unverified, important
+
+- No accuracy claim is made. No printed case. No real photo test of the sketch. No live online-lookup call. The owner has so far found the app confusing; the UI overhaul is the response and has not been user-tested beyond the owner's installs.
+- Docs `MVP.md`, `ROADMAP.md`, `LICENSING_AND_PRIVACY.md`, `UX_WORKFLOWS.md` still say "airgap build". There is no such build: the `foss` flavour simply has no `INTERNET` permission and the `arcore` flavour adds it (VERIFIED in `app/src/*/AndroidManifest.xml`). `AGENTS.md` is corrected; the others are noted in BACKLOG reconciliation notes.
+
+## Where to look
+
+[PROBLEM.md](PROBLEM.md) · [UI_PLAN.md](UI_PLAN.md) · [PHONE_CASE_PLAN.md](PHONE_CASE_PLAN.md) · [PHOTO_SKETCH_PLAN.md](PHOTO_SKETCH_PLAN.md) · ADRs 0014-0016 · [results/](results/)
+
+## Recommendations
+
+Finish the measure path (readout, pairing, result screen) before more features; print one case and compare to the phone before any fit claim.
+
+## Open questions / unverified
+
+OQ-45 (online assist) and the licence tiers remain with the owner (`OPEN_QUESTIONS.md`). Whether the owner wants a companion is undecided.

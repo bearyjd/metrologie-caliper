@@ -2,6 +2,19 @@
 
 Labels per AGENTS.md. VERIFIED = read in the repo or the xr3d README today. Nothing was built, run or edited.
 
+## Progress (2026-12-14)
+
+| PR | State |
+|---|---|
+| 1 Design system v2 | merged (#61) |
+| 2 Home + three-tab shell | merged (#62) |
+| 4 Phone case wizard | merged (#63) |
+| 5 Measure screen | partly: typed entry always visible, Details toggle (#64); big readout still to do |
+| 8 Phone-case STL on device | merged earlier (#60) |
+| 3, 6, 7, 9, 10, 11, 12 | not started |
+
+Decision record: [ADR-0016](adr/0016-wizard-and-three-tab-ia.md). Status overview: [STATUS.md](STATUS.md).
+
 ## 1. Information architecture
 
 Today (VERIFIED, `AppRoot.kt`): five tabs (Projects, Guided, Camera, Instruments, Export) with status glyphs as icons, and the phone-case flow is a stack of `AlertDialog`s (nine across `feature/projects`). `ProjectsScreen.kt` alone has 23 button/chip call sites.
