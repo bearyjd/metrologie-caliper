@@ -6,8 +6,11 @@ against it; anything else is refused, so the script cannot reach builtins, attri
 
 import ast
 import math
+import re
 
 PARAMETER_NAMES = frozenset({"L", "W", "H", "T", "D", "d", "ex", "ey", "px", "py"})
+# The 2x2 plate also lists the engine's per-hole values; no other name matches.
+HOLE_PARAMETER_NAME = re.compile(r"[xyd]_[01]_[01]")
 MAX_VALUE_MM = 10_000.0
 
 
@@ -127,7 +130,8 @@ class _Grammar:
         *middle, build, result = body[1:]
         for node in middle:
             name = _assigned_name(node)
-            if name in PARAMETER_NAMES and not self.has_hole_points:
+            known = name is not None and (name in PARAMETER_NAMES or HOLE_PARAMETER_NAME.fullmatch(name))
+            if known and not self.has_hole_points:
                 self.assignment(name, node)
             elif name == "hole_points" and not self.has_hole_points:
                 self.hole_points(node)

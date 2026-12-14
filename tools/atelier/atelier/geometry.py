@@ -72,6 +72,9 @@ def _plate(p: dict[str, float]) -> Part:
     return Part((0, 0, 0), (length, width, thickness), volume, r, solid, empty, assumed)
 
 
+# The estimator solves the ties exactly; this only absorbs the nine-decimal rounding of export.json.
+DERIVED_TOLERANCE_MM = 1e-6
+
 _TEMPLATES = {
     "rect_plate_4_holes": (_plate, {"L", "W", "T", "d", "ex", "px"}, {"ey", "py"}),
     "rect_block": (_block, {"L", "W", "H"}, set()),
@@ -79,11 +82,29 @@ _TEMPLATES = {
 }
 
 
+def _plate_hole_parameters(p: dict[str, float]) -> dict[str, float]:
+    """The engine's per-hole parameters are exported beside the grid ones; each must agree with the grid."""
+    expected = {}
+    for i in (0, 1):
+        for j in (0, 1):
+            expected[f"d_{i}_{j}"] = p["d"]
+            expected[f"x_{i}_{j}"] = p["ex"] + i * p["px"]
+            if "ey" in p and "py" in p:
+                expected[f"y_{i}_{j}"] = p["ey"] + j * p["py"]
+    return expected
+
+
 def part_for(template_id: str, parameters: dict[str, float]) -> Part:
     if template_id not in _TEMPLATES:
         raise ValueError(f"unsupported template {template_id!r}")
     make, required, optional = _TEMPLATES[template_id]
     names = set(parameters)
+    if template_id == "rect_plate_4_holes" and required <= names:
+        derived = _plate_hole_parameters(parameters)
+        for name in sorted(names & derived.keys()):
+            if abs(parameters[name] - derived[name]) > DERIVED_TOLERANCE_MM:
+                raise ValueError(f"parameter {name} = {parameters[name]} disagrees with the hole grid ({derived[name]})")
+        names -= derived.keys()
     if not (required <= names <= required | optional):
         raise ValueError(f"template {template_id} cannot have the parameters {sorted(names)}")
     return make(parameters)
