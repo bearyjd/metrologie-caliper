@@ -174,6 +174,16 @@ class PrintReplayTest {
         assertEquals(emptyList(), out.list()!!.toList())
     }
 
+    @Test fun aPathThroughAMissingDirectoryCannotReplaceAFile() {
+        val notes = File(tmp, "notes.txt").apply { writeText("keep") }
+        for ((out, reports) in listOf(File(tmp, "out") to File(tmp, "missing/../notes.txt"), File(tmp, "missing/../notes.txt") to null)) {
+            val message = assertFailsWith<ReplayFailure> { replay(partJob, partTrace, out, reports) }.message!!
+            assertTrue("not an empty directory" in message, message)
+            assertEquals("keep", notes.readText())
+        }
+        assertFalse(File(tmp, "out").exists())
+    }
+
     private fun refused(job: File, trace: File, reports: File?): String {
         val out = File(tmp, "refused")
         val message = assertFailsWith<ReplayFailure> { replay(job, trace, out, reports) }.message!!

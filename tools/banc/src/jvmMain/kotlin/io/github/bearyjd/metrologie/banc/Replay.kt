@@ -54,9 +54,8 @@ private class QueueDispatcher : CoroutineDispatcher() {
  * readings need it. Throws [ReplayFailure], leaving [out] untouched, on anything unexpected.
  */
 fun replay(jobFile: File, traceFile: File, out: File, report: File? = null) {
-    // Checked and written by the same spelling: with every link followed and no "." or ".." left.
-    val target = resolved(emptyTarget(out)).toFile()
-    val reportTarget = report?.let { resolved(emptyTarget(it)).toFile() }
+    val target = emptyTarget(out)
+    val reportTarget = report?.let { emptyTarget(it) }
     reportTarget?.let {
         val (a, b) = it.toPath() to target.toPath()
         if (a.startsWith(b) || b.startsWith(a)) fail("the report needs a directory of its own, outside the bundle")
@@ -80,9 +79,13 @@ fun replay(jobFile: File, traceFile: File, out: File, report: File? = null) {
     }
 }
 
+/**
+ * Where [out] would be written, which must be absent or an empty directory. What is checked is what is written: the path
+ * with every link followed and no "." or ".." left.
+ */
 private fun emptyTarget(out: File): File {
-    val target = out.absoluteFile
-    refuseSymlink(target)
+    refuseSymlink(out.absoluteFile)
+    val target = resolved(out).toFile()
     if (target.exists() && target.list()?.isEmpty() != true) fail("output ${out.path} exists and is not an empty directory")
     return target
 }
