@@ -1,0 +1,30 @@
+{
+  "name": "Synthetic bearing housing",
+  "template": "cylinder_hollow",
+  "discrete": {},
+  "units": "mm",
+  "steps": [
+    {
+      "item": "dia_a",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "len_H",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "dia_i_a",
+      "jawMode": "INSIDE"
+    },
+    {
+      "item": "wall",
+      "jawMode": "OUTSIDE"
+    }
+  ],
+  "sizes": [
+    {
+      "item": "dia_i_a",
+      "size": "bearing:M8-16-4:D"
+    }
+  ]
+}

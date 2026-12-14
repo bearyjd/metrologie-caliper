@@ -4,6 +4,7 @@ import io.github.bearyjd.metrologie.core.model.Confirmation
 import io.github.bearyjd.metrologie.core.model.DiscreteChoice
 import io.github.bearyjd.metrologie.core.model.EvidenceKind
 import io.github.bearyjd.metrologie.core.model.EvidenceRef
+import io.github.bearyjd.metrologie.core.model.ModelIR
 import io.github.bearyjd.metrologie.core.model.ModelStatus
 import io.github.bearyjd.metrologie.core.model.TemplateInstance
 import io.github.bearyjd.metrologie.core.model.ValueClass
@@ -28,12 +29,12 @@ internal fun gridModel(
  * A model with invented sizes, resolved the way an export resolves one: the readings it cites are simulated, so it is
  * labelled SYNTHETIC.
  */
-internal fun syntheticModel(templateId: String, values: Map<String, Double>, discrete: Map<String, String> = emptyMap()): ExportModel {
+internal fun syntheticIr(templateId: String, values: Map<String, Double>): ModelIR {
     val block = GoldenProjects.block()
     val base = block.state.modelIRs.single()
     val state = base.parameters.first()
     val cited = block.state.measurements.first()
-    val ir = base.copy(
+    return base.copy(
         id = "ir-0001", templateId = templateId, status = ModelStatus.DETERMINED_UNVERIFIED, assumptions = emptyList(),
         parameters = values.map { (name, v) ->
             state.copy(
@@ -42,11 +43,16 @@ internal fun syntheticModel(templateId: String, values: Map<String, Double>, dis
             )
         },
     )
+}
+
+internal fun syntheticModel(templateId: String, values: Map<String, Double>, discrete: Map<String, String> = emptyMap()): ExportModel {
+    val block = GoldenProjects.block()
+    val ir = syntheticIr(templateId, values)
     val instance = TemplateInstance(
         "ti-0001", 1, templateId, ir.templateHash,
         discrete.mapValues { DiscreteChoice(it.value, Confirmation.CONFIRMED_BY_USER, ValueSource.USER_ASSUMPTION) },
     )
-    return ExportModel.from(ir, instance, listOf(cited))
+    return ExportModel.from(ir, instance, listOf(block.state.measurements.first()))
 }
 
 /** A regular grid as the engine lists it: the grid parameters and every hole tied to them. */

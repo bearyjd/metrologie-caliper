@@ -1,10 +1,15 @@
 package io.github.bearyjd.metrologie.session
 
 import io.github.bearyjd.metrologie.core.model.ActorInfo
-import io.github.bearyjd.metrologie.core.model.Assumption
 import io.github.bearyjd.metrologie.core.model.Association
+import io.github.bearyjd.metrologie.core.model.Assumption
 import io.github.bearyjd.metrologie.core.model.Confirmation
 import io.github.bearyjd.metrologie.core.model.Feature
+import io.github.bearyjd.metrologie.core.model.FeatureDecision
+import io.github.bearyjd.metrologie.core.model.FeatureId
+import io.github.bearyjd.metrologie.core.model.FeatureKind
+import io.github.bearyjd.metrologie.core.model.FeatureOrigin
+import io.github.bearyjd.metrologie.core.model.FrameRef
 import io.github.bearyjd.metrologie.core.model.InstrumentRef
 import io.github.bearyjd.metrologie.core.model.Measurement
 import io.github.bearyjd.metrologie.core.model.MeasurementId
@@ -12,8 +17,10 @@ import io.github.bearyjd.metrologie.core.model.ModelIR
 import io.github.bearyjd.metrologie.core.model.PlanDecision
 import io.github.bearyjd.metrologie.core.model.PlanItemId
 import io.github.bearyjd.metrologie.core.model.TemplateInstance
+import io.github.bearyjd.metrologie.core.model.ValueClass
 import io.github.bearyjd.metrologie.core.model.isAccepted
 import io.github.bearyjd.metrologie.engine.constraints.ConstraintModel
+import io.github.bearyjd.metrologie.engine.constraints.StandardSizeResult
 import io.github.bearyjd.metrologie.engine.constraints.TemplateDef
 import io.github.bearyjd.metrologie.engine.planner.PlanResult
 import io.github.bearyjd.metrologie.project.LedgerSpec
@@ -59,6 +66,8 @@ internal class ProjectDoc(
     var lastIr: ModelIR? = null
     lateinit var plan: PlanResult
     lateinit var model: ConstraintModel
+    /** The current fit with the accepted standard sizes in it, which is what the view shows. */
+    lateinit var sized: StandardSizeResult
 
     // ---- active item (session state, not ledgered)
     var activeId: PlanItemId? = null
@@ -101,6 +110,9 @@ internal class ProjectDoc(
         while (true) cur = cur.supersedes?.let { byId[it] } ?: return CaptureId(cur.id.v)
     }
 
+    /** The same for every revision of one capture; [id] itself when the ledger does not have it. */
+    fun captureKey(id: MeasurementId): String = byId[id]?.let { captureIdOf(it).v } ?: id.v
+
     fun liveOf(id: CaptureId): Measurement? = live().firstOrNull { captureIdOf(it) == id }
 
     /** Items with an unconfirmed capture bound to them. */
@@ -120,7 +132,23 @@ internal class ProjectDoc(
         byId[m.id] = m
     }
 
+    /**
+     * Records [id] if a technique names it and the project has no record of it. The L-bracket's width names `stock`, which
+     * its template does not list: listing it would change the hash that stored projects pin.
+     */
+    suspend fun declareFeature(id: FeatureId) {
+        if (features.any { it.id == id } || template.techniques.none { it.feature == id.v }) return
+        val f = Feature(
+            id = id, revision = 1, kind = FeatureKind.OTHER, templateRole = id.v, origin = FeatureOrigin.TEMPLATE,
+            decision = FeatureDecision.CONFIRMED, frame = FrameRef.Part(instance.id), valueClass = ValueClass.ESTIMATED,
+            basis = "template instance; values are priors until measured",
+        )
+        head(Ledgers.FEATURES, store.put(Ledgers.FEATURES, Feature.serializer(), id.v, f, appActor, f.revision))
+        features += f
+    }
+
     suspend fun putAssociation(a: Association) {
+        a.featureId?.let { declareFeature(it) }
         head(Ledgers.ASSOCIATIONS, store.put(Ledgers.ASSOCIATIONS, Association.serializer(), a.id, a, a.decidedBy, a.revision))
         associations += a
     }

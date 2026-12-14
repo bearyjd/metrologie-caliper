@@ -147,7 +147,13 @@ internal class RedactionRewrite(private val o: ExportOptions, private val now: I
         if (dataOnly) removed += "scans"
     }
 
-    override fun entry(ledger: String, e: JsonObject): JsonObject = scrub.obj(e)
+    override fun entry(ledger: String, e: JsonObject): JsonObject {
+        val kept = scrub.obj(e)
+        // A print reading carries its frame payloads in the ledger itself; DATA_ONLY keeps what was read, not the frames.
+        val payload = kept["payload"] as? JsonObject
+        return if (!dataOnly || ledger != Ledgers.PRINT_READINGS.name || payload == null) kept
+        else JsonObject(kept + ("payload" to JsonObject(payload - "rawBytesHex")))
+    }
     override fun mapPath(p: String): String = scrub.text(p)
 
     override fun file(f: ManifestFile, bytes: ByteArray): ByteArray? = when (f.role) {

@@ -125,6 +125,8 @@ public data class GuidanceState(
     val banner: String?,
     /** Why the model cannot be VERIFIED yet, in words. */
     val verifiedBlockers: List<String>,
+    /** One sentence for each accepted standard size that the model does not use at the moment, with the reason. */
+    val sizesNotApplied: List<String> = emptyList(),
 )
 
 public data class ModeGroupView(val jaw: ContactMode, val count: Int)
@@ -344,7 +346,11 @@ public data class ExportView(
     val refusal: List<String> = emptyList(),
     val lastShare: ShareSummary? = null,
     val lastImport: ImportSummary? = null,
+    val report: ReportView? = null,
 )
+
+/** The deviation report of one export, in both formats. */
+public data class ReportView(val exportId: String, val json: String, val markdown: String)
 
 // ---------------------------------------------------------------- templates
 

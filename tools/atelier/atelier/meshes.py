@@ -49,7 +49,10 @@ class Mesh:
         return bool(np.array_equal(np.sort(b * len(self.vertices) + a), keys))
 
     def is_one_shell(self) -> bool:
-        """Every triangle is reached from every other across shared edges. Touching in a vertex does not connect."""
+        return self.shells() == 1
+
+    def shells(self) -> int:
+        """Groups of triangles reached from each other across shared edges. Touching in a vertex does not connect."""
         ends = np.sort(self.triangles[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1).astype(np.int64)
         keys = ends[:, 0] * len(self.vertices) + ends[:, 1]
         order = np.argsort(keys)
@@ -63,7 +66,7 @@ class Mesh:
             np.minimum.at(labels, labels[a], lowest)
             np.minimum.at(labels, labels[b], lowest)
             labels = labels[labels]
-        return bool((labels == 0).all())
+        return len(np.unique(labels))
 
     def contains(self, point) -> bool:
         """Winding number of the surface around the point (sum of solid angles); robust for rays along edges."""
@@ -120,8 +123,9 @@ def read_3mf_package(data: bytes) -> str:
     return model.get("unit", "")
 
 
-def read_3mf(data: bytes) -> tuple[Mesh, bool]:
-    """The single, untransformed mesh of a 3MF file as lib3mf reads it, and lib3mf's manifold verdict."""
+def read_3mf(data: bytes, count: int = 1) -> tuple[Mesh, bool]:
+    """The `count` untransformed meshes of a 3MF file as lib3mf reads them, joined into one, and lib3mf's manifold
+    verdict on all of them. The build must hold each mesh object exactly once."""
     try:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "mesh.3mf"
@@ -129,21 +133,31 @@ def read_3mf(data: bytes) -> tuple[Mesh, bool]:
             model = get_wrapper().CreateModel()
             model.QueryReader("3mf").ReadFromFile(str(path))
         objects, items = model.GetMeshObjects(), model.GetBuildItems()
-        if objects.Count() != 1 or items.Count() != 1 or not items.MoveNext():
-            raise MeshError("3MF must hold exactly one mesh object and one build item")
-        if items.GetCurrent().HasObjectTransform():
-            raise MeshError("3MF build item must not be transformed")
-        objects.MoveNext()
-        mesh = objects.GetCurrentMeshObject()
-        # A components object could place transformed copies of the mesh: the build must be the mesh itself.
-        if items.GetCurrent().GetObjectResource().GetResourceID() != mesh.GetResourceID():
+        if objects.Count() != count or items.Count() != count:
+            raise MeshError(f"3MF must hold exactly {count} mesh object(s) and as many build items")
+        referenced = []
+        while items.MoveNext():
+            if items.GetCurrent().HasObjectTransform():
+                raise MeshError("3MF build item must not be transformed")
+            referenced.append(items.GetCurrent().GetObjectResource().GetResourceID())
+        meshes = []
+        while objects.MoveNext():
+            meshes.append(objects.GetCurrentMeshObject())
+        # A components object could place transformed copies of a mesh: the build must be the meshes themselves.
+        if sorted(referenced) != sorted(mesh.GetResourceID() for mesh in meshes):
             raise MeshError("3MF build item must reference the mesh object directly")
-        _limit_triangles(mesh.GetTriangleCount())
-        vertices = np.array([list(v.Coordinates) for v in mesh.GetVertices()], dtype=float)
-        triangles = np.array([list(t.Indices) for t in mesh.GetTriangleIndices()], dtype=np.int64)
-        if not len(triangles):
-            raise MeshError("3MF mesh is empty")
-        return Mesh(vertices, triangles), mesh.IsManifoldAndOriented()
+        _limit_triangles(sum(mesh.GetTriangleCount() for mesh in meshes))
+        vertices, triangles, offset, manifold = [], [], 0, True
+        for mesh in meshes:
+            points = [list(v.Coordinates) for v in mesh.GetVertices()]
+            corners = np.array([list(t.Indices) for t in mesh.GetTriangleIndices()], dtype=np.int64)
+            if not len(corners):
+                raise MeshError("3MF mesh is empty")
+            vertices += points
+            triangles.append(corners + offset)
+            offset += len(points)
+            manifold = manifold and mesh.IsManifoldAndOriented()
+        return Mesh(np.array(vertices, dtype=float), np.concatenate(triangles)), manifold
     except MeshError:
         raise
     except Exception as error:  # lib3mf raises its own exception type for every malformed input

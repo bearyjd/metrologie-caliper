@@ -64,7 +64,15 @@ def named_probes(values: dict, cuts: list) -> tuple[tuple, list[tuple[str, tuple
         return any(all(lo - STEP_MM <= p <= lo + size + STEP_MM for p, lo, size in zip(point, low, sizes))
                    for low, sizes in cuts)
 
-    return outer, [probe for probe in probes if not cut_away(probe[1])]
+    probes = [probe for probe in probes if not cut_away(probe[1])]
+    # A side notch leaves no bridge of the lip behind: empty up to the inner edge of the lip, from where the notch starts.
+    for low, sizes in cuts:
+        for axis in (0, 1):
+            if lip > 0 and low[2] >= 0 and (low[axis] == -1 or low[axis] + sizes[axis] > outer[axis]):
+                point = [low[0] + sizes[0] / 2, low[1] + sizes[1] / 2, rim]
+                point[axis] = wall + lip - 0.05 if low[axis] == -1 else outer[axis] - wall - lip + 0.05
+                probes.append(("open rim over a side notch", tuple(point), False))
+    return outer, probes
 
 
 def ray_parity(mesh: Mesh):
@@ -121,9 +129,12 @@ def _within(checks: Checks, subject: str, name: str, points: np.ndarray, tree: c
 
 
 class CaseVerifier:
-    def __init__(self, checks: Checks, values: dict, cuts: list, expected: dict | None, bbox_tol: float) -> None:
-        self.checks, self.expected, self.bbox_tol = checks, expected, bbox_tol
-        self.upper, probes = named_probes(values, cuts)
+    """Compares the geometries of the phone case, or of the fit coupon with its several separate pieces."""
+
+    def __init__(self, checks: Checks, kind: str, upper: tuple, probes: list, expected: dict | None,
+                 bbox_tol: float, solids: int = 1) -> None:
+        self.checks, self.kind, self.expected, self.bbox_tol = checks, kind, expected, bbox_tol
+        self.upper, self.count = upper, solids
         self.solid = [p for _, p, solid in probes if solid]
         self.empty = [p for _, p, solid in probes if not solid]
         self.names = {p: name for name, p, _ in probes}
@@ -142,25 +153,31 @@ class CaseVerifier:
 
     def brep(self, step: Path, reference: bytes) -> None:
         """The script's solid, and its tessellation as the reference surface for the device meshes."""
+        subject = f"{self.kind}_brep"
         solids = import_step(step).solids()
-        if not self.checks.add("case_brep", "one valid solid", len(solids) == 1 and solids[0].is_valid,
+        name = "one valid solid" if self.count == 1 else f"{self.count} valid solids"
+        if not self.checks.add(subject, name, len(solids) == self.count and all(s.is_valid for s in solids),
                                f"{len(solids)} solid(s)"):
             return
-        solid = solids[0]
-        box = solid.bounding_box()
-        self._shape("case_brep", tuple(box.min), tuple(box.max), lambda point: solid.is_inside(point))
+        boxes = [solid.bounding_box() for solid in solids]
+        self._shape(subject, np.min([tuple(box.min) for box in boxes], axis=0),
+                    np.max([tuple(box.max) for box in boxes], axis=0),
+                    lambda point: any(solid.is_inside(point) for solid in solids))
         try:
-            mesh, _ = read_3mf(reference)
+            mesh, _ = read_3mf(reference, self.count)
             points = samples(mesh)
         except MeshError as error:
-            self.checks.add("case_brep", "tessellation", False, str(error))
+            self.checks.add(subject, "tessellation", False, str(error))
             return
         # Naive surface nets may cut each sharp edge by up to half a cell's cross-section.
-        allowance = sum(edge.length for edge in solid.edges()) * STEP_MM**2 / 2
-        self.reference = cKDTree(points), points, solid.volume, allowance
+        allowance = sum(edge.length for solid in solids for edge in solid.edges()) * STEP_MM**2 / 2
+        self.reference = cKDTree(points), points, sum(solid.volume for solid in solids), allowance
 
     def _mesh(self, subject: str, mesh: Mesh, manifold: bool, device: bool) -> None:
         self.checks.add(subject, "manifold and oriented", manifold)
+        if self.count > 1:
+            shells = mesh.shells()
+            self.checks.add(subject, "one surface per piece", shells == self.count, f"{shells} surface(s)")
         lower, upper = mesh.bounds()
         self._shape(subject, lower, upper, ray_parity(mesh))
         if self.reference is None:
@@ -194,7 +211,8 @@ class CaseVerifier:
         try:
             unit = read_3mf_package(data)
             self.checks.add(subject, "unit", unit == "millimeter", f"unit {unit!r}")
-            mesh, manifold = read_3mf(data)
+            # The script's own 3MF has one mesh object per solid.
+            mesh, manifold = read_3mf(data, 1 if device else self.count)
         except MeshError as error:
             self.checks.add(subject, "readable", False, str(error))
             return

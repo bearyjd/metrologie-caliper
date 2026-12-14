@@ -1,0 +1,135 @@
+{
+  "format": "metrologie-export",
+  "formatVersion": 1,
+  "exportId": "ex-0a0774a5698f",
+  "profile": "foss",
+  "createdWall": "2026-01-01T00:00:00Z",
+  "source": {
+    "manifestSha256": null,
+    "ledgerHeads": {
+      "measurements": "9be60f3bbc5d8e2e6b416abf176d3909e38e65381205261ad037aea2ee9e2ba4"
+    }
+  },
+  "app": {
+    "version": "0.1.0",
+    "estimatorVersion": "estimator-0.0.0-fixture",
+    "plannerVersion": null
+  },
+  "model": {
+    "id": "ir-0001",
+    "templateId": "l_bracket",
+    "templateHash": "538d2f24c0f00c778621e15bb054b6346cd9700569c7c41c4422fd5e60c674dc",
+    "geometryProgramHash": "gp-block",
+    "status": "DETERMINED_UNVERIFIED",
+    "accuracyClass": "ROUGH",
+    "statement": "model status: determined, unverified (not an accuracy claim)",
+    "assumptions": [],
+    "discrete": {},
+    "parameters": [
+      {
+        "name": "A",
+        "valueMm": 8.001,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "B",
+        "valueMm": 6.001,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "Wd",
+        "valueMm": 5,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "t1",
+        "valueMm": 0.001,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      },
+      {
+        "name": "t2",
+        "valueMm": 8,
+        "sigmaMm": 0.02,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L1"
+        ]
+      }
+    ],
+    "geometryAssumptions": [
+      "ASSUMED geometry: the two legs are flat, meet at a right angle in sharp corners, are both Wd wide and have no fillet, chamfer, gusset or hole (none of this was measured)."
+    ]
+  },
+  "synthetic": true,
+  "placeholderUncertainty": true,
+  "placeholderParameters": [
+    "A",
+    "B",
+    "Wd",
+    "t1",
+    "t2"
+  ],
+  "placeholderStatement": "This export contains values whose uncertainty is a PLACEHOLDER; they are unverified and make no accuracy claim.",
+  "assumed": [],
+  "instruments": [
+    "Simulated fixture caliper 0.01 mm (FIXTURE-0001)"
+  ],
+  "redactions": [],
+  "files": [
+    {
+      "path": "ir-0001_build123d.py",
+      "size": 1940,
+      "sha256": "b20484f00b5de9a25faedc519e0b8f2790c958fe6e56a2f8dc3980e9862bd341",
+      "role": "export",
+      "level": "PARAMETRIC_SCRIPT",
+      "mediaType": "text/x-python"
+    },
+    {
+      "path": "ir-0001.stl",
+      "size": 1084,
+      "sha256": "6aa158760024277e00c3e03b05bfde3e1cfd764c985519cb5206e2aa38032d44",
+      "role": "export",
+      "level": "MESH",
+      "mediaType": "model/stl"
+    },
+    {
+      "path": "ir-0001.3mf",
+      "size": 3605,
+      "sha256": "cbd5ad1938658f154ad9fe59380169231a9adbc005574de6353fc605a1227071",
+      "role": "export",
+      "level": "MESH",
+      "mediaType": "model/3mf"
+    }
+  ]
+}

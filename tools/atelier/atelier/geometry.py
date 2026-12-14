@@ -1,6 +1,7 @@
 """What a template's parameters mean: the part `PartGeometry` (export module) describes, derived independently."""
 
 import math
+import struct
 from dataclasses import dataclass, replace
 from itertools import accumulate
 
@@ -25,7 +26,7 @@ class Part:
     area: float
     shape: str
     """"box" (with `bores` or a `slot` along z through it), "cylinder" (axis z through the origin, with at most one
-    `bore`) or "shaft" (coaxial `steps` along z)."""
+    `bore`), "shaft" (coaxial `steps` along z) or "bracket" (two `legs` in an L, extruded along z)."""
     radius: float | None
     """Radius of the part's largest circle, None for a part without curves."""
     bores: list[tuple[float, float, float]]
@@ -36,8 +37,8 @@ class Part:
     """Layout conventions the geometry relies on because the model has no such parameter."""
     chord_deficit: float = 0.0
     """Upper bound of the relative volume a mesh may differ by because holes are polygons; set where walls or webs can be
-    thin: the hole grid, the slotted plate, the bored cylinder and the stepped shaft. For the shaft it includes the
-    single-precision rounding of a binary STL."""
+    thin: the hole grid, the slotted plate, the bored cylinder, the stepped shaft and the L-bracket. For the last two it
+    includes the single-precision rounding of a binary STL."""
     area_deficit: float = 0.0
     """The same bound for the surface area."""
     bore: tuple[float, float] | None = None
@@ -46,6 +47,8 @@ class Part:
     """Near end x, near side y, end-to-end length and width of a through slot along x with semicircular ends."""
     steps: tuple[tuple[float, float, float], ...] = ()
     """Radius, bottom and top of each step of a stepped shaft, from the datum end face z = 0."""
+    legs: tuple[float, float] | None = None
+    """Thickness of leg 1 (along x, on y = 0) and of leg 2 (along y, on x = 0) of an L-bracket."""
 
 
 def _box_probes(upper: Point, delta: float = PROBE_DELTA_MM) -> tuple[list[Point], list[Point]]:
@@ -112,13 +115,23 @@ def _shaft_amounts(steps: tuple[tuple[float, float, float], ...]) -> tuple[float
     return volume, walls + ends + shoulders
 
 
+def _bracket_amounts(p: dict[str, float]) -> tuple[float, float]:
+    """Volume and surface area of an L-bracket: its outline, which is as long as the rectangle around it, extruded."""
+    outline = p["A"] * p["t1"] + (p["B"] - p["t1"]) * p["t2"]
+    return outline * p["Wd"], 2 * outline + 2 * (p["A"] + p["B"]) * p["Wd"]
+
+
 def as_scripted(part: Part, values: dict[str, float]) -> Part:
     """The part with the volume and area of the script's own values, for the solid built from that script.
 
     The script carries six decimals and export.json nine. The volume of a thin wall moves by about their difference over
-    the wall, which is more than a B-rep is allowed to differ, and so does the volume of a very thin slotted plate. Only
+    the wall, which is more than a B-rep is allowed to differ, and so does the volume of a very thin slotted plate or
+    L-bracket. Only
     for values that already match export.json.
     """
+    if part.legs:
+        volume, area = _bracket_amounts(values)
+        return replace(part, volume=volume, area=area)
     if part.steps:
         volume, area = _shaft_amounts(_shaft_steps(values))
         return replace(part, volume=volume, area=area)
@@ -284,6 +297,52 @@ def _stepped_shaft(p: dict[str, float]) -> Part:
                 chord_deficit=deficit + volume_rounding, area_deficit=deficit + area_rounding, steps=steps)
 
 
+def _l_bracket(p: dict[str, float]) -> Part:
+    """Leg 1 along x, `A` long and `t1` thick, leg 2 along y, `B` long and `t2` thick, both `Wd` wide along z."""
+    upper = (p["A"], p["B"], p["Wd"])
+    a, b, width = upper
+    t1, t2 = p["t1"], p["t2"]
+    least = MIN_WEB_MM - ROUNDING_MM
+    # Before any arithmetic: a hostile size overflows the products below.
+    if max(p.values()) > MAX_VALUE_MM:
+        raise ValueError("an L-bracket size is above the design maximum")
+    if min(width, t1, t2) < least:
+        raise ValueError("the width or a leg thickness is below the design limit")
+    if a - t2 < least:
+        raise ValueError("leg 1 does not reach past leg 2")
+    if b - t1 < least:
+        raise ValueError("leg 2 does not reach past leg 1")
+    thinnest = min(width, t1, t2, a - t2, b - t1)
+    # Binary STL holds single precision: far from the origin it is too coarse for a very thin feature.
+    # The largest size is rounded first, as the exporter does: just under a power of two that doubles the spacing.
+    spacing = math.ldexp(1, math.frexp(struct.unpack("f", struct.pack("f", max(upper)))[0])[1] - 24)
+    if 2 * spacing > thinnest / 4:
+        raise ValueError("the bracket is too large for a single-precision STL to hold its thinnest feature")
+
+    delta = min(PROBE_DELTA_MM, max(thinnest, MIN_WEB_MM) / 2)
+    solid, empty = [], []
+    middle = width / 2
+    # Across every side face at its middle: the point on it and its outward direction.
+    for x, y, nx, ny in ((a / 2, 0, 0, -1), (a, t1 / 2, 1, 0), ((t2 + a) / 2, t1, 0, 1), (t2, (t1 + b) / 2, 1, 0),
+                         (t2 / 2, b, 0, 1), (0, b / 2, -1, 0)):
+        solid.append((x - nx * delta, y - ny * delta, middle))
+        empty.append((x + nx * delta, y + ny * delta, middle))
+    # Across both side faces of the width, in each leg and in the corner they share.
+    for x, y in (((t2 + a) / 2, t1 / 2), (t2 / 2, (t1 + b) / 2), (t2 / 2, t1 / 2)):
+        solid += [(x, y, delta), (x, y, width - delta)]
+        empty += [(x, y, -delta), (x, y, width + delta)]
+    empty.append(((t2 + a) / 2, (t1 + b) / 2, middle))
+
+    volume, area = _bracket_amounts(p)
+    # A binary STL rounds every coordinate, which moves a face by up to half a single-precision spacing: a visible part
+    # of a very thin leg.
+    edges = 4 * (a + b) + 6 * width
+    return Part((0, 0, 0), upper, volume, area, "bracket", None, [], solid, empty,
+                ["legs flat, square to each other in sharp corners, both Wd wide, no fillet, chamfer, gusset or hole "
+                 "(not measured)"],
+                chord_deficit=spacing * area / 2 / volume, area_deficit=spacing * edges / area, legs=(t1, t2))
+
+
 def _plate(p: dict[str, float]) -> Part:
     length, width, thickness, r = p["L"], p["W"], p["T"], p["d"] / 2
     first = p.get("ey", p["ex"])
@@ -371,6 +430,7 @@ _TEMPLATES = {
     "cylinder_hollow": (_bored_cylinder, {"D", "L", "Di"}, set()),
     "cylinder_hollow_blind": (_bored_cylinder, {"D", "L", "Di", "Hb"}, set()),
     "slot_plate": (_slot_plate, {"L", "W", "T", "sw", "sl", "ex", "ey"}, set()),
+    "l_bracket": (_l_bracket, {"A", "B", "Wd", "t1", "t2"}, set()),
 } | {
     f"stepped_shaft_{steps}": (_stepped_shaft, {f"{name}_{k}" for k in range(1, steps + 1) for name in ("D", "l")}, set())
     for steps in range(2, 9)

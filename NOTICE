@@ -23,3 +23,9 @@ relicensed by this notice and need their own LICENSE files once the owner confir
 
 Acknowledgement (ideas only, no code copied): the three-tab structure and guided-flow idea of the wizard were inspired by the xr3d project
 (github.com/xrfe/xr3d, Apache-2.0, README read 2026-12-14); see docs/sources/xr3d-readme-2026-12-14.md.
+
+Third-party data: the standard sizes in core/model (StandardHardware.kt) are selected rows of the data files of bd_warehouse
+(https://github.com/gumyr/bd_warehouse, commit bd0ad3c0de32b0e192a1dc5974ab17675be2bb21), Copyright 2022 and 2024 Gumyr, licensed
+under the Apache License, Version 2.0; a copy is in LICENSES/Apache-2.0.txt. bd_warehouse has no NOTICE file at that commit.
+The files used are src/bd_warehouse/data/clearance_hole_sizes.csv, tap_hole_sizes.csv and
+single_row_deep_groove_ball_bearing_parameters.csv. No value was altered.

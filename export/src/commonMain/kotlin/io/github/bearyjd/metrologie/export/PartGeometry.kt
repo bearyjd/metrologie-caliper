@@ -22,7 +22,8 @@ import kotlin.math.ulp
  *
  * Every other plate is a `rect_plate_hole_grid`, see [PlateGrid]. `cylinder_hollow` (D, L, Di) and
  * `cylinder_hollow_blind` (D, L, Di, Hb) are a [BoredCylinder]. `slot_plate` (L, W, T, sw, sl, ex, ey) is a [SlotPlate].
- * `stepped_shaft_<n>` (D_k, l_k for k = 1..n, n from 2 to 8) is a [SteppedShaft].
+ * `stepped_shaft_<n>` (D_k, l_k for k = 1..n, n from 2 to 8) is a [SteppedShaft]. `l_bracket` (A, B, Wd, t1, t2) is an
+ * [LBracket].
  */
 public sealed class PartGeometry {
     public abstract val templateId: String
@@ -189,6 +190,34 @@ public sealed class PartGeometry {
         }
     }
 
+    /**
+     * L-bracket (`l_bracket`): the outline in the xy plane, extruded along z by [width] (Wd). Leg 1 runs along x, [a] long
+     * and [t1] thick, its outer face y = 0; leg 2 runs along y, [b] long and [t2] thick, its outer face x = 0. [a] and [b]
+     * are outer lengths, so each includes the other leg's thickness. The legs are ASSUMED flat, square to each other in
+     * sharp corners and both [width] wide: no reading says anything about a fillet, a chamfer, a gusset or a hole.
+     */
+    public data class LBracket(val a: Double, val b: Double, val width: Double, val t1: Double, val t2: Double) : PartGeometry() {
+        override val templateId: String get() = L_BRACKET
+        override fun analyticVolume(): Double = (a * t1 + (b - t1) * t2) * width
+        override fun boundingSize(): Triple<Double, Double, Double> = Triple(a, b, width)
+        override fun mesh(chordTol: Double): Mesh = Parts.lBracket(a, b, tx = t2, ty = t1, width = width)
+        init {
+            val sizes = listOf(a, b, width, t1, t2)
+            require(sizes.all { it.isFinite() && it > 0 }) { "L-bracket parameters must be positive" }
+            require(sizes.all { it <= MAX_SIZE }) { "an L-bracket size is above the design maximum of $MAX_SIZE mm" }
+            // The sizes are decimals: a difference that lands on the limit must not fall under it in binary.
+            val least = MIN_WEB - ROUNDING
+            require(width >= least && t1 >= least && t2 >= least) { "the width or a leg thickness is below the design limit of $MIN_WEB mm" }
+            // Without a leg reaching past the other one the part is a plain block, which does not hold every parameter.
+            require(a - t2 >= least) { "leg 1 does not reach past leg 2 by the design limit of $MIN_WEB mm" }
+            require(b - t1 >= least) { "leg 2 does not reach past leg 1 by the design limit of $MIN_WEB mm" }
+            // Binary STL holds single precision: far from the origin it is too coarse for a very thin feature.
+            require(2 * maxOf(a, b, width).toFloat().ulp <= minOf(width, t1, t2, minOf(a - t2, b - t1)) / 4) {
+                "the bracket is too large for a single-precision STL to hold its thinnest feature"
+            }
+        }
+    }
+
     public companion object {
         /** Steps of a [SteppedShaft], as the engine's template allows. */
         private val STEPS = 2..8
@@ -197,7 +226,7 @@ public sealed class PartGeometry {
 
         /** Design limit, mm: a thinner web could close up when a writer rounds coordinates. Not a print tolerance. */
         internal const val MIN_WEB: Double = 0.001
-        /** Design limit, mm, of each step size: atelier's script allow-list holds no larger number. */
+        /** Design limit, mm, of each step and L-bracket size: atelier's script allow-list holds no larger number. */
         private const val MAX_SIZE: Double = 10_000.0
         /** More than binary arithmetic moves a difference of two sizes. */
         private const val ROUNDING: Double = 1e-8
@@ -208,18 +237,21 @@ public sealed class PartGeometry {
         public const val CYLINDER_HOLLOW: String = "cylinder_hollow"
         public const val CYLINDER_HOLLOW_BLIND: String = "cylinder_hollow_blind"
         public const val SLOT_PLATE: String = "slot_plate"
+        public const val L_BRACKET: String = "l_bracket"
         public val supportedTemplates: List<String> =
-            listOf(PLATE, PLATE_GRID, BLOCK, CYLINDER, CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND, SLOT_PLATE) + steppedShaftTemplates
+            listOf(PLATE, PLATE_GRID, BLOCK, CYLINDER, CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND, SLOT_PLATE, L_BRACKET) + steppedShaftTemplates
 
         /** Templates with a build123d script and meshes only: no other script, macro or drawing is written for them. */
         internal val build123dOnly: Set<String> =
-            setOf(PLATE_GRID, CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND, SLOT_PLATE) + steppedShaftTemplates
+            setOf(PLATE_GRID, CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND, SLOT_PLATE, L_BRACKET) + steppedShaftTemplates
 
         private val CYLINDER_PARAMETERS = mapOf(
             CYLINDER to setOf("D", "L"), CYLINDER_HOLLOW to setOf("D", "L", "Di"), CYLINDER_HOLLOW_BLIND to setOf("D", "L", "Di", "Hb"),
         )
 
         private val SLOT_PARAMETERS = listOf("L", "W", "T", "sw", "sl", "ex", "ey")
+
+        private val BRACKET_PARAMETERS = listOf("A", "B", "Wd", "t1", "t2")
 
         /** Holes along one side of a [PlateGrid], as the engine's plate template allows. */
         private val GRID = 1..6
@@ -280,6 +312,14 @@ public sealed class PartGeometry {
             return SlotPlate(l, w, t, sw, sl, m.param("ex").valueMm, m.param("ey").valueMm)
         }
 
+        /** Every parameter must reach the geometry, so one the L-bracket has no place for refuses it. */
+        private fun lBracket(m: ExportModel): LBracket {
+            val unused = m.params.map { it.name }.filterNot { it in BRACKET_PARAMETERS }
+            if (unused.isNotEmpty()) throw ExportRefused(listOf("parameters ${unused.joinToString()} would not reach the geometry"))
+            val (a, b, width, t1, t2) = BRACKET_PARAMETERS.map { m.param(it).valueMm }
+            return LBracket(a, b, width, t1, t2)
+        }
+
         /** Every parameter must reach the geometry, so one the shaft has no step for refuses it. */
         private fun steppedShaft(m: ExportModel): SteppedShaft {
             val steps = STEPS.first { steppedShaftId(it) == m.templateId }
@@ -303,6 +343,7 @@ public sealed class PartGeometry {
                 BLOCK -> try { Block(v("L"), v("W"), v("H")) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid block")) }
                 CYLINDER, CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND -> try { cylinder(m) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid cylinder")) }
                 SLOT_PLATE -> try { slotPlate(m) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid slot plate")) }
+                L_BRACKET -> try { lBracket(m) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid L-bracket")) }
                 in steppedShaftTemplates -> try { steppedShaft(m) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid stepped shaft")) }
                 else -> throw ExportRefused(listOf("unsupported template '${m.templateId}'"))
             }
