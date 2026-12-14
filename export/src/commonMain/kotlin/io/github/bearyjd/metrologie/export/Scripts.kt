@@ -6,8 +6,10 @@ package io.github.bearyjd.metrologie.export
  * A [PartGeometry.PlateGrid], a [PartGeometry.BoredCylinder], a [PartGeometry.SlotPlate] and a [PartGeometry.SteppedShaft]
  * have a build123d script only; the other writers refuse them.
  *
- * VERIFICATION STATUS: none of these scripts has been run in the real tool (no OpenSCAD, CadQuery, build123d or
- * FreeCAD available when written). They are checked by golden comparison and review only (Experiment 12).
+ * VERIFICATION STATUS: CI runs the OpenSCAD and CadQuery scripts of the banc fixture bundles (`atelier.scripts`) and
+ * the build123d scripts (`atelier build`), and checks geometry consistency with the parameters. A phone case with
+ * cut-outs has no OpenSCAD run, and the FreeCAD macro has never been run; those are checked by golden comparison and
+ * review only (Experiment 12).
  */
 public object Scripts {
     private fun layoutNote(m: ExportModel): List<String> {
