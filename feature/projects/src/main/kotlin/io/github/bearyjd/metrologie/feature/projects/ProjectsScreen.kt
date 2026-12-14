@@ -398,7 +398,7 @@ private fun ShareDialog(onDismiss: () -> Unit, onShare: (ExportProfile) -> Unit)
 private val previewTemplates = listOf(
     TemplateOption("plate", "Plate with holes", listOf(DiscreteOption("nx", "Holes in x", 1, 4, 2), DiscreteOption("ny", "Holes in y", 1, 4, 2)), true),
     TemplateOption("block", "Rectangular block", exportable = true),
-    TemplateOption("lbracket", "L-bracket", exportable = false),
+    TemplateOption("lbracket", "L-bracket", exportable = true),
 )
 private val previewProjects = listOf(
     ProjectListItem("p2", "Mounting plate", "plate", "2026-12-06 09:12", false),
