@@ -34,6 +34,11 @@ internal data class Job(
     /** Clearances (mm per side) of a fit coupon to write; none without it. */
     val fitCouponMm: List<Double>? = null,
     val steps: List<Step>,
+    /**
+     * Readings of an object printed from this export, in the trace after those of [steps]: a technique id of the template
+     * or a case dimension (`case_inner_L`, `case_inner_W`, `case_wall`). They go to the report only, never to the model.
+     */
+    val print: List<Step> = emptyList(),
 )
 
 /** A trace cut after each Enter or Tab: one chunk per reading, plus the key releases and noise after the last one. */

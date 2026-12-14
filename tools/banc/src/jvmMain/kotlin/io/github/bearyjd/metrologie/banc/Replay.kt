@@ -3,7 +3,9 @@ package io.github.bearyjd.metrologie.banc
 import io.github.bearyjd.metrologie.core.model.ModelStatus
 import io.github.bearyjd.metrologie.core.model.RawFrame
 import io.github.bearyjd.metrologie.core.model.ToolInfo
+import io.github.bearyjd.metrologie.drivers.api.DecodedEvent
 import io.github.bearyjd.metrologie.drivers.api.ManualStampClock
+import io.github.bearyjd.metrologie.drivers.decoders.HidWedgeDecoder
 import io.github.bearyjd.metrologie.project.ProjectStore
 import io.github.bearyjd.metrologie.project.StoreConfig
 import io.github.bearyjd.metrologie.project.errors
@@ -44,21 +46,29 @@ private class QueueDispatcher : CoroutineDispatcher() {
 
 /**
  * Replays [traceFile] through a real [ProjectSession] as [jobFile] describes and writes the export bundle to [out]
- * (which must be absent or empty). Throws [ReplayFailure], leaving [out] untouched, on anything unexpected.
+ * (which must be absent or empty). With [report], the deviation report goes there, outside the bundle; the job's print
+ * readings need it. Throws [ReplayFailure], leaving [out] untouched, on anything unexpected.
  */
-fun replay(jobFile: File, traceFile: File, out: File) {
-    val target = out.absoluteFile
-    refuseSymlink(target)
-    if (target.exists() && target.list()?.isEmpty() != true) fail("output ${out.path} exists and is not an empty directory")
+fun replay(jobFile: File, traceFile: File, out: File, report: File? = null) {
+    val target = emptyTarget(out)
+    val reportTarget = report?.let { emptyTarget(it) }
+    reportTarget?.let {
+        val (a, b) = it.toPath().normalize() to target.toPath().normalize()
+        if (a.startsWith(b) || b.startsWith(a)) fail("the report needs a directory of its own, outside the bundle")
+    }
     val job = readJob(jobFile)
     val trace = readTrace(traceFile)
-    if (trace.bursts.size != job.steps.size) fail("the trace holds ${trace.bursts.size} bursts but the job has ${job.steps.size} steps")
+    val steps = job.steps.size + job.print.size
+    if (trace.bursts.size != steps) fail("the trace holds ${trace.bursts.size} bursts but the job has $steps steps")
+    if (job.print.isNotEmpty() && report == null) fail("the job holds print readings: name a directory for them with --report")
 
     val work = Files.createTempDirectory("banc").toFile()
     val dispatcher = QueueDispatcher()
     val scope = CoroutineScope(dispatcher + SupervisorJob())
     try {
-        publish(Run(job, trace, work, scope, dispatcher).bundle(), target)
+        val output = Run(job, trace, work, scope, dispatcher).output()
+        publish(output.bundle, target)
+        reportTarget?.let { publish(output.report, it) }
     } finally {
         scope.cancel()
         dispatcher.drain()
@@ -66,16 +76,26 @@ fun replay(jobFile: File, traceFile: File, out: File) {
     }
 }
 
+private fun emptyTarget(out: File): File {
+    val target = out.absoluteFile
+    refuseSymlink(target)
+    if (target.exists() && target.list()?.isEmpty() != true) fail("output ${out.path} exists and is not an empty directory")
+    return target
+}
+
 internal fun refuseSymlink(file: File) {
     if (Files.isSymbolicLink(file.toPath())) fail("output ${file.path} is a symbolic link; nothing is written through one")
 }
 
-/** Copies next to [target] first and moves the finished directory into place, so that no partial bundle is left there. */
-private fun publish(bundle: File, target: File) {
+/** The directories of one run, both inside the working directory. */
+private class Output(val bundle: File, val report: File)
+
+/** Copies next to [target] first and moves the finished directory into place, so that no partial output is left there. */
+private fun publish(source: File, target: File) {
     val parent = target.parentFile.apply { mkdirs() }
     val stage = Files.createDirectory(parent.toPath().resolve(".banc-" + UUID.randomUUID())).toFile()
     try {
-        bundle.copyRecursively(stage)
+        source.copyRecursively(stage)
         // Deletes only an empty directory, and the move then refuses to replace anything that appeared in between.
         Files.deleteIfExists(target.toPath())
         Files.move(stage.toPath(), target.toPath())
@@ -100,25 +120,48 @@ private class Run(
     )
     private val state get() = session.state.value
 
-    /** The directory of the export bundle inside the working project. */
-    fun bundle(): File {
+    fun output(): Output {
         val projectId = checkNotNull(send(UserEvent.CreateProject(NewProjectRequest(job.name, job.template, job.discrete))).message)
         job.relax.forEach { send(UserEvent.ToggleAssumption(it, on = false)) }
         send(UserEvent.ConnectInstrument(instrument.id))
         job.steps.forEachIndexed { i, step -> read("step ${i + 1} (${step.item})", step, trace.bursts[i]) }
-        trace.rest.forEach { feed(it) }
+        // With print readings, what follows the last burst follows them, not the part's readings, and is left alone.
+        if (job.print.isEmpty()) trace.rest.forEach { feed(it) }
 
         val guidance = checkNotNull(state.guidance)
         if (guidance.status == ModelStatus.UNDER_CONSTRAINED || guidance.status == ModelStatus.INCONSISTENT)
             fail("after the last step: ${guidance.statusText}")
         send(UserEvent.Export(ExportRequest(caseThreeMf = true, fitProfile = job.fitProfile, fitCouponMm = job.fitCouponMm)))
         val export = checkNotNull(state.export.last)
+        job.print.forEachIndexed { i, step ->
+            recordPrint("print step ${i + 1} (${step.item})", export.exportId, step, trace.bursts[job.steps.size + i])
+        }
+        send(UserEvent.Report(export.exportId))
+        val deviation = checkNotNull(state.export.report)
         send(UserEvent.CloseProject)
 
         val project = work.toOkioPath() / projectId
         val problems = ProjectStore.open(FileSystem.SYSTEM, project, StoreConfig(TOOL, { clock.now() }), readOnly = true).verify().errors
         if (problems.isNotEmpty()) fail("the replayed project does not verify: " + problems.joinToString("; ") { "${it.subject}: ${it.message}" })
-        return (project / export.directory).toFile()
+        val report = File(work, "report").apply { mkdirs() }
+        File(report, "deviation.json").writeText(deviation.json)
+        File(report, "deviation.md").writeText(deviation.markdown)
+        return Output((project / export.directory).toFile(), report)
+    }
+
+    /**
+     * Decodes one burst outside the session, so that it can never become a reading of the part, and records it for the
+     * printed object. Like every reading of a replay it is synthetic.
+     */
+    private fun recordPrint(where: String, exportId: String, step: Step, burst: List<RawFrame>) {
+        val decoder = HidWedgeDecoder()
+        var decoding = decoder.initialState()
+        val events = burst.flatMap { frame -> decoder.decode(decoding, frame).also { decoding = it.state }.events }
+        val reading = events.singleOrNull() as? DecodedEvent.Reading
+            ?: fail("$where: " + events.filterIsInstance<DecodedEvent.Diagnostic>().joinToString("; ") { it.message }.ifEmpty { "the burst gave no reading" })
+        clock.setNanos(burst.last().stamp.bootNanos)
+        val bytes = burst.filter { it.ref in reading.frames }.map { it.bytesHex }
+        send(UserEvent.RecordPrintReading(exportId, step.item, checkNotNull(reading.rawText), step.jawMode, synthetic = true, rawBytesHex = bytes), where)
     }
 
     private fun read(where: String, step: Step, burst: List<RawFrame>) {
