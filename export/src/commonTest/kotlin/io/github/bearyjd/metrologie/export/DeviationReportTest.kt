@@ -39,6 +39,12 @@ class DeviationReportTest {
         assertTrue(reading("len_L", 61.25, 61.256).differsOnDisplay)
     }
 
+    @Test fun aFinelyTypedReadingDoesNotPrintAsAZeroStepAndDifference() {
+        val r = report(listOf(row(1.6, reading("len_L", 1.60001, 1.6, step = 0.00001))))
+        assertTrue("\"residualMm\": 0.00001," in r.json() && "\"displayStepMm\": 0.00001," in r.json(), r.json())
+        assertTrue("| 0.00001 | yes |" in r.markdown(), r.markdown())
+    }
+
     @Test fun bothFormatsSayWhatAResidualIsNot() {
         val r = report(listOf(row(61.25, reading("len_L", 61.26, 61.25))), synthetic = true, placeholder = true)
         for (text in listOf(r.json(), r.markdown())) {

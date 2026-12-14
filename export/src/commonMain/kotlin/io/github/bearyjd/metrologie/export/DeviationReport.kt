@@ -196,8 +196,8 @@ public class DeviationReport(
     private fun cell(text: String) = Fmt.oneLine(text).replace("|", "\\|")
 
     private companion object {
-        /** Enough for any caliper step; it also hides the last bits of the fit. */
-        const val DECIMALS = 4
+        /** Finer than any step a reading is typed with here; it still hides the last bits of the fit. */
+        const val DECIMALS = 6
         val NOT_IN_AN_ID = Regex("[^A-Za-z0-9-]")
         const val PRINT_STATEMENT = "Readings of an object printed from this export. They are kept apart from the part's readings and " +
             "the estimator does not use them. A difference mixes printer, material, caliper and operator, which are not " +
