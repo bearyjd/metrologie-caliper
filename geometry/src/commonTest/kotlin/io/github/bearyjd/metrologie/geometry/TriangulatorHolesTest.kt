@@ -98,6 +98,30 @@ class TriangulatorHolesTest {
         assertFailsWith<GeometryException> { Triangulator.triangulate(bowTie) }
     }
 
+    /** The thinnest web a plate grid may have, on a plate much longer than the web. */
+    @Test fun aThinWebOnALongPlate() {
+        assertCaps(10000.0, 10.0, listOf(HoleSpec(5.0, 5.0, 0.2), HoleSpec(5.2011, 5.0, 0.2)), Parts.DEFAULT_CHORD_TOL, "long plate")
+    }
+
+    /** Holes that all but touch each other and the edges, on plates up to much longer than they need to be. */
+    @Test fun thinWebs() {
+        val random = Random(4)
+        val web = 0.0011
+        repeat(1500) { n ->
+            val nx = random.nextInt(1, 7)
+            val ny = random.nextInt(1, 4)
+            val pitch = random.nextInt(2, 120) / 10.0
+            val holes = (0 until ny).flatMap { j ->
+                (0 until nx).map { i ->
+                    val d = if (random.nextBoolean()) pitch - web else pitch * random.nextInt(1, 10) / 10.0
+                    HoleSpec(pitch / 2 + web + pitch * i, pitch / 2 + web + pitch * j, d)
+                }
+            }
+            val longer = listOf(0.0, 300.0, 10000.0)[n % 3]
+            assertCaps(pitch * nx + 2 * web + longer, pitch * ny + 2 * web, holes, 0.05, "thin web $n")
+        }
+    }
+
     @Test fun sameTrianglesEveryTime() {
         val holes = listOf(HoleSpec(8.0, 17.0, 3.2), HoleSpec(18.0, 17.0, 8.0))
         val a = Parts.plate(26.0, 34.0, 3.0, holes)

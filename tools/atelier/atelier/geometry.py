@@ -8,6 +8,8 @@ Point = tuple[float, float, float]
 CHORD_TOL_MM = 0.005
 MIN_WEB_MM = 0.001
 """Thinnest web a hole grid may have; the same design limit as `PartGeometry`."""
+ROUNDING_MM = 1e-8
+"""More than the nine decimals of export.json can move a web."""
 PROBE_DELTA_MM = 0.02
 """Distance of a feature probe from the surface it tests; above the chord tolerance, below any real error."""
 
@@ -30,6 +32,8 @@ class Part:
     """Layout conventions the geometry relies on because the model has no such parameter."""
     chord_deficit: float = 0.0
     """Upper bound of the relative volume a mesh may differ by because holes are polygons; set for the hole grid."""
+    area_deficit: float = 0.0
+    """The same bound for the surface area."""
 
 
 def _box_probes(upper: Point, delta: float = PROBE_DELTA_MM) -> tuple[list[Point], list[Point]]:
@@ -81,12 +85,13 @@ def _plate(p: dict[str, float]) -> Part:
 def _drilled(upper: Point, bores: list[tuple[float, float, float]], assumed: list[str]) -> Part:
     """A plate from the origin to `upper` with through holes along z."""
     length, width, thickness = upper
-    # A probe stays within half of the thinnest web, so that it cannot leave the plate or fall into the next hole.
+    # A probe stays within half of the thinnest web and of the smallest radius, so that it cannot leave the plate, fall
+    # into the next hole or cross its own.
     web = min(
         min(min(x - r, length - x - r, y - r, width - y - r) for x, y, r in bores),
         min((math.hypot(x - u, y - v) - r - s for k, (x, y, r) in enumerate(bores) for u, v, s in bores[k + 1 :]), default=math.inf),
     )
-    delta = min(PROBE_DELTA_MM, max(web, MIN_WEB_MM) / 2)
+    delta = min(PROBE_DELTA_MM, max(web, MIN_WEB_MM) / 2, min(r for _, _, r in bores) / 2)
     solid, empty = _box_probes(upper, delta)
     for x, y, r in bores:
         z = thickness / 2
@@ -129,14 +134,16 @@ def _plate_grid(p: dict[str, float], nx: int, ny: int) -> Part:
     upper = (p["L"], p["W"], p["T"])
     bores = [(p[f"x_{i}_{j}"], p[f"y_{i}_{j}"], p[f"d_{i}_{j}"] / 2) for i, j in cells]
     for k, (x, y, r) in enumerate(bores):
-        if min(x - r, upper[0] - x - r, y - r, upper[1] - y - r) < MIN_WEB_MM:
+        if min(x - r, upper[0] - x - r, y - r, upper[1] - y - r) < MIN_WEB_MM - ROUNDING_MM:
             raise ValueError("holes must lie inside the plate")
-        if any(math.hypot(x - u, y - v) - r - s < MIN_WEB_MM for u, v, s in bores[k + 1 :]):
+        if any(math.hypot(x - u, y - v) - r - s < MIN_WEB_MM - ROUNDING_MM for u, v, s in bores[k + 1 :]):
             raise ValueError("holes overlap")
     part = _drilled(upper, bores, [])
-    # An inscribed polygon of chord error c loses at most 4 pi r c / 3 of the area of its circle.
-    lost = sum(4 * math.pi * r * CHORD_TOL_MM / 3 for _, _, r in bores) * upper[2]
-    return replace(part, chord_deficit=lost / part.volume)
+    # An inscribed polygon of chord error c loses at most 4 pi r c / 3 of the area of its circle and 2 pi c / 3 of its
+    # length. A mouth that shrinks adds to both faces and takes from the wall of the hole.
+    mouths = sum(4 * math.pi * r * CHORD_TOL_MM / 3 for _, _, r in bores)
+    walls = len(bores) * 2 * math.pi * CHORD_TOL_MM / 3 * upper[2]
+    return replace(part, chord_deficit=mouths * upper[2] / part.volume, area_deficit=(2 * mouths + walls) / part.area)
 
 
 # The estimator solves the ties exactly; this only absorbs the nine-decimal rounding of export.json.

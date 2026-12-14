@@ -23,7 +23,8 @@ public object Triangulator {
     public fun triangulate(profile: Profile): IntArray {
         val v = profile.vertices
         val extent = max(1.0, v.maxOf { max(abs(it.x), abs(it.y)) })
-        val epsA = 1e-12 * extent * extent
+        // Above the rounding of a cross product, and far below that of a web beside one side of a circle, on any plate.
+        val epsA = max(1e-12, 1e-15 * extent * extent)
         val epsL = 1e-12 * extent
 
         fun ring(start: Int, size: Int): Node {

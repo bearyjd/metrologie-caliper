@@ -7,7 +7,9 @@ import pytest
 
 from atelier.allowlist import ScriptRefused, validate
 from atelier.bundle import BundleRefused, load
-from atelier.geometry import part_for
+from atelier.checks import Checks
+from atelier.geometry import CHORD_TOL_MM, part_for
+from atelier.verify import Verifier
 from conftest import DATA
 
 TEMPLATE = "rect_plate_hole_grid"
@@ -182,3 +184,37 @@ def test_probes_stay_inside_a_thin_web(change):
     for x, y, z in part.solid:
         assert 0 < x < length and 0 < y < width, (x, y, z)
         assert all(math.hypot(x - u, y - v) > r for u, v, r in part.bores), (x, y, z)
+
+
+def _polygon_area(part, thickness: float) -> float:
+    """The area of a mesh of `part`, its holes as the inscribed polygons the exporter makes."""
+    area = part.area
+    for _, _, r in part.bores:
+        n = math.ceil((max(8, math.ceil(math.pi / math.acos(1 - CHORD_TOL_MM / r))) if CHORD_TOL_MM < r else 8) / 4) * 4
+        area -= 2 * math.pi * r * thickness - 2 * n * r * math.sin(math.pi / n) * thickness
+        area += 2 * (math.pi * r * r - n / 2 * r * r * math.sin(2 * math.pi / n))
+    return area
+
+
+@pytest.mark.parametrize("diameter", [0.018, 0.08, 0.5, 5.0])
+def test_the_area_of_a_mesh_of_small_holes_is_within_the_tolerance(diameter):
+    values = {"L": 6, "W": 6, "T": 3}
+    for j in range(6):
+        for i in range(6):
+            values |= {f"x_{i}_{j}": 0.5 + i, f"y_{i}_{j}": 0.5 + j, f"d_{i}_{j}": min(diameter, 0.9)}
+    part = part_for(TEMPLATE, values, (6, 6))
+    _, area_tolerance = Verifier(Checks(), part, None).mesh_tolerances()
+    assert abs(_polygon_area(part, 3) - part.area) <= area_tolerance * part.area
+    assert area_tolerance < 0.02
+
+
+@pytest.mark.parametrize("diameter", [0.018, 0.002])
+def test_probes_stay_inside_a_hole_smaller_than_the_probe_offset(diameter):
+    part = part_for(TEMPLATE, {"L": 10, "W": 10, "T": 1, "x_0_0": 5, "y_0_0": 5, "d_0_0": diameter}, (1, 1))
+    inside = [(x, y) for x, y, z in part.empty if 0 < x < 10 and 0 < y < 10 and 0 < z < 1]
+    assert len(inside) == 5 and all(math.hypot(x - 5, y - 5) < diameter / 2 for x, y in inside)
+
+
+def test_the_thinnest_web_survives_the_rounding_of_export_json():
+    """The exporter accepts L = 10.0000000004 with this web; export.json carries nine decimals."""
+    part_for(TEMPLATE, {"L": 10, "W": 10, "T": 1, "x_0_0": 8.999, "y_0_0": 5, "d_0_0": 2}, (1, 1))

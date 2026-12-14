@@ -12,3 +12,16 @@ Each was reproduced by a failing test before the fix.
    **Disposition:** Fixed. The escalation that clipped a corner with vertices inside it is removed, and a clockwise last triangle is refused; the tests require every cap triangle to be counter-clockwise. Writer revision raised to 6.
 3. **Low. With a web under 0.02 mm, atelier's probes left the plate or fell into the next hole.**
    **Disposition:** Fixed. The probe offset of a drilled plate is at most half its thinnest web.
+
+## Round 1: `codex exec -s read-only` on the branch diff
+
+Each was reproduced by a failing test before the fix.
+
+1. **Medium. A thin web on a very long plate failed to triangulate: the tolerance grew with the square of the plate length.**
+   **Disposition:** Fixed. The tolerance is now set by the rounding of the coordinates. A seeded thin-web test was added; a one-off run of 120,000 layouts, thin webs included, had no failure.
+2. **Medium. atelier rejected correct meshes of many small holes: their polygons move the surface area by more than the volume tolerance it applied to it.**
+   **Disposition:** Fixed. The area has its own bound for a hole grid.
+3. **Low. atelier's probe crossed a hole smaller than the probe offset.**
+   **Disposition:** Fixed. The offset is at most half the smallest radius.
+4. **Low. Rounding in `export.json` could make atelier refuse the thinnest accepted web.**
+   **Disposition:** Fixed. atelier allows 1e-8 mm below the limit.
