@@ -207,14 +207,55 @@ def _grid_module(body: list[ast.stmt]) -> dict[str, float]:
     return values
 
 
+def _is_bored(body: list[ast.stmt]) -> bool:
+    """Whether the script names a bore diameter; only the bored cylinder has one."""
+    return any(_assigned_name(node) == "Di" for node in body)
+
+
+def _bored_part(blind: bool) -> ast.stmt:
+    """The one BuildPart statement `Scripts.build123d` writes for a through or a blind bore."""
+    at, height = ("L - Hb", "Hb + 1") if blind else ("-1", "L + 2")
+    align = "align=(Align.CENTER, Align.CENTER, Align.MIN)"
+    return ast.parse(
+        "with BuildPart() as part:\n"
+        f"    Cylinder(D / 2, L, {align})\n"
+        f"    with Locations((0, 0, {at})):\n"
+        f"        Cylinder(Di / 2, {height}, {align}, mode=Mode.SUBTRACT)\n"
+    ).body[0]
+
+
+def _bored_module(body: list[ast.stmt]) -> dict[str, float]:
+    """The bored cylinder script: D, L, Di and for a blind bore Hb, then exactly the part those names determine."""
+    structure = ScriptRefused("the script does not have the exporter's structure")
+    if len(body) < 3 or not _same(body[0], "from build123d import *"):
+        raise structure
+    *assignments, build, result = body[1:]
+    values: dict[str, float] = {}
+    for node in assignments:
+        name = _assigned_name(node)
+        if name is None or name in values or name not in {"D", "L", "Di", "Hb"}:
+            raise _refuse(node)
+        values[name] = _number(node.value)
+    if not {"D", "L", "Di"} <= values.keys():
+        raise structure
+    if ast.dump(build) != ast.dump(_bored_part("Hb" in values)):
+        raise _refuse(build)
+    if not _same(result, "result = part.part"):
+        raise _refuse(result)
+    return values
+
+
 def validate(source: str) -> tuple[ast.Module, dict[str, float]]:
     """Return the checked tree (compile that, not the text again) and the script's parameter values."""
     grammar = _Grammar()
     try:
         tree = ast.parse(source)
-        grid = _is_hole_grid(tree.body)
+        bored = _is_bored(tree.body)
+        grid = not bored and _is_hole_grid(tree.body)
         if sum(isinstance(node, ast.stmt) for node in ast.walk(tree)) > (MAX_GRID_STATEMENTS if grid else MAX_STATEMENTS):
             raise ScriptRefused("the script has too many statements")
+        if bored:
+            return tree, _bored_module(tree.body)
         if grid:
             return tree, _grid_module(tree.body)
         grammar.module(tree.body)

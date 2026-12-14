@@ -20,8 +20,15 @@ def _face_distances(part: Part, points: np.ndarray):
         radius, height = part.radius, part.upper[2]
         rho = np.hypot(x, y)
         yield np.hypot(rho - radius, _overflow(z, 0, height))
+        inner, floor = part.bore or (0, 0)
+        if part.bore:
+            yield np.hypot(rho - inner, _overflow(z, floor, height))
+        if floor:
+            yield np.hypot(z - floor, np.maximum(rho - inner, 0))
         for level in (0, height):
-            yield np.hypot(z - level, np.maximum(rho - radius, 0))
+            # The bore opens the top face, and the bottom face too when it goes through.
+            mouth = inner if level == height or not floor else 0
+            yield np.hypot(z - level, _overflow(rho, mouth, radius))
         return
 
     in_a_mouth = np.zeros_like(x)

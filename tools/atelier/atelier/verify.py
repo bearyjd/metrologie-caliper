@@ -74,9 +74,9 @@ class Verifier:
 
     def mesh_tolerances(self) -> tuple[float, float]:
         """For volume and surface area: 0.2 %, widened for a cylinder so thin that the chord tolerance alone takes more
-        (area deficit 4c / 3r), and for a hole grid whose holes are so small or leave so little plate that their polygons
-        alone take more."""
-        if self.part.shape != "cylinder":
+        (area deficit 4c / 3r), for a bored cylinder whose wall is so thin that its polygons alone take more, and for a
+        hole grid whose holes are so small or leave so little plate that theirs do."""
+        if self.part.shape != "cylinder" or self.part.bore:
             deficits = (self.part.chord_deficit, self.part.area_deficit)
         else:
             deficits = (4 * CHORD_TOL_MM / (3 * self.part.radius),) * 2

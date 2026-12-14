@@ -21,7 +21,7 @@ class Part:
     volume: float
     area: float
     shape: str
-    """"box" (with `bores` along z through it) or "cylinder" (axis z through the origin)."""
+    """"box" (with `bores` along z through it) or "cylinder" (axis z through the origin, with at most one `bore`)."""
     radius: float | None
     """Radius of the part's largest circle, None for a part without curves."""
     bores: list[tuple[float, float, float]]
@@ -31,9 +31,12 @@ class Part:
     assumed: list[str]
     """Layout conventions the geometry relies on because the model has no such parameter."""
     chord_deficit: float = 0.0
-    """Upper bound of the relative volume a mesh may differ by because holes are polygons; set for the hole grid."""
+    """Upper bound of the relative volume a mesh may differ by because holes are polygons; set where walls or webs can be
+    thin: the hole grid and the bored cylinder."""
     area_deficit: float = 0.0
     """The same bound for the surface area."""
+    bore: tuple[float, float] | None = None
+    """Radius and floor height of the coaxial bore of a cylinder, open at the top; a floor at 0 means it goes through."""
 
 
 def _box_probes(upper: Point, delta: float = PROBE_DELTA_MM) -> tuple[list[Point], list[Point]]:
@@ -67,6 +70,48 @@ def _cylinder(p: dict[str, float]) -> Part:
         empty.append((dx * (r + PROBE_DELTA_MM), dy * (r + PROBE_DELTA_MM), length / 2))
     area = 2 * math.pi * r * (r + length)
     return Part((-r, -r, 0), (r, r, length), math.pi * r * r * length, area, "cylinder", r, [], solid, empty, [])
+
+
+def _bored_cylinder(p: dict[str, float]) -> Part:
+    """A cylinder with a coaxial bore from the top face, through or, with a depth Hb, blind with a flat floor."""
+    outer, inner, length = p["D"] / 2, p["Di"] / 2, p["L"]
+    floor = length - p["Hb"] if "Hb" in p else 0.0
+    wall = outer - inner
+    if wall < MIN_WEB_MM - ROUNDING_MM:
+        raise ValueError("the bore leaves no wall")
+    if "Hb" in p and floor < MIN_WEB_MM - ROUNDING_MM:
+        raise ValueError("the blind bore leaves no floor")
+
+    delta = min(PROBE_DELTA_MM, max(wall, MIN_WEB_MM) / 2, inner / 2, (length - floor) / 2)
+    if floor:
+        delta = min(delta, floor / 2)
+    middle, rim = (floor + length) / 2, (inner + outer) / 2
+    solid = [(rim, 0, delta), (rim, 0, length - delta)]
+    empty = [(rim, 0, -delta), (rim, 0, length + delta), (0, 0, middle)]
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        for target, rho in ((solid, inner + delta), (solid, outer - delta), (empty, inner - delta), (empty, outer + delta)):
+            target.append((dx * rho, dy * rho, middle))
+    if floor:
+        for x in (0, inner - delta):
+            solid += [(x, 0, delta), (x, 0, floor - delta)]
+            empty += [(x, 0, floor + delta), (x, 0, length - delta)]
+        assumed = "bore coaxial with the outside, flat floor, open at the top face z = L (not measured)"
+    else:
+        empty += [(0, 0, delta), (0, 0, length - delta)]
+        assumed = "bore coaxial with the outside and going through (not measured)"
+
+    depth = length - floor
+    volume = math.pi * (outer * outer * length - inner * inner * depth)
+    # Outside, bore, and the two ends: rings for a through bore; a disk, a ring and the floor disk for a blind one.
+    ends = 2 * math.pi * (outer * outer - (0 if floor else inner * inner))
+    area = 2 * math.pi * (outer * length + inner * depth) + ends
+    # No ring of a mesh, outer or inner, loses more than the outer circle does (see `_plate_grid`); the outer one takes
+    # volume away and the inner one adds it, so their losses do not add up.
+    end_loss = 4 * math.pi * outer * CHORD_TOL_MM / 3
+    wall_loss = 2 * math.pi * CHORD_TOL_MM / 3 * length
+    return Part((-outer, -outer, 0), (outer, outer, length), volume, area, "cylinder", outer, [], solid, empty, [assumed],
+                chord_deficit=end_loss * length / volume, area_deficit=(3 * end_loss + 2 * wall_loss) / area,
+                bore=(inner, floor))
 
 
 def _plate(p: dict[str, float]) -> Part:
@@ -153,6 +198,8 @@ _TEMPLATES = {
     "rect_plate_4_holes": (_plate, {"L", "W", "T", "d", "ex", "px"}, {"ey", "py"}),
     "rect_block": (_block, {"L", "W", "H"}, set()),
     "cylinder": (_cylinder, {"D", "L"}, set()),
+    "cylinder_hollow": (_bored_cylinder, {"D", "L", "Di"}, set()),
+    "cylinder_hollow_blind": (_bored_cylinder, {"D", "L", "Di", "Hb"}, set()),
 }
 
 
