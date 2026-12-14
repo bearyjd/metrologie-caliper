@@ -5,6 +5,8 @@ import io.github.bearyjd.metrologie.geometry.Mesh
 import io.github.bearyjd.metrologie.geometry.Parts
 import io.github.bearyjd.metrologie.geometry.Profiles
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.hypot
 
 /**
  * The parametric part a template describes, with the coordinate convention shared by every exporter: prismatic
@@ -15,6 +17,8 @@ import kotlin.math.PI
  * distance of the first hole column) and px (hole pitch along x), and optionally ey (edge distance of the first
  * row) and py (row pitch). When the model has no ey, rows sit at y = ex and W - ex; when it has ey but no py, the
  * second row sits at W - ey. Both are ASSUMED layouts and every exporter says so.
+ *
+ * Every other plate is a `rect_plate_hole_grid`, see [PlateGrid].
  */
 public sealed class PartGeometry {
     public abstract val templateId: String
@@ -49,6 +53,35 @@ public sealed class PartGeometry {
         }
     }
 
+    /**
+     * Plate L x W x T with an nx x ny grid of through holes (`rect_plate_hole_grid`). Every hole has its own centre
+     * x_i_j, y_i_j and diameter d_i_j (i along x, j along y), and the geometry is built from those. The engine also
+     * lists [ex], [sx], [ey], [sy] while it assumes a regular grid and [d] while it assumes equal diameters; each one
+     * present must agree with every hole it describes, and the build123d script places the holes by it.
+     */
+    public data class PlateGrid(
+        val l: Double, val w: Double, val t: Double, val nx: Int, val ny: Int,
+        /** Row by row: hole (i, j) is at index j * nx + i. */
+        val holes: List<HoleSpec>,
+        val ex: Double? = null, val sx: Double? = null, val ey: Double? = null, val sy: Double? = null, val d: Double? = null,
+    ) : PartGeometry() {
+        override val templateId: String get() = PLATE_GRID
+        override fun analyticVolume(): Double = (l * w - holes.sumOf { PI * it.diameter * it.diameter / 4 }) * t
+        override fun boundingSize(): Triple<Double, Double, Double> = Triple(l, w, t)
+        override fun mesh(chordTol: Double): Mesh = Parts.plate(l, w, t, holes, chordTol = chordTol)
+        init {
+            require(nx in GRID && ny in GRID && holes.size == nx * ny) { "plate grid size out of range" }
+            require(listOf(l, w, t).plus(holes.flatMap { listOf(it.cx, it.cy, it.diameter) }).all { it.isFinite() && it > 0 }) {
+                "plate parameters must be positive"
+            }
+            for ((k, h) in holes.withIndex()) {
+                val r = h.diameter / 2
+                require(listOf(h.cx - r, l - h.cx - r, h.cy - r, w - h.cy - r).all { it >= MIN_WEB }) { "holes must lie inside the plate" }
+                require(holes.drop(k + 1).all { hypot(it.cx - h.cx, it.cy - h.cy) - r - it.diameter / 2 >= MIN_WEB }) { "holes overlap" }
+            }
+        }
+    }
+
     public data class Block(val l: Double, val w: Double, val h: Double) : PartGeometry() {
         override val templateId: String get() = BLOCK
         override fun analyticVolume(): Double = l * w * h
@@ -71,7 +104,46 @@ public sealed class PartGeometry {
         public const val PLATE: String = "rect_plate_4_holes"
         public const val BLOCK: String = "rect_block"
         public const val CYLINDER: String = "cylinder"
-        public val supportedTemplates: List<String> = listOf(PLATE, BLOCK, CYLINDER)
+        public const val PLATE_GRID: String = "rect_plate_hole_grid"
+        public val supportedTemplates: List<String> = listOf(PLATE, PLATE_GRID, BLOCK, CYLINDER)
+
+        /** Holes along one side of a [PlateGrid], as the engine's plate template allows. */
+        private val GRID = 1..6
+
+        /** The estimator solves the ties exactly; this only absorbs rounding. */
+        private const val TIE_TOLERANCE_MM = 1e-6
+
+        private fun plateGrid(m: ExportModel): PlateGrid {
+            fun size(n: String) = m.discrete[n]?.substringBefore(' ')?.toIntOrNull()?.takeIf { it in GRID }
+                ?: throw ExportRefused(listOf("plate grid size $n is missing or out of range"))
+            val nx = size("nx")
+            val ny = size("ny")
+            fun v(n: String) = m.param(n).valueMm
+            fun optional(n: String) = m.params.firstOrNull { it.name == n }?.valueMm
+            val cells = (0 until ny).flatMap { j -> (0 until nx).map { i -> i to j } }
+            val holes = cells.map { (i, j) -> HoleSpec(v("x_${i}_$j"), v("y_${i}_$j"), v("d_${i}_$j")) }
+            val ex = optional("ex")
+            val ey = optional("ey")
+            val sx = if (ex != null && nx > 1) v("sx") else null
+            val sy = if (ey != null && ny > 1) v("sy") else null
+            val d = optional("d")
+
+            // Every parameter must reach the geometry: one that describes no hole, or disagrees with one, refuses it.
+            val used = setOfNotNull("L", "W", "T", "d".takeIf { d != null }, "ex".takeIf { ex != null }, "ey".takeIf { ey != null },
+                "sx".takeIf { sx != null }, "sy".takeIf { sy != null }) + cells.flatMap { (i, j) -> listOf("x_${i}_$j", "y_${i}_$j", "d_${i}_$j") }
+            val unused = m.params.map { it.name }.filterNot { it in used }
+            if (unused.isNotEmpty()) throw ExportRefused(listOf("parameters ${unused.joinToString()} would not reach the geometry"))
+            val disagreeing = cells.zip(holes).flatMap { (cell, hole) ->
+                val (i, j) = cell
+                listOfNotNull(
+                    "x_${i}_$j".takeIf { ex != null && abs(hole.cx - (ex + i * (sx ?: 0.0))) > TIE_TOLERANCE_MM },
+                    "y_${i}_$j".takeIf { ey != null && abs(hole.cy - (ey + j * (sy ?: 0.0))) > TIE_TOLERANCE_MM },
+                    "d_${i}_$j".takeIf { d != null && abs(hole.diameter - d) > TIE_TOLERANCE_MM },
+                )
+            }
+            if (disagreeing.isNotEmpty()) throw ExportRefused(listOf("hole values ${disagreeing.joinToString()} disagree with the grid parameters"))
+            return PlateGrid(v("L"), v("W"), v("T"), nx, ny, holes, ex, sx, ey, sy, d)
+        }
 
         public fun from(m: ExportModel): PartGeometry {
             fun v(n: String) = m.param(n).valueMm
@@ -82,6 +154,7 @@ public sealed class PartGeometry {
                     fun optional(n: String) = m.params.firstOrNull { it.name == n }?.valueMm
                     try { Plate(v("L"), v("W"), v("T"), v("d"), v("ex"), v("px"), optional("ey"), optional("py")) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid plate")) }
                 }
+                PLATE_GRID -> try { plateGrid(m) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid plate")) }
                 BLOCK -> try { Block(v("L"), v("W"), v("H")) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid block")) }
                 CYLINDER -> try { Cylinder(v("D"), v("L")) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid cylinder")) }
                 else -> throw ExportRefused(listOf("unsupported template '${m.templateId}'"))
