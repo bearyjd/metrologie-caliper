@@ -21,7 +21,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 private val fixtures = File(System.getProperty("banc.fixtures"))
-private val NAMES = listOf("block", "cylinder", "phonecase", "plate")
+private val NAMES = listOf("block", "cylinder", "phonecase", "plate", "plategrid")
 
 private fun json(f: File): JsonObject = Json.parseToJsonElement(f.readText()).jsonObject
 private fun JsonElement.text() = jsonPrimitive.content
@@ -136,9 +136,9 @@ class ReplayTest {
         assertEquals("true", json(File(out, "export.json")).getValue("synthetic").text())
     }
 
-    @Test fun thePlateMeshAndDrawingHoldExactlyTheExpectedHoles() {
-        val out = bundle("plate")
-        val expected = json(File(fixtures, "plate.expected.json"))
+    /** Checks that the bundle's mesh has the expected holes and no other opening; returns them as x, y, d. */
+    private fun assertExactlyTheExpectedHoles(out: File, name: String): List<List<Double>> {
+        val expected = json(File(fixtures, "$name.expected.json"))
         val params = expected.getValue("parameters").jsonObject.mapValues { it.value.jsonPrimitive.double }
         val holes = expected.getValue("holes").jsonArray.map { h -> listOf("x", "y", "d").map { h.jsonObject.getValue(it).jsonPrimitive.double } }
 
@@ -157,6 +157,16 @@ class ReplayTest {
             onExpectedRims += own.size
         }
         assertEquals(rim.size, onExpectedRims, "no other opening")
+        return holes
+    }
+
+    @Test fun thePlateGridMeshHoldsExactlyTheExpectedHoles() {
+        assertEquals(6, assertExactlyTheExpectedHoles(bundle("plategrid"), "plategrid").size)
+    }
+
+    @Test fun thePlateMeshAndDrawingHoldExactlyTheExpectedHoles() {
+        val out = bundle("plate")
+        val holes = assertExactlyTheExpectedHoles(out, "plate")
 
         // Drawing: the DXF holds the same circles.
         val dxf = out.listFiles()!!.single { it.name.endsWith(".dxf") }.readLines().map { it.trim() }.chunked(2)
