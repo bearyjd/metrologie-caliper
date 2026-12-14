@@ -6,16 +6,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
-/** Design constants of the phone case. ASSUMED, not measured. Shared by the OpenSCAD script and the on-device mesh so both describe the same case. */
-public object CaseDesign {
-    public const val FIT: Double = 0.3
-    public const val WALL: Double = 1.6
-    public const val LIP: Double = 0.8
-    public const val LIP_T: Double = 1.2
-    public const val DEFAULT_CORNER: Double = 8.0
-    public const val CUT_MARGIN: Double = 1.0
-}
-
 /**
  * Phone case as a triangle mesh built on the device (no OpenSCAD needed): the case is a signed-distance field (rounded-rectangle
  * shell minus pocket, screen opening and cut-outs) turned into a surface with naive surface nets. Resolution [stepMm] limits
@@ -53,17 +43,13 @@ public object CaseMesh {
         val cuts = ArrayList<Box>()
         sketch?.cutouts?.forEach { c ->
             val xa = cx - c.x1 - m; val xb = cx - c.x0 + m; val ya = cy - c.y1 - m; val yb = cy - c.y0 + m
-            if (c.role == CutoutRole.CAMERA) cuts += Box(xa, xb, ya, yb, -1.0, wall + 1)
-            else {
-                val mx = (c.x0 + c.x1) / 2; val my = (c.y0 + c.y1) / 2
-                val dLeft = mx + lengthMm / 2; val dRight = lengthMm / 2 - mx; val dTop = my + widthMm / 2; val dBottom = widthMm / 2 - my
-                val depth = wall + fit + 1
-                when (minOf(dLeft, dRight, dTop, dBottom)) {
-                    dLeft -> cuts += Box(outL - depth, outL + 1, ya, yb, wall, wall + totalH)
-                    dRight -> cuts += Box(-1.0, depth, ya, yb, wall, wall + totalH)
-                    dTop -> cuts += Box(xa, xb, outW - depth, outW + 1, wall, wall + totalH)
-                    else -> cuts += Box(xa, xb, -1.0, depth, wall, wall + totalH)
-                }
+            val depth = wall + fit + 1
+            cuts += when (c.side(lengthMm, widthMm)) {
+                CutSide.BACK -> Box(xa, xb, ya, yb, -1.0, wall + 1)
+                CutSide.HIGH_X -> Box(outL - depth, outL + 1, ya, yb, wall, wall + totalH)
+                CutSide.LOW_X -> Box(-1.0, depth, ya, yb, wall, wall + totalH)
+                CutSide.HIGH_Y -> Box(xa, xb, outW - depth, outW + 1, wall, wall + totalH)
+                CutSide.LOW_Y -> Box(xa, xb, -1.0, depth, wall, wall + totalH)
             }
         }
         val fn = { x: Double, y: Double, z: Double ->

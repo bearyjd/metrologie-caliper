@@ -46,7 +46,8 @@ internal class ByteSink(initial: Int = 1024) {
     fun f32(v: Float) { u32(v.toRawBits().toLong() and 0xffffffffL) }
     fun bytes(b: ByteArray) { ensure(b.size); b.copyInto(buf, size); size += b.size }
     fun ascii(s: String) = bytes(s.encodeToByteArray())
-    fun toByteArray(): ByteArray = buf.copyOf(size)
+    /** The bytes written; the buffer itself when it is exactly full, so do not write after this. */
+    fun toByteArray(): ByteArray = if (size == buf.size) buf else buf.copyOf(size)
 }
 
 /** Minimal deterministic pretty JSON writer: keys in insertion order, 2-space indent, LF, trailing newline. */

@@ -21,7 +21,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 private val fixtures = File(System.getProperty("banc.fixtures"))
-private val NAMES = listOf("block", "cylinder", "plate")
+private val NAMES = listOf("block", "cylinder", "phonecase", "plate")
 
 private fun json(f: File): JsonObject = Json.parseToJsonElement(f.readText()).jsonObject
 private fun JsonElement.text() = jsonPrimitive.content
@@ -94,6 +94,23 @@ class ReplayTest {
             for (p in expected.points("solid")) assertTrue(inside(p, mesh), "$name: $p should be solid")
             for (p in expected.points("empty")) assertFalse(inside(p, mesh), "$name: $p should be empty")
         }
+    }
+
+    @Test fun thePhoneCaseBundleMatchesTheHandDerivedCaseProbes() {
+        val out = bundle("phonecase")
+        val files = out.list()!!
+        for (suffix in listOf("_phone_case_build123d.py", "_phone_case.stl", "_phone_case.3mf", "_phone_case.scad"))
+            assertTrue(files.any { it.endsWith(suffix) }, suffix)
+        val header = json(File(out, "export.json"))
+        assertEquals("no camera, button or port openings", header.getValue("phoneCase").jsonObject.getValue("openings").text())
+        assertEquals(
+            listOf("fit", "wall", "lip", "lip_t", "corner"),
+            header.getValue("assumed").jsonArray.map { it.jsonObject.getValue("name").text() },
+        )
+        val mesh = triangles(out.listFiles()!!.single { it.name.endsWith("_phone_case.stl") })
+        val case = json(File(fixtures, "phonecase.expected.json")).getValue("case").jsonObject
+        for (p in case.points("solid")) assertTrue(inside(p, mesh), "$p should be solid")
+        for (p in case.points("empty")) assertFalse(inside(p, mesh), "$p should be empty")
     }
 
     @Test fun theBundleHoldsEveryFileItLists() {
