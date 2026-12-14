@@ -59,7 +59,7 @@ Planned additions, each needing its own ADR before code: free-form profile featu
 ### 3.4 Export bundle (the phone-to-computer contract)
 `exports/<exportId>/` holding `export.json` (format `metrologie-export` v1: model, parameters with value, sigma, class, evidence, file list with SHA-256), scripts, meshes, drawings, `readings.json`. `atelier` reads only this directory. A new field is additive; a breaking change bumps `formatVersion` and `atelier` refuses unknown major versions.
 
-**Trust boundary.** `atelier` executes the Python script in a bundle. Before running it, `atelier` allow-lists the script's AST (node types and call names), rejects unsafe paths, and sandboxes the run with `bwrap` where available. The SHA-256 in `export.json` detects corruption, not tampering. Run it only on your own exports.
+**Trust boundary.** `atelier` executes the Python script in a bundle. Before running it, `atelier` allow-lists the script's AST (node types and call names) and rejects unsafe paths and oversized bundles. The script, and in a second worker all parsing of meshes and STEP, runs under `bwrap` with time and memory limits; without a working `bwrap` it refuses unless `--allow-unsandboxed` is given. Geometry is written only when every check passes. The SHA-256 in `export.json` detects corruption, not tampering. Run it only on your own exports.
 
 **Units.** Parameter fields are `valueMm` and `sigmaMm`: millimetres. A consumer rejects anything else; angles are not exported.
 
