@@ -290,6 +290,7 @@ public object Templates {
         param("t1", 3.0, 0.5, "legs", "leg 1 thickness")
         param("t2", 3.0, 0.5, "legs", "leg 2 thickness")
         feature("leg[1]", FeatureKind.PLATE, "leg 1"); feature("leg[2]", FeatureKind.PLATE, "leg 2")
+        feature("stock", FeatureKind.OTHER, "bracket") // the width belongs to both legs
         technique(outside("outer_A", "leg 1 outer length", TechniqueKind.OVERALL, "leg[1]", p("A"), "the end of leg 1", "the outside face of leg 2",
             "Close the outside jaws from the end of leg 1 to the outside face of leg 2.", SQUARE, null, p("A")))
         technique(outside("outer_B", "leg 2 outer length", TechniqueKind.OVERALL, "leg[2]", p("B"), "the end of leg 2", "the outside face of leg 1",
