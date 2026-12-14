@@ -212,7 +212,7 @@ internal class InstrumentRuntime(
     var warnedNonLength = false
     val recentFrames = ArrayDeque<Pair<Long, List<RawFrameRef>>>()
 
-    val simulated: Boolean get() = instrument.transportKind == TransportKind.SIMULATED || instrument.driver.driverId == "sim"
+    val simulated: Boolean get() = offer.synthetic || instrument.transportKind == TransportKind.SIMULATED || instrument.driver.driverId == "sim"
     val streams: Boolean get() = InstrumentCapability.LIVE_STREAM in instrument.capabilities
 }
 
