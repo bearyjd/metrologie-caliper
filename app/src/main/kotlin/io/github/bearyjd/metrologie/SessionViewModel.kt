@@ -2,7 +2,10 @@ package io.github.bearyjd.metrologie
 
 import android.app.Application
 import android.content.pm.ApplicationInfo
+import android.hardware.input.InputManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import io.github.bearyjd.metrologie.core.model.InstrumentId
@@ -15,8 +18,10 @@ import io.github.bearyjd.metrologie.drivers.android.HidDeviceFilter
 import io.github.bearyjd.metrologie.drivers.android.HidKeySink
 import io.github.bearyjd.metrologie.drivers.android.HidWedgeInstrumentFactory
 import io.github.bearyjd.metrologie.drivers.android.RawInputLog
+import io.github.bearyjd.metrologie.drivers.android.keyboardTraceSource
 import io.github.bearyjd.metrologie.drivers.api.TraceRecorder
 import io.github.bearyjd.metrologie.drivers.decoders.DriverRegistry
+import io.github.bearyjd.metrologie.drivers.decoders.PublicTracePolicy
 import io.github.bearyjd.metrologie.project.ZipArchiveCodec
 import io.github.bearyjd.metrologie.session.CommandResult
 import io.github.bearyjd.metrologie.session.InstrumentFactory
@@ -57,10 +62,10 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     /** Diagnostic log shown on the Instruments screen: HID key events, adverts, GATT tables, notify bytes. */
     val rawLog = RawInputLog(clock)
     /** Raw frames of one chosen device, for a shareable trace. In memory only. */
-    val trace = TraceRecorder()
+    val trace = TraceRecorder(PublicTracePolicy)
     private val traceChoice = MutableStateFlow<String?>(null)
 
-    /** Keyboard descriptor or instrument id chosen for the trace. */
+    /** Keyboard source or instrument id chosen for the trace. */
     val traceSource: StateFlow<String?> = traceChoice
     private val hidSink = HidKeySink(HidDeviceFilter(), clock, rawLog, trace)
     private val registry = DriverRegistry.default()
@@ -72,6 +77,24 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     )
     private val hidFactory = HidWedgeInstrumentFactory(hidSink, registry, clock, rawLog)
 
+    private var topResumed = false
+
+    /** A device that goes away or is reconfigured ends the recording, and has to be chosen again. */
+    private val inputDevices = app.getSystemService(InputManager::class.java)
+    private val deviceListener = object : InputManager.InputDeviceListener {
+        override fun onInputDeviceAdded(deviceId: Int) {}
+        override fun onInputDeviceRemoved(deviceId: Int) = forgetKeyboard(deviceId)
+        override fun onInputDeviceChanged(deviceId: Int) = forgetKeyboard(deviceId)
+    }
+
+    private fun forgetKeyboard(deviceId: Int) {
+        if (traceChoice.value == keyboardTraceSource(deviceId).v) clearTraceChoice()
+    }
+
+    init {
+        inputDevices.registerInputDeviceListener(deviceListener, Handler(Looper.getMainLooper()))
+    }
+
     /** From `Activity.dispatchKeyEvent`; true when the event came from the instrument keyboard and is consumed. */
     fun onKeyEvent(event: android.view.KeyEvent): Boolean = hidSink.onKeyEvent(event)
 
@@ -81,19 +104,26 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         bleFactory.setForeground(visible)
     }
 
+    /** In split screen the app stays visible while another one is used: recording ends there too. */
+    fun setTopResumed(value: Boolean) {
+        topResumed = value
+        if (!value) trace.stop()
+    }
+
     fun selectTraceSource(key: String) {
-        hidSink.traceDevice = key // matches no keyboard when the choice is a BLE instrument
+        hidSink.traceSource = InstrumentId(key) // matches no keyboard when the choice is a BLE instrument
         traceChoice.value = key
     }
 
     fun startTrace() {
-        traceChoice.value?.let { trace.start(InstrumentId(it)) }
+        if (!topResumed) return
+        traceChoice.value?.let { trace.start(InstrumentId(it), clock.now().bootNanos) }
     }
 
-    /** The recording ends with the screen that shows it, and the chosen keyboard types normally again. */
-    fun leaveTraceScreen() {
+    /** Ends any recording and returns the chosen keyboard to normal use. */
+    fun clearTraceChoice() {
         trace.stop()
-        hidSink.traceDevice = null
+        hidSink.traceSource = null
         traceChoice.value = null
     }
 
@@ -128,6 +158,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun send(event: UserEvent): CommandResult = session.send(event)
 
     override fun onCleared() {
+        inputDevices.unregisterInputDeviceListener(deviceListener)
         // Flush raw frames and close the project, then release the scope.
         scope.launch { session.shutdown() }.invokeOnCompletion { scope.cancel() }
     }

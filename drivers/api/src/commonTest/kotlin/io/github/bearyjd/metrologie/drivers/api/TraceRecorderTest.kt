@@ -25,14 +25,21 @@ class TraceRecorderTest {
         ClockStamp("boot-7", 5_000_000_000 + ms * 1_000_000, Instant.fromEpochMilliseconds(1_796_000_000_000 + ms)), meta,
     )
 
-    private fun recording(max: Int = TraceRecorder.MAX_FRAMES) = TraceRecorder(max).also { it.start(mine) }
+    /** Stands in for the protocol policy: channel "state" is configuration, "id" is identity, the rest readings. */
+    private val policy = TracePolicy {
+        when (it.channel) { "state" -> TraceRole.STATE; "id" -> TraceRole.EXCLUDED; else -> TraceRole.READING }
+    }
+    private val t0 = 5_000_000_000L
+
+    private fun recorder(max: Int = TraceRecorder.MAX_FRAMES) = TraceRecorder(policy, max)
+    private fun recording(max: Int = TraceRecorder.MAX_FRAMES) = recorder(max).also { it.start(mine, t0) }
 
     private fun payload(frames: List<RawFrame>) = frames.joinToString("") { it.bytes.decodeToString() }
 
     @Test fun nothingIsRecordedBeforeStartOrAfterStop() {
-        val r = TraceRecorder()
+        val r = recorder()
         r.record(frame("a"))
-        r.start(mine)
+        r.start(mine, t0)
         r.record(frame("b"))
         r.stop()
         r.record(frame("c"))
@@ -43,7 +50,7 @@ class TraceRecorderTest {
     @Test fun startDiscardsTheEarlierTrace() {
         val r = recording()
         r.record(frame("a"))
-        r.start(mine)
+        r.start(mine, t0)
         assertEquals(0, r.state.value.frameCount)
         assertEquals("", r.toJsonl())
     }
@@ -56,13 +63,49 @@ class TraceRecorderTest {
         assertEquals("1", payload(r.export().frames))
     }
 
-    @Test fun onlyKeysAndNotificationsAreKept() {
+    @Test fun excludedFramesAreCountedAndNeverExported() {
         val r = recording()
-        FrameKind.entries.forEach { r.record(frame(it.name.take(1), kind = it, meta = mapOf("code" to "9"))) }
-        assertEquals(
-            setOf(FrameKind.KEY_DOWN, FrameKind.KEY_UP, FrameKind.NOTIFY, FrameKind.INDICATE),
-            r.export().frames.map { it.kind }.toSet(),
-        )
+        r.record(frame(serial, channel = "id"))
+        r.record(frame("1"))
+        assertEquals("1", payload(r.export().frames))
+        assertEquals(1, r.export().leftOut)
+    }
+
+    @Test fun aFrameReceivedBeforeRecordDoesNotEnterEvenWhenDeliveredLate() {
+        val r = recording()
+        r.record(frame("o", ms = 10))
+        r.stop()
+        r.start(mine, t0 + 100_000_000)
+        r.record(frame("q", ms = 50)) // queued since the previous recording
+        r.record(frame("n", ms = 150))
+        assertEquals("n", payload(r.export().frames))
+    }
+
+    @Test fun theLatestConfigurationSeenBeforeRecordOpensTheTrace() {
+        val r = recorder()
+        r.record(frame("a", channel = "state", ms = -60_000))
+        r.record(frame("b", channel = "state", ms = -30_000))
+        r.record(frame("x", channel = "state", device = other, ms = -10))
+        r.start(mine, t0)
+        r.record(frame("1", ms = 500))
+        val out = r.export().frames
+        assertEquals("b1", payload(out))
+        assertEquals(listOf(0L, 500_000_000L), out.map { it.stamp.bootNanos })
+    }
+
+    @Test fun releasePayloadsAreCleared() {
+        val r = recording()
+        r.record(frame("a", meta = mapOf("code" to "29")))
+        r.record(frame("A", kind = FrameKind.KEY_UP, meta = mapOf("code" to "29")))
+        assertEquals(listOf("61", ""), r.export().frames.map { it.bytesHex })
+    }
+
+    @Test fun anIdentifierSplitAcrossChannelsAndKindsIsRemoved() {
+        val r = recording()
+        r.record(frame("SN99", channel = "c1", kind = FrameKind.NOTIFY), listOf(serial))
+        r.record(frame("8877", channel = "c2", kind = FrameKind.INDICATE))
+        r.record(frame("ok", channel = "c1", kind = FrameKind.NOTIFY))
+        assertEquals("ok", payload(r.export().frames))
     }
 
     @Test fun aKeyReleaseWhosePressWasNotRecordedIsDropped() {
@@ -70,7 +113,8 @@ class TraceRecorderTest {
         r.record(frame("q", kind = FrameKind.KEY_UP, meta = mapOf("code" to "45")))
         r.record(frame("1", meta = mapOf("code" to "8")))
         r.record(frame("1", kind = FrameKind.KEY_UP, meta = mapOf("code" to "8")))
-        assertEquals("11", payload(r.export().frames))
+        assertEquals(listOf(FrameKind.KEY_DOWN, FrameKind.KEY_UP), r.export().frames.map { it.kind })
+        assertEquals("1", payload(r.export().frames))
     }
 
     @Test fun identifiersNumberingAndTimesAreNeutral() {
@@ -122,7 +166,7 @@ class TraceRecorderTest {
         assertEquals("012", payload(r.export().frames))
         assertTrue(r.state.value.full)
         assertFalse(r.state.value.recording)
-        r.start(mine)
+        r.start(mine, t0)
         assertFalse(r.state.value.full)
     }
 }

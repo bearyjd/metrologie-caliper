@@ -9,6 +9,7 @@ import io.github.bearyjd.metrologie.drivers.api.Hex
 import io.github.bearyjd.metrologie.drivers.api.ManualStampClock
 import io.github.bearyjd.metrologie.drivers.api.RawFrameJsonl
 import io.github.bearyjd.metrologie.drivers.api.TraceRecorder
+import io.github.bearyjd.metrologie.drivers.api.decodeRecording
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -32,20 +33,10 @@ class TraceReplayTest {
         press(recorder, KeyKind.ENTER, null)
     }
 
-    private fun decode(frames: List<RawFrame>): List<DecodedEvent> {
-        val decoder = HidWedgeDecoder()
-        var state = decoder.initialState()
-        val events = ArrayList<DecodedEvent>()
-        for (f in frames) decoder.decode(state, f).let { state = it.state; events += it.events }
-        val last = frames.last().stamp
-        events += decoder.tick(state, last.copy(bootNanos = last.bootNanos + 2 * HidWedge.SILENCE_NANOS)).events
-        return events
-    }
-
     private val typed = listOf("0.00", "25.00", "100.00", "-14.54", "3.9370")
 
-    private fun recorded(): TraceRecorder = TraceRecorder().also { r ->
-        r.start(source)
+    private fun recorded(): TraceRecorder = TraceRecorder(PublicTracePolicy).also { r ->
+        r.start(source, clock.now().bootNanos)
         typed.forEach { type(r, it) }
         r.stop()
     }
@@ -53,10 +44,24 @@ class TraceReplayTest {
     @Test fun anExportedTraceReplaysToTheSameReadings() {
         val parsed = RawFrameJsonl.decodeAll(recorded().toJsonl())
         assertTrue(parsed.errors.isEmpty(), parsed.errors.toString())
-        val events = decode(parsed.frames)
+        val events = HidWedgeDecoder().decodeRecording(parsed.frames)
         assertEquals(listOf("0.00", "25.00", "100.00", "-14.54"), events.filterIsInstance<DecodedEvent.Reading>().map { it.rawText })
         // The inch press is refused on replay exactly as it is live.
         assertEquals(1, events.filterIsInstance<DecodedEvent.Diagnostic>().count { "3.9370" in it.message })
+    }
+
+    @Test fun aBurstEndedBySilenceReplaysAsTheLiveTimerFlushedIt() {
+        val r = TraceRecorder(PublicTracePolicy).also { it.start(source, clock.now().bootNanos) }
+        "12.34".forEach { press(r, KeyKind.CHAR, it) }
+        r.stop() // before the silence rule has had time to fire
+        val live = HidWedgeDecoder()
+        var state = live.initialState()
+        val events = ArrayList<DecodedEvent>()
+        for (f in r.export().frames) live.decode(state, f).let { state = it.state; events += it.events }
+        events += live.tick(state, clock.now().copy(bootId = "trace", bootNanos = 10_000_000_000)).events
+        val replayed = HidWedgeDecoder().decodeRecording(r.export().frames)
+        assertEquals(1, replayed.size)
+        assertEquals(events, replayed)
     }
 
     @Test fun previewShowsTheTypedTextOfTheExport() {

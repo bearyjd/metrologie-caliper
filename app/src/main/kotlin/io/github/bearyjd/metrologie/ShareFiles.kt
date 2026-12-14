@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.InputStream
+import java.util.UUID
 
 /**
  * File handling for share and import (no broad storage permission: shares go through a `FileProvider` with a read
@@ -55,9 +56,11 @@ object ShareFiles {
         return writeCopy(cacheDir, BOARD_PREFIX, "${pageName.lowercase()}-$wallMs.$extension", bytes, wallMs)
     }
 
-    /** `<cache>/shares/metrologie-trace-<wallMs>.jsonl`. The name carries no device identifier. */
-    fun writeTrace(cacheDir: File, jsonl: String, wallMs: Long): File =
-        writeCopy(cacheDir, TRACE_PREFIX, "$wallMs.jsonl", jsonl.toByteArray(Charsets.UTF_8), wallMs)
+    /** `<cache>/shares/metrologie-trace-<random>.jsonl`. The recipient sees the name: no device identifier, no time. */
+    fun writeTrace(cacheDir: File, jsonl: String, wallMs: Long): File {
+        val suffix = UUID.randomUUID().toString().take(8)
+        return writeCopy(cacheDir, TRACE_PREFIX, "$suffix.jsonl", jsonl.toByteArray(Charsets.UTF_8), wallMs)
+    }
 
     /** Writes a shareable copy, after removing earlier ones of the same [prefix] past their retention. */
     private fun writeCopy(cacheDir: File, prefix: String, suffix: String, bytes: ByteArray, wallMs: Long): File {

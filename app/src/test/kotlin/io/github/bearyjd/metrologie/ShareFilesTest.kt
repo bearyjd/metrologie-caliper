@@ -56,7 +56,9 @@ class ShareFilesTest {
         val old = ShareFiles.writeTrace(cache, "old\n", 1).also { it.setLastModified(1) }
         val other = File(cache, "shares/project-1.metrologie").also { it.writeText("x"); it.setLastModified(1) }
         val t = ShareFiles.writeTrace(cache, "{}\n", now)
-        assertEquals(File(cache, "shares/metrologie-trace-$now.jsonl"), t)
+        assertEquals(File(cache, "shares"), t.parentFile)
+        assertTrue(Regex("metrologie-trace-[0-9a-f]{8}\\.jsonl").matches(t.name), t.name)
+        assertTrue(t != ShareFiles.writeTrace(cache, "{}\n", now), "no share overwrites another")
         assertEquals("{}\n", t.readText())
         assertEquals("application/x-ndjson", ShareFiles.mimeFor(t.name))
         assertFalse(old.exists())

@@ -15,6 +15,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import io.github.bearyjd.metrologie.core.model.TransportKind
+import io.github.bearyjd.metrologie.drivers.android.BleOffers
 import io.github.bearyjd.metrologie.drivers.android.HidKeyboards
 import io.github.bearyjd.metrologie.drivers.android.KeyboardDevice
 import io.github.bearyjd.metrologie.drivers.api.RawFrameJsonl
@@ -44,15 +45,16 @@ internal fun InstrumentsDestination(vm: SessionViewModel, state: SessionViewStat
             }
         }
     }
-    DisposableEffect(vm) { onDispose { vm.leaveTraceScreen() } }
+    DisposableEffect(vm) { onDispose { vm.clearTraceChoice() } }
 
     val recorded by vm.trace.state.collectAsStateWithLifecycle()
     val selected by vm.traceSource.collectAsStateWithLifecycle()
     val export = remember(recorded) { if (recorded.recording) null else vm.trace.export() }
     val preview = remember(export) { export?.let { TracePreview.lines(it.frames) }.orEmpty() }
     val chooser = stringResource(R.string.share_chooser_file)
-    val sources = keyboards.map { TraceSource(it.descriptor, it.name) } +
-        state.instruments.filter { it.transport == TransportKind.BLE_GATT && it.connected }.map { TraceSource(it.id.v, it.label) }
+    // Inspector connections are not offered: a trace would hold nothing of an unrecognised device.
+    val instruments = state.instruments.filter { it.transport == TransportKind.BLE_GATT && it.connected && it.driverId != BleOffers.INSPECTOR_DRIVER }
+    val sources = keyboards.map { TraceSource(it.source.v, it.name) } + instruments.map { TraceSource(it.id.v, it.label) }
 
     InstrumentsScreen(
         state, vm::send, modifier, rawLog = vm.rawLog.lines, onClearRawLog = vm.rawLog::clear,
