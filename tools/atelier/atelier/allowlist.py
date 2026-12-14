@@ -1,6 +1,6 @@
 """Allow-lists for the build123d scripts of a bundle.
 
-`validate` takes the grammar `Scripts.build123d` (export module) emits and `validate_case` the one of
+`validate` takes the grammars `Scripts.build123d` (export module) emits and `validate_case` the one of
 `Scripts.phoneCaseBuild123d`, nothing more. Every statement is matched against them; anything else is refused, so a
 script cannot reach builtins, attributes or other imports.
 """
@@ -16,6 +16,10 @@ MAX_VALUE_MM = 10_000.0
 # The exporter emits about two dozen statements and four hole points.
 MAX_STATEMENTS = 64
 MAX_HOLE_POINTS = 16
+# A hole grid places every hole by itself: 36 holes are about 120 values and 75 statements of geometry.
+MAX_GRID_STATEMENTS = 256
+GRID_HOLE_NAME = re.compile(r"[xyd]_([0-5])_([0-5])")
+GRID_NAMES = frozenset({"L", "W", "T", "d", "ex", "ey", "sx", "sy"})
 
 
 class ScriptRefused(Exception):
@@ -146,13 +150,73 @@ class _Grammar:
             raise _refuse(result)
 
 
+def _is_hole_grid(body: list[ast.stmt]) -> bool:
+    """Whether the part places a hole at a point written in place; the 2x2 plate unpacks its list of points."""
+    return any(
+        isinstance(hole, ast.With)
+        and any(
+            isinstance(item.context_expr, ast.Call) and any(isinstance(a, ast.Tuple) for a in item.context_expr.args)
+            for item in hole.items
+        )
+        for node in body if isinstance(node, ast.With)
+        for hole in node.body
+    )
+
+
+def _grid_part(names: set[str], nx: int, ny: int) -> ast.stmt:
+    """The one BuildPart statement `Scripts.build123d` writes for these parameters."""
+
+    def along(edge: str, pitch: str, k: int) -> str:
+        return edge if k == 0 else f"{edge} + {pitch}" if k == 1 else f"{edge} + {k} * {pitch}"
+
+    lines = ["with BuildPart() as part:", "    Box(L, W, T, align=(Align.MIN, Align.MIN, Align.MIN))"]
+    for j in range(ny):
+        for i in range(nx):
+            x = along("ex", "sx", i) if "ex" in names else f"x_{i}_{j}"
+            y = along("ey", "sy", j) if "ey" in names else f"y_{i}_{j}"
+            d = "d" if "d" in names else f"d_{i}_{j}"
+            lines.append(f"    with Locations(({x}, {y}, -1)):")
+            lines.append(f"        Cylinder({d} / 2, T + 2, align=(Align.CENTER, Align.CENTER, Align.MIN), mode=Mode.SUBTRACT)")
+    return ast.parse("\n".join(lines)).body[0]
+
+
+def _grid_module(body: list[ast.stmt]) -> dict[str, float]:
+    """The hole grid script: numbers, then exactly the part those names determine."""
+    structure = ScriptRefused("the script does not have the exporter's structure")
+    if len(body) < 3 or not _same(body[0], "from build123d import *"):
+        raise structure
+    *assignments, build, result = body[1:]
+    values: dict[str, float] = {}
+    for node in assignments:
+        name = _assigned_name(node)
+        if name is None or name in values or not (name in GRID_NAMES or GRID_HOLE_NAME.fullmatch(name)):
+            raise _refuse(node)
+        values[name] = _number(node.value)
+    cells = [tuple(map(int, match.groups())) for name in values if (match := GRID_HOLE_NAME.fullmatch(name))]
+    if not cells:
+        raise structure
+    nx, ny = (max(axis) + 1 for axis in zip(*cells))
+    needed = {"L", "W", "T"} | {f"{n}_{i}_{j}" for i in range(nx) for j in range(ny) for n in "xyd"}
+    needed |= {pitch for edge, pitch, count in (("ex", "sx", nx), ("ey", "sy", ny)) if edge in values and count > 1}
+    if not needed <= values.keys() <= needed | {"d", "ex", "ey"}:
+        raise structure
+    if ast.dump(build) != ast.dump(_grid_part(set(values), nx, ny)):
+        raise _refuse(build)
+    if not _same(result, "result = part.part"):
+        raise _refuse(result)
+    return values
+
+
 def validate(source: str) -> tuple[ast.Module, dict[str, float]]:
     """Return the checked tree (compile that, not the text again) and the script's parameter values."""
     grammar = _Grammar()
     try:
         tree = ast.parse(source)
-        if sum(isinstance(node, ast.stmt) for node in ast.walk(tree)) > MAX_STATEMENTS:
+        grid = _is_hole_grid(tree.body)
+        if sum(isinstance(node, ast.stmt) for node in ast.walk(tree)) > (MAX_GRID_STATEMENTS if grid else MAX_STATEMENTS):
             raise ScriptRefused("the script has too many statements")
+        if grid:
+            return tree, _grid_module(tree.body)
         grammar.module(tree.body)
     except (SyntaxError, ValueError, RecursionError, MemoryError) as error:
         raise ScriptRefused(f"the script cannot be parsed: {type(error).__name__}") from error

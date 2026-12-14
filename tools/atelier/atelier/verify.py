@@ -53,12 +53,12 @@ class Verifier:
     def __init__(self, checks: Checks, part: Part, expected: dict | None) -> None:
         self.checks, self.part, self.expected = checks, part, expected
 
-    def shape(self, subject, lower, upper, volume, area, contains, bbox_tol, relative_tol) -> None:
+    def shape(self, subject, lower, upper, volume, area, contains, bbox_tol, volume_tol, area_tol) -> None:
         part = self.part
         error = float(max(np.abs(np.subtract(lower, part.lower)).max(), np.abs(np.subtract(upper, part.upper)).max()))
         self.checks.add(subject, "bounding box", error <= bbox_tol, f"largest corner error {error:.6f} mm, limit {bbox_tol}")
-        check_amount(self.checks, subject, "volume", volume, part.volume, relative_tol)
-        check_amount(self.checks, subject, "surface area", area, part.area, relative_tol)
+        check_amount(self.checks, subject, "volume", volume, part.volume, volume_tol)
+        check_amount(self.checks, subject, "surface area", area, part.area, area_tol)
         check_probes(self.checks, subject, "feature probes", contains, part.solid, part.empty)
         if self.expected is not None:
             check_probes(self.checks, subject, "expected probes", contains, self.expected["solid"], self.expected["empty"])
@@ -70,20 +70,25 @@ class Verifier:
         solid = solids[0]
         box = solid.bounding_box()
         self.shape("brep", tuple(box.min), tuple(box.max), solid.volume, solid.area,
-                   lambda point: solid.is_inside(point), BREP_BBOX_TOL_MM, BREP_RELATIVE_TOL)
+                   lambda point: solid.is_inside(point), BREP_BBOX_TOL_MM, BREP_RELATIVE_TOL, BREP_RELATIVE_TOL)
 
-    def mesh_tolerance(self) -> float:
-        """0.2 %, widened for a cylinder so thin that the chord tolerance alone takes more (area deficit 4c / 3r)."""
+    def mesh_tolerances(self) -> tuple[float, float]:
+        """For volume and surface area: 0.2 %, widened for a cylinder so thin that the chord tolerance alone takes more
+        (area deficit 4c / 3r), and for a hole grid whose holes are so small or leave so little plate that their polygons
+        alone take more."""
         if self.part.shape != "cylinder":
-            return MESH_RELATIVE_TOL
-        return max(MESH_RELATIVE_TOL, 1.05 * 4 * CHORD_TOL_MM / (3 * self.part.radius))
+            deficits = (self.part.chord_deficit, self.part.area_deficit)
+        else:
+            deficits = (4 * CHORD_TOL_MM / (3 * self.part.radius),) * 2
+        volume, area = (max(MESH_RELATIVE_TOL, 1.05 * deficit) for deficit in deficits)
+        return volume, area
 
     def mesh(self, subject: str, mesh: Mesh, manifold: bool) -> None:
         self.checks.add(subject, "manifold and oriented", manifold)
         off = triangles_off_the_part(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
         self.checks.add(subject, "surface on the template", off == 0, f"{off} of {len(mesh.triangles)} triangles on no face")
         lower, upper = mesh.bounds()
-        self.shape(subject, lower, upper, mesh.volume(), mesh.area(), mesh.contains, MESH_BBOX_TOL_MM, self.mesh_tolerance())
+        self.shape(subject, lower, upper, mesh.volume(), mesh.area(), mesh.contains, MESH_BBOX_TOL_MM, *self.mesh_tolerances())
 
     def stl(self, subject: str, data: bytes) -> None:
         try:
@@ -147,7 +152,7 @@ def main() -> None:
         raise SystemExit(f"script refused: {error}") from error
     checks = Checks()
     _check_parameters(checks, job["parameters"], job["expected"], in_script)
-    verifier = Verifier(checks, part_for(job["templateId"], job["parameters"]), job["expected"])
+    verifier = Verifier(checks, part_for(job["templateId"], job["parameters"], job["grid"]), job["expected"])
     verifier.brep(Path("part.step"))
     verifier.stl("device_stl", Path("device.stl").read_bytes())
     verifier.three_mf("device_3mf", Path("device.3mf").read_bytes())

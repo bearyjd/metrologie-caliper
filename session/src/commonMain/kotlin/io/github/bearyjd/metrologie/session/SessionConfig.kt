@@ -122,7 +122,7 @@ public class TemplateCatalogue(private val options: List<TemplateOption>) {
     }
 
     public companion object {
-        /** All built-in templates. `exportable` mirrors what `:export` can build today (plate 2x2, block, cylinder). */
+        /** All built-in templates. `exportable` mirrors what `:export` can build today (plate, block, cylinder). */
         public fun default(): TemplateCatalogue = TemplateCatalogue(
             listOf(
                 TemplateOption(

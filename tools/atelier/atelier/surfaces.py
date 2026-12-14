@@ -25,10 +25,10 @@ def _face_distances(part: Part, points: np.ndarray):
         return
 
     in_a_mouth = np.zeros_like(x)
-    for cx, cy in part.bores:
+    for cx, cy, radius in part.bores:
         rho = np.hypot(x - cx, y - cy)
-        in_a_mouth = np.maximum(in_a_mouth, part.radius - rho)
-        yield np.hypot(rho - part.radius, _overflow(z, 0, part.upper[2]))
+        in_a_mouth = np.maximum(in_a_mouth, radius - rho)
+        yield np.hypot(rho - radius, _overflow(z, 0, part.upper[2]))
     for axis in range(3):
         u, v = (i for i in range(3) if i != axis)
         outside = np.hypot(_overflow(points[..., u], 0, part.upper[u]), _overflow(points[..., v], 0, part.upper[v]))

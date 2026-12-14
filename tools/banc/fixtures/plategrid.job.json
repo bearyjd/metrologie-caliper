@@ -1,0 +1,67 @@
+{
+  "name": "Synthetic plate grid",
+  "template": "plate_rect_holes",
+  "discrete": {
+    "nx": 3,
+    "ny": 2
+  },
+  "units": "mm",
+  "steps": [
+    {
+      "item": "len_L",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "len_W",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "len_T",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "dia_0_0",
+      "jawMode": "INSIDE"
+    },
+    {
+      "item": "pitch_span_x_0_0",
+      "jawMode": "INSIDE"
+    },
+    {
+      "item": "pitch_span_y_0_0",
+      "jawMode": "INSIDE"
+    },
+    {
+      "item": "edge_far_x_0",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "edge_far_y_0",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "edge_near_x_1",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "dia_1_0",
+      "jawMode": "INSIDE"
+    },
+    {
+      "item": "edge_near_y_0",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "len_T_2",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "pitch_lig_x_0_0",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "pitch_lig_y_0_0",
+      "jawMode": "OUTSIDE"
+    }
+  ]
+}

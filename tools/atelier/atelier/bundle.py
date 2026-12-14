@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from atelier.files import UnsafeFile, open_directory, read_regular
-from atelier.geometry import Part, part_for
+from atelier.geometry import PLATE_GRID, Part, part_for
 
 # The STL and 3MF of a phone-sized case are each tens of megabytes (about 110 MB for the 3MF of a large one); the
 # other files of a bundle are small.
@@ -21,6 +21,8 @@ MAX_BUNDLE_BYTES = 256 * 1024**2
 MAX_FILES = 32
 MAX_HEADER_BYTES = 1024**2
 MAX_SCRIPT_BYTES = 16 * 1024
+# A 6 by 6 hole grid from a guided session is about 25 KiB; only that template may have the larger script.
+MAX_GRID_SCRIPT_BYTES = 64 * 1024
 SCRIPT_SUFFIX = "_build123d.py"
 CASE_SCRIPT_SUFFIX = "_phone_case" + SCRIPT_SUFFIX
 CASE_CONSTANTS = frozenset({"fit", "wall", "lip", "lip_t", "corner", "cut_margin"})
@@ -49,6 +51,8 @@ class Bundle:
     template_id: str
     stem: str
     parameters: dict[str, float]
+    grid: tuple[int, int] | None
+    """Holes along x and y of a hole grid plate, None for every other template."""
     part: Part
     files: dict[str, bytes]
     placeholder: bool
@@ -113,6 +117,19 @@ def _parameters(model: dict) -> tuple[dict[str, float], list[str]]:
     return values, assumed
 
 
+def _grid(model: dict) -> tuple[int, int]:
+    """nx and ny, each written as the choice and who made it, for example "3 (CONFIRMED_BY_USER)"."""
+    discrete = _field(model, "discrete", dict)
+    sizes = []
+    for name in ("nx", "ny"):
+        value = discrete.get(name)
+        match = re.fullmatch(r"([1-6])( \([A-Z_]+\))?", value) if isinstance(value, str) else None
+        if match is None:
+            raise BundleRefused(f"export.json: hole grid size {name} is missing or out of range")
+        sizes.append(int(match.group(1)))
+    return tuple(sizes)
+
+
 def _case(header: dict) -> Case:
     constants: dict[str, float] = {}
     for entry in _field(header, "assumed", list):
@@ -137,7 +154,7 @@ def _case(header: dict) -> Case:
     return Case(constants, estimated, _field(case, "openings", str), _field(case, "openingCount", int), omitted)
 
 
-def _files(root: int, header: dict) -> dict[str, bytes]:
+def _files(root: int, header: dict, max_script_bytes: int) -> dict[str, bytes]:
     files: dict[str, bytes] = {}
     entries = _field(header, "files", list)
     if len(entries) > MAX_FILES:
@@ -146,7 +163,7 @@ def _files(root: int, header: dict) -> dict[str, bytes]:
     for entry in entries:
         path = entry.get("path") if isinstance(entry, dict) else None
         script = isinstance(path, str) and path.endswith(SCRIPT_SUFFIX)
-        data = read_regular(root, path, min(remaining, MAX_SCRIPT_BYTES if script else MAX_FILE_BYTES))
+        data = read_regular(root, path, min(remaining, max_script_bytes if script else MAX_FILE_BYTES))
         remaining -= len(data)
         if path in files:
             raise BundleRefused(f"export.json: {path} listed twice")
@@ -188,12 +205,13 @@ def _load(root: int) -> Bundle:
     model = _field(header, "model", dict)
     template_id = _field(model, "templateId", str)
     parameters, assumed_values = _parameters(model)
+    grid = _grid(model) if template_id == PLATE_GRID else None
     try:
-        part = part_for(template_id, parameters)
+        part = part_for(template_id, parameters, grid)
     except ValueError as error:
         raise BundleRefused(f"export.json: {error}") from error
 
-    files = _files(root, header)
+    files = _files(root, header, MAX_GRID_SCRIPT_BYTES if grid else MAX_SCRIPT_BYTES)
     scripts = [path for path in files
                if path.endswith(SCRIPT_SUFFIX) and not path.endswith(CASE_SCRIPT_SUFFIX) and "/" not in path]
     if len(scripts) != 1:
@@ -220,6 +238,7 @@ def _load(root: int) -> Bundle:
         template_id=template_id,
         stem=stem,
         parameters=parameters,
+        grid=grid,
         part=part,
         files=files,
         placeholder=_field(header, "placeholderUncertainty", bool),

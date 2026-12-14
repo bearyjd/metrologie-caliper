@@ -4,6 +4,7 @@ import io.github.bearyjd.metrologie.core.model.Measurement
 import io.github.bearyjd.metrologie.core.model.RawFrame
 import io.github.bearyjd.metrologie.core.model.Sha256
 import io.github.bearyjd.metrologie.core.model.isSimulated
+import io.github.bearyjd.metrologie.geometry.GeometryException
 import io.github.bearyjd.metrologie.geometry.Mesh
 
 /** What a file is (ADR-0005 item 3: the UI states the level of every output). */
@@ -60,7 +61,7 @@ public object ExportSuite {
      * Raise this whenever a writer changes its output. It is part of the export id, so a corrected writer produces a new
      * export folder; without it the session keeps the files already written under the old id.
      */
-    private const val WRITER_REVISION: Int = 5
+    private const val WRITER_REVISION: Int = 6
 
     /** A deterministic function of what is exported: `ex-` + 12 hex of SHA-256(model id, template, ledger heads, options, writer revision). */
     public fun exportId(model: ExportModel, options: ExportOptions = ExportOptions()): String =
@@ -73,7 +74,13 @@ public object ExportSuite {
         return mesh
     }
 
-    private fun partMesh(model: ExportModel, chordTolMm: Double): Mesh = validated(PartGeometry.from(model).mesh(chordTolMm), "part")
+    private fun partMesh(model: ExportModel, chordTolMm: Double): Mesh {
+        val part = PartGeometry.from(model)
+        val mesh = try { part.mesh(chordTolMm) } catch (e: GeometryException) {
+            throw ExportRefused(listOf("the part mesh could not be built: " + e.message))
+        }
+        return validated(mesh, "part")
+    }
 
     public fun stl(model: ExportModel, chordTolMm: Double = 0.005): ByteArray =
         Stl.binary(partMesh(model, chordTolMm), stlHeader(model))
@@ -155,18 +162,25 @@ public object ExportSuite {
         val stem = model.stem
         // Geometry is built only for outputs that need it: a model it refuses can still export its readings.
         val block = if (options.scripts || options.meshes) PartGeometry.from(model) as? PartGeometry.Block else null
+        // A hole grid has a build123d script and meshes only; what else was asked for is named as left out.
+        val scriptOnly = model.templateId == PartGeometry.PLATE_GRID
+        val leftOut = if (!scriptOnly) emptyList() else listOfNotNull(
+            "there is no OpenSCAD or CadQuery script for this plate layout, only a build123d script".takeIf { options.scripts },
+            "there is no FreeCAD macro for this plate layout".takeIf { options.freeCadMacro },
+            "there is no drawing for this plate layout".takeIf { options.drawings },
+        )
         val wantsCase = block != null
         val noCase = if (wantsCase) CaseDesign.unbuildable(block!!.l, block.w) else null
         var caseMeshes: CaseMeshes? = null
         if (options.scripts) {
-            files += text("$stem.scad", Scripts.openScad(model), ExportLevel.PARAMETRIC_SCRIPT, "text/plain")
+            if (!scriptOnly) files += text("$stem.scad", Scripts.openScad(model), ExportLevel.PARAMETRIC_SCRIPT, "text/plain")
             Scripts.phoneCaseOpenScad(model, options.caseSketch)?.let { files += text("${stem}_phone_case.scad", it, ExportLevel.PARAMETRIC_SCRIPT, "text/plain") }
             Scripts.phoneCaseBuild123d(model, options.caseSketch)?.let { files += text("${stem}_phone_case_build123d.py", it, ExportLevel.PARAMETRIC_SCRIPT, "text/x-python") }
-            files += text("${stem}_cadquery.py", Scripts.cadQuery(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
+            if (!scriptOnly) files += text("${stem}_cadquery.py", Scripts.cadQuery(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
             files += text("${stem}_build123d.py", Scripts.build123d(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
         }
-        if (options.freeCadMacro) files += text("$stem.FCMacro", Scripts.freeCadMacro(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
-        if (options.drawings) {
+        if (options.freeCadMacro && !scriptOnly) files += text("$stem.FCMacro", Scripts.freeCadMacro(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
+        if (options.drawings && !scriptOnly) {
             val d = Drawings.of(model)
             files += text("$stem.svg", Svg.write(d), ExportLevel.DIMENSIONED_SKETCH, "image/svg+xml")
             files += text("$stem.dxf", Dxf.write(d), ExportLevel.DIMENSIONED_SKETCH, "image/vnd.dxf")
@@ -187,7 +201,7 @@ public object ExportSuite {
         val hasCase = wantsCase && noCase == null && (options.scripts || meshOmitted == null)
         val header = ExportHeader.build(id, model, context, files, measurements, hasCase, options.caseSketch, noCase, meshOmitted)
         files += ExportFile("export.json", header.encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
-        return ExportBundle(id, files, listOfNotNull(noCase, meshOmitted))
+        return ExportBundle(id, files, listOfNotNull(noCase, meshOmitted) + leftOut)
     }
 }
 

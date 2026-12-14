@@ -110,6 +110,7 @@ def _job(bundle: Bundle, expected: dict | None) -> dict:
     return {
         "templateId": bundle.template_id,
         "parameters": bundle.parameters,
+        "grid": bundle.grid,
         "expected": expected,
         "case": _case_job(bundle),
         "title": _title(bundle),

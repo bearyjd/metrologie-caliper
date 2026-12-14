@@ -97,6 +97,7 @@ public object Drawings {
         val b = B(m)
         var topY = 0.0
         when (part) {
+            is PartGeometry.PlateGrid -> throw ExportRefused(listOf("there is no drawing for ${PartGeometry.PLATE_GRID}"))
             is PartGeometry.Plate -> {
                 val (l, w, t) = Triple(part.l, part.w, part.t)
                 b.rect(0.0, 0.0, l, w)
