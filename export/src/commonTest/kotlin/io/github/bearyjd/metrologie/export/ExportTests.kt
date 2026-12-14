@@ -431,3 +431,36 @@ class DataExportTest {
         assertTrue(b.file("export.json").bytes.decodeToString().contains("\"placeholderUncertainty\": false"))
     }
 }
+
+class ExportGuardTest {
+    private fun plateWith(change: (io.github.bearyjd.metrologie.core.model.ParameterState) -> io.github.bearyjd.metrologie.core.model.ParameterState): ExportModel {
+        val p = GoldenProjects.fourHolePlate()
+        val ir = p.state.modelIRs.single()
+        return ExportModel.from(ir.copy(parameters = ir.parameters.map(change)), p.state.templateInstances.firstOrNull(), p.state.measurements)
+    }
+
+    @Test fun parameterNameThatIsNotAnIdentifierIsRefused() {
+        for (bad in listOf("x=1\nimport os", "a b", "__import__('os')", "1x", "")) {
+            assertFailsWith<ExportRefused>(bad) { plateWith { if (it.name == "T") it.copy(name = bad) else it } }
+        }
+    }
+
+    @Test fun duplicateParameterNameIsRefused() {
+        assertFailsWith<ExportRefused> { plateWith { if (it.name == "T") it.copy(name = "L") else it } }
+    }
+
+    @Test fun holesThatTouchAfterRoundingAreRefused() {
+        assertFailsWith<IllegalArgumentException> { PartGeometry.Plate(12.0, 6.0, 1.0, 2.0, 4.0, 4.0, 1.0000002, 2.0000002) }
+    }
+
+    @Test fun measuredPitchWithoutMeasuredEyIsDrawnAndNotCalledSymmetric() {
+        val base = modelOf(GoldenProjects.fourHolePlate())
+        val p = GoldenProjects.fourHolePlate()
+        val ir = p.state.modelIRs.single()
+        val py = ir.parameters.single { it.name == "px" }.let { it.copy(name = "py", posterior = it.posterior.copy(mean = 18.0)) }
+        val m = ExportModel.from(ir.copy(parameters = ir.parameters + py), p.state.templateInstances.firstOrNull(), p.state.measurements)
+        assertTrue("py" in Svg.write(Drawings.of(m)), "the measured pitch is dimensioned")
+        assertTrue("W - ey" !in Scripts.build123d(m))
+        assertTrue(Scripts.openScad(base).contains("W - ey"), "the fixture without py keeps the assumed layout")
+    }
+}

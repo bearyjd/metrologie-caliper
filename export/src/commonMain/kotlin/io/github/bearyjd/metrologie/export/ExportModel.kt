@@ -97,6 +97,8 @@ public class ExportModel private constructor(
     }
 
     public companion object {
+        private val IDENTIFIER = Regex("[A-Za-z][A-Za-z0-9_]{0,31}")
+
         /**
          * Resolve [ir] for export. [measurements] must contain the measurements cited as evidence so their uncertainty
          * basis can be checked; a cited measurement that is missing counts as placeholder (fail safe).
@@ -115,6 +117,9 @@ public class ExportModel private constructor(
             val reasons = ArrayList<String>()
             if (ir.status == ModelStatus.UNDER_CONSTRAINED || ir.status == ModelStatus.INCONSISTENT) reasons += "model status is ${ir.status}"
             if (ir.templateId !in PartGeometry.supportedTemplates) reasons += "unsupported template '${ir.templateId}' (supported: ${PartGeometry.supportedTemplates.joinToString()})"
+            // Names become identifiers in generated source, and a model can arrive in an imported package.
+            for (p in ir.parameters) if (!IDENTIFIER.matches(p.name)) reasons += "parameter name is not a plain identifier"
+            for ((name, same) in ir.parameters.groupBy { it.name }) if (same.size > 1) reasons += "parameter '$name' appears ${same.size} times"
             val params = ir.parameters.map { p -> resolve(p, byId, reasons) }
             val discrete = instance?.discrete?.mapValues { (_, c) -> c.value + " (" + c.decision.name + ")" }?.let { m -> m.entries.sortedBy { e -> e.key }.associate { e -> e.key to e.value } } ?: emptyMap()
             val model = ExportModel(
