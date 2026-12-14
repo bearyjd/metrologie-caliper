@@ -105,6 +105,7 @@ public object ExportSuite {
             when (m.templateId) {
                 PartGeometry.SLOT_PLATE -> " ends ASSUMED"
                 in PartGeometry.steppedShaftTemplates -> " coaxial ASSUMED"
+                PartGeometry.L_BRACKET -> " square ASSUMED"
                 else -> " bore ASSUMED"
             }
         m.synthetic -> "SYNTHETIC Metrologie ${m.templateId} mm" + if (m.hasPlaceholder) " PLACEHOLDER UNVERIFIED" else " unverified"
@@ -175,6 +176,7 @@ public object ExportSuite {
             PartGeometry.PLATE_GRID -> "plate layout"
             PartGeometry.SLOT_PLATE -> "slotted plate"
             in PartGeometry.steppedShaftTemplates -> "stepped shaft"
+            PartGeometry.L_BRACKET -> "L-bracket"
             else -> "bored cylinder"
         }
         val leftOut = if (!scriptOnly) emptyList() else listOfNotNull(

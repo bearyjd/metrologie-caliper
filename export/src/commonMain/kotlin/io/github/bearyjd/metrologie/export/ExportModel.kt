@@ -84,6 +84,8 @@ public class ExportModel private constructor(
             "through the plate (none of these was measured)."
         in PartGeometry.steppedShaftTemplates -> "ASSUMED geometry: the steps are round and coaxial and meet at flat square " +
             "shoulders with no chamfer, fillet or groove (none of this was measured)."
+        PartGeometry.L_BRACKET -> "ASSUMED geometry: the two legs are flat, meet at a right angle in sharp corners, are " +
+            "both Wd wide and have no fillet, chamfer, gusset or hole (none of this was measured)."
         else -> null
     }
 
