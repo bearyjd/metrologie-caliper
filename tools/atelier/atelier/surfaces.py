@@ -34,6 +34,16 @@ def _face_distances(part: Part, points: np.ndarray, sag: np.ndarray | float = 0.
             yield np.hypot(z - level, _overflow(rho, mouth, radius))
         return
 
+    if part.steps:
+        rho = np.hypot(x, y)
+        for radius, bottom, top in part.steps:
+            yield np.hypot(rho - radius, _overflow(z, bottom, top))
+        for level, radius in ((0, part.steps[0][0]), (part.upper[2], part.steps[-1][0])):
+            yield np.hypot(z - level, _overflow(rho, 0, radius))
+        for (below, _, level), (above, _, _) in zip(part.steps, part.steps[1:]):
+            yield np.hypot(z - level, _overflow(rho, min(below, above), max(below, above)))
+        return
+
     in_a_mouth = np.zeros_like(x)
     for cx, cy, radius in part.bores:
         rho = np.hypot(x - cx, y - cy)
@@ -127,16 +137,22 @@ def bore_corners_outside(part: Part, vertices: np.ndarray, triangles: np.ndarray
     A wall thinner than the sag of a chord only stays a wall while the two polygons are aligned; vertices on the right
     circles do not show that they are.
     """
-    tolerance = _bore_tolerance(part, limit)
+    return _corners_outside(vertices, triangles, part.bore[0], part.radius, _bore_tolerance(part, limit))
+
+
+def _corners_outside(
+    vertices: np.ndarray, triangles: np.ndarray, inner: float, outer: float, tolerance: float
+) -> int:
+    """How often a vertex on the inner radius is on or beyond a chord of a wall of the outer radius."""
     used = vertices[np.unique(triangles)]
-    corners = used[np.abs(np.hypot(used[:, 0], used[:, 1]) - part.bore[0]) <= tolerance][:, :2]
+    corners = used[np.abs(np.hypot(used[:, 0], used[:, 1]) - inner) <= tolerance][:, :2]
     angles = np.arctan2(corners[:, 1], corners[:, 0])
     order = np.argsort(angles)
     # Twice round, so that a chord across the half turn finds its corners in one slice.
     angles = np.concatenate([angles[order], angles[order] + 2 * np.pi])
     corners = np.concatenate([corners[order], corners[order]])
 
-    on_outer = np.abs(np.hypot(vertices[:, 0], vertices[:, 1]) - part.radius) <= tolerance
+    on_outer = np.abs(np.hypot(vertices[:, 0], vertices[:, 1]) - outer) <= tolerance
     wall = triangles[on_outer[triangles].all(axis=1)]
     wall = wall[np.ptp(vertices[wall, 2], axis=1) > tolerance]
     a, b = (vertices[wall[:, i].ravel(), :2] for i in ([0, 1, 2], [1, 2, 0]))
@@ -154,3 +170,54 @@ def bore_corners_outside(part: Part, vertices: np.ndarray, triangles: np.ndarray
             along, from_p = q - p, corners[i:j] - p
             outside += int((along[0] * from_p[:, 1] - along[1] * from_p[:, 0] <= 0).sum())
     return outside
+
+
+def _step_corners(part: Part) -> np.ndarray:
+    """Radius and height of every corner of the outline of a stepped shaft, the two points on the axis included."""
+    corners = [(0.0, 0.0)]
+    for radius, bottom, top in part.steps:
+        corners += [(radius, bottom), (radius, top)]
+    return np.array([*corners, (0.0, part.upper[2])])
+
+
+def _step_tolerance(part: Part, limit: float) -> float:
+    """What the shortest step, narrowest step or lowest shoulder of a shaft allows."""
+    radii = [radius for radius, _, _ in part.steps]
+    thinnest = min(
+        *(top - bottom for _, bottom, top in part.steps), *radii, *(abs(a - b) for a, b in zip(radii, radii[1:]))
+    )
+    return _thin_tolerance(thinnest, max(part.radius, part.upper[2]), limit)
+
+
+def _corner_distances(part: Part, vertices: np.ndarray, triangles: np.ndarray) -> np.ndarray:
+    """For every used vertex, how far it is from each corner circle, in radius or height, whichever is more."""
+    used = vertices[np.unique(triangles)]
+    outline = np.stack([np.hypot(used[:, 0], used[:, 1]), used[:, 2]], axis=1)
+    return np.abs(outline[:, None, :] - _step_corners(part)[None, :, :]).max(axis=2)
+
+
+def vertices_off_the_steps(part: Part, vertices: np.ndarray, triangles: np.ndarray, limit: float) -> int:
+    """For a stepped shaft: how many mesh vertices are on no corner circle of its outline.
+
+    Volume, probes and faces cannot tell one thin step from none. A mesh with vertices anywhere else is refused.
+    """
+    near = _corner_distances(part, vertices, triangles).min(axis=1)
+    return int((near > _step_tolerance(part, limit)).sum())
+
+
+def step_corners_missing(part: Part, vertices: np.ndarray, triangles: np.ndarray, limit: float) -> int:
+    """For a stepped shaft: how many corner circles of its outline have no vertex, so a step or shoulder is not there.
+
+    The two points on the axis are not circles: a disk needs no vertex at its centre.
+    """
+    near = _corner_distances(part, vertices, triangles).min(axis=0)[1:-1]
+    return int((near > _step_tolerance(part, limit)).sum())
+
+
+def step_corners_outside(part: Part, vertices: np.ndarray, triangles: np.ndarray, limit: float) -> int:
+    """For a stepped shaft: how often the polygons at a shoulder cross (see `bore_corners_outside`)."""
+    tolerance = _step_tolerance(part, limit)
+    radii = [radius for radius, _, _ in part.steps]
+    return sum(
+        _corners_outside(vertices, triangles, min(a, b), max(a, b), tolerance) for a, b in zip(radii, radii[1:])
+    )
