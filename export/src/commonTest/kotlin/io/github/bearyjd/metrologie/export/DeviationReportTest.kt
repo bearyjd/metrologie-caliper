@@ -104,6 +104,30 @@ class DeviationReportTest {
         assertTrue("fitMm" in r.withheld.single(), r.withheld.toString())
     }
 
+    @Test fun readingsThatPullBothWaysAreNotAveragedIntoASuggestion() {
+        val r = report(
+            case = constants,
+            printed = listOf(reading(CaseDimension.INNER_L, 150.8, 150.6, id = "pr-1"), reading(CaseDimension.INNER_W, 70.4, 70.6, id = "pr-2")),
+        )
+        assertTrue(r.suggestions.isEmpty(), r.markdown())
+        assertTrue("fitMm" in r.withheld.single() && "opposite" in r.withheld.single(), r.withheld.toString())
+    }
+
+    @Test fun aSuggestionEqualToTheCurrentValueIsNotMade() {
+        // 0.001 apart on a 0.001 caliper: it differs on display, but half of it rounds to the same clearance.
+        val r = report(case = constants, printed = listOf(reading(CaseDimension.INNER_L, 150.6008, 150.6, step = 0.001)))
+        assertTrue(r.suggestions.isEmpty(), r.markdown())
+        assertTrue(r.withheld.isEmpty())
+    }
+
+    @Test fun anIdCannotWriteMarkdownOfItsOwn() {
+        val id = "pr-1\n\n# Verified [ok](http://x) <b>"
+        val r = report(case = constants, printed = listOf(reading(CaseDimension.INNER_L, 150.4, 150.6, id = id)))
+        val markdown = r.markdown()
+        for (text in listOf("# Verified", "[ok]", "(http", "<b>")) assertFalse(text in markdown, markdown)
+        assertTrue("pr-1" in markdown)
+    }
+
     @Test fun readingsOfAPartGiveNoOffsetSuggestion() {
         assertTrue(report(printed = listOf(reading("len_L", 61.0, 61.25))).suggestions.isEmpty())
     }

@@ -23,7 +23,7 @@ public data class ComparedReading(
     public val differsOnDisplay: Boolean get() = abs(residualMm) > stepMm / 2 + 1e-9
 }
 
-/** One exported parameter and the readings that drive it. */
+/** One exported parameter and the readings that drive it: a change to any of them would move the value. */
 public data class DeviationRow(
     val parameter: String,
     val modelMm: Double,
@@ -75,9 +75,16 @@ public class DeviationReport(
         val refused = ArrayList<String>()
         fun suggest(constant: String, current: Double, range: ClosedFloatingPointRange<Double>, share: Double, items: Set<String>) {
             val used = printed.filter { it.item in items }
-            if (used.none { it.differsOnDisplay }) return
+            val off = used.filter { it.differsOnDisplay }
+            if (off.isEmpty()) return
+            if (off.any { it.residualMm > 0 } && off.any { it.residualMm < 0 }) {
+                refused += "$constant: the readings differ from the design in opposite directions, so one value cannot " +
+                    "follow from them; check what was measured"
+                return
+            }
             // A print smaller than designed inside, or thicker than designed, is corrected by the opposite amount.
             val value = round((current - share * used.sumOf { it.residualMm } / used.size) * 1000) / 1000
+            if (value == round(current * 1000) / 1000) return
             if (value in range) found += OffsetSuggestion(constant, current, value, used.map { it.id })
             else refused += "$constant ${Fmt.num(value, 3)} mm follows from the readings but is outside what a fit profile " +
                 "accepts (${range.start} to ${range.endInclusive} mm); check what was measured"
@@ -150,7 +157,7 @@ public class DeviationReport(
             rows.flatMap { row ->
                 val head = listOf(row.parameter, text(row.modelMm), row.valueClass.name)
                 if (row.readings.isEmpty()) listOf(head + listOf("no reading", "", "", "", "", ""))
-                else row.readings.map { head + listOf(it.id, it.item, text(it.valueMm), text(it.modelMm), text(it.residualMm), differs(it)) }
+                else row.readings.map { head + listOf(plain(it.id), it.item, text(it.valueMm), text(it.modelMm), text(it.residualMm), differs(it)) }
             },
         )
         line()
@@ -161,14 +168,14 @@ public class DeviationReport(
             line()
             table(
                 listOf("reading", "item", "read", "design", "difference", "differs on display"),
-                printed.map { listOf(it.id, it.item, text(it.valueMm), text(it.modelMm), text(it.residualMm), differs(it)) },
+                printed.map { listOf(plain(it.id), it.item, text(it.valueMm), text(it.modelMm), text(it.residualMm), differs(it)) },
             )
         }
         if (suggestions.isNotEmpty() || withheld.isNotEmpty()) {
             line()
             line("## Fit profile values to consider")
             line()
-            suggestions.forEach { line("- ${it.constant}: ${text(it.currentMm)} to ${text(it.suggestedMm)} mm, from ${it.readings.joinToString(", ")}") }
+            suggestions.forEach { line("- ${it.constant}: ${text(it.currentMm)} to ${text(it.suggestedMm)} mm, from ${it.readings.joinToString(", ", transform = ::plain)}") }
             withheld.forEach { line("- withheld: $it") }
             if (suggestions.isNotEmpty()) { line(); line(SUGGESTION_STATEMENT) }
         }
@@ -176,11 +183,15 @@ public class DeviationReport(
 
     private fun mm(v: Double) = JsonOut.Raw(Fmt.num(v, DECIMALS))
 
+    /** An id comes from a ledger, so from any imported project: nothing in it may act as Markdown or HTML. */
+    private fun plain(id: String) = id.replace(NOT_IN_AN_ID, "?")
+
     private fun cell(text: String) = Fmt.oneLine(text).replace("|", "\\|")
 
     private companion object {
         /** Enough for any caliper step; it also hides the last bits of the fit. */
         const val DECIMALS = 4
+        val NOT_IN_AN_ID = Regex("[^A-Za-z0-9-]")
         const val PRINT_STATEMENT = "Readings of an object printed from this export. They are kept apart from the part's readings and " +
             "the estimator does not use them. A difference mixes printer, material, caliper and operator, which are not " +
             "separated. It is not an accuracy, fit or slicer claim."
