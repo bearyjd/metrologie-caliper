@@ -151,6 +151,10 @@ public class ExportModel private constructor(
     public companion object {
         private val IDENTIFIER = Regex("[A-Za-z][A-Za-z0-9_]{0,31}")
         private val IDENTIFIER_OR_ID = Regex("[A-Za-z0-9_-]{1,64}")
+        // What may be written into generated source. No space, '=' or backslash, so that no string can name a source
+        // encoding (PEP 263) or spell an escape; the model id, which is on the first line of a script, has no ':' either.
+        private val TOKEN = Regex("[A-Za-z0-9._+-]{1,128}")
+        private val EVIDENCE_ID = Regex("[A-Za-z0-9._:-]{1,128}")
 
         /**
          * Resolve [ir] for export. [measurements] must contain the measurements cited as evidence so their uncertainty
@@ -166,6 +170,8 @@ public class ExportModel private constructor(
             measurements: List<Measurement> = emptyList(),
             policy: PlaceholderPolicy = PlaceholderPolicy.LABEL,
             sizesNotApplied: List<String> = emptyList(),
+            /** The project is labelled synthetic (I-14), whatever the sources of the readings that stand now. */
+            synthetic: Boolean = false,
         ): ExportModel {
             val byId = measurements.associateBy { it.id.v }
             val reasons = ArrayList<String>()
@@ -173,6 +179,12 @@ public class ExportModel private constructor(
             if (ir.templateId !in PartGeometry.supportedTemplates) reasons += "unsupported template '${ir.templateId}' (supported: ${PartGeometry.supportedTemplates.joinToString()})"
             // Names become identifiers in generated source, and a model can arrive in an imported package.
             for (p in ir.parameters) if (!IDENTIFIER.matches(p.name)) reasons += "parameter name is not a plain identifier"
+            // So do the other strings of the model, in comments and file names.
+            if (!IDENTIFIER_OR_ID.matches(ir.id)) reasons += "the model id is not a plain identifier"
+            for ((what, text) in listOf("template hash" to ir.templateHash, "estimator version" to ir.estimatorVersion, "geometry program hash" to ir.geometryProgramHash))
+                if (!TOKEN.matches(text)) reasons += "the model's $what is not a plain token"
+            if (ir.parameters.any { p -> p.evidence.any { !EVIDENCE_ID.matches(it.id) } }) reasons += "an evidence id is not a plain identifier"
+            if (ir.assumptions.any { a -> a.targets.any { !IDENTIFIER.matches(it.name) } }) reasons += "an assumption names something that is not a plain identifier"
             for ((name, same) in ir.parameters.groupBy { it.name }) if (same.size > 1) reasons += "parameter '$name' appears ${same.size} times"
             // Each becomes one comment line in generated source.
             if (sizesNotApplied.any { s -> s.any { it !in ' '..'~' } }) reasons += "a note about a standard size is not plain text"
@@ -186,7 +198,7 @@ public class ExportModel private constructor(
                 assumptions = ir.assumptions.filter { it.active }.map { it.kind.name + " on " + it.targets.joinToString("/") { t -> t.name } + " (" + it.testStatus.name + ")" },
                 discrete = discrete, ledgerHeads = ir.ledgerHeads.entries.sortedBy { it.key }.associate { it.key to it.value }, estimatorVersion = ir.estimatorVersion,
                 geometryProgramHash = ir.geometryProgramHash, generatedAtWall = ir.generatedAt.wall.toString(), policy = policy,
-                synthetic = ir.parameters.flatMap { it.evidence }.any { byId[it.id]?.isSimulated == true },
+                synthetic = synthetic || ir.parameters.flatMap { it.evidence }.any { byId[it.id]?.isSimulated == true },
                 standardSizes = standardSizes, sizesNotApplied = sizesNotApplied,
             )
             if (policy == PlaceholderPolicy.REFUSE && model.hasPlaceholder)

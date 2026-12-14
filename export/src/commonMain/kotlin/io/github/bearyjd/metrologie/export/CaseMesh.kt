@@ -3,6 +3,8 @@ package io.github.bearyjd.metrologie.export
 import io.github.bearyjd.metrologie.core.model.FitProfile
 import io.github.bearyjd.metrologie.geometry.Mesh
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -16,6 +18,18 @@ import kotlin.math.sqrt
 public object CaseMesh {
     /** Smallest distance from zero of a sample, as a share of the grid step. */
     private const val SAMPLE_CLEARANCE = 0.01
+
+    /**
+     * The most grid points one mesh may sample: two arrays of this length are allocated before the mesh. HYPOTHESIS: the
+     * value leaves room on a phone's heap; not checked on a device.
+     */
+    internal const val MAX_SAMPLES: Long = 15_000_000L
+
+    /**
+     * The most vertices one mesh may have. A wide, flat part has few grid points and a large surface, and runs out of memory
+     * in the mesh and its check. HYPOTHESIS: measured on a desktop JVM only, not on a device.
+     */
+    internal const val MAX_VERTICES: Int = 600_000
 
     private class Box(val x0: Double, val x1: Double, val y0: Double, val y1: Double, val z0: Double, val z1: Double) {
         fun sdf(x: Double, y: Double, z: Double): Double {
@@ -72,6 +86,11 @@ public object CaseMesh {
 
     /** Naive surface nets on [f] (negative inside) over the box from (x0,y0,z0) to (x1,y1,z1); the surface must not touch the box faces. */
     internal fun surfaceNets(f: (Double, Double, Double) -> Double, x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double, h: Double): Mesh {
+        // Counted in floating point, before any conversion or allocation can overflow.
+        val samples = (floor((x1 - x0) / h) + 2) * (floor((y1 - y0) / h) + 2) * (floor((z1 - z0) / h) + 2)
+        if (!(samples <= MAX_SAMPLES)) throw MeshTooLarge(
+            "at this size it needs ${ceil(samples / 1e6).toLong()} million grid samples, more than the ${MAX_SAMPLES / 1_000_000} million that the app builds",
+        )
         val nx = ((x1 - x0) / h).toInt() + 2; val ny = ((y1 - y0) / h).toInt() + 2; val nz = ((z1 - z0) / h).toInt() + 2
         val v = FloatArray(nx * ny * nz)
         fun idx(i: Int, j: Int, k: Int) = (k * ny + j) * nx + i
@@ -102,6 +121,7 @@ public object CaseMesh {
                 val t = da / (da - db)
                 sx += (qa[0] + t * (qb[0] - qa[0])); sy += (qa[1] + t * (qb[1] - qa[1])); sz += (qa[2] + t * (qb[2] - qa[2])); n++
             }
+            if (count == MAX_VERTICES) throw MeshTooLarge("its surface needs more than the $MAX_VERTICES mesh points that the app builds")
             if (3 * count == verts.size) verts = verts.copyOf(2 * verts.size)
             verts[3 * count] = x0 + (i + sx / n) * h; verts[3 * count + 1] = y0 + (j + sy / n) * h; verts[3 * count + 2] = z0 + (k + sz / n) * h
             cell[cidx(i, j, k)] = count++
@@ -123,4 +143,9 @@ public object CaseMesh {
         }
         return Mesh(verts.copyOf(3 * count), tris.copyOf(used))
     }
+}
+
+/** A mesh larger than [CaseMesh.MAX_SAMPLES] or [CaseMesh.MAX_VERTICES] allows; thrown as soon as that is known. */
+internal class MeshTooLarge(private val why: String) : IllegalArgumentException(why) {
+    fun reason(what: String): String = "the $what mesh was left out: $why"
 }
