@@ -1,5 +1,6 @@
 package io.github.bearyjd.metrologie.session
 
+import io.github.bearyjd.metrologie.core.model.Association
 import io.github.bearyjd.metrologie.core.model.ContactMode
 import io.github.bearyjd.metrologie.core.model.ModelJson
 import io.github.bearyjd.metrologie.core.model.PrintReading
@@ -107,6 +108,20 @@ class RetoucheSessionTest {
         store.close()
         rig.ok(UserEvent.OpenProject(pid))
         assertEquals(listOf("pr-1"), printedIds(rig, exportId))
+    }
+
+    @Test fun aBindingWrittenAfterTheExportDoesNotChangeItsReport() = runTest {
+        val (rig, pid) = measuredBlock(this)
+        val exportId = export(rig)
+        rig.ok(UserEvent.CloseProject)
+        val store = ProjectStore.open(rig.fs, rig.root / pid, StoreConfig(testTool, { rig.clock.now() }))
+        val bindings = store.entries(Ledgers.ASSOCIATIONS).map { ModelJson.json.decodeFromJsonElement(Association.serializer(), it.payload!!) }
+        val first = bindings.last { it.techniqueId == "len_L" } // the confirmed reading's
+        store.put(Ledgers.ASSOCIATIONS, Association.serializer(), "a-900", first.copy(id = "a-900", supersedes = first.id, techniqueId = "len_W"))
+        store.close()
+        rig.ok(UserEvent.OpenProject(pid))
+        val readings = report(rig, exportId).list("parameters").flatMap { it.list("readings") }
+        assertTrue(readings.all { abs(it.getValue("residualMm").number()) < 1e-3 }, "$readings")
     }
 
     @Test fun aChangedModelSnapshotIsNotReportedOn() = runTest {

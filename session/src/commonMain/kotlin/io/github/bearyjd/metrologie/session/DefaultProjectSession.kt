@@ -1185,7 +1185,10 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     private fun report(d: ProjectDoc, exportId: String): CommandResult {
         val export = exported(d, exportId) ?: return CommandResult.Rejected("this project has no readable export $exportId")
         val printed = printReadings(d).filter { it.exportId == exportId }
-        val report = export.report(d.measurements, d.associations, printed)
+        // The bindings as they stood at the export. A redacted copy has re-chained ledgers and no such hash: then all of them.
+        val last = d.store.entries(Ledgers.ASSOCIATIONS).indexOfFirst { it.hash == export.associationsHead }
+        val bindings = if (last < 0) d.associations else d.associations.take(last + 1)
+        val report = export.report(d.measurements, bindings, printed)
         exportView = exportView.copy(report = ReportView(exportId, report.json(), report.markdown()))
         return CommandResult.Done(exportId)
     }

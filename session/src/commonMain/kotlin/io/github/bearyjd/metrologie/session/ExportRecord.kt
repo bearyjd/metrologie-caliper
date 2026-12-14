@@ -22,6 +22,7 @@ import io.github.bearyjd.metrologie.export.CaseDimension
 import io.github.bearyjd.metrologie.export.ComparedReading
 import io.github.bearyjd.metrologie.export.DeviationReport
 import io.github.bearyjd.metrologie.export.DeviationRow
+import io.github.bearyjd.metrologie.project.Ledgers
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlinx.serialization.json.JsonObject
@@ -43,6 +44,8 @@ internal class ExportRecord private constructor(
     private val theta: DoubleArray,
     /** Exported parameter name to the engine's, where they differ. */
     private val engineNames: Map<String, String>,
+    /** Hash of the last association entry the exported model was fitted with; null when the model records none. */
+    val associationsHead: String?,
 ) {
     private val parameters = header.getValue("model").jsonObject.getValue("parameters").jsonArray.map { it.jsonObject }
 
@@ -145,7 +148,7 @@ internal class ExportRecord private constructor(
             val model = ConstraintModel(template, instance, ir.assumptions).withPriors(instance.priors)
             val estimates = ir.parameters.associate { it.name to it.posterior.mean }
             val theta = DoubleArray(model.n) { estimates[model.parameters[it].name] ?: return null }
-            return ExportRecord(exportId, header, template, model, theta, ExportBridge.engineNames(ir))
+            return ExportRecord(exportId, header, template, model, theta, ExportBridge.engineNames(ir), ir.ledgerHeads[Ledgers.ASSOCIATIONS.name])
         }
     }
 }
