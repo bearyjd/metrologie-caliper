@@ -22,7 +22,7 @@ Date: 2026-12-06. This is the entry point to the research. Start with [DECISION_
 | Licensing, privacy, companion | [LICENSING_AND_PRIVACY.md](LICENSING_AND_PRIVACY.md), [LINUX_COMPANION.md](LINUX_COMPANION.md) |
 | Architecture and data | [ARCHITECTURE.md](ARCHITECTURE.md), [DATA_MODEL.md](DATA_MODEL.md), [PROJECT_FORMAT.md](PROJECT_FORMAT.md), [adr/](adr/) |
 | UX | [VIEWFINDER_UX.md](VIEWFINDER_UX.md), [UX_WORKFLOWS.md](UX_WORKFLOWS.md), [GUIDED_METROLOGY.md](GUIDED_METROLOGY.md) |
-| What to build and test | [EXPERIMENTS.md](EXPERIMENTS.md), [MVP.md](MVP.md), [ROADMAP.md](ROADMAP.md), [TECHNICAL_RISKS.md](TECHNICAL_RISKS.md), [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md), [BACKLOG.md](BACKLOG.md) |
+| What to build and test | [EXPERIMENTS.md](EXPERIMENTS.md), [MVP.md](MVP.md), [ROADMAP_RESEARCH.md](ROADMAP_RESEARCH.md), [TECHNICAL_RISKS.md](TECHNICAL_RISKS.md), [OPEN_QUESTIONS.md](OPEN_QUESTIONS.md), [BACKLOG.md](BACKLOG.md) |
 | Sources | [SOURCES.md](SOURCES.md), [sources/](sources/) |
 
 ## Headline findings

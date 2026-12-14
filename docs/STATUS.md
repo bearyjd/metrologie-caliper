@@ -29,7 +29,7 @@ Labels per AGENTS.md. DEMONSTRATED = ran in this repo's tests or on the owner's 
 ## Unverified, important
 
 - No accuracy claim is made. No printed case. No real photo test of the sketch. No live online-lookup call. The owner has so far found the app confusing; the UI overhaul is the response and has not been user-tested beyond the owner's installs.
-- Docs `MVP.md`, `ROADMAP.md`, `LICENSING_AND_PRIVACY.md`, `UX_WORKFLOWS.md` still say "airgap build". There is no such build: the `foss` flavour simply has no `INTERNET` permission and the `arcore` flavour adds it (VERIFIED in `app/src/*/AndroidManifest.xml`). `AGENTS.md` is corrected; the others are noted in BACKLOG reconciliation notes.
+- Docs `MVP.md`, `ROADMAP_RESEARCH.md`, `LICENSING_AND_PRIVACY.md`, `UX_WORKFLOWS.md` still say "airgap build". There is no such build: the `foss` flavour simply has no `INTERNET` permission and the `arcore` flavour adds it (VERIFIED in `app/src/*/AndroidManifest.xml`). `AGENTS.md` is corrected; the others are noted in BACKLOG reconciliation notes.
 
 ## Where to look
 
