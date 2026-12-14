@@ -28,10 +28,12 @@ public object Ledgers {
     public val CALIBRATIONS: LedgerSpec = LedgerSpec("calibrations", "calibration")
     public val ANNOTATIONS: LedgerSpec = LedgerSpec("annotations", "annotation")
     public val READING_GROUPS: LedgerSpec = LedgerSpec("reading-groups", "readingGroup")
+    /** Readings of objects printed from an export; no part reading is ever in it. */
+    public val PRINT_READINGS: LedgerSpec = LedgerSpec("print-readings", "printReading")
 
     public val all: List<LedgerSpec> = listOf(
         PROJECT_EVENTS, INSTRUMENTS, MEASUREMENTS, ASSOCIATIONS, FEATURES, ASSUMPTIONS, TEMPLATE_INSTANCES, FRAMES,
-        PLAN_DECISIONS, CALIBRATIONS, ANNOTATIONS, READING_GROUPS,
+        PLAN_DECISIONS, CALIBRATIONS, ANNOTATIONS, READING_GROUPS, PRINT_READINGS,
     )
 
     public fun byName(name: String): LedgerSpec = all.firstOrNull { it.name == name } ?: LedgerSpec(name, name)

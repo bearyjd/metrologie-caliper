@@ -51,6 +51,10 @@ internal object ExportBridge {
         return ir.copy(templateId = m.templateId, parameters = params) to instance.copy(discrete = discrete)
     }
 
+    /** The engine's name of each parameter of [ir] that an export writes under another one, by the exported name. */
+    fun engineNames(ir: ModelIR): Map<String, String> =
+        mappingOf(ir.templateId, ir.parameters.mapTo(HashSet()) { it.name })?.renames?.entries?.associate { (engine, exported) -> exported to engine }.orEmpty()
+
     /** Resolves the export model, or the reasons it would be refused. [policy] LABEL never refuses on placeholders. */
     fun model(ir: ModelIR, instance: TemplateInstance, evidence: List<Measurement>, policy: PlaceholderPolicy): Result<ExportModel> {
         val (air, ainst) = adapt(ir, instance)

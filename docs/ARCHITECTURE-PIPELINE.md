@@ -61,6 +61,10 @@ Planned additions, each needing its own ADR before code: free-form profile featu
 ### 3.4 Export bundle (the phone-to-computer contract)
 `exports/<exportId>/` holding `export.json` (format `metrologie-export` v1: model, parameters with value, sigma, class, evidence, file list with SHA-256), scripts, meshes, drawings, `readings.json`. `atelier` reads only this directory. A new field is additive; a breaking change bumps `formatVersion` and `atelier` refuses unknown major versions.
 
+**Deviation report (M7).** `:export` `DeviationReport` (JSON `metrologie-deviation` v1 and Markdown) puts each exported parameter beside the readings that drive it (those that would move its value if they changed, found from the fit linearised at the exported values, so a reading that reaches a parameter through another one is listed too): the reading, what the exported model gives for that technique, and the residual (reading minus model). A residual is not an error and not independent verification, because the model was fitted to these readings. `differsOnDisplay` marks a residual above half the reading's display step; it is not a tolerance. The report is not part of the bundle: `atelier` neither reads it nor needs it.
+
+Readings of an object printed from an export are `PrintReading` records (`subject` PRINT, the export id) in their own ledger, `ledgers/print-readings.jsonl`. They have no association, uncertainty or confirmation, and the estimator never sees them. One must be taken with the jaws its item needs and lie within the caliper's range; a mistaken one is retracted with a reason (`RetractPrintReading`), which keeps it in the ledger and takes it out of reports. A `DATA_ONLY` package drops its frame payloads. An item is a technique id of the template, or `case_inner_L`, `case_inner_W` (designed as the phone size plus twice the clearance) or `case_wall`. From case readings the report may propose `fitMm` or `wallMm` values within the `FitProfile` bounds; nothing applies them, a person puts them into a profile or does not. A value is withheld when the readings differ from the design in opposite directions. That a new print would differ in the same way is a HYPOTHESIS. Both are reachable from the session (`RecordPrintReading`, `RetractPrintReading`, `Report`) and a `:banc` job; the app has no UI for them. No object has been printed or measured.
+
 **Trust boundary.** `atelier` executes the Python script in a bundle. Before running it, `atelier` allow-lists the script's AST (node types and call names) and rejects unsafe paths and oversized bundles. The script, and in a second worker all parsing of meshes and STEP, runs under `bwrap` with time and memory limits; without a working `bwrap` it refuses unless `--allow-unsandboxed` is given. Geometry is written only when every check passes. The SHA-256 in `export.json` detects corruption, not tampering. Run it only on your own exports.
 
 **Units.** Parameter fields are `valueMm` and `sigmaMm`: millimetres. A consumer rejects anything else; angles are not exported.
@@ -69,10 +73,10 @@ Planned additions, each needing its own ADR before code: free-form profile featu
 
 `raw/*.jsonl` lines (`RawFrame`, exists). A trace is replayable through `ReplayTransport` into the same decoder that ran on the phone. Traces in the repository are labelled `synthetic` (invented values and timing; every frame carries `meta.synthetic = "true"`) or `captured` (from a real session, device address and serial removed).
 
-`:banc` replays one trace with a job file (`name`, `template`, `discrete`, `units` = `mm`, `steps` of `item` = technique id and `jawMode`, one step per Enter-terminated burst, and optionally `relax`, the template assumption ids the part does not satisfy, which are turned off before the first reading):
+`:banc` replays one trace with a job file (`name`, `template`, `discrete`, `units` = `mm`, `steps` of `item` = technique id and `jawMode`, one step per Enter-terminated burst, optionally `print` (the same shape, for readings of a printed object, whose bursts follow those of `steps`), and optionally `relax`, the template assumption ids the part does not satisfy, which are turned off before the first reading):
 
 ```
-./gradlew :banc:run --args="--job <job.json> --trace <trace.jsonl> --out <dir>"
+./gradlew :banc:run --args="--job <job.json> --trace <trace.jsonl> --out <dir> [--report <dir>]"
 ./gradlew :banc:fixtures        # tools/banc/fixtures/* -> tools/banc/build/bundles/<name>/
 ```
 

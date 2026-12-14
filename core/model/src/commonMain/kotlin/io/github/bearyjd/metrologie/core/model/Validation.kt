@@ -32,6 +32,8 @@ public data class ProjectState(
     val planDecisions: List<PlanDecision> = emptyList(),
     val planSnapshots: List<PlanSnapshot> = emptyList(),
     val modelIRs: List<ModelIR> = emptyList(),
+    /** Readings of printed objects. Not part evidence: no invariant derives a model from them. */
+    val printReadings: List<PrintReading> = emptyList(),
     val derivedArtifacts: List<DerivedArtifact> = emptyList(),
     val manifest: ProjectManifest? = null,
     /** Profile of the archive being validated; FULL for the live project. */
