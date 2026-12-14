@@ -1,6 +1,12 @@
 package io.github.bearyjd.metrologie.export
 
 import io.github.bearyjd.metrologie.core.model.AccuracyClass
+import io.github.bearyjd.metrologie.core.model.isAccepted
+import io.github.bearyjd.metrologie.core.model.StandardHardware
+import io.github.bearyjd.metrologie.core.model.HardwareSize
+import io.github.bearyjd.metrologie.core.model.Confirmation
+import io.github.bearyjd.metrologie.core.model.Assumption
+import io.github.bearyjd.metrologie.core.model.AssumptionKind
 import io.github.bearyjd.metrologie.core.model.Measurement
 import io.github.bearyjd.metrologie.core.model.ModelIR
 import io.github.bearyjd.metrologie.core.model.ModelStatus
@@ -47,6 +53,26 @@ public data class ExportParam(
 }
 
 /**
+ * An accepted standard size in this model: [parameters] carry the table value of [size] as ASSUMED. [readingMm] is the
+ * reading [readingId] it was accepted for; [differenceMm] is that reading minus the nominal.
+ */
+public data class AcceptedSize(
+    val parameters: List<String>,
+    val size: HardwareSize,
+    val readingId: String,
+    val readingMm: Double,
+    val differenceMm: Double,
+    val acceptedBy: Confirmation,
+) {
+    public fun statement(): String = "ASSUMED standard size, not measured: " + parameters.joinToString(", ") + " = " +
+        Fmt.num(size.nominalMm) + " mm (" + size.label + "), accepted " +
+        (if (acceptedBy == Confirmation.AUTO_ACCEPTED) "by an automated replay" else "by the user") +
+        "; reading " + Fmt.num(readingMm) + " mm, reading minus nominal " + Fmt.num(differenceMm) + " mm. The sigma is that of " +
+        "the readings, not of the size. Table: " + size.source.repository + " " + size.source.commit + " " + size.source.file +
+        " (" + size.source.licence + ")."
+}
+
+/**
  * Everything an exporter needs, taken from a [ModelIR] (and optionally its [TemplateInstance] and the
  * [Measurement]s it cites): template id, resolved parameters with sigma, class and provenance, status.
  * Build it with [from]; that function enforces the refusal rules.
@@ -67,6 +93,7 @@ public class ExportModel private constructor(
     public val policy: PlaceholderPolicy,
     /** True when any cited reading was simulated: the numbers were invented, not measured. */
     public val synthetic: Boolean,
+    public val standardSizes: List<AcceptedSize>,
 ) {
     public fun param(name: String): ExportParam = params.firstOrNull { it.name == name }
         ?: throw ExportRefused(listOf("template '$templateId' needs parameter '$name' which the model does not contain"))
@@ -112,12 +139,14 @@ public class ExportModel private constructor(
                 " rests on a PLACEHOLDER budget and is unverified; do not rely on these dimensions for fit or tolerance.")
         } else add("Uncertainty budgets of all parameters are non-placeholder; this is still not an accuracy claim.")
         if (assumptions.isNotEmpty()) add("Assumptions: " + assumptions.joinToString("; "))
+        standardSizes.forEach { add(it.statement()) }
         geometryAssumption?.let { add(it) }
         add("Estimator " + estimatorVersion + ", generated " + generatedAtWall + ", geometry program " + geometryProgramHash)
     }
 
     public companion object {
         private val IDENTIFIER = Regex("[A-Za-z][A-Za-z0-9_]{0,31}")
+        private val IDENTIFIER_OR_ID = Regex("[A-Za-z0-9_-]{1,64}")
 
         /**
          * Resolve [ir] for export. [measurements] must contain the measurements cited as evidence so their uncertainty
@@ -142,6 +171,8 @@ public class ExportModel private constructor(
             for ((name, same) in ir.parameters.groupBy { it.name }) if (same.size > 1) reasons += "parameter '$name' appears ${same.size} times"
             val params = ir.parameters.map { p -> resolve(p, byId, reasons) }
             val discrete = instance?.discrete?.mapValues { (_, c) -> c.value + " (" + c.decision.name + ")" }?.let { m -> m.entries.sortedBy { e -> e.key }.associate { e -> e.key to e.value } } ?: emptyMap()
+            val standardSizes = ir.assumptions.filter { it.active && it.kind == AssumptionKind.STANDARD_SIZE }
+                .mapNotNull { acceptedSize(it, ir, reasons) }
             val model = ExportModel(
                 modelId = ir.id, templateId = ir.templateId, templateHash = ir.templateHash, status = ir.status,
                 accuracyClass = ir.accuracyClass, params = params,
@@ -149,11 +180,30 @@ public class ExportModel private constructor(
                 discrete = discrete, ledgerHeads = ir.ledgerHeads.entries.sortedBy { it.key }.associate { it.key to it.value }, estimatorVersion = ir.estimatorVersion,
                 geometryProgramHash = ir.geometryProgramHash, generatedAtWall = ir.generatedAt.wall.toString(), policy = policy,
                 synthetic = ir.parameters.flatMap { it.evidence }.any { byId[it.id]?.isSimulated == true },
+                standardSizes = standardSizes,
             )
             if (policy == PlaceholderPolicy.REFUSE && model.hasPlaceholder)
                 reasons += "parameters " + model.placeholderParams.joinToString(", ") { it.name } + " rest on PLACEHOLDER uncertainty (policy REFUSE)"
             if (reasons.isNotEmpty()) throw ExportRefused(reasons)
             return model
+        }
+
+        /**
+         * A record can arrive in an imported package, so every word written about it comes from the table, and the model
+         * must hold the table's value as ASSUMED. Anything else refuses the export.
+         */
+        private fun acceptedSize(a: Assumption, ir: ModelIR, reasons: MutableList<String>): AcceptedSize? {
+            val choice = a.standardSize
+            val size = choice?.let { StandardHardware.byId(it.sizeId) }
+            val holding = ir.parameters.filter { p -> p.evidence.any { it.kind == EvidenceKind.ASSUMPTION && it.id == a.id.v } }
+            val agrees = size != null && a.nominal == size.nominal && a.decision.isAccepted && holding.isNotEmpty() &&
+                holding.all { it.valueClass == ValueClass.ASSUMED && it.posterior.mean == size.nominalMm } &&
+                choice.readingMm.isFinite() && choice.differenceMm.isFinite() && IDENTIFIER_OR_ID.matches(choice.measurementId.v)
+            if (!agrees) {
+                reasons += "a standard size record does not agree with the table and the model"
+                return null
+            }
+            return AcceptedSize(holding.map { it.name }, size, choice.measurementId.v, choice.readingMm, choice.differenceMm, a.decision)
         }
 
         private fun resolve(p: ParameterState, byId: Map<String, Measurement>, reasons: MutableList<String>): ExportParam {

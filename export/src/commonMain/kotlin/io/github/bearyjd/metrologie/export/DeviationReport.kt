@@ -64,6 +64,8 @@ public class DeviationReport(
     public val rows: List<DeviationRow>,
     public val printed: List<ComparedReading> = emptyList(),
     case: CaseConstants? = null,
+    /** Parameters that carry an accepted standard size instead of a value fitted to their readings. */
+    private val held: Set<String> = emptySet(),
 ) {
     public val suggestions: List<OffsetSuggestion>
 
@@ -109,6 +111,8 @@ public class DeviationReport(
         add("A residual is a reading minus what the model gives for it. It is not an error of the part or of the model, " +
             "and not independent verification: the model was fitted to these readings.")
         add("differs on display: the model value would not read as the reading with its display step. This is not a tolerance.")
+        if (held.isNotEmpty()) add("Held at an accepted standard size: ${held.joinToString(", ")}. Such a value is ASSUMED and does " +
+            "not move with its readings; the readings beside it are compared with it.")
         if (synthetic) add("SYNTHETIC DATA: readings were simulated or replayed from an invented trace; these are not measurements.")
         if (placeholder) add("PLACEHOLDER uncertainty: no accuracy is claimed.")
     }
