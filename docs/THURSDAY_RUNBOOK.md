@@ -26,7 +26,7 @@ App → Instruments → *Show raw input log*. Press the caliper's data button 5 
 This makes a replayable test file from the real caliper. No project is needed. Everything here is UNVERIFIED-ON-HARDWARE.
 
 1. Pair the caliper in Android Settings (step 1) and switch it on.
-2. App: Settings tab → **Devices**. In the card **Record a caliper trace**, tap the caliper's name in the list. If it appears more than once or the name is unclear, record one press and read the preview.
+2. App: Settings tab → **Devices**. In the card **Record a caliper trace**, tap the caliper's name in the list (this chooses that one connection; a disconnect clears the choice). If it appears more than once or the name is unclear, record one press and read the preview.
 3. Tap **Record**. A red "Recording" bar stays at the top; the screen stays on.
 4. Press the data button once for each, pausing a few seconds between presses:
    - **0.00** mm (jaws closed, zeroed)
@@ -34,11 +34,14 @@ This makes a replayable test file from the real caliper. No project is needed. E
    - **100.00** mm
    - a **negative** value (zero with the jaws open, then close them)
    - **one inch-mode press** (switch to inch, press, switch back to mm)
-   - **power off**, power on, wait for it to reconnect, then press at **25.00** mm again
-5. Tap **Stop**. Read **What the file contains**: one line per press, ending in `[Enter]`. Note the value on the caliper's screen for each line. If the press after reconnect is missing, say so (the keys after a reconnect were not recognised as the same device).
+5. Tap **Stop**. Read **What the file contains**: one line per press, ending in `[Enter]`. Note the value on the caliper's screen for each line.
 6. Tap **Share** and send the `metrologie-trace-….jsonl` file to the computer. Put it in `testing/fixtures/traces/`, for example `testing/fixtures/traces/gemred-hid-mm.jsonl`, and commit it with the screen values and the app build in the commit message.
 
-Leaving the screen or the app stops the recording; what was captured stays until you tap **Record** again or the app is closed. A connected Bluetooth LE instrument (needs an open project) appears in the same list; only its notifications are recorded, not the setup reads. The file holds no address, serial or device name, but it does hold everything typed on the chosen keyboard while recording.
+7. Power-off and reconnect, as a second file: with a recording running, **power the caliper off**. The recording should stop and the choice clear; say if it does not. Power it on, wait for it to reconnect, choose it again, **Record**, press at **25.00** mm, **Stop**, **Share**. (**Record** replaces the earlier trace, so share the first one before this.)
+
+Leaving the screen or the app, or using another app in split screen, stops the recording; what was captured stays until you tap **Record** again or the app is closed. The file holds no address, serial or device name, but it does hold everything typed on the chosen keyboard while recording. Replay it with `decodeRecording` (in `drivers:api`), which also applies the silence flush after the last key. Known limit: keys that were still being typed when **Record** was tapped are not in the file, so wait for a press to finish first.
+
+**Bluetooth LE traces are experimental** and have never met hardware. A recognised (Sylvac) instrument, connected in an open project, appears in the same list. Only measurement and DataSend notifications and the two settings the decoder needs (parameters and presentation format) are written; device information, command responses and everything from unrecognised devices are left out. For those, use the raw input log, privately.
 
 ## 3. Capture into a project (Exp 2; 20 min)
 1. Create a project: *Plate with holes* (2×2). Open Instruments → connect **Keyboard-type caliper** (or the BLE entry).
