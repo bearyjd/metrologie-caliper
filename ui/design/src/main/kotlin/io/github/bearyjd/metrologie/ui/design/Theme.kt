@@ -120,17 +120,20 @@ object MetrologieTheme {
         @Composable @ReadOnlyComposable get() = LocalMetrologieColors.current
 }
 
+internal fun lightSchemeForTest(): ColorScheme = baseScheme(false, false)
+internal fun darkSchemeForTest(): ColorScheme = baseScheme(true, false)
+
 private fun baseScheme(dark: Boolean, highContrast: Boolean): ColorScheme =
     if (dark) {
         darkColorScheme(
-            primary = Color(0xFF9CCBFF), onPrimary = Color(0xFF00315A),
+            primary = Color(0xFFB9C3FF), onPrimary = Color(0xFF14226E), primaryContainer = Color(0xFF2E3A8C), onPrimaryContainer = Color(0xFFDDE1FF), surfaceVariant = Color(0xFF2A2B33), onSurfaceVariant = Color(0xFFC7C6D0), outline = Color(0xFF918F9A),
             surface = if (highContrast) Color.Black else Color(0xFF121316), onSurface = if (highContrast) Color.White else Color(0xFFE3E2E6),
             background = if (highContrast) Color.Black else Color(0xFF121316), onBackground = if (highContrast) Color.White else Color(0xFFE3E2E6),
             error = Color(0xFFFFB4AB),
         )
     } else {
         lightColorScheme(
-            primary = Color(0xFF00538F), onPrimary = Color.White,
+            primary = Color(0xFF3A4BB0), onPrimary = Color.White, primaryContainer = Color(0xFFDDE1FF), onPrimaryContainer = Color(0xFF0B1666), surfaceVariant = Color(0xFFEDECF4), onSurfaceVariant = Color(0xFF46464F), outline = Color(0xFF777680),
             surface = if (highContrast) Color.White else Color(0xFFFAF9FD), onSurface = if (highContrast) Color.Black else Color(0xFF1A1B1F),
             background = if (highContrast) Color.White else Color(0xFFFAF9FD), onBackground = if (highContrast) Color.Black else Color(0xFF1A1B1F),
             error = Color(0xFFBA1A1A),
@@ -157,6 +160,6 @@ fun MetrologieTheme(
     }
     val colors = if (darkTheme) darkMetrologieColors(highContrast) else lightMetrologieColors(highContrast)
     CompositionLocalProvider(LocalMetrologieColors provides colors) {
-        MaterialTheme(colorScheme = scheme, content = content)
+        MaterialTheme(colorScheme = scheme, typography = MetrologieTypography, shapes = MetrologieShapes, content = content)
     }
 }

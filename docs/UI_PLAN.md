@@ -1,0 +1,78 @@
+# UI overhaul plan: one easy path to a phone case (2026-12-14)
+
+Labels per AGENTS.md. VERIFIED = read in the repo or the xr3d README today. Nothing was built, run or edited.
+
+## 1. Information architecture
+
+Today (VERIFIED, `AppRoot.kt`): five tabs (Projects, Guided, Camera, Instruments, Export) with status glyphs as icons, and the phone-case flow is a stack of `AlertDialog`s (nine across `feature/projects`). `ProjectsScreen.kt` alone has 23 button/chip call sites.
+
+Proposed: **three** destinations, hidden while a wizard is open.
+
+| Tab | Holds |
+|---|---|
+| **Home** | Large title, one hero card "Make a phone case", a "Continue" card for the open project, a caliper status pill |
+| **Library** | Project cards with thumbnail, name, status. Overflow menu: rename, share, delete. "Import" and "Other part (template)" in the top-bar menu |
+| **Settings** | Caliper (pairing, today's Instruments screen), AI assist, Tools (board verification, viewfinder, raw BLE log, demo mode), accessibility (high contrast, spoken feedback), About/licences |
+
+Guided and Export stop being tabs: they are steps inside a project. Pairing is also a bottom sheet from the caliper pill. Share profile, rename, API key, per-upload consent and "why this reading" become bottom sheets.
+
+## 2. Phone-case wizard
+
+Full screen, five-dot stepper (Phone, Caliper, Measure, Cut-outs, Case), one filled button pinned at the bottom. System back goes one step back and keeps data; from step 1 it returns Home and keeps the draft.
+
+| # | Title | Shown | The button | Back |
+|---|---|---|---|---|
+| 1 | Which phone? | Name field. Text link "Fill in the sizes for me" opens a sheet: Type them / Ask my chat app / Look up with my key (arcore flavour only, ADR-0014) | **Next** | Home |
+| 2 | Connect your caliper | Nearby calipers, one row each. Skipped when already connected. Text link "I'll type the numbers" | **Connect** | 1 |
+| 3-5 | Length / Width / Thickness | Pictogram of where the jaws go, a huge live readout, "Press the red button on the caliper" | **Use 152.34 mm** (same as the red button) | previous reading |
+| 6 | Cut-outs (optional) | Photo with fitted outline; segmented Camera / Button / Port / Speaker; drag to draw | **Done**; "Skip" in the top bar | 5 |
+| 7 | Your case | Rotatable preview, L x W x T with provenance chips, wall and clearance, placeholder-uncertainty line | **Share STL**; overflow: OpenSCAD, full bundle | 6 |
+
+Measure screen feel: the readout tracks the caliper live in grey (not yet a capture); the red button or the on-screen button gives a haptic tick, the number turns confirmed-green with its check glyph, and the screen slides to the next reading. With no caliper the readout is a numeric field with the keyboard open and the button reads **Next**. Jaw mode, "why", resolution/uncertainty and Undo sit behind one "Details" sheet; a jaw mismatch or conflict still surfaces inline. The capture/confirm rules of the session are untouched; if the session requires a separate confirm, the button label changes to **Confirm** in place rather than opening a dialog.
+
+## 3. Design system (`ui/design`)
+
+- **Colour.** Dynamic colour stays off (VERIFIED off today): wallpaper greens would collide with rule G1 (green only for confirmed). Light and dark neutral surfaces, **one** indigo accent for primary actions; Okabe-Ito tones stay for status only. Exact hex chosen in PR 1 by a contrast test, not here.
+- **Type.** No `Typography` is set today (VERIFIED: `MaterialTheme(colorScheme = ...)` only). Add: large title 34, title 22, body 16, label 14, readout 64 with tabular figures. System font, nothing bundled.
+- **Tokens.** Spacing 4/8/16/24/32; radius 12 (fields), 20 (cards), 28 (sheets); pill buttons 56 dp high.
+- **Components.** `LargeTitleScaffold`, `HeroCard`, `ProjectCard`, `PrimaryButton`, `WizardScaffold` + `StepDots`, `ReadoutDisplay`, `ChoiceSheet`, `SegmentedChoice`, `SettingsRow`, `CaliperPill`, `MeshPreview`. Keep `StatusChip`, `ProvenanceChip`, `DimensionDiagram`, `GlyphIcon`.
+- **Motion.** Shared-axis slide between steps, 200-300 ms, predictive back; honours "remove animations".
+- **Accessibility.** 48 dp minimum targets (56 dp primary); 4.5:1 text, 3:1 graphics, asserted in a JVM test; TalkBack label on every icon, readout announces value and unit as a live region; glyph plus colour always; high-contrast mode kept.
+- **Delete.** Five-tab bar and glyph nav icons; all nine dialogs; the three-button project header; per-row "Open" buttons (the card is the target); the export checkbox matrix (moves to "Full bundle" sheet); always-visible jaw/help/why toggles; the mode strip and completeness text (move to Details). **Not deleted:** the placeholder-uncertainty notice (ADR-0001) shrinks to one line; provenance stays on the result.
+
+## 4. From xr3d (README only, VERIFIED read; Apache-2.0)
+
+Take: Home with a guided "First Print"-style shortcut that can be replayed from Settings; project library with thumbnails; viewer with camera presets (Front/Back/Side/Iso), grid and bounding box; "Settings -> AI model providers" with **Connect and load models** then pick a model returned for the key; "each feature asks before sending"; STL export Binary/ASCII from the viewer.
+
+Leave out: printers, Printer Hub, slicing, print monitor, resin, metal, FEM, thermal, AR preview, server pairing, text-to-CAD, image-to-3D, ads.
+
+Constraints: the provider screen exists only in the `arcore` flavour (ADR-0014); `foss`/`airgap` show only "Ask my chat app". Add a NOTICE line and `docs/sources/` entry (accessed 2026-12-14); no code was or can be copied.
+
+## 5. PRs (restyle and logic never mixed)
+
+| # | PR | Check |
+|---|---|---|
+| 0 | ADR-0016 (IA, wizard, supersedes the tab layout) + this plan + source record + NOTICE line | review |
+| 1 | Design system: scheme, typography, tokens, components above with previews; screenshot tooling | contrast test; preview per component, light/dark/high-contrast/font 1.3 |
+| 2 | Home + three-tab shell; old screens reachable under Settings -> Tools | screenshots; nav state test |
+| 3 | Library cards and sheets (restyle only) | screenshots; existing tests green |
+| 4 | Wizard shell + step 1, sheets replace `PhoneCaseDialog`, key and consent dialogs | step-reducer test; screenshots |
+| 5 | Measure screen (`ReadoutDisplay`), Details sheet; existing test tags kept | `GuidedPreview` screenshots; guided tests green |
+| 6 | Caliper step + pill + pairing sheet | screenshots with fake instruments |
+| 7 | Cut-outs as a full-screen step | existing reducer tests; screenshot |
+| 8 | Logic: phone-case mesh, so STL exists | golden STL, watertight check |
+| 9 | Logic: `MeshPreview` projection and presets (pure Kotlin, Compose Canvas) | projection unit test |
+| 10 | Result screen, Share STL / OpenSCAD | screenshots; `ExportLogicTest` |
+| 11 | Logic, arcore only: list models for the key + Settings screen | wire test with canned JSON; foss manifest still has no INTERNET |
+| 12 | Delete dead screens and strings | `check` green, lint unused resources |
+
+## 6. Risks and unverified
+
+- No screenshot-test library is in the version catalog (VERIFIED). Which one works with AGP 9.2.0 is UNVERIFIED; fallback is previews plus semantics tests.
+- Whether Compose BOM 2026.12.00 ships stable Material 3 Expressive APIs was not checked; the plan uses only plain Material 3. HYPOTHESIS that this already looks modern enough.
+- No 3D renderer exists in the repo (VERIFIED by search), and the phone case is OpenSCAD-only today; `Stl` and `PartGeometry.mesh` exist for templates. A Canvas software preview being smooth for a case mesh is PLAUSIBLE, unmeasured.
+- Model-listing endpoints for the three providers were not read; `Providers.kt` has only a default model per provider (VERIFIED).
+- Whether one tap can both capture and confirm without changing session rules was not checked.
+- Caliper range against phone length (PHONE_CASE_PLAN risk) is still open; step 3 needs a "too long for my caliper" path.
+- xr3d's actual screens were not seen: only its README. Nothing was run on a device; "slick" is the owner's judgement on the PR 2 screenshots.
+- Thumbnails in Library depend on PR 9; until then a template pictogram. FUTURE.
