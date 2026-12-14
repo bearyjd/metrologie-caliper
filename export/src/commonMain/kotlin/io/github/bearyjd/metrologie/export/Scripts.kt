@@ -3,7 +3,8 @@ package io.github.bearyjd.metrologie.export
 /**
  * Parametric source generators: OpenSCAD, CadQuery, build123d and a FreeCAD macro. Pure functions of an
  * [ExportModel]; output is deterministic text with LF line endings. Parameter names equal the template's.
- * A [PartGeometry.PlateGrid] and a [PartGeometry.BoredCylinder] have a build123d script only; the other writers refuse them.
+ * A [PartGeometry.PlateGrid], a [PartGeometry.BoredCylinder] and a [PartGeometry.SlotPlate] have a build123d script only;
+ * the other writers refuse them.
  *
  * VERIFICATION STATUS: none of these scripts has been run in the real tool (no OpenSCAD, CadQuery, build123d or
  * FreeCAD available when written). They are checked by golden comparison and review only (Experiment 12).
@@ -77,7 +78,7 @@ public object Scripts {
                 sb.append("        translate([p[0], p[1], -1]) cylinder(d = d, h = T + 2);\n")
                 sb.append("}\n")
             }
-            is PartGeometry.PlateGrid, is PartGeometry.BoredCylinder -> noWriter("OpenSCAD", part)
+            is PartGeometry.PlateGrid, is PartGeometry.BoredCylinder, is PartGeometry.SlotPlate -> noWriter("OpenSCAD", part)
             is PartGeometry.Block -> sb.append("\ncube([L, W, H]);\n")
             is PartGeometry.Cylinder -> {
                 sb.append("\n\$fn = ${PartGeometry.scriptSegments(part.d / 2)};  // matches the on-device mesh chord tolerance of 0.005 mm\n")
@@ -257,7 +258,7 @@ public object Scripts {
                 sb.append("    .hole(d)\n")
                 sb.append(")\n")
             }
-            is PartGeometry.PlateGrid, is PartGeometry.BoredCylinder -> noWriter("CadQuery", part)
+            is PartGeometry.PlateGrid, is PartGeometry.BoredCylinder, is PartGeometry.SlotPlate -> noWriter("CadQuery", part)
             is PartGeometry.Block -> sb.append("\nresult = cq.Workplane(\"XY\").box(L, W, H, centered=False)\n")
             is PartGeometry.Cylinder -> sb.append("\nresult = cq.Workplane(\"XY\").circle(D / 2).extrude(L)\n")
         }
@@ -289,6 +290,15 @@ public object Scripts {
                 sb.append("\nwith BuildPart() as part:\n")
                 sb.append("    Box(L, W, T, align=(Align.MIN, Align.MIN, Align.MIN))\n")
                 sb.append(gridHoles(part))
+            }
+            is PartGeometry.SlotPlate -> {
+                // The sketch starts below the plate and the cut runs past the top, so that no skin is left on either face.
+                sb.append("\nwith BuildPart() as part:\n")
+                sb.append("    Box(L, W, T, align=(Align.MIN, Align.MIN, Align.MIN))\n")
+                sb.append("    with BuildSketch(Plane.XY.offset(-1)):\n")
+                sb.append("        with Locations((ex + sl / 2, ey + sw / 2)):\n")
+                sb.append("            SlotOverall(sl, sw)\n")
+                sb.append("    extrude(amount=T + 2, mode=Mode.SUBTRACT)\n")
             }
             is PartGeometry.Block -> {
                 sb.append("\nwith BuildPart() as part:\n")
@@ -337,7 +347,7 @@ public object Scripts {
         sb.append("sk.MapMode = \"FlatFace\"\n\n")
         sb.append("def named(constraint, name):\n    idx = sk.addConstraint(constraint)\n    sk.renameConstraint(idx, name)\n    return idx\n\n")
         when (part) {
-            is PartGeometry.PlateGrid, is PartGeometry.BoredCylinder -> noWriter("FreeCAD", part)
+            is PartGeometry.PlateGrid, is PartGeometry.BoredCylinder, is PartGeometry.SlotPlate -> noWriter("FreeCAD", part)
             is PartGeometry.Plate, is PartGeometry.Block -> {
                 val (w, len, thick) = if (part is PartGeometry.Plate) Triple("W", "L", "T") else Triple("W", "L", "H")
                 sb.append(

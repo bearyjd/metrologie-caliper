@@ -18,9 +18,9 @@ import io.github.bearyjd.metrologie.export.PlaceholderPolicy
  * `rect_block` (L W H), `cylinder` (D L), `cylinder_hollow` (D L Di) and `cylinder_hollow_blind` (D L Di Hb); the engine's
  * templates are `plate_rect_holes_<nx>x<ny>`, `block` (L W T), `cylinder` (D H) and the two bored cylinders under the same
  * ids (D H Di, and Hb). A 2x2 plate with a shared diameter and a regular grid is the four-hole plate; every other plate
- * keeps its names and is the hole grid. This mapping lives
- * here, in the only module that sees both, rather than in either of them. Templates without a mapping pass through
- * unchanged and `:export` refuses them with its own "unsupported template" reason.
+ * keeps its names and is the hole grid. `slot_plate` (L W T sw sl ex ey) is the same in both, so it needs no mapping.
+ * This mapping lives here, in the only module that sees both, rather than in either of them. Templates without a mapping
+ * pass through unchanged, and `:export` refuses those it does not know with its own "unsupported template" reason.
  */
 internal object ExportBridge {
     private class Mapping(val templateId: String, val renames: Map<String, String>, val discrete: Map<String, String> = emptyMap())

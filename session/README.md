@@ -94,11 +94,12 @@ import. Archives for other projects, new ids and forks are unaffected.
 
 ## Gaps the UI must know
 
-- Exports are produced only for plates with holes (grids of 1 to 6 by 1 to 6), rectangular block, cylinder, hollow
-  cylinder and cylinder with blind bore (the `:export` module's template ids); other templates show a reason in
-  `export.readiness`. A bored cylinder, and a plate other than a regular 2x2 grid of equal holes, gets a build123d
-  script and meshes, with no OpenSCAD, CadQuery, FreeCAD or drawing files. A bore is ASSUMED coaxial; a blind one is
-  also ASSUMED flat-floored and drawn open at the top face.
+- Exports are produced only for plates with holes (grids of 1 to 6 by 1 to 6), plate with a through slot, rectangular
+  block, cylinder, hollow cylinder and cylinder with blind bore (the `:export` module's template ids); other templates
+  show a reason in `export.readiness`. A slotted plate, a bored cylinder, and a plate other than a regular 2x2 grid of
+  equal holes, gets a build123d script and meshes, with no OpenSCAD, CadQuery, FreeCAD or drawing files. A bore is
+  ASSUMED coaxial; a blind one is also ASSUMED flat-floored and drawn open at the top face. A slot is ASSUMED to have
+  semicircular ends and to run straight along x.
 - No ReadingGroups: repeats are modelled as retake supersession, not as groups.
 - Persisted plan snapshots and ModelIR blobs are immutable, so after a correction or unwaive older ones refer to
   superseded evidence; `project.verify()` reports I-3/I-7 findings on those historic blobs (tests tolerate exactly

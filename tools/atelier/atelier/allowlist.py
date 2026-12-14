@@ -20,6 +20,7 @@ MAX_HOLE_POINTS = 16
 MAX_GRID_STATEMENTS = 256
 GRID_HOLE_NAME = re.compile(r"[xyd]_([0-5])_([0-5])")
 GRID_NAMES = frozenset({"L", "W", "T", "d", "ex", "ey", "sx", "sy"})
+SLOT_NAMES = frozenset({"L", "W", "T", "sw", "sl", "ex", "ey"})
 
 
 class ScriptRefused(Exception):
@@ -245,17 +246,57 @@ def _bored_module(body: list[ast.stmt]) -> dict[str, float]:
     return values
 
 
+def _is_slotted(body: list[ast.stmt]) -> bool:
+    """Whether the script names a slot width; only the slotted plate has one."""
+    return any(_assigned_name(node) == "sw" for node in body)
+
+
+# The one BuildPart statement `Scripts.build123d` writes for a slotted plate.
+_SLOT_PART = """
+with BuildPart() as part:
+    Box(L, W, T, align=(Align.MIN, Align.MIN, Align.MIN))
+    with BuildSketch(Plane.XY.offset(-1)):
+        with Locations((ex + sl / 2, ey + sw / 2)):
+            SlotOverall(sl, sw)
+    extrude(amount=T + 2, mode=Mode.SUBTRACT)
+"""
+
+
+def _slot_module(body: list[ast.stmt]) -> dict[str, float]:
+    """The slotted plate script: its seven numbers, then exactly the part."""
+    structure = ScriptRefused("the script does not have the exporter's structure")
+    if len(body) < 3 or not _same(body[0], "from build123d import *"):
+        raise structure
+    *assignments, build, result = body[1:]
+    values: dict[str, float] = {}
+    for node in assignments:
+        name = _assigned_name(node)
+        if name is None or name in values or name not in SLOT_NAMES:
+            raise _refuse(node)
+        values[name] = _number(node.value)
+    if values.keys() != SLOT_NAMES:
+        raise structure
+    if not _same(build, _SLOT_PART):
+        raise _refuse(build)
+    if not _same(result, "result = part.part"):
+        raise _refuse(result)
+    return values
+
+
 def validate(source: str) -> tuple[ast.Module, dict[str, float]]:
     """Return the checked tree (compile that, not the text again) and the script's parameter values."""
     grammar = _Grammar()
     try:
         tree = ast.parse(source)
         bored = _is_bored(tree.body)
-        grid = not bored and _is_hole_grid(tree.body)
+        slotted = not bored and _is_slotted(tree.body)
+        grid = not bored and not slotted and _is_hole_grid(tree.body)
         if sum(isinstance(node, ast.stmt) for node in ast.walk(tree)) > (MAX_GRID_STATEMENTS if grid else MAX_STATEMENTS):
             raise ScriptRefused("the script has too many statements")
         if bored:
             return tree, _bored_module(tree.body)
+        if slotted:
+            return tree, _slot_module(tree.body)
         if grid:
             return tree, _grid_module(tree.body)
         grammar.module(tree.body)

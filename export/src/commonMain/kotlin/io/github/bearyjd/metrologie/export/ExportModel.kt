@@ -80,6 +80,8 @@ public class ExportModel private constructor(
             "ASSUMED geometry: the bore is coaxial with the outside and goes through (neither was measured)."
         PartGeometry.CYLINDER_HOLLOW_BLIND -> "ASSUMED geometry: the bore is coaxial with the outside, has a flat floor and " +
             "opens at the top face z = L (none of these was measured)."
+        PartGeometry.SLOT_PLATE -> "ASSUMED geometry: the slot has semicircular ends, runs straight along x and goes " +
+            "through the plate (none of these was measured)."
         else -> null
     }
 

@@ -19,7 +19,12 @@ from atelier.case import CaseVerifier  # noqa: E402
 from atelier.checks import Checks, check_amount, check_probes  # noqa: E402
 from atelier.geometry import CHORD_TOL_MM, Part, Point, as_scripted, part_for  # noqa: E402
 from atelier.meshes import Mesh, MeshError, read_3mf, read_3mf_package, read_stl  # noqa: E402
-from atelier.surfaces import bore_corners_outside, triangles_off_the_part, vertices_off_the_bore  # noqa: E402
+from atelier.surfaces import (  # noqa: E402
+    bore_corners_outside,
+    triangles_off_the_part,
+    triangles_off_the_slot,
+    vertices_off_the_bore,
+)
 
 SCRIPT_PARAMETER_TOL_MM = 1e-6
 """The script carries six decimals, export.json nine."""
@@ -94,6 +99,9 @@ class Verifier:
         self.checks.add(subject, "wound outwards", mesh.volume() > 0)
         off = triangles_off_the_part(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
         self.checks.add(subject, "surface on the template", off == 0, f"{off} of {len(mesh.triangles)} triangles on no face")
+        if self.part.slot:
+            off = triangles_off_the_slot(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
+            self.checks.add(subject, "surface within the thinnest feature", off == 0, f"{off} triangles off it")
         if self.part.bore:
             off = vertices_off_the_bore(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
             self.checks.add(subject, "vertices on the walls and levels", off == 0, f"{off} vertices off them")

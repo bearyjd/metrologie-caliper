@@ -21,7 +21,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 private val fixtures = File(System.getProperty("banc.fixtures"))
-private val NAMES = listOf("blindbore", "block", "cylinder", "hollow", "phonecase", "plate", "plategrid")
+private val NAMES = listOf("blindbore", "block", "cylinder", "hollow", "phonecase", "plate", "plategrid", "slot")
 
 private fun json(f: File): JsonObject = Json.parseToJsonElement(f.readText()).jsonObject
 private fun JsonElement.text() = jsonPrimitive.content
@@ -216,6 +216,18 @@ class ReplayTest {
         // A value far from the reading it repeats is not confirmed automatically.
         val off = edited(block) { t -> t.lines().toMutableList().also { l -> l[18] = l[18].replace("\"bytesHex\":\"36\"", "\"bytesHex\":\"39\"") }.joinToString("\n") }
         assertTrue("IMPLAUSIBLE" in refused(job("block"), off))
+    }
+
+    /** The slot of the fixture is off centre, which the template's centred_slot assumption rules out until it is relaxed. */
+    @Test fun aReadingAgainstAnAssumptionFailsUnlessTheJobRelaxesIt() {
+        val held = edited(job("slot")) { it.replace("\"centred_slot\"", "") }
+        val message = refused(held, trace("slot"))
+        assertTrue("lig_side_far" in message && "IMPLAUSIBLE" in message, message)
+    }
+
+    @Test fun relaxingAnAssumptionTheTemplateDoesNotHaveFails() {
+        val job = edited(job("slot")) { it.replace("centred_slot", "centred_slit") }
+        assertTrue("centred_slit" in refused(job, trace("slot")))
     }
 
     @Test fun aJobNameThatIsNotASafePathComponentFails() {

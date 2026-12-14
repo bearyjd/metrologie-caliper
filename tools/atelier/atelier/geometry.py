@@ -21,7 +21,8 @@ class Part:
     volume: float
     area: float
     shape: str
-    """"box" (with `bores` along z through it) or "cylinder" (axis z through the origin, with at most one `bore`)."""
+    """"box" (with `bores` or a `slot` along z through it) or "cylinder" (axis z through the origin, with at most one
+    `bore`)."""
     radius: float | None
     """Radius of the part's largest circle, None for a part without curves."""
     bores: list[tuple[float, float, float]]
@@ -32,11 +33,13 @@ class Part:
     """Layout conventions the geometry relies on because the model has no such parameter."""
     chord_deficit: float = 0.0
     """Upper bound of the relative volume a mesh may differ by because holes are polygons; set where walls or webs can be
-    thin: the hole grid and the bored cylinder."""
+    thin: the hole grid, the slotted plate and the bored cylinder."""
     area_deficit: float = 0.0
     """The same bound for the surface area."""
     bore: tuple[float, float] | None = None
     """Radius and floor height of the coaxial bore of a cylinder, open at the top; a floor at 0 means it goes through."""
+    slot: tuple[float, float, float, float] | None = None
+    """Near end x, near side y, end-to-end length and width of a through slot along x with semicircular ends."""
 
 
 def _box_probes(upper: Point, delta: float = PROBE_DELTA_MM) -> tuple[list[Point], list[Point]]:
@@ -81,12 +84,23 @@ def _bored_amounts(outer: float, inner: float, length: float, floor: float) -> t
     return volume, 2 * math.pi * (outer * length + inner * depth) + ends
 
 
+def _slot_amounts(upper: Point, length: float, width: float) -> tuple[float, float]:
+    """Volume and surface area of a plate from the origin to `upper` with a through slot of this length and width."""
+    mouth = (length - width) * width + math.pi * width * width / 4
+    perimeter = 2 * (length - width) + math.pi * width
+    return (upper[0] * upper[1] - mouth) * upper[2], _box_area(*upper) + perimeter * upper[2] - 2 * mouth
+
+
 def as_scripted(part: Part, values: dict[str, float]) -> Part:
     """The part with the volume and area of the script's own values, for the solid built from that script.
 
     The script carries six decimals and export.json nine. The volume of a thin wall moves by about their difference over
-    the wall, which is more than a B-rep is allowed to differ. Only for values that already match export.json.
+    the wall, which is more than a B-rep is allowed to differ, and so does the volume of a very thin slotted plate. Only
+    for values that already match export.json.
     """
+    if part.slot is not None:
+        volume, area = _slot_amounts((values["L"], values["W"], values["T"]), values["sl"], values["sw"])
+        return replace(part, volume=volume, area=area)
     if part.bore is None:
         return part
     length = values["L"]
@@ -141,6 +155,56 @@ def _bored_cylinder(p: dict[str, float]) -> Part:
     return Part((-outer, -outer, 0), (outer, outer, length), volume, area, "cylinder", outer, [], solid, empty, [assumed],
                 chord_deficit=end_loss * length / volume, area_deficit=(3 * end_loss + 2 * wall_loss) / area,
                 bore=(inner, floor))
+
+
+def _slot_plate(p: dict[str, float]) -> Part:
+    """A plate with one through slot along x, `sl` long from end to end, `ex` from x = 0 and `ey` from y = 0."""
+    upper = (p["L"], p["W"], p["T"])
+    width, length, x0, y0 = p["sw"], p["sl"], p["ex"], p["ey"]
+    least = MIN_WEB_MM - ROUNDING_MM
+    if upper[2] < least:
+        raise ValueError("the thickness is below the design limit")
+    if width < least:
+        raise ValueError("the slot is narrower than the design limit")
+    if length - width < least:
+        raise ValueError("the slot is not longer than it is wide")
+    web = min(x0, upper[0] - x0 - length, y0, upper[1] - y0 - width)
+    if web < least:
+        raise ValueError("the slot must lie inside the plate")
+    # Binary STL holds single precision: far from the origin it is too coarse for a very thin feature.
+    spacing = math.ldexp(1, math.frexp(max(upper))[1] - 24)
+    if 2 * spacing > min(upper[2], width, web) / 4:
+        raise ValueError("the plate is too large for a single-precision STL to hold its thinnest feature")
+
+    r, thickness = width / 2, upper[2]
+    delta = min(PROBE_DELTA_MM, max(web, MIN_WEB_MM) / 2, r / 2, thickness / 2)
+    solid, empty = _box_probes(upper, delta)
+    x1, y1, cy, z = x0 + length, y0 + width, y0 + r, thickness / 2
+    middle = (x0 + x1) / 2
+    empty += [(x, cy, z) for x in (x0 + r, middle, x1 - r)]
+    # Across both straight walls at mid-length and across both ends on the centre line.
+    for wall, inward in ((y0, delta), (y1, -delta)):
+        empty.append((middle, wall + inward, z))
+        solid.append((middle, wall - inward, z))
+    # A mesh of an end may sag from its apex by the chord tolerance. The probe inside the slot has the whole end to
+    # stay in, so a thin web must not bring it closer than that.
+    depth = min(PROBE_DELTA_MM, r / 2)
+    for end, side in ((x0, 1), (x1, -1)):
+        empty.append((end + side * depth, cy, z))
+        solid.append((end - side * delta, cy, z))
+    # The corners of the rectangle around the slot are plate only because the ends are round: outside an end circle up
+    # to 0.29 r in from both sides.
+    corner = min(delta, r / 8)
+    solid += [(x, y, z) for x in (x0 + corner, x1 - corner) for y in (y0 + corner, y1 - corner)]
+
+    volume, area = _slot_amounts(upper, length, width)
+    # The two ends are one circle: its mouth is on both faces and its wall runs through the plate (see `_plate_grid`).
+    mouth = 4 * math.pi * r * CHORD_TOL_MM / 3
+    wall = 2 * math.pi * CHORD_TOL_MM / 3 * thickness
+    return Part((0, 0, 0), upper, volume, area, "box", r, [], solid, empty,
+                ["slot with semicircular ends, straight along x and through the plate (not measured)"],
+                chord_deficit=mouth * thickness / volume, area_deficit=(2 * mouth + wall) / area,
+                slot=(x0, y0, length, width))
 
 
 def _plate(p: dict[str, float]) -> Part:
@@ -229,6 +293,7 @@ _TEMPLATES = {
     "cylinder": (_cylinder, {"D", "L"}, set()),
     "cylinder_hollow": (_bored_cylinder, {"D", "L", "Di"}, set()),
     "cylinder_hollow_blind": (_bored_cylinder, {"D", "L", "Di", "Hb"}, set()),
+    "slot_plate": (_slot_plate, {"L", "W", "T", "sw", "sl", "ex", "ey"}, set()),
 }
 
 

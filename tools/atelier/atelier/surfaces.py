@@ -6,15 +6,18 @@ surface; bounding box, volume and probes alone miss a small cut in a place no pr
 
 import numpy as np
 
-from atelier.geometry import Part
+from atelier.geometry import CHORD_TOL_MM, Part
 
 
 def _overflow(values: np.ndarray, low: float, high: float) -> np.ndarray:
     return np.maximum(np.maximum(low - values, values - high), 0)
 
 
-def _face_distances(part: Part, points: np.ndarray):
-    """For each face of the part, the distance of every point from that face."""
+def _face_distances(part: Part, points: np.ndarray, sag: np.ndarray | float = 0.0):
+    """For each face of the part, the distance of every point from that face.
+
+    At the round ends of a slot a point may lie up to `sag` inside the circle at no distance, as a chord does.
+    """
     x, y, z = (points[..., i] for i in range(3))
     if part.shape == "cylinder":
         radius, height = part.radius, part.upper[2]
@@ -36,6 +39,21 @@ def _face_distances(part: Part, points: np.ndarray):
         rho = np.hypot(x - cx, y - cy)
         in_a_mouth = np.maximum(in_a_mouth, radius - rho)
         yield np.hypot(rho - radius, _overflow(z, 0, part.upper[2]))
+    if part.slot:
+        x0, y0, length, width = part.slot
+        r = width / 2
+        first, last, cy = x0 + r, x0 + length - r, y0 + r
+        through = _overflow(z, 0, part.upper[2])
+        depth = r - np.hypot(x - np.clip(x, first, last), y - cy)
+        in_a_mouth = np.maximum(in_a_mouth, depth - np.where((x < first) | (x > last), sag, 0))
+        for wall in (y0, y0 + width):
+            yield np.hypot(np.hypot(y - wall, _overflow(x, first, last)), through)
+        for centre, outward in ((first, -1), (last, 1)):
+            # Half a cylinder: on the other side of its centre the nearest points are where it meets the straight walls.
+            radial = np.hypot(x - centre, y - cy) - r
+            arc = np.where(radial < 0, np.maximum(-radial - sag, 0), radial)
+            half = np.where(outward * (x - centre) >= 0, arc, np.hypot(x - centre, np.abs(y - cy) - r))
+            yield np.hypot(half, through)
     for axis in range(3):
         u, v = (i for i in range(3) if i != axis)
         outside = np.hypot(_overflow(points[..., u], 0, part.upper[u]), _overflow(points[..., v], 0, part.upper[v]))
@@ -45,24 +63,47 @@ def _face_distances(part: Part, points: np.ndarray):
             yield np.hypot(points[..., axis] - level, outside)
 
 
-def triangles_off_the_part(part: Part, vertices: np.ndarray, triangles: np.ndarray, tolerance: float) -> int:
-    """How many triangles do not lie, corners, edge midpoints and centre, on one single face of the part."""
+def triangles_off_the_part(
+    part: Part, vertices: np.ndarray, triangles: np.ndarray, tolerance: float, sag: float = 0.0
+) -> int:
+    """How many triangles do not lie, corners, edge midpoints and centre, on one single face of the part.
+
+    The midpoints and the centre, not the corners, may sag from the round end of a slot by `sag`.
+    """
     corners = vertices[triangles]
     midpoints = (corners + np.roll(corners, 1, axis=1)) / 2
     samples = np.concatenate([corners, midpoints, corners.mean(axis=1, keepdims=True)], axis=1)
     on_a_face = np.zeros(len(triangles), dtype=bool)
-    for distance in _face_distances(part, samples):
+    for distance in _face_distances(part, samples, np.array([0.0] * 3 + [sag] * 4)):
         on_a_face |= distance.max(axis=1) <= tolerance
     return int((~on_a_face).sum())
 
 
+def _thin_tolerance(thinnest: float, size: float, limit: float) -> float:
+    """A tenth of the thinnest feature, at most `limit`, and never less than single precision moves a coordinate of a
+    part of this size."""
+    return max(min(limit, thinnest / 10), 2 * float(np.spacing(np.float32(size))))
+
+
+def triangles_off_the_slot(part: Part, vertices: np.ndarray, triangles: np.ndarray, limit: float) -> int:
+    """For a slotted plate: how many triangles are off its faces by more than its thinnest web, wall or width allows.
+
+    A floor left under the slot, or a cut through a web, can be thinner than the tolerance of the other faces.
+    """
+    x0, y0, length, width = part.slot
+    thinnest = min(width, part.upper[2], x0, part.upper[0] - x0 - length, y0, part.upper[1] - y0 - width)
+    return triangles_off_the_part(
+        part, vertices, triangles, _thin_tolerance(thinnest, max(part.upper), limit), min(CHORD_TOL_MM, width / 2)
+    )
+
+
 def _bore_tolerance(part: Part, limit: float) -> float:
-    """How far a vertex of a bored cylinder may be from a wall or a level: a tenth of the thinnest of wall, floor and
-    depth, at most `limit`, and never less than single precision moves a coordinate of this size."""
+    """How far a vertex of a bored cylinder may be from a wall or a level: what its thinnest wall, floor or depth
+    allows."""
     inner, floor = part.bore
     height = part.upper[2]
     thinnest = min(part.radius - inner, height - floor, floor or height)
-    return max(min(limit, thinnest / 10), 2 * float(np.spacing(np.float32(max(part.radius, height)))))
+    return _thin_tolerance(thinnest, max(part.radius, height), limit)
 
 
 def vertices_off_the_bore(part: Part, vertices: np.ndarray, triangles: np.ndarray, limit: float) -> int:

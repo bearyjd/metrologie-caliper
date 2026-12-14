@@ -1,0 +1,37 @@
+{
+  "name": "Synthetic slot plate",
+  "template": "slot_plate",
+  "discrete": {},
+  "relax": ["centred_slot"],
+  "units": "mm",
+  "steps": [
+    {
+      "item": "len_L",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "len_W",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "len_T",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "slot_w",
+      "jawMode": "INSIDE"
+    },
+    {
+      "item": "slot_l",
+      "jawMode": "INSIDE"
+    },
+    {
+      "item": "lig_end_near",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "lig_side_far",
+      "jawMode": "OUTSIDE"
+    }
+  ]
+}
