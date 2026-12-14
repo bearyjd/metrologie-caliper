@@ -1,5 +1,8 @@
 package io.github.bearyjd.metrologie.drivers.android
 
+import io.github.bearyjd.metrologie.drivers.api.TraceRecorder
+import io.github.bearyjd.metrologie.core.model.InstrumentId
+import io.github.bearyjd.metrologie.core.model.FrameKind
 import io.github.bearyjd.metrologie.core.model.TransportKind
 import io.github.bearyjd.metrologie.drivers.api.Advert
 import io.github.bearyjd.metrologie.drivers.api.DeviceTable
@@ -91,6 +94,24 @@ class FactoriesTest {
         assertFalse(sink.handle(HidDeviceInfo("Virtual", 0, 0), true, 8, 3, '1'.code, source = imeSrc), "on-screen keyboard never captured")
         assertFalse(sink.handle(HidDeviceInfo("gpio-keys", 0, 0), true, 24, 115, 0, source = gpioSrc), "volume keys never captured")
         assertFalse(sink.handle(caliperInfo, true, 8, 3, '1'.code), "no source info and empty filter: not ours")
+    }
+
+    @Test fun sinkRecordsAndConsumesOnlyTheChosenKeyboardWithoutAnOpenInstrument() {
+        val trace = TraceRecorder()
+        val sink = HidKeySink(HidDeviceFilter(), ManualStampClock(), trace = trace)
+        sink.traceDevice = "d1"
+        trace.start(InstrumentId("d1"))
+        val own = HidDeviceInfo("Desk keyboard", 0x46d, 1, "d2")
+        assertFalse(sink.handle(own, true, 8, 3, 'x'.code, source = caliperSrc), "another keyboard types as usual")
+        assertFalse(sink.handle(HidDeviceInfo("gpio-keys", 0, 0, "d1"), true, 24, 115, 0, source = gpioSrc), "never an internal source")
+        assertTrue(sink.handle(caliperInfo, true, 8, 3, '1'.code, source = caliperSrc))
+        assertTrue(sink.handle(caliperInfo, true, 8, 3, '1'.code, repeatCount = 1, source = caliperSrc), "a repeat is consumed")
+        assertTrue(sink.handle(caliperInfo, false, 8, 3, '1'.code, source = caliperSrc))
+        trace.stop()
+        assertTrue(sink.handle(caliperInfo, true, 66, 28, 0, source = caliperSrc), "a late Enter must not press a button")
+        assertEquals(listOf(FrameKind.KEY_DOWN, FrameKind.KEY_UP), trace.export().frames.map { it.kind })
+        sink.traceDevice = null
+        assertFalse(sink.handle(caliperInfo, true, 8, 3, '1'.code, source = caliperSrc))
     }
 
     @Test fun logRecordsIgnoredAndMatchedKeysWithReason() {
