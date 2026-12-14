@@ -60,6 +60,12 @@ def test_sizes_on_the_limits_are_accepted(change):
     part_for(L_BRACKET, BRACKET | change)
 
 
+def test_the_precision_guard_rounds_the_size_as_the_exporter_does():
+    # Single precision holds 2047.99997 as 2048, where its spacing is twice that just below.
+    with pytest.raises(ValueError, match="single-precision"):
+        part_for(L_BRACKET, BRACKET | {"A": 2047.99997, "t1": 0.001})
+
+
 def _solid(v, x, y, z):
     leg_1 = 0 < x < v["A"] and 0 < y < v["t1"]
     leg_2 = 0 < x < v["t2"] and 0 < y < v["B"]
@@ -173,6 +179,13 @@ def test_the_scripts_of_the_exporter_are_allowed():
     assert validate((DATA / "bracket_thin" / "ir-0001_build123d.py").read_text())[1] == THIN
 
 
+def test_a_reach_on_the_limit_survives_the_rounding_of_the_script():
+    # The exporter accepts A = 3.001000498 with t2 = 3.000000502 and writes both at six decimals.
+    script = SCRIPT.replace("A = 52.4", "A = 3.001").replace("t2 = 4.1  #", "t2 = 3.000001  #")
+    assert script.count("3.001") == 1 and script.count("3.000001") == 1
+    assert validate(script)[1]["t2"] == 3.000001
+
+
 OUTLINE = "Polygon((0, 0), (A, 0), (A, t1), (t2, t1), (t2, B), (0, B), align=(Align.NONE, Align.NONE))"
 EXTRUDE = "extrude(amount=Wd)"
 HOSTILE = {
@@ -205,6 +218,9 @@ HOSTILE = {
     "value too large": SCRIPT.replace("A = 52.4", "A = 1" + "0" * 400),
     "value under the limit": SCRIPT.replace("t1 = 3.2", "t1 = 5e-324"),
     "value missing": SCRIPT.replace("t2 = 4.1  #", "#"),
+    "leg 1 short of leg 2": SCRIPT.replace("t2 = 4.1", "t2 = 52.4"),
+    "leg 2 short of leg 1": SCRIPT.replace("t1 = 3.2", "t1 = 37.8995"),
+    "self-intersecting": SCRIPT.replace("t1 = 3.2", "t1 = 99"),
     "too many statements": SCRIPT.replace("result = part.part", "result = part.part\n" * 80),
 }
 

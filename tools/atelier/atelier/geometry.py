@@ -1,6 +1,7 @@
 """What a template's parameters mean: the part `PartGeometry` (export module) describes, derived independently."""
 
 import math
+import struct
 from dataclasses import dataclass, replace
 from itertools import accumulate
 
@@ -313,7 +314,8 @@ def _l_bracket(p: dict[str, float]) -> Part:
         raise ValueError("leg 2 does not reach past leg 1")
     thinnest = min(width, t1, t2, a - t2, b - t1)
     # Binary STL holds single precision: far from the origin it is too coarse for a very thin feature.
-    spacing = math.ldexp(1, math.frexp(max(upper))[1] - 24)
+    # The largest size is rounded first, as the exporter does: just under a power of two that doubles the spacing.
+    spacing = math.ldexp(1, math.frexp(struct.unpack("f", struct.pack("f", max(upper)))[0])[1] - 24)
     if 2 * spacing > thinnest / 4:
         raise ValueError("the bracket is too large for a single-precision STL to hold its thinnest feature")
 

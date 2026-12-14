@@ -360,6 +360,11 @@ def _bracket_module(body: list[ast.stmt]) -> dict[str, float]:
             raise _refuse(node)
     if values.keys() != BRACKET_NAMES:
         raise structure
+    # A leg that does not reach past the other makes the outline degenerate or cross itself. The exporter writes the
+    # script at six decimals, which can take up to a millionth off a difference that is on the limit.
+    least = MIN_SIZE_MM - 1.1e-6
+    if values["A"] - values["t2"] < least or values["B"] - values["t1"] < least:
+        raise ScriptRefused("a leg of the bracket does not reach past the other one")
     if not _same(build, _BRACKET_PART):
         raise _refuse(build)
     if not _same(result, "result = part.part"):
