@@ -117,3 +117,7 @@ public data class Measurement(
     val conditions: MeasurementConditions? = null,
     val notes: String? = null,
 )
+
+/** True for invented readings, including rows stored before the simulator recorded them as SIMULATED. */
+public val Measurement.isSimulated: Boolean
+    get() = source == ValueSource.SIMULATED || instrument?.transport == TransportKind.SIMULATED

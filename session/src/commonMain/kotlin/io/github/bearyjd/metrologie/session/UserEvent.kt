@@ -69,8 +69,12 @@ public sealed interface UserEvent {
     public data class UnwaiveItem(val id: PlanItemId) : UserEvent
 
     // ---- captures
-    /** Accepts a pending capture as it is. */
-    public data class ConfirmCapture(val id: CaptureId) : UserEvent
+    /**
+     * Accepts a pending capture as it is. [automated] is for headless replays with no one to tap: the reading is recorded
+     * as AUTO_ACCEPTED by the app. It is refused unless the reading came over the REPLAY transport, and for a capture that
+     * needs attention.
+     */
+    public data class ConfirmCapture(val id: CaptureId, val automated: Boolean = false) : UserEvent
 
     /** Replaces the value with typed text (a MANUAL_ENTRY revision; the instrument reading stays in the ledger). */
     public data class CorrectCapture(val id: CaptureId, val text: String) : UserEvent

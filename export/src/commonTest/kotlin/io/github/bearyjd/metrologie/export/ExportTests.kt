@@ -17,6 +17,13 @@ internal fun modelOf(p: GoldenProject, policy: PlaceholderPolicy = PlaceholderPo
     return ExportModel.from(ir, p.state.templateInstances.firstOrNull(), p.state.measurements, policy)
 }
 
+/** The fixture readings as if a real Bluetooth caliper had taken them (the golden projects use the simulated transport). */
+internal fun fromHardware(p: GoldenProject) =
+    p.state.measurements.map { it.copy(instrument = it.instrument?.copy(transport = io.github.bearyjd.metrologie.core.model.TransportKind.BLE_GATT)) }
+
+internal fun hardwareModel(p: GoldenProject): ExportModel =
+    ExportModel.from(p.state.modelIRs.single(), p.state.templateInstances.firstOrNull(), fromHardware(p))
+
 class ModelAndPolicyTest {
     @Test fun plateParametersAreCarriedWithProvenance() {
         val m = modelOf(GoldenProjects.fourHolePlate())
@@ -76,9 +83,10 @@ class ModelAndPolicyTest {
 }
 
 class ScriptTest {
-    private val plate = modelOf(GoldenProjects.fourHolePlate())
-    private val block = modelOf(GoldenProjects.block())
-    private val cyl = modelOf(GoldenProjects.cylinder())
+    // The goldens pin the output for real readings; the synthetic wording is covered by ExportGuardTest.
+    private val plate = hardwareModel(GoldenProjects.fourHolePlate())
+    private val block = hardwareModel(GoldenProjects.block())
+    private val cyl = hardwareModel(GoldenProjects.cylinder())
 
     @Test fun scriptsContainExactParameterValuesAndProvenance() {
         for (s in listOf(Scripts.openScad(plate), Scripts.cadQuery(plate), Scripts.build123d(plate), Scripts.freeCadMacro(plate))) {
@@ -160,8 +168,8 @@ class ScriptTest {
     }
 
     @Test fun deterministic() {
-        assertEquals(Scripts.openScad(plate), Scripts.openScad(modelOf(GoldenProjects.fourHolePlate())))
-        assertEquals(Scripts.freeCadMacro(block), Scripts.freeCadMacro(modelOf(GoldenProjects.block())))
+        assertEquals(Scripts.openScad(plate), Scripts.openScad(hardwareModel(GoldenProjects.fourHolePlate())))
+        assertEquals(Scripts.freeCadMacro(block), Scripts.freeCadMacro(hardwareModel(GoldenProjects.block())))
     }
 }
 
@@ -227,7 +235,7 @@ class DrawingTest {
         assertEquals(Dxf.write(Drawings.of(plate)), Dxf.write(Drawings.of(modelOf(GoldenProjects.fourHolePlate()))))
     }
 
-    @Test fun goldenSvgBlock() = assertEquals(Golden.svgBlock, Svg.write(Drawings.of(modelOf(GoldenProjects.block()))))
+    @Test fun goldenSvgBlock() = assertEquals(Golden.svgBlock, Svg.write(Drawings.of(hardwareModel(GoldenProjects.block()))))
 }
 
 class MeshExportTest {
@@ -255,7 +263,7 @@ class MeshExportTest {
     }
 
     @Test fun binaryStlLayout() {
-        val m = modelOf(GoldenProjects.block())
+        val m = hardwareModel(GoldenProjects.block())
         val mesh = PartGeometry.from(m).mesh()
         val b = ExportSuite.stl(m)
         assertEquals(84 + 50 * 12, b.size)
@@ -437,6 +445,34 @@ class ExportGuardTest {
         val p = GoldenProjects.fourHolePlate()
         val ir = p.state.modelIRs.single()
         return ExportModel.from(ir.copy(parameters = ir.parameters.map(change)), p.state.templateInstances.firstOrNull(), p.state.measurements)
+    }
+
+    @Test fun simulatedReadingsAreAnnouncedInScriptsAndHeader() {
+        val p = GoldenProjects.block()
+        val fake = p.state.measurements.map { it.copy(source = io.github.bearyjd.metrologie.core.model.ValueSource.SIMULATED) }
+        val ir = p.state.modelIRs.single()
+        val synthetic = ExportModel.from(ir, p.state.templateInstances.firstOrNull(), fake)
+        assertTrue("SYNTHETIC" in Scripts.build123d(synthetic))
+        assertTrue("SYNTHETIC" !in Scripts.build123d(hardwareModel(p)))
+        val header = ExportSuite.generate(synthetic, ExportContext("foss", null, "test", createdWall = "2026-12-14T00:00:00Z"), fake)
+        assertTrue(Regex("\"synthetic\"\\s*:\\s*true").containsMatchIn(header.file("export.json").bytes.decodeToString()))
+    }
+
+    @Test fun aLegacyRowFromTheSimulatedTransportIsAnnouncedAsSynthetic() {
+        val p = GoldenProjects.block()
+        val legacy = p.state.measurements.map { it.copy(source = io.github.bearyjd.metrologie.core.model.ValueSource.INSTRUMENT) }
+        val m = ExportModel.from(p.state.modelIRs.single(), p.state.templateInstances.firstOrNull(), legacy)
+        assertTrue(m.synthetic)
+    }
+
+    @Test fun stlHeadersSaySyntheticForSimulatedReadings() {
+        val p = GoldenProjects.block()
+        val files = ExportSuite.generate(modelOf(p), ExportContext("foss", null, "test", createdWall = "2026-12-14T00:00:00Z"), p.state.measurements).files
+        val stl = files.filter { it.path.endsWith(".stl") }
+        assertEquals(2, stl.size)
+        for (f in stl) assertTrue("SYNTHETIC" in f.bytes.copyOf(80).decodeToString(), f.path)
+        val real = ExportSuite.generate(hardwareModel(p), ExportContext("foss", null, "test", createdWall = "2026-12-14T00:00:00Z"), fromHardware(p)).files
+        for (f in real.filter { it.path.endsWith(".stl") }) assertTrue("SYNTHETIC" !in f.bytes.copyOf(80).decodeToString(), f.path)
     }
 
     @Test fun parameterNameThatIsNotAnIdentifierIsRefused() {

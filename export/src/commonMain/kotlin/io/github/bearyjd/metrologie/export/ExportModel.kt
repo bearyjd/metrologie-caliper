@@ -7,6 +7,7 @@ import io.github.bearyjd.metrologie.core.model.ModelStatus
 import io.github.bearyjd.metrologie.core.model.ParameterState
 import io.github.bearyjd.metrologie.core.model.TemplateInstance
 import io.github.bearyjd.metrologie.core.model.UncertaintyBasis
+import io.github.bearyjd.metrologie.core.model.isSimulated
 import io.github.bearyjd.metrologie.core.model.ValueClass
 import io.github.bearyjd.metrologie.core.model.EvidenceKind
 
@@ -64,6 +65,8 @@ public class ExportModel private constructor(
     public val geometryProgramHash: String,
     public val generatedAtWall: String,
     public val policy: PlaceholderPolicy,
+    /** True when any cited reading was simulated: the numbers were invented, not measured. */
+    public val synthetic: Boolean,
 ) {
     public fun param(name: String): ExportParam = params.firstOrNull { it.name == name }
         ?: throw ExportRefused(listOf("template '$templateId' needs parameter '$name' which the model does not contain"))
@@ -87,6 +90,7 @@ public class ExportModel private constructor(
     public fun bannerLines(): List<String> = buildList {
         add("Metrologie export: model $modelId, template $templateId")
         add(statusLine())
+        if (synthetic) add("SYNTHETIC DATA: readings were simulated or replayed from an invented trace; these are not measurements of a real part.")
         add("Units: millimetres. sigma = standard uncertainty (k = 1). Display resolution is not accuracy.")
         if (hasPlaceholder) {
             add("WARNING: PLACEHOLDER uncertainty. The sigma of " + placeholderParams.joinToString(", ") { it.name } +
@@ -128,6 +132,7 @@ public class ExportModel private constructor(
                 assumptions = ir.assumptions.filter { it.active }.map { it.kind.name + " on " + it.targets.joinToString("/") { t -> t.name } + " (" + it.testStatus.name + ")" },
                 discrete = discrete, ledgerHeads = ir.ledgerHeads.entries.sortedBy { it.key }.associate { it.key to it.value }, estimatorVersion = ir.estimatorVersion,
                 geometryProgramHash = ir.geometryProgramHash, generatedAtWall = ir.generatedAt.wall.toString(), policy = policy,
+                synthetic = ir.parameters.flatMap { it.evidence }.any { byId[it.id]?.isSimulated == true },
             )
             if (policy == PlaceholderPolicy.REFUSE && model.hasPlaceholder)
                 reasons += "parameters " + model.placeholderParams.joinToString(", ") { it.name } + " rest on PLACEHOLDER uncertainty (policy REFUSE)"

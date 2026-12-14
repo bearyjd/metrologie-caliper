@@ -161,6 +161,18 @@ class InvariantTests {
         assertEquals(emptyList(), s.copy(synthetic = true).violations(Invariant.I14_SIMULATED_LABELLED))
     }
 
+    @Test fun simulatedReadingThroughADecoderIsEvidenceOnlyInASyntheticProject() {
+        val replayed = T.measurement(source = ValueSource.SIMULATED)
+        val s = base.copy(measurements = listOf(replayed), synthetic = true)
+        assertEquals(emptyList(), s.violations(Invariant.I2_RAW_FIRST))
+        assertEquals(emptyList(), s.violations(Invariant.I3_MEASURED_REQUIRES_CONFIRMED))
+        assertTrue(s.isEstimatorEvidence(replayed))
+        val unlabelled = s.copy(synthetic = false)
+        assertTrue(unlabelled.violations(Invariant.I3_MEASURED_REQUIRES_CONFIRMED).isNotEmpty())
+        assertTrue(!unlabelled.isEstimatorEvidence(replayed))
+        assertTrue(s.copy(rawFrames = emptyList()).violations(Invariant.I2_RAW_FIRST).isNotEmpty(), "cited frames must exist")
+    }
+
     @Test fun i15DerivedNeverOverwrites() {
         val art = DerivedArtifact("d1", ArtifactKind.STEP, BlobRef(T.hex64, "derived/j1/a.step", 10), Producer("freecad", "1.0", null, "p", "j1", ActorInfo(Actor.COMPANION)), "short")
         assertTrue(base.copy(derivedArtifacts = listOf(art)).violations(Invariant.I15_DERIVED_NEVER_OVERWRITES).isNotEmpty())

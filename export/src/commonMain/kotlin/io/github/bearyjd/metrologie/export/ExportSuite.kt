@@ -3,6 +3,7 @@ package io.github.bearyjd.metrologie.export
 import io.github.bearyjd.metrologie.core.model.Measurement
 import io.github.bearyjd.metrologie.core.model.RawFrame
 import io.github.bearyjd.metrologie.core.model.Sha256
+import io.github.bearyjd.metrologie.core.model.isSimulated
 
 /** What a file is (ADR-0005 item 3: the UI states the level of every output). */
 public enum class ExportLevel { PARAMETRIC_SCRIPT, DIMENSIONED_SKETCH, MESH, DATA, PROVENANCE }
@@ -48,7 +49,7 @@ public object ExportSuite {
      * Raise this whenever a writer changes its output. It is part of the export id, so a corrected writer produces a new
      * export folder; without it the session keeps the files already written under the old id.
      */
-    private const val WRITER_REVISION: Int = 2
+    private const val WRITER_REVISION: Int = 3
 
     /** A deterministic function of what is exported: `ex-` + 12 hex of SHA-256(model id, template, ledger heads, options, writer revision). */
     public fun exportId(model: ExportModel, options: ExportOptions = ExportOptions()): String =
@@ -70,8 +71,12 @@ public object ExportSuite {
             ),
         )
 
-    private fun stlHeader(m: ExportModel): String =
-        "Metrologie ${m.templateId} units mm" + if (m.hasPlaceholder) " PLACEHOLDER-UNCERTAINTY UNVERIFIED" else " determined unverified"
+    /** An STL header holds 80 bytes, so SYNTHETIC goes first and the wording after it is shorter. */
+    private fun stlHeader(m: ExportModel): String = when {
+        m.synthetic -> "SYNTHETIC Metrologie ${m.templateId} mm" + if (m.hasPlaceholder) " PLACEHOLDER UNVERIFIED" else " unverified"
+        m.hasPlaceholder -> "Metrologie ${m.templateId} units mm PLACEHOLDER-UNCERTAINTY UNVERIFIED"
+        else -> "Metrologie ${m.templateId} units mm determined unverified"
+    }
 
     public fun generate(
         model: ExportModel,
@@ -100,7 +105,9 @@ public object ExportSuite {
             files += ExportFile("$stem.stl", stl(model, options.chordTolMm), ExportLevel.MESH, "model/stl")
             (PartGeometry.from(model) as? PartGeometry.Block)?.let { b ->
                 // The phone case, ready to slice: built on the device from the same sizes and constants as the OpenSCAD script (ASSUMED fit and wall).
-                files += ExportFile("${stem}_phone_case.stl", Stl.binary(CaseMesh.build(b.l, b.w, b.h, options.caseSketch), "phone case, units mm, ASSUMED fit and wall, not verified on a print"), ExportLevel.MESH, "model/stl")
+                val header = if (model.synthetic) "SYNTHETIC phone case, mm, ASSUMED fit and wall, not verified on a print"
+                else "phone case, units mm, ASSUMED fit and wall, not verified on a print"
+                files += ExportFile("${stem}_phone_case.stl", Stl.binary(CaseMesh.build(b.l, b.w, b.h, options.caseSketch), header), ExportLevel.MESH, "model/stl")
             }
             files += ExportFile("$stem.3mf", threeMf(model, options.chordTolMm), ExportLevel.MESH, "model/3mf")
         }
@@ -145,6 +152,7 @@ public object ExportHeader {
                     )
                 },
             ),
+            "synthetic" to (model.synthetic || measurements.any { it.isSimulated }),
             "placeholderUncertainty" to placeholder,
             "placeholderParameters" to model.placeholderParams.map { it.name },
             "placeholderStatement" to if (placeholder) "This export contains values whose uncertainty is a PLACEHOLDER; they are unverified and make no accuracy claim." else null,

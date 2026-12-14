@@ -272,7 +272,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         is UserEvent.PinItem -> withDoc { selectItem(it, e.id, pin = true) }
         is UserEvent.WaiveItem -> withDoc { waive(it, e.id, e.reason) }
         is UserEvent.UnwaiveItem -> withDoc { unwaive(it, e.id) }
-        is UserEvent.ConfirmCapture -> withDoc { confirm(it, e.id, auto = false) }
+        is UserEvent.ConfirmCapture -> withDoc { confirmFromEvent(it, e) }
         is UserEvent.CorrectCapture -> withDoc { correct(it, e.id, e.text) }
         is UserEvent.RetakeCapture -> withDoc { retake(it, e.id) }
         is UserEvent.AssignCapture -> withDoc { assign(it, e.id, e.item) }
@@ -328,7 +328,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
                 id = o.id, label = o.label, driverId = o.driverId, transport = o.transport, connected = rt != null,
                 link = linkView(link), linkText = linkText(link), battery = rt?.battery, capabilities = rt?.instrument?.capabilities.orEmpty(),
                 live = rt?.live?.takeIf { it.valid && it.value != null }?.let { LiveReading(it.value.toString(), it.display?.unit ?: "mm", it.at.bootNanos, it.kind.name) },
-                declaredJaw = rt?.declaredJaw, simulated = o.transport == TransportKind.SIMULATED || o.driverId == "sim",
+                declaredJaw = rt?.declaredJaw, simulated = o.synthetic || o.transport == TransportKind.SIMULATED || o.driverId == "sim",
             )
         }
     }
@@ -695,7 +695,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val drv = rt.instrument.driver
         val quality = if (inc.method == CaptureMethod.HID_WEDGE) TimingQuality.COARSE else TimingQuality.FINE
         return MData(
-            ValueSource.INSTRUMENT, instrumentRef(rt), inc.value, inc.display, inc.resolution, instrumentMode(inc.mode), inc.method, inc.receivedAt, quality,
+            if (rt.simulated) ValueSource.SIMULATED else ValueSource.INSTRUMENT, instrumentRef(rt), inc.value, inc.display, inc.resolution, instrumentMode(inc.mode), inc.method, inc.receivedAt, quality,
             RawRef(inc.frames, drv.protocolId, drv.decoderVersion, inc.rawText), inc.note, rt.declaredJaw, rt.simulated,
         )
     }
@@ -722,7 +722,8 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         targets = item.targets, method = method, decidedBy = by, decidedAt = cfg.clock.now(),
     )
 
-    private fun ledgerActor(m: Measurement, fallback: ActorInfo): ActorInfo = if (m.instrument?.transport == TransportKind.SIMULATED) simActor else fallback
+    private fun ledgerActor(m: Measurement, fallback: ActorInfo): ActorInfo = 
+        if (m.source == ValueSource.SIMULATED || m.instrument?.transport == TransportKind.SIMULATED) simActor else fallback
 
     /** Writes a new revision of [prev] (new id, `supersedes`), plus an association when [item] is given (I-10, I-13). */
     private suspend fun revise(
@@ -816,7 +817,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             collectorStep("auto-confirm") {
                 timers.remove(cid)
                 val d = doc
-                if (d != null && d.liveOf(cid)?.id?.v == measurementId) confirm(d, cid, auto = true)
+                if (d != null && d.liveOf(cid)?.id?.v == measurementId) confirm(d, cid, autoReason = "auto-confirmed after ${opts.timedConfirmMs} ms")
             }
         }
     }
@@ -829,7 +830,16 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
 
     // ============================================================ capture commands
 
-    private suspend fun confirm(d: ProjectDoc, cid: CaptureId, auto: Boolean): CommandResult {
+    /** An automated confirmation is for replays only: a reading from hardware or the simulator needs the tap or the timer. */
+    private suspend fun confirmFromEvent(d: ProjectDoc, e: UserEvent.ConfirmCapture): CommandResult {
+        if (!e.automated) return confirm(d, e.id, autoReason = null)
+        if (d.liveOf(e.id)?.instrument?.transport != TransportKind.REPLAY) return CommandResult.Rejected("only a replayed reading can be confirmed automatically")
+        return confirm(d, e.id, autoReason = "confirmed automatically by a replay, no user tap")
+    }
+
+    /** [autoReason] is null when the user tapped; otherwise it is recorded as the reason of the automatic acceptance. */
+    private suspend fun confirm(d: ProjectDoc, cid: CaptureId, autoReason: String?): CommandResult {
+        val auto = autoReason != null
         val m = d.liveOf(cid) ?: return CommandResult.Rejected("unknown capture ${cid.v}")
         if (m.confirmation != Confirmation.PROPOSED) return CommandResult.Rejected("capture is already ${m.confirmation}")
         val a = d.liveAssociation(m.id) ?: return CommandResult.Rejected("choose an item for this reading first")
@@ -841,7 +851,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val actor = if (auto) appActor else userActor
         val extremum = m.instrumentMode.isExtremumOrHold
         val now = cfg.clock.now()
-        val next = revise(d, m, actor, if (auto) "auto-confirmed after ${opts.timedConfirmMs} ms" else "confirmed", item,
+        val next = revise(d, m, actor, autoReason ?: "confirmed", item,
             if (extremum) AssociationMethod.USER_ASSIGNED else a.method,
         ) {
             it.copy(

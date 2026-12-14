@@ -1,0 +1,20 @@
+{
+  "name": "Synthetic cylinder",
+  "template": "cylinder",
+  "discrete": {},
+  "units": "mm",
+  "steps": [
+    {
+      "item": "dia_a",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "len_H",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "dia_b",
+      "jawMode": "OUTSIDE"
+    }
+  ]
+}
