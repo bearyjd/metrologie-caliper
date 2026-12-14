@@ -296,16 +296,23 @@ private fun OverlayRowView(row: OverlayRow) {
     }
     val kind = row.status?.let { StatusKind.of(it) } ?: StatusKind.PENDING
     val active = row.role == OverlayRole.ACTIVE
-    val valueLine = when (row.value) {
+    val reading = when (row.value) {
         OverlayValue.NONE -> stringResource(R.string.vf_no_reading)
         OverlayValue.MEASURED -> stringResource(R.string.vf_value_mm, row.valueText.orEmpty()) + " · " + stringResource(R.string.vf_measured)
+        OverlayValue.NOT_MEASURED -> stringResource(R.string.vf_value_mm, row.valueText.orEmpty())
         OverlayValue.UNCONFIRMED -> stringResource(R.string.vf_value_mm, row.valueText.orEmpty()) + " ? · " + stringResource(R.string.vf_unconfirmed)
         OverlayValue.CONFLICTING -> "! " + stringResource(R.string.vf_value_mm, row.valueText.orEmpty()) + " · " + stringResource(R.string.vf_conflict)
     }
+    val sourceNote = when (row.note) {
+        null -> null
+        SourceNote.SIMULATED -> stringResource(R.string.vf_source_simulated)
+        SourceNote.NOT_INSTRUMENT_OR_TYPED -> stringResource(R.string.vf_source_other)
+    }
+    val valueLine = listOfNotNull(reading, sourceNote).joinToString(" · ")
     val desc = stringResource(R.string.vf_row_description, row.label, stringResource(kind.label), valueLine)
     Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = desc }) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            StatusChip(kind)
+            StatusChip(kind, tone = row.chipTone)
             if (active) Text(stringResource(R.string.vf_next), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
             Text(row.label, style = MaterialTheme.typography.bodyMedium, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
         }

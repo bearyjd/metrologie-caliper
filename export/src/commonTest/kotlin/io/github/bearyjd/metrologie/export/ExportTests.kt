@@ -1,6 +1,7 @@
 package io.github.bearyjd.metrologie.export
 
 import io.github.bearyjd.metrologie.core.model.ModelStatus
+import io.github.bearyjd.metrologie.core.model.Sha256
 import io.github.bearyjd.metrologie.core.model.ValueClass
 import io.github.bearyjd.metrologie.testing.fixtures.GoldenProject
 import io.github.bearyjd.metrologie.testing.fixtures.GoldenProjects
@@ -10,6 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 internal fun modelOf(p: GoldenProject, policy: PlaceholderPolicy = PlaceholderPolicy.LABEL): ExportModel {
@@ -419,6 +421,14 @@ class DataExportTest {
         assertTrue(h.contains("\"level\": \"MESH\"") && h.contains("\"level\": \"PARAMETRIC_SCRIPT\"") && h.contains("\"level\": \"DIMENSIONED_SKETCH\""))
         assertTrue(h.contains("\"placeholderParameters\": [") && h.contains("\"L\""))
         assertTrue(h.contains("\"statement\": \"model status: determined, unverified"))
+    }
+
+    @Test fun widerSimulationMarkersDoNotReuseTheFolderWrittenByRevisionSix() {
+        // Revision 6 labelled rows marked simulated only by capture method or confirming actor as not synthetic.
+        val m = modelOf(GoldenProjects.block())
+        val heads = m.ledgerHeads.entries.joinToString(",") { it.key + "=" + it.value }
+        val revisionSix = "ex-" + Sha256.hex(listOf(m.modelId, m.templateHash, heads, ExportOptions().toString(), "6").joinToString("\u001f")).substring(0, 12)
+        assertNotEquals(revisionSix, ExportSuite.exportId(m))
     }
 
     @Test fun wholeBundleIsDeterministic() {

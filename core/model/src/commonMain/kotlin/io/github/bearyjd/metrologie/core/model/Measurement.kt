@@ -118,6 +118,10 @@ public data class Measurement(
     val notes: String? = null,
 )
 
-/** True for invented readings, including rows stored before the simulator recorded them as SIMULATED. */
+/**
+ * True for invented readings (I-14). Any one marker is enough: the source, or, on rows stored before the simulator
+ * recorded SIMULATED as the source, the capture method, the transport or the confirming actor.
+ */
 public val Measurement.isSimulated: Boolean
-    get() = source == ValueSource.SIMULATED || instrument?.transport == TransportKind.SIMULATED
+    get() = source == ValueSource.SIMULATED || captureMethod == CaptureMethod.SIMULATED ||
+        instrument?.transport == TransportKind.SIMULATED || confirmedBy?.kind == Actor.SIMULATOR
