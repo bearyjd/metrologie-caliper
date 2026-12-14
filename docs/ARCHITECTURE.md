@@ -143,7 +143,7 @@ The two arrows that matter most: the UI talks to a `ProjectSession`, never to a 
 
 ### 3.2 Responsibilities: every module in brief §17
 
-Platform column: **KMP** = Kotlin Multiplatform `commonMain`, no Android or `java.*` imports (compiles for the JVM and so runs on Android and on a Linux JVM); **AND** = Android library; **JVM** = pure JVM library (uses `java.nio` buffers; see §4.2); **NAT** = contains native code. Tier: **L** = candidate for the MPL-2.0 reusable library tier, **A** = AGPL-3.0-or-later (see §5.3, ADR-0008). Phase is my proposal for sequencing against brief §21; `ROADMAP.md` owns the final order.
+Platform column: **KMP** = Kotlin Multiplatform `commonMain`, no Android or `java.*` imports (compiles for the JVM and so runs on Android and on a Linux JVM); **AND** = Android library; **JVM** = pure JVM library (uses `java.nio` buffers; see §4.2); **NAT** = contains native code. Tier: **L** = candidate for the MPL-2.0 reusable library tier, **A** = AGPL-3.0-or-later (see §5.3, ADR-0008). Phase is my proposal for sequencing against brief §21; `ROADMAP_RESEARCH.md` owns the final order.
 
 | Brief §17 item | Gradle module(s) | Platform | Tier | Phase | Responsibility and key interfaces | Evidence |
 |---|---|---|---|---|---|---|
