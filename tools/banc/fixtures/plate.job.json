@@ -6,7 +6,6 @@
     "ny": 2
   },
   "units": "mm",
-  "traceOrigin": "synthetic",
   "steps": [
     {
       "item": "len_L",

@@ -5,6 +5,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -111,17 +112,45 @@ class ReplayTest {
         }
     }
 
-    @Test fun aCapturedTraceGivesInstrumentReadingsConfirmedAutomatically() {
-        val captured = edited(trace("block")) { it.replace(",\"synthetic\":\"true\"", "") }
-        val job = edited(job("block")) { it.replace("\"synthetic\"", "\"captured\"") }
-        val rows = readings(bundle("block", job, captured))
-        assertTrue(rows.all { it.getValue("source").text() == "INSTRUMENT" })
-        assertTrue(rows.none { it.getValue("confirmation").text() == "CONFIRMED_BY_USER" })
+    @Test fun aTraceWithoutTheSyntheticMarkerStillGivesSimulatedReadings() {
+        val unmarked = edited(trace("block")) { it.replace(",\"synthetic\":\"true\"", "") }
+        val out = bundle("block", trace = unmarked)
+        assertTrue(readings(out).all { it.getValue("source").text() == "SIMULATED" })
+        assertEquals("true", json(File(out, "export.json")).getValue("synthetic").text())
     }
 
-    @Test fun aSyntheticTraceCannotBePassedOffAsCaptured() {
-        val job = edited(job("block")) { it.replace("\"synthetic\"", "\"captured\"") }
-        assertTrue("synthetic" in refused(job, trace("block")))
+    @Test fun thePlateMeshAndDrawingHoldExactlyTheExpectedHoles() {
+        val out = bundle("plate")
+        val expected = json(File(fixtures, "plate.expected.json"))
+        val params = expected.getValue("parameters").jsonObject.mapValues { it.value.jsonPrimitive.double }
+        val holes = expected.getValue("holes").jsonArray.map { h -> listOf("x", "y", "d").map { h.jsonObject.getValue(it).jsonPrimitive.double } }
+
+        // Mesh: every bottom-face vertex that is not on the outline lies on the rim of one expected hole.
+        val rim = triangles(out.listFiles()!!.single { it.name.endsWith(".stl") })
+            .flatMap { t -> (0 until 3).map { Triple(t[it * 3], t[it * 3 + 1], t[it * 3 + 2]) } }
+            .filter { (x, y, z) -> abs(z) < 1e-4 && x > 1e-3 && y > 1e-3 && x < params.getValue("L") - 1e-3 && y < params.getValue("W") - 1e-3 }
+            .map { it.first to it.second }.distinct()
+        var onExpectedRims = 0
+        for ((x, y, d) in holes) {
+            val own = rim.filter { hypot(it.first - x, it.second - y) < d }
+            assertTrue(own.size >= 8, "hole at $x, $y has ${own.size} rim vertices")
+            for (p in own) assertEquals(d / 2, hypot(p.first - x, p.second - y), 1e-4, "hole at $x, $y")
+            assertEquals(x, (own.minOf { it.first } + own.maxOf { it.first }) / 2, 1e-2)
+            assertEquals(y, (own.minOf { it.second } + own.maxOf { it.second }) / 2, 1e-2)
+            onExpectedRims += own.size
+        }
+        assertEquals(rim.size, onExpectedRims, "no other opening")
+
+        // Drawing: the DXF holds the same circles.
+        val dxf = out.listFiles()!!.single { it.name.endsWith(".dxf") }.readLines().map { it.trim() }.chunked(2)
+        val circles = ArrayList<MutableMap<String, String>>()
+        var current: MutableMap<String, String>? = null
+        for ((code, value) in dxf) {
+            if (code == "0") current = if (value == "CIRCLE") HashMap<String, String>().also { circles += it } else null
+            else current?.put(code, value)
+        }
+        val drawn = circles.map { c -> listOf(c.getValue("10").toDouble(), c.getValue("20").toDouble(), c.getValue("40").toDouble() * 2) }
+        assertEquals(holes.sortedBy { it.toString() }, drawn.sortedBy { it.toString() })
     }
 
     @Test fun anInchLikeBurstFailsTheRun() {
@@ -160,6 +189,21 @@ class ReplayTest {
         // A value far from the reading it repeats is not confirmed automatically.
         val off = edited(block) { t -> t.lines().toMutableList().also { l -> l[18] = l[18].replace("\"bytesHex\":\"36\"", "\"bytesHex\":\"39\"") }.joinToString("\n") }
         assertTrue("IMPLAUSIBLE" in refused(job("block"), off))
+    }
+
+    @Test fun aJobNameThatIsNotASafePathComponentFails() {
+        for (name in listOf("..", "a/b", "../x", "", " lead")) {
+            val job = edited(job("block")) { it.replace("Synthetic block", name) }
+            assertTrue("name" in refused(job, trace("block")), name)
+        }
+    }
+
+    @Test fun nothingIsWrittenThroughASymlink() {
+        val elsewhere = File(tmp, "elsewhere").apply { mkdirs() }
+        val link = File(tmp, "link")
+        Files.createSymbolicLink(link.toPath(), elsewhere.toPath())
+        assertTrue("symbolic link" in assertFailsWith<ReplayFailure> { replay(job("block"), trace("block"), link) }.message!!)
+        assertEquals(emptyList(), elsewhere.list()!!.toList())
     }
 
     @Test fun anOutputDirectoryInUseIsNotOverwritten() {

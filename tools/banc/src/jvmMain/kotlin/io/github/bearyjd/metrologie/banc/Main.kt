@@ -15,9 +15,12 @@ fun main(args: Array<String>) {
             setOf("--fixtures", "--out") -> {
                 val jobs = option("--fixtures").listFiles { f -> f.name.endsWith(".job.json") }.orEmpty().sorted()
                 if (jobs.isEmpty()) fail("no *.job.json in ${option("--fixtures").path}")
+                val root = option("--out").absoluteFile
+                refuseSymlink(root)
                 for (job in jobs) {
                     val name = job.name.removeSuffix(".job.json")
-                    run(job, job.resolveSibling("$name.trace.jsonl"), File(option("--out"), name))
+                    requireSafeName(name, "fixture ${job.path}")
+                    run(job, job.resolveSibling("$name.trace.jsonl"), File(root, name))
                 }
             }
             else -> fail(USAGE)

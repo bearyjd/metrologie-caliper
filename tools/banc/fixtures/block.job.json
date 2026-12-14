@@ -3,7 +3,6 @@
   "template": "block",
   "discrete": {},
   "units": "mm",
-  "traceOrigin": "synthetic",
   "steps": [
     {
       "item": "len_L",

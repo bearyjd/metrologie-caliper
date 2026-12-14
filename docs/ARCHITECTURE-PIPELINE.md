@@ -67,14 +67,14 @@ Planned additions, each needing its own ADR before code: free-form profile featu
 
 `raw/*.jsonl` lines (`RawFrame`, exists). A trace is replayable through `ReplayTransport` into the same decoder that ran on the phone. Traces in the repository are labelled `synthetic` (invented values and timing; every frame carries `meta.synthetic = "true"`) or `captured` (from a real session, device address and serial removed).
 
-`:banc` replays one trace with a job file (`name`, `template`, `discrete`, `units` = `mm`, `traceOrigin`, `steps` of `item` = technique id and `jawMode`, one step per Enter-terminated burst):
+`:banc` replays one trace with a job file (`name`, `template`, `discrete`, `units` = `mm`, `steps` of `item` = technique id and `jawMode`, one step per Enter-terminated burst):
 
 ```
 ./gradlew :banc:run --args="--job <job.json> --trace <trace.jsonl> --out <dir>"
 ./gradlew :banc:fixtures        # tools/banc/fixtures/* -> tools/banc/build/bundles/<name>/
 ```
 
-Confirmation is automated (`AUTO_ACCEPTED`), a synthetic run yields `SIMULATED` readings in a synthetic project, and any warning, refused burst or capture needing attention ends the run. Each fixture has a hand-written `<name>.expected.json`: `parameters` (export names, mm), `solid` and `empty` probe points in part coordinates, and for the plate `holes`.
+A trace file is not authenticated, so every `:banc` run yields `SIMULATED` readings in a synthetic project, whatever the trace says, including a `captured` one. Confirmation is automated (`AUTO_ACCEPTED`; the session refuses automation for any transport but `REPLAY`), and any warning, refused burst or capture needing attention ends the run. Each fixture has a hand-written `<name>.expected.json`: `parameters` (export names, mm), `solid` and `empty` probe points in part coordinates, and for the plate `holes`.
 
 ## Recommendations
 - Keep `export.json` the only contract between phone and computer.

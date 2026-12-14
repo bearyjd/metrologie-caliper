@@ -6,7 +6,6 @@ import io.github.bearyjd.metrologie.drivers.api.RawFrameJsonl
 import io.github.bearyjd.metrologie.drivers.decoders.KeyInput
 import io.github.bearyjd.metrologie.drivers.decoders.KeyKind
 import java.io.File
-import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -14,13 +13,6 @@ import kotlinx.serialization.json.Json
 class ReplayFailure(message: String) : RuntimeException(message)
 
 internal fun fail(message: String): Nothing = throw ReplayFailure(message)
-
-/** Where a trace came from. SYNTHETIC data is invented and yields SIMULATED readings only. */
-@Serializable
-internal enum class TraceOrigin {
-    @SerialName("synthetic") SYNTHETIC,
-    @SerialName("captured") CAPTURED,
-}
 
 /** One reading of the trace: the technique it answers (for example `len_L`) and the jaws it was taken with. */
 @Serializable
@@ -34,7 +26,6 @@ internal data class Job(
     val discrete: Map<String, Int> = emptyMap(),
     /** The unit mode of the caliper. HID has no in-band unit, so only `mm` is accepted. */
     val units: String,
-    val traceOrigin: TraceOrigin,
     val steps: List<Step>,
 )
 
@@ -49,17 +40,23 @@ internal fun readJob(file: File): Job {
     } catch (e: IllegalArgumentException) {
         fail("job ${file.path}: ${e.message}")
     }
+    requireSafeName(job.name, "job ${file.path}")
     if (job.units != "mm") fail("job ${file.path}: units must be mm, not '${job.units}'")
     if (job.steps.isEmpty()) fail("job ${file.path}: no steps")
     return job
 }
 
-internal fun readTrace(file: File, origin: TraceOrigin): Trace {
+private val SAFE_NAME = Regex("[A-Za-z0-9][A-Za-z0-9 ._-]*")
+
+/** A name must be usable as one path component: no separator, no leading dot or space. */
+internal fun requireSafeName(name: String, where: String) {
+    if (!SAFE_NAME.matches(name)) fail("$where: the name '$name' is not a safe file name")
+}
+
+internal fun readTrace(file: File): Trace {
     val parsed = RawFrameJsonl.decodeAll(read(file))
     if (parsed.errors.isNotEmpty()) fail("trace ${file.path}: ${parsed.errors.joinToString("; ")}")
     val frames = parsed.frames
-    if (origin == TraceOrigin.CAPTURED && frames.any { it.meta["synthetic"] == "true" })
-        fail("trace ${file.path} is marked synthetic, but the job says it was captured")
     if (frames.map { it.stamp.bootId }.distinct().size > 1) fail("trace ${file.path} spans several boots; its timing cannot be replayed")
     if (frames.zipWithNext().any { (a, b) -> b.stamp.bootNanos < a.stamp.bootNanos }) fail("trace ${file.path}: frames are not in time order")
     if (frames.distinctBy { it.ref }.size != frames.size) fail("trace ${file.path}: a (session, seq) pair appears twice")

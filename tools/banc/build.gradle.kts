@@ -36,11 +36,13 @@ tasks.register<JavaExec>("run") {
     banc()
 }
 
+// A Delete task does not follow symbolic links out of the build directory.
+val cleanBundles = tasks.register<Delete>("cleanBundles") { delete(layout.buildDirectory.dir("bundles")) }
+
 tasks.register<JavaExec>("fixtures") {
     group = "verification"
     description = "Replays every fixture into build/bundles/<name>/"
     banc()
-    val bundles = layout.buildDirectory.dir("bundles")
-    args("--fixtures", file("fixtures").absolutePath, "--out", bundles.get().asFile.absolutePath)
-    doFirst { bundles.get().asFile.deleteRecursively() }
+    dependsOn(cleanBundles)
+    args("--fixtures", file("fixtures").absolutePath, "--out", layout.buildDirectory.dir("bundles").get().asFile.absolutePath)
 }
