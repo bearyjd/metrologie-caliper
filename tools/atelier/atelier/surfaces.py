@@ -214,6 +214,19 @@ def step_corners_missing(part: Part, vertices: np.ndarray, triangles: np.ndarray
     return int((near > _step_tolerance(part, limit)).sum())
 
 
+def triangles_across_steps(part: Part, vertices: np.ndarray, triangles: np.ndarray, limit: float) -> int:
+    """For a stepped shaft: how many triangles do not have their corners on one face, within what its thinnest feature
+    allows.
+
+    With every vertex on a corner circle, such a triangle joins two circles of different radius and height: a bevel. On
+    a thin step or shoulder it is off the part by less than the tolerance of the faces.
+    """
+    on_a_face = np.zeros(len(triangles), dtype=bool)
+    for distance in _face_distances(part, vertices[triangles]):
+        on_a_face |= distance.max(axis=1) <= _step_tolerance(part, limit)
+    return int((~on_a_face).sum())
+
+
 def step_corners_outside(part: Part, vertices: np.ndarray, triangles: np.ndarray, limit: float) -> int:
     """For a stepped shaft: how often the polygons at a shoulder cross (see `bore_corners_outside`)."""
     tolerance = _step_tolerance(part, limit)

@@ -173,6 +173,7 @@ public sealed class PartGeometry {
         init {
             require(diameters.size in STEPS && lengths.size == diameters.size) { "stepped shaft step count out of range" }
             require((diameters + lengths).all { it.isFinite() && it > 0 }) { "stepped shaft parameters must be positive" }
+            require((diameters + lengths).all { it <= MAX_SIZE }) { "a step size is above the design maximum of $MAX_SIZE mm" }
             // The sizes are decimals: a difference that lands on the limit must not fall under it in binary.
             val least = MIN_WEB - ROUNDING
             require(lengths.all { it >= least }) { "a step is shorter than the design limit of $MIN_WEB mm" }
@@ -196,6 +197,8 @@ public sealed class PartGeometry {
 
         /** Design limit, mm: a thinner web could close up when a writer rounds coordinates. Not a print tolerance. */
         internal const val MIN_WEB: Double = 0.001
+        /** Design limit, mm, of each step size: atelier's script allow-list holds no larger number. */
+        private const val MAX_SIZE: Double = 10_000.0
         /** More than binary arithmetic moves a difference of two sizes. */
         private const val ROUNDING: Double = 1e-8
         public const val PLATE: String = "rect_plate_4_holes"

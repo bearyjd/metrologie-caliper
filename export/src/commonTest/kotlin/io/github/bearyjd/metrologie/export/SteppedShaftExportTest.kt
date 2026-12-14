@@ -77,6 +77,12 @@ class SteppedShaftExportTest {
         assertTrue(PartGeometry.from(shaft(THIN_SHAFT, "stepped_shaft_8")).mesh().validate().valid)
     }
 
+    /** atelier's script allow-list holds no number above this, so such a bundle could never be checked. */
+    @Test fun aSizeAboveTheDesignMaximumRefuses() {
+        for (name in listOf("D_2", "l_1")) assertTrue("design maximum" in refused(shaft(SHAFT + (name to 10000.001))), name)
+        PartGeometry.from(shaft(SHAFT + ("D_2" to 10000.0)))
+    }
+
     /** Single precision is coarser than such a step this far from the origin, so the STL could not hold it. */
     @Test fun aPartTooLongForItsThinnestFeatureInAnStlRefuses() {
         assertTrue("single-precision" in refused(shaft(SHAFT + ("l_1" to 9000.0) + ("l_2" to 0.001))))

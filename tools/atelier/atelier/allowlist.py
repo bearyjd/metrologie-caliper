@@ -6,7 +6,6 @@ script cannot reach builtins, attributes or other imports.
 """
 
 import ast
-import math
 import re
 
 PARAMETER_NAMES = frozenset({"L", "W", "H", "T", "D", "d", "ex", "ey", "px", "py"})
@@ -40,7 +39,7 @@ def _refuse(node: ast.AST) -> ScriptRefused:
 
 def _number(node: ast.AST) -> float:
     if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-        if math.isfinite(node.value) and 0 < node.value <= MAX_VALUE_MM:
+        if 0 < node.value <= MAX_VALUE_MM:
             return float(node.value)
     raise _refuse(node)
 
@@ -417,7 +416,7 @@ def _signed(node: ast.AST) -> float | None:
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
         sign, node = -1.0, node.operand
     if isinstance(node, ast.Constant) and type(node.value) in (int, float):
-        if math.isfinite(node.value) and 0 <= node.value <= MAX_VALUE_MM:
+        if 0 <= node.value <= MAX_VALUE_MM:
             return sign * float(node.value)
     return None
 

@@ -23,6 +23,7 @@ from atelier.surfaces import (  # noqa: E402
     bore_corners_outside,
     step_corners_missing,
     step_corners_outside,
+    triangles_across_steps,
     triangles_off_the_part,
     triangles_off_the_slot,
     vertices_off_the_bore,
@@ -115,6 +116,8 @@ class Verifier:
         if self.part.steps:
             off = vertices_off_the_steps(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
             self.checks.add(subject, "vertices on the corner circles", off == 0, f"{off} vertices off them")
+            across = triangles_across_steps(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
+            self.checks.add(subject, "every triangle on one face", across == 0, f"{across} triangles across two faces")
             missing = step_corners_missing(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
             self.checks.add(subject, "every step and shoulder", missing == 0, f"{missing} corner circles without a vertex")
             crossed = step_corners_outside(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)

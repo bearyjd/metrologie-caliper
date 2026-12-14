@@ -192,6 +192,42 @@ def test_a_hostile_number_in_export_json_is_refused_not_a_crash(bundle, build, v
     assert build(copy, expected=False).code == 2
 
 
+def _flip(triangles, first, second):
+    """Swap the diagonal of the quadrilateral two neighbouring triangles form."""
+    a, b = (list(triangles[i]) for i in (first, second))
+    k = next(k for k in range(3) if a[k] in b and a[(k + 1) % 3] in b)
+    u, v, p = a[k], a[(k + 1) % 3], a[(k + 2) % 3]
+    q = next(corner for corner in b if corner not in (u, v))
+    out = triangles.copy()
+    out[first], out[second] = [u, q, p], [q, v, p]
+    return out
+
+
+def test_a_bevel_in_place_of_part_of_a_thin_shoulder_is_refused():
+    """Flipping one edge between a shoulder and a wall keeps every vertex, and moves the surface by under 0.01 mm."""
+    mesh = _device("shaft_thin")
+    part = part_for("stepped_shaft_8", THIN)
+    rho = np.hypot(mesh.vertices[:, 0], mesh.vertices[:, 1])[mesh.triangles]
+    z = mesh.vertices[:, 2][mesh.triangles]
+    narrow = np.abs(rho - 5.999) < 1e-4
+    # The first shoulder, z = 2.5, and the wall of step 2 above it.
+    level = np.all(np.abs(z - 2.5) < 2e-4, axis=1) & (narrow.sum(axis=1) == 2)
+    wall = narrow.all(axis=1) & (np.abs(z - 2.5) < 2e-4).any(axis=1) & (z.max(axis=1) < 2.502)
+    first, second = next(
+        (i, j) for i in np.flatnonzero(level) for j in np.flatnonzero(wall)
+        if len(set(mesh.triangles[i]) & set(mesh.triangles[j])) == 2
+    )
+    checks = Checks()
+    Verifier(checks, part, None).mesh("device_stl", Mesh(mesh.vertices, _flip(mesh.triangles, first, second)), True)
+    assert [r["name"] for r in checks.results if not r["passed"]] == ["every triangle on one face"]
+
+
+@pytest.mark.parametrize("digits", ["1" + "0" * 400, "1e400"])
+def test_an_oversized_number_in_the_script_is_refused(digits):
+    with pytest.raises(ScriptRefused):
+        validate(SCRIPT.replace("D_1 = 18.6", f"D_1 = {digits}"))
+
+
 def test_the_expected_amounts_follow_the_scripts_own_values():
     exact = SHAFT | {"l_2": 0.4000004}
     scripted = as_scripted(part_for(THREE, exact), exact | {"l_2": 0.4})
