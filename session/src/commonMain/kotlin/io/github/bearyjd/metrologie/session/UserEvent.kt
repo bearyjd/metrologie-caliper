@@ -115,7 +115,8 @@ public sealed interface UserEvent {
     /**
      * Stores a reading of an object printed from [exportId], apart from the part's readings: the estimator never sees it.
      * [item] is a technique id of the template, or a case dimension of an export that holds a phone case. [synthetic] marks
-     * a replayed or invented value; otherwise it is typed. The app does not send this yet.
+     * a replayed or invented value; otherwise it is typed. [jawMode] must be the one the item is measured with. The app
+     * does not send this yet.
      */
     public data class RecordPrintReading(
         val exportId: String,
@@ -125,6 +126,9 @@ public sealed interface UserEvent {
         val synthetic: Boolean = false,
         val rawBytesHex: List<String> = emptyList(),
     ) : UserEvent
+
+    /** Withdraws the print reading [id] from reports, for a [reason]. The ledger keeps it. The app does not send this yet. */
+    public data class RetractPrintReading(val id: String, val reason: String) : UserEvent
 
     /** Puts the deviation report of [exportId] into the export view. Nothing is written. The app does not ask for it yet. */
     public data class Report(val exportId: String) : UserEvent

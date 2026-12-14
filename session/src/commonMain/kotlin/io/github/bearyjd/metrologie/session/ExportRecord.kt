@@ -1,6 +1,7 @@
 package io.github.bearyjd.metrologie.session
 
 import io.github.bearyjd.metrologie.core.model.Association
+import io.github.bearyjd.metrologie.core.model.ContactMode
 import io.github.bearyjd.metrologie.core.model.Measurement
 import io.github.bearyjd.metrologie.core.model.ModelIR
 import io.github.bearyjd.metrologie.core.model.ModelJson
@@ -13,11 +14,15 @@ import io.github.bearyjd.metrologie.core.model.ValueSource
 import io.github.bearyjd.metrologie.core.model.isSimulated
 import io.github.bearyjd.metrologie.engine.constraints.ConstraintModel
 import io.github.bearyjd.metrologie.engine.constraints.TemplateDef
+import io.github.bearyjd.metrologie.engine.constraints.p
+import io.github.bearyjd.metrologie.core.numerics.Matrix
+import io.github.bearyjd.metrologie.core.numerics.weightedLeastSquares
 import io.github.bearyjd.metrologie.export.CaseConstants
 import io.github.bearyjd.metrologie.export.CaseDimension
 import io.github.bearyjd.metrologie.export.ComparedReading
 import io.github.bearyjd.metrologie.export.DeviationReport
 import io.github.bearyjd.metrologie.export.DeviationRow
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
@@ -36,6 +41,8 @@ internal class ExportRecord private constructor(
     private val template: TemplateDef,
     private val model: ConstraintModel,
     private val theta: DoubleArray,
+    /** Exported parameter name to the engine's, where they differ. */
+    private val engineNames: Map<String, String>,
 ) {
     private val parameters = header.getValue("model").jsonObject.getValue("parameters").jsonArray.map { it.jsonObject }
 
@@ -53,6 +60,14 @@ internal class ExportRecord private constructor(
         return case?.let { CaseDimension.designMm(item, sizes["L"] ?: return null, sizes["W"] ?: return null, it) }
     }
 
+    /** How [item] is measured on a print; null when the export gives no size for it. */
+    fun jawFor(item: String): ContactMode? = when {
+        modelMm(item) == null -> null
+        item == CaseDimension.INNER_L || item == CaseDimension.INNER_W -> ContactMode.INSIDE
+        item == CaseDimension.WALL -> ContactMode.OUTSIDE
+        else -> template.technique(item)?.jaw
+    }
+
     fun report(measurements: List<Measurement>, associations: List<Association>, printed: List<PrintReading>): DeviationReport {
         val readings = measurements.associateBy { it.id.v }
         // A reassigned reading is a new revision with its own association, so the last one for an id is the one that held.
@@ -63,10 +78,14 @@ internal class ExportRecord private constructor(
             val step = m.resolution?.magnitude?.asDouble ?: step(m.value, m.display)
             return ComparedReading(id, technique, m.value.magnitude.asDouble, modelMm(technique) ?: return null, step, m.isSimulated)
         }
+        // Every reading that entered the fit is in some parameter's evidence.
+        val used = parameters.flatMap { p -> p.getValue("evidence").jsonArray.map { it.jsonPrimitive.content } }.distinct()
+            .mapNotNull { readings[it] }.sortedBy { it.sequence }
+        val drivers = drivers(used, techniques)
         val rows = parameters.map { p ->
             DeviationRow(
                 p.text("name"), p.number("valueMm"), ValueClass.valueOf(p.text("valueClass")), p.getValue("placeholder").jsonPrimitive.boolean,
-                p.getValue("evidence").jsonArray.mapNotNull { compared(it.jsonPrimitive.content) },
+                drivers(engineNames[p.text("name")] ?: p.text("name")).mapNotNull { compared(it) },
             )
         }
         val print = printed.mapNotNull { r ->
@@ -79,6 +98,32 @@ internal class ExportRecord private constructor(
         return DeviationReport(exportId, synthetic, header.getValue("placeholderUncertainty").jsonPrimitive.boolean, rows, print, case)
     }
 
+    /**
+     * For a parameter, the ids of the readings that would move its value if they changed. The evidence in `export.json`
+     * names only the readings whose model holds the parameter, which leaves out a reading that reaches it through
+     * another one: with A - t2 and t2 read, A follows from both. So this takes the fit itself, linearised at the
+     * exported values and in the estimator's coordinates, and asks how far each reading moves each parameter.
+     */
+    private fun drivers(used: List<Measurement>, techniques: Map<String, String?>): (String) -> List<String> {
+        val rows = used.filter { techniques[it.id.v]?.let(template::technique) != null }
+        val scale = model.priorSigmas()
+        val jacobian = Matrix.zeros(rows.size, model.n)
+        rows.forEachIndexed { r, m ->
+            val gradient = model.linearise(checkNotNull(techniques[m.id.v]), theta).gradient
+            for (i in 0 until model.n) jacobian[r, i] = gradient[i] * scale[i] / m.uncertainty.standard
+        }
+        // Column r: how far the parameters move for a change of one millimetre in reading r.
+        val moves = rows.indices.map { r ->
+            val unit = DoubleArray(rows.size).also { it[r] = 1.0 / rows[r].uncertainty.standard }
+            val z = weightedLeastSquares(jacobian, unit, DoubleArray(rows.size) { 1.0 }, equilibrate = false).estimate
+            DoubleArray(model.n) { z[it] * scale[it] }
+        }
+        return { name ->
+            val gradient = model.linearise(p(name), theta).gradient
+            rows.indices.filter { r -> abs((0 until model.n).sumOf { gradient[it] * moves[r][it] }) > NO_EFFECT }.map { rows[it].id.v }
+        }
+    }
+
     /** The last digit the reading was written with, in mm. */
     private fun step(value: Quantity, display: DisplayFormat?): Double {
         val decimals = display?.decimals ?: return 0.0
@@ -86,15 +131,19 @@ internal class ExportRecord private constructor(
     }
 
     companion object {
+        /** Millimetres per millimetre: below this a reading does not move a parameter, above the rounding of the solve. */
+        private const val NO_EFFECT = 1e-6
+
         /** Null when the model snapshot that the export names is not in the project. */
         fun of(exportId: String, headerText: String, template: TemplateDef, instance: TemplateInstance, snapshots: List<ModelIR>): ExportRecord? {
             val header = ModelJson.json.parseToJsonElement(headerText).jsonObject
+            if (header.getValue("exportId").jsonPrimitive.content != exportId) return null
             val id = header.getValue("model").jsonObject.getValue("id").jsonPrimitive.content
             val ir = snapshots.firstOrNull { it.id == id } ?: return null
             val model = ConstraintModel(template, instance, ir.assumptions).withPriors(instance.priors)
             val estimates = ir.parameters.associate { it.name to it.posterior.mean }
             val theta = DoubleArray(model.n) { estimates[model.parameters[it].name] ?: return null }
-            return ExportRecord(exportId, header, template, model, theta)
+            return ExportRecord(exportId, header, template, model, theta, ExportBridge.engineNames(ir))
         }
     }
 }

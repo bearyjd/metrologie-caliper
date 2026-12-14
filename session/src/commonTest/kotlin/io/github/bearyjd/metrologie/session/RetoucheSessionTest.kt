@@ -54,8 +54,74 @@ class RetoucheSessionTest {
     private fun JsonObject.row(name: String) = list("parameters").single { it.getValue("name").string() == name }
     private fun JsonObject.printed() = getValue("printedPart").jsonObject.list("readings")
 
-    private suspend fun print(rig: Rig, exportId: String, item: String, text: String) =
-        rig.send(UserEvent.RecordPrintReading(exportId, item, text, ContactMode.OUTSIDE))
+    private suspend fun print(rig: Rig, exportId: String, item: String, text: String) = rig.send(
+        UserEvent.RecordPrintReading(exportId, item, text, if (item.startsWith("case_inner")) ContactMode.INSIDE else ContactMode.OUTSIDE),
+    )
+
+    private suspend fun printedIds(rig: Rig, exportId: String) = report(rig, exportId).printed().map { it.getValue("id").string() }
+
+    @Test fun aPrintReadingThatDoesNotFitItsItemIsRefused() = runTest {
+        val (rig, pid) = measuredBlock(this)
+        val exportId = export(rig)
+        suspend fun refused(item: String, text: String, jaw: ContactMode) =
+            assertTrue(!rig.send(UserEvent.RecordPrintReading(exportId, item, text, jaw)).ok, "$item $text $jaw")
+        refused("case_inner_L", "61.85", ContactMode.OUTSIDE)
+        refused("case_wall", "1.60", ContactMode.INSIDE)
+        refused("len_L", "61.25", ContactMode.INSIDE)
+        // Beyond the range of the caliper, and inside its jaws-closed band.
+        refused("len_L", "1000000000000", ContactMode.OUTSIDE)
+        refused("len_L", "0.001", ContactMode.OUTSIDE)
+        assertTrue(rig.entries(pid, Ledgers.PRINT_READINGS).isEmpty())
+    }
+
+    @Test fun aRetractedPrintReadingLeavesTheReportAndItsIdIsNotUsedAgain() = runTest {
+        val (rig, pid) = measuredBlock(this)
+        val exportId = export(rig)
+        assertTrue(print(rig, exportId, "case_inner_L", "99.00").ok)
+        assertTrue(print(rig, exportId, "case_inner_W", "38.20").ok)
+        assertTrue(!rig.send(UserEvent.RetractPrintReading("pr-1", " ")).ok, "a reason is needed")
+        assertTrue(!rig.send(UserEvent.RetractPrintReading("pr-9", "no such reading")).ok)
+        rig.ok(UserEvent.RetractPrintReading("pr-1", "read the wrong side"))
+        assertTrue(!rig.send(UserEvent.RetractPrintReading("pr-1", "twice")).ok)
+        assertEquals(null, rig.state.export.report, "the shown report is out of date")
+        assertEquals(listOf("pr-2"), printedIds(rig, exportId))
+        val suggestion = report(rig, exportId).list("suggestions").single()
+        assertEquals(0.4, suggestion.getValue("suggestedMm").number(), 1e-3)
+        val done = print(rig, exportId, "case_inner_L", "61.65") as CommandResult.Done
+        assertEquals("pr-3", done.message)
+        assertEquals(listOf("pr-2", "pr-3"), printedIds(rig, exportId))
+        assertNoProblems(rig.problems(pid))
+    }
+
+    @Test fun anInventedPrintReadingMarksAProjectOfTypedReadingsSynthetic() = runTest {
+        val rig = Rig(this)
+        val pid = (rig.ok(UserEvent.CreateProject(NewProjectRequest("Block", "block"))) as CommandResult.Done).message!!
+        for ((technique, value) in truth) {
+            val item = (listOfNotNull(rig.guidance.active) + rig.guidance.queue).first { it.techniqueId == technique }
+            rig.ok(UserEvent.SelectItem(item.id))
+            rig.ok(UserEvent.EnterManualReading(value.toString(), item.id))
+            rig.pending.firstOrNull { it.planItemId == item.id }?.let { rig.ok(UserEvent.ConfirmCapture(it.id)) }
+        }
+        val exportId = export(rig)
+        assertEquals("false", report(rig, exportId).getValue("synthetic").string())
+        rig.ok(UserEvent.RecordPrintReading(exportId, "len_L", "61.20", ContactMode.OUTSIDE, synthetic = true))
+        assertEquals("true", report(rig, exportId).getValue("synthetic").string())
+        rig.ok(UserEvent.CloseProject)
+        rig.ok(UserEvent.OpenProject(pid))
+        assertTrue(rig.state.project!!.synthetic)
+        assertNoProblems(rig.problems(pid))
+    }
+
+    @Test fun aDamagedExportHeaderIsNotReportedOn() = runTest {
+        val (rig, pid) = measuredBlock(this)
+        val exportId = export(rig)
+        val path = rig.root / pid / "exports" / exportId / "export.json"
+        val text = rig.fs.read(path) { readUtf8() }
+        rig.fs.write(path) { writeUtf8(text.replace(exportId, "ex-000000000000")) }
+        assertTrue(!rig.send(UserEvent.Report(exportId)).ok)
+        assertTrue(!print(rig, exportId, "len_L", "61.20").ok)
+        assertTrue(rig.entries(pid, Ledgers.PRINT_READINGS).isEmpty())
+    }
 
     @Test fun readingsThatAgreeWithTheModelHaveZeroResiduals() = runTest {
         val (rig, _) = measuredBlock(this)

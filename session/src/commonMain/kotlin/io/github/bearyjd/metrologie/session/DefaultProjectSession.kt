@@ -284,6 +284,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         is UserEvent.SetConfirmationPolicy -> { opts = opts.copy(confirmation = e.policy); CommandResult.Done() }
         is UserEvent.Export -> withDoc { export(it, e.request) }
         is UserEvent.RecordPrintReading -> withDoc { recordPrint(it, e) }
+        is UserEvent.RetractPrintReading -> withDoc { retractPrint(it, e) }
         is UserEvent.Report -> withDoc { report(it, e.exportId) }
         is UserEvent.SharePackage -> withDoc { share(it, e) }
         is UserEvent.ImportPackage -> importPackage(e)
@@ -1121,36 +1122,62 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
 
     // ============================================================ the printed object
 
-    /** Only an export this project lists can be read, so an id cannot name another path. */
+    /**
+     * Only an export this project lists can be read, so an id cannot name another path, and only as it was written:
+     * null when its header no longer matches the manifest or names another export.
+     */
     private fun exported(d: ProjectDoc, exportId: String): ExportRecord? {
         val path = "exports/$exportId/export.json"
         if (d.store.blobs("export").none { it.path == path }) return null
-        val header = cfg.fs.read(d.store.root / path) { readUtf8() }
+        val header = try { d.store.readBlob(path).decodeToString() } catch (_: ProjectException) { return null }
         return ExportRecord.of(exportId, header, d.template, d.instance, d.store.fold().state.modelIRs)
     }
 
     private suspend fun recordPrint(d: ProjectDoc, e: UserEvent.RecordPrintReading): CommandResult {
-        val export = exported(d, e.exportId) ?: return CommandResult.Rejected("this project has no export ${e.exportId}")
-        if (export.modelMm(e.item) == null) return CommandResult.Rejected("'${e.item}' is nothing that export ${e.exportId} gives a size for")
+        val export = exported(d, e.exportId) ?: return CommandResult.Rejected("this project has no readable export ${e.exportId}")
+        val jaw = export.jawFor(e.item) ?: return CommandResult.Rejected("'${e.item}' is nothing that export ${e.exportId} gives a size for")
+        if (e.jawMode != jaw) return CommandResult.Rejected("'${e.item}' is measured in ${jaw.name} mode, not ${e.jawMode.name}")
         val now = cfg.clock.now()
         val parsed = ManualEntryDecoder.parse(e.text, now)
         val r = parsed as? DecodedEvent.Reading ?: return CommandResult.Rejected((parsed as? DecodedEvent.Diagnostic)?.message ?: "not a number: '${e.text}'")
         val value = r.value?.takeIf { it.dimension == Dimension.LENGTH && it.magnitude.asDouble > 0 }
             ?: return CommandResult.Rejected("a length above zero is needed, not '${e.text}'")
-        val id = "pr-${d.store.fold().state.printReadings.size + 1}"
+        // The same bounds as for a reading of the part: within the caliper's range and clear of its jaws-closed band.
+        val range = opts.planner.inventory.rangeMm
+        if (Plausibility.verdict(value.magnitude.asDouble, null, range, opts.stable.zeroBandMm, opts) == Verdict.IMPLAUSIBLE)
+            return CommandResult.Rejected("'${e.text}' is not a size the caliper can read (range $range mm)")
+        // Counted over every entry, so that a retracted or unreadable reading does not give its id away again.
+        val last = d.store.entries(Ledgers.PRINT_READINGS).mapNotNull { it.entityId.removePrefix("pr-").toIntOrNull() }.maxOrNull() ?: 0
+        val id = "pr-${last + 1}"
         val reading = PrintReading(
             id = id, exportId = e.exportId, item = e.item, source = if (e.synthetic) ValueSource.SIMULATED else ValueSource.MANUAL_ENTRY,
             contactMode = e.jawMode, value = value, display = r.display, rawText = e.text.trim(), rawBytesHex = e.rawBytesHex, received = now,
         )
+        if (e.synthetic && !d.store.manifestSnapshot.synthetic) d.store.markSynthetic()   // I-14, before the value is recorded
         d.store.put(Ledgers.PRINT_READINGS, PrintReading.serializer(), id, reading, if (e.synthetic) simActor else d.userActor)
         exportView = exportView.copy(report = null)
         dirty = true
         return CommandResult.Done(id)
     }
 
+    /** The print readings that stand: the last revision of each, without the retracted ones. */
+    private fun printReadings(d: ProjectDoc): Collection<PrintReading> {
+        val fold = d.store.fold()
+        return fold.state.printReadings.associateBy { it.id }.values.filter { "${Ledgers.PRINT_READINGS.name}/${it.id}" !in fold.retracted }
+    }
+
+    private suspend fun retractPrint(d: ProjectDoc, e: UserEvent.RetractPrintReading): CommandResult {
+        if (e.reason.isBlank()) return CommandResult.Rejected("say why the reading is withdrawn")
+        if (printReadings(d).none { it.id == e.id }) return CommandResult.Rejected("there is no print reading ${e.id}")
+        d.store.retract(Ledgers.PRINT_READINGS, e.id, e.reason.trim(), d.userActor)
+        exportView = exportView.copy(report = null)
+        dirty = true
+        return CommandResult.Done(e.id)
+    }
+
     private fun report(d: ProjectDoc, exportId: String): CommandResult {
-        val export = exported(d, exportId) ?: return CommandResult.Rejected("this project has no export $exportId")
-        val printed = d.store.fold().state.printReadings.filter { it.exportId == exportId }
+        val export = exported(d, exportId) ?: return CommandResult.Rejected("this project has no readable export $exportId")
+        val printed = printReadings(d).filter { it.exportId == exportId }
         val report = export.report(d.measurements, d.associations, printed)
         exportView = exportView.copy(report = ReportView(exportId, report.json(), report.markdown()))
         return CommandResult.Done(exportId)
