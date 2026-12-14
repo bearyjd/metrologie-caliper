@@ -100,7 +100,7 @@ def _coupon_job(bundle: Bundle) -> dict | None:
         f"{number} hole(s): {fit:g} mm per side" for number, fit in enumerate(coupon.fits, start=1)
     ) + " (choices, not recommendations)")
     return {
-        "values": {"H": bundle.parameters["H"], **constants},
+        "values": {name: bundle.parameters[name] for name in ("W", "H")} | constants,
         "fits": coupon.fits,
         "title": _title(bundle) + " (fit coupon)",
         "provenance": provenance,

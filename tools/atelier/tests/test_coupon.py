@@ -20,7 +20,7 @@ FITS = [-0.2, 0.1, 0.3]
 
 def test_accepts_the_coupon_and_reads_its_numbers():
     _, values, fits = validate_coupon(COUPON)
-    assert values == {"H": 25.4, "wall": 1.6, "lip": 0.8, "lip_t": 1.2, "corner": 8, "straight": 12, "gap": 5, "hole": 2}
+    assert values == {"W": 50.02, "H": 25.4, "wall": 1.6, "lip": 0.8, "lip_t": 1.2, "corner": 8, "straight": 12, "gap": 5, "hole": 2}
     assert fits == FITS
 
 
@@ -32,7 +32,7 @@ def test_the_three_grammars_do_not_overlap():
         validate_coupon(PLAIN)
 
 
-FIRST_HOLE = "    with Locations((x_1 + s_1 - 2, s_1 - 2, -1)):\n"
+FIRST_HOLE = "    with Locations((x_1 + s_1 - 2, w_1 / 2 + 0, -1)):\n"
 HOSTILE = {
     "import os": COUPON + "\nimport os\n",
     "other star import": COUPON.replace("from build123d import *", "from os import *"),
@@ -56,10 +56,12 @@ HOSTILE = {
     "changed expression": COUPON.replace("x_2 = x_1 + s_1 + gap", "x_2 = x_1 + s_1 - gap"),
     "dunder in expression": COUPON.replace("x_1 = 0\n", "x_1 = __import__('os')\n"),
     "rebound max": COUPON.replace("x_1 = 0\n", "x_1 = 0\nmax = min\n"),
-    "other shape": COUPON.replace("RectangleRounded(2 * s_1, 2 * s_1, corner + fit_1 + wall)", "Circle(s_1)"),
+    "other shape": COUPON.replace("RectangleRounded(2 * s_1, w_1, corner + fit_1 + wall)", "Circle(s_1)"),
+    "no width": COUPON.replace("W = 50.02 ", "V = 50.02 "),
+    "walls closer than the clearance says": COUPON.replace("w_1 = W + 2 * fit_1 + 2 * wall", "w_1 = W + 2 * wall"),
     "other mode": COUPON.replace("mode=Mode.INTERSECT)", "mode=Mode.__dict__)", 1),
     "power": COUPON.replace("extrude(amount=wall + H + 2 * fit_1 + lip_t)", "extrude(amount=wall ** 999999)"),
-    "hole moved": COUPON.replace(FIRST_HOLE, FIRST_HOLE.replace("s_1 - 2, -1", "s_1 - 3, -1")),
+    "hole moved": COUPON.replace(FIRST_HOLE, FIRST_HOLE.replace("s_1 - 2, ", "s_1 - 3, ")),
     "hole removed": COUPON.replace(FIRST_HOLE + "        Cylinder(hole / 2, wall + 2, align=(Align.CENTER, Align.CENTER, Align.MIN), mode=Mode.SUBTRACT)\n", ""),
     "extra statement": COUPON.replace("result = part.part", "    print(x_1)\nresult = part.part"),
     "trailing statement": COUPON + "part\n",
@@ -110,20 +112,23 @@ def _record(fits=FITS) -> dict:
 def coupon_bundle(bundle, tmp_path):
     """The block test bundle with a phone case and a fit coupon added to it."""
 
-    def make(device: str = COUPON, record: dict | None = None, fit: float = 0.3, profile: dict | None = None):
-        case = PLAIN.replace("fit = 0.3 ", f"fit = {fit:g} ")
+    def make(device: str = COUPON, record: dict | None = None, fit: float = 0.3, profile: dict | None = None,
+             script: str = COUPON, corner: float = 8, wall: float = 1.6,
+             lip: float = 0.8):
+        case = PLAIN.replace("fit = 0.3 ", f"fit = {fit:g} ").replace("corner = 8 ", f"corner = {corner:g} ")
+        case = case.replace("wall = 1.6 ", f"wall = {wall:g} ").replace("lip = 0.8 ", f"lip = {lip:g} ")
         copy = bundle("block")
         stl, three_mf = _device(case, tmp_path)
         copy.add("ir-0001_phone_case_build123d.py", case.encode())
         copy.add("ir-0001_phone_case.stl", stl)
         copy.add("ir-0001_phone_case.3mf", three_mf)
-        copy.add("ir-0001_fit_coupon_build123d.py", COUPON.encode())
+        copy.add("ir-0001_fit_coupon_build123d.py", script.encode())
         copy.add("ir-0001_fit_coupon.stl", _coupon_mesh(device, tmp_path))
         header = copy.header
-        constants = ASSUMED | {"fit": fit, "corner": 8}
+        constants = ASSUMED | {"fit": fit, "corner": corner, "wall": wall, "lip": lip}
         header["assumed"] = [{"name": n, "value": v, "unit": "mm", "meaning": ""} for n, v in constants.items()]
         header["phoneCase"] = {"openings": "no camera, button or port openings", "openingCount": 0,
-                               "cornerRadiusMm": 8, "cornerRadiusClass": "ASSUMED"}
+                               "cornerRadiusMm": corner, "cornerRadiusClass": "ASSUMED"}
         header["fitCoupon"] = record or _record()
         if profile is not None:
             header["fitProfile"] = profile
@@ -154,7 +159,7 @@ def test_the_coupon_is_built_and_compared(coupon_bundle, build):
     [
         COUPON.replace("fit_2 = 0.1 ", "fit_2 = 0.2 "),
         COUPON.replace("wall = 1.6 ", "wall = 2.4 "),
-        COUPON.replace(FIRST_HOLE, FIRST_HOLE.replace("s_1 - 2, -1", "s_1 - 6, -1")),
+        COUPON.replace(FIRST_HOLE, FIRST_HOLE.replace("s_1 - 2, ", "s_1 - 6, ")),
     ],
     ids=["a clearance 0.1 mm off", "thicker wall", "hole moved"],
 )
@@ -164,6 +169,44 @@ def test_a_different_device_coupon_fails(coupon_bundle, build, device):
     assert run.code == 1
     assert {subject for subject, _ in run.failed()} == {"coupon_device_stl"}
     assert run.report["outputs"] == []
+
+
+def _pocket(old: str, new: str) -> str:
+    """The coupon with one dimension of the first piece's pocket or lip changed, and nothing else."""
+    assert old in COUPON
+    return COUPON.replace(old, new, 1)
+
+
+POCKET = "2 * s_1 - 2 * wall, w_1 - 2 * wall, "
+
+
+@pytest.mark.parametrize(
+    "device",
+    [
+        _pocket(POCKET, "2 * s_1 - 2 * wall, w_1 - 2 * wall + 0.2, "),
+        _pocket(POCKET, "2 * s_1 - 2 * wall, w_1 - 2 * wall - 0.2, "),
+        _pocket(POCKET, "2 * s_1 - 2 * wall + 0.2, w_1 - 2 * wall, "),
+        _pocket("Plane.XY.offset(wall)", "Plane.XY.offset(wall - 0.1)"),
+        _pocket("w_1 - 2 * wall - 2 * lip, ", "w_1 - 2 * wall - 2 * lip + 0.2, "),
+    ],
+    ids=["side walls shaved", "side walls thicker", "end wall shaved", "floor lower", "lip shorter"],
+)
+def test_a_device_pocket_a_tenth_of_a_millimetre_off_fails(coupon_bundle, build, device):
+    run = build(coupon_bundle(device), expected=False)
+    assert run.code == 1
+    assert ("coupon_device_stl", "named probes") in run.failed()
+    assert {subject for subject, _ in run.failed()} == {"coupon_device_stl"}
+
+
+@pytest.mark.parametrize("wall, lip, fits", [(1.6, 0.8, [-0.5, -0.2, 0.2]), (0.9, 0.6, [-0.5, 0.0, 2.0])])
+def test_a_sharp_corner_with_interference_is_accepted(coupon_bundle, build, wall, lip, fits):
+    script = COUPON.replace("corner = 8 ", "corner = 0 ").replace("wall = 1.6 ", f"wall = {wall:g} ")
+    script = script.replace("lip = 0.8 ", f"lip = {lip:g} ")
+    for number, (old, new) in enumerate(zip(FITS, fits), start=1):
+        script = script.replace(f"fit_{number} = {old:g} ", f"fit_{number} = {new:g} ")
+    copy = coupon_bundle(script, record=_record(fits), script=script, corner=0, wall=wall, lip=lip)
+    run = build(copy, expected=False)
+    assert not [f for f in run.failed() if f[0].startswith("coupon")], run.failed()
 
 
 def test_a_record_that_disagrees_with_the_script_fails(coupon_bundle, build):

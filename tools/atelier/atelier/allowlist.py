@@ -583,7 +583,7 @@ def validate_case(source: str) -> tuple[ast.Module, dict[str, float], list[Box]]
 
 # ------------------------------------------------------------------ fit coupon
 
-_COUPON_NAMES = ["H", "wall", "lip", "lip_t", "corner", "straight", "gap", "hole"]
+_COUPON_NAMES = ["W", "H", "wall", "lip", "lip_t", "corner", "straight", "gap", "hole"]
 _COUPON_FIXED = {"straight": STRAIGHT_MM, "gap": GAP_MM, "hole": HOLE_MM}
 MAX_COUPON_STATEMENTS = 256
 
@@ -591,25 +591,26 @@ MAX_COUPON_STATEMENTS = 256
 def _coupon_piece(k: int) -> str:
     """The statements `Scripts.fitCouponBuild123d` writes inside BuildPart for piece k."""
 
-    def sketch(shape: str, side: str, plane: str = "") -> str:
+    def sketch(shape: str, length: str, plane: str = "") -> str:
         return (f"    with BuildSketch({plane}):\n"
-                f"        with Locations((x_{k} + s_{k}, s_{k})):\n"
+                f"        with Locations((x_{k} + s_{k}, w_{k} / 2)):\n"
                 f"            RectangleRounded({shape})\n"
                 f"        with Locations((x_{k}, 0)):\n"
-                f"            Rectangle({side}, {side}, align=(Align.MIN, Align.MIN), mode=Mode.INTERSECT)\n")
+                f"            Rectangle({length}, w_{k}, align=(Align.MIN, Align.MIN), mode=Mode.INTERSECT)\n")
 
     height = f"wall + H + 2 * fit_{k} + lip_t"
-    cavity = f"2 * s_{k} - 2 * wall"
-    opening = f"{cavity} - 2 * lip"
-    text = sketch(f"2 * s_{k}, 2 * s_{k}, corner + fit_{k} + wall", f"s_{k}")
+    length = f"2 * s_{k} - 2 * wall"
+    cavity = f"w_{k} - 2 * wall"
+    text = sketch(f"2 * s_{k}, w_{k}, corner + fit_{k} + wall", f"s_{k}")
     text += f"    extrude(amount={height})\n"
-    text += sketch(f"{cavity}, {cavity}, max(0.01, corner + fit_{k})", f"s_{k} + 1", "Plane.XY.offset(wall)")
+    text += sketch(f"{length}, {cavity}, max(0.01, corner + fit_{k})", f"s_{k} + 1", "Plane.XY.offset(wall)")
     text += f"    extrude(amount=H + 2 * fit_{k}, mode=Mode.SUBTRACT)\n"
-    text += sketch(f"{opening}, {opening}, max(0.01, corner + fit_{k} - lip)", f"s_{k} + 1", "Plane.XY.offset(wall - 0.01)")
+    text += sketch(f"{length} - 2 * lip, {cavity} - 2 * lip, max(0.01, corner + fit_{k} - lip)", f"s_{k} + 1",
+                   "Plane.XY.offset(wall - 0.01)")
     text += f"    extrude(amount={height} + 1, mode=Mode.SUBTRACT)\n"
     for index in range(k):
         dx, dy = hole_inset(index)
-        text += (f"    with Locations((x_{k} + s_{k} - {dx:g}, s_{k} - {dy:g}, -1)):\n"
+        text += (f"    with Locations((x_{k} + s_{k} - {dx:g}, w_{k} / 2 + {dy:g}, -1)):\n"
                  "        Cylinder(hole / 2, wall + 2, align=(Align.CENTER, Align.CENTER, Align.MIN), mode=Mode.SUBTRACT)\n")
     return text
 
@@ -620,6 +621,7 @@ def _coupon_body(pieces: int) -> str:
     text = ""
     for k in numbers:
         text += f"s_{k} = corner + fit_{k} + wall + straight\n"
+        text += f"w_{k} = W + 2 * fit_{k} + 2 * wall\n"
         text += "x_1 = 0\n" if k == 1 else f"x_{k} = x_{k - 1} + s_{k - 1} + gap\n"
     text += "with BuildPart() as part:\n" + "".join(map(_coupon_piece, numbers))
     return text + "result = part.part\n"

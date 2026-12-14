@@ -103,6 +103,17 @@ class FitProfileExportTest {
         assertFalse("fitProfile" in b.text("export.json"))
     }
 
+    @Test fun aProfileIsSaidToBeUnappliedWhenNoCaseFileIsWritten() {
+        val b = ExportSuite.generate(
+            block, fitContext, fromHardware(golden), options = ExportOptions(scripts = false, meshes = false, fitProfile = PROFILE),
+        )
+        assertTrue(b.files.none { "_phone_case" in it.path }, b.files.map { it.path }.toString())
+        assertTrue("fit profile was not applied" in b.omissions.single(), b.omissions.toString())
+        val header = b.text("export.json")
+        assertFalse("fitProfile" in header, header)
+        assertTrue("\"assumed\": []" in header, header)
+    }
+
     @Test fun theExportIdDependsOnTheProfile() {
         assertTrue(bundle(PROFILE).exportId != bundle(PROFILE.copy(fitMm = 0.4)).exportId)
     }

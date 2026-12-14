@@ -11,26 +11,29 @@ import kotlin.test.assertTrue
 
 private val couponContext: ExportContext = ExportContext("foss", null, "test", createdWall = "2026-12-14T00:00:00Z")
 
-/** Written by hand: the corner section of the case, clipped to the square of side s_k, plus k holes. */
+/** Written by hand: one end of the case, clipped at s_k from the end and w_k wide, plus k holes. */
 private fun piece(k: Int, fit: String, holes: List<Pair<String, String>>): String = buildString {
     val s = "s_$k"
+    val w = "w_$k"
     val x = "x_$k"
-    val clip = "        with Locations(($x, 0)):\n            Rectangle($s + 1, $s + 1, align=(Align.MIN, Align.MIN), mode=Mode.INTERSECT)\n"
+    fun outline(shape: String) = "        with Locations(($x + $s, $w / 2)):\n            RectangleRounded($shape)\n"
+    fun clip(length: String) =
+        "        with Locations(($x, 0)):\n            Rectangle($length, $w, align=(Align.MIN, Align.MIN), mode=Mode.INTERSECT)\n"
     append("    # piece $k: $k hole(s), fit $fit mm\n")
-    append("    with BuildSketch():\n        with Locations(($x + $s, $s)):\n")
-    append("            RectangleRounded(2 * $s, 2 * $s, corner + fit_$k + wall)\n")
-    append("        with Locations(($x, 0)):\n            Rectangle($s, $s, align=(Align.MIN, Align.MIN), mode=Mode.INTERSECT)\n")
+    append("    with BuildSketch():\n")
+    append(outline("2 * $s, $w, corner + fit_$k + wall"))
+    append(clip(s))
     append("    extrude(amount=wall + H + 2 * fit_$k + lip_t)\n")
-    append("    with BuildSketch(Plane.XY.offset(wall)):\n        with Locations(($x + $s, $s)):\n")
-    append("            RectangleRounded(2 * $s - 2 * wall, 2 * $s - 2 * wall, max(0.01, corner + fit_$k))\n")
-    append(clip)
+    append("    with BuildSketch(Plane.XY.offset(wall)):\n")
+    append(outline("2 * $s - 2 * wall, $w - 2 * wall, max(0.01, corner + fit_$k)"))
+    append(clip("$s + 1"))
     append("    extrude(amount=H + 2 * fit_$k, mode=Mode.SUBTRACT)\n")
-    append("    with BuildSketch(Plane.XY.offset(wall - 0.01)):\n        with Locations(($x + $s, $s)):\n")
-    append("            RectangleRounded(2 * $s - 2 * wall - 2 * lip, 2 * $s - 2 * wall - 2 * lip, max(0.01, corner + fit_$k - lip))\n")
-    append(clip)
+    append("    with BuildSketch(Plane.XY.offset(wall - 0.01)):\n")
+    append(outline("2 * $s - 2 * wall - 2 * lip, $w - 2 * wall - 2 * lip, max(0.01, corner + fit_$k - lip)"))
+    append(clip("$s + 1"))
     append("    extrude(amount=wall + H + 2 * fit_$k + lip_t + 1, mode=Mode.SUBTRACT)\n")
     for ((dx, dy) in holes) {
-        append("    with Locations(($x + $s - $dx, $s - $dy, -1)):\n")
+        append("    with Locations(($x + $s - $dx, $w / 2 + $dy, -1)):\n")
         append("        Cylinder(hole / 2, wall + 2, align=(Align.CENTER, Align.CENTER, Align.MIN), mode=Mode.SUBTRACT)\n")
     }
 }
@@ -63,20 +66,20 @@ class FitCouponTest {
 
     @Test fun goldenCouponScript() {
         val s = bundle(listOf(0.1, 0.3)).text("${stem}_fit_coupon_build123d.py")
-        for (line in listOf("H = 25.4", "wall = 1.6", "lip = 0.8", "lip_t = 1.2", "corner = 8", "straight = 12", "gap = 5", "hole = 2", "fit_1 = 0.1", "fit_2 = 0.3"))
+        for (line in listOf("W = 50.02", "H = 25.4", "wall = 1.6", "lip = 0.8", "lip_t = 1.2", "corner = 8", "straight = 12", "gap = 5", "hole = 2", "fit_1 = 0.1", "fit_2 = 0.3"))
             assertTrue(Regex("(?m)^${Regex.escape(line)}  # ").containsMatchIn(s), "$line missing in:\n$s")
-        val expected = "s_1 = corner + fit_1 + wall + straight\nx_1 = 0\n" +
-            "s_2 = corner + fit_2 + wall + straight\nx_2 = x_1 + s_1 + gap\n\nwith BuildPart() as part:\n" +
-            piece(1, "0.1", listOf("2" to "2")) + piece(2, "0.3", listOf("2" to "2", "5.5" to "2")) + "result = part.part\n"
+        val expected = "s_1 = corner + fit_1 + wall + straight\nw_1 = W + 2 * fit_1 + 2 * wall\nx_1 = 0\n" +
+            "s_2 = corner + fit_2 + wall + straight\nw_2 = W + 2 * fit_2 + 2 * wall\nx_2 = x_1 + s_1 + gap\n\nwith BuildPart() as part:\n" +
+            piece(1, "0.1", listOf("2" to "0")) + piece(2, "0.3", listOf("2" to "0", "5.5" to "0")) + "result = part.part\n"
         assertEquals(expected, s.substring(s.indexOf("s_1 = ")))
-        assertFalse(Regex("(?m)^[LW] = ").containsMatchIn(s), "a corner section needs neither length nor width")
+        assertFalse(Regex("(?m)^L = ").containsMatchIn(s), "an end section does not need the length")
     }
 
     @Test fun sixPiecesFillTwoRowsOfHoles() {
         val s = bundle(listOf(0.0, 0.1, 0.2, 0.3, 0.4, 0.5)).text("${stem}_fit_coupon_build123d.py")
         val six = s.substring(s.indexOf("# piece 6"))
-        for ((dx, dy) in listOf("2" to "2", "5.5" to "2", "9" to "2", "2" to "5.5", "5.5" to "5.5", "9" to "5.5"))
-            assertTrue("x_6 + s_6 - $dx, s_6 - $dy, -1" in six, "$dx $dy")
+        for ((dx, dy) in listOf("2" to "0", "5.5" to "0", "9" to "0", "2" to "3.5", "5.5" to "3.5", "9" to "3.5"))
+            assertTrue("x_6 + s_6 - $dx, w_6 / 2 + $dy, -1" in six, "$dx $dy")
     }
 
     /** Ray along +z from the point; odd number of crossings means inside. */
@@ -101,22 +104,28 @@ class FitCouponTest {
 
     @Test fun theMeshHasOnePiecePerClearanceEachWithItsSizeAndHoleCount() {
         val fits = listOf(0.1, 0.3, 0.5)
-        val mesh = FitCoupon.mesh(25.4, fits, cornerRadiusMm = 8.0, profile = null)
+        val mesh = FitCoupon.mesh(50.02, 25.4, fits, cornerRadiusMm = 8.0, profile = null)
         assertTrue(mesh.validate().valid, mesh.validate().problems.toString())
         var x = 0.0
         fits.forEachIndexed { index, fit ->
             val k = index + 1
             val s = 8.0 + fit + 1.6 + 12.0
+            val w = 50.02 + 2 * fit + 2 * 1.6
             val lipUnder = 1.6 + 25.4 + 2 * fit
-            assertTrue(inside(mesh, x + s - 0.1, s / 2, 0.8), "piece $k floor")
-            assertFalse(inside(mesh, x + s + 0.1, s / 2, 0.8), "piece $k ends at its own size")
-            assertTrue(inside(mesh, x + 0.8, s - 3.0, 10.0), "piece $k wall")
-            assertFalse(inside(mesh, x + 2.2, s - 3.0, 10.0), "piece $k pocket")
-            assertFalse(inside(mesh, x + 2.0, s - 3.0, lipUnder - 0.1), "piece $k under the lip")
-            assertTrue(inside(mesh, x + 2.0, s - 3.0, lipUnder + 0.1), "piece $k lip")
+            assertTrue(inside(mesh, x + s - 0.1, w / 4, 0.8), "piece $k floor")
+            assertFalse(inside(mesh, x + s + 0.1, w / 4, 0.8), "piece $k ends at its own size")
+            // The two side walls face each other the phone's width plus twice the clearance apart; the end wall closes them.
+            for ((face, outward) in listOf(1.6 to -1.0, w - 1.6 to 1.0)) {
+                assertTrue(inside(mesh, x + s - 3.0, face + outward * 0.05, 10.0), "piece $k side wall at $face")
+                assertFalse(inside(mesh, x + s - 3.0, face - outward * 0.05, 10.0), "piece $k pocket at $face")
+            }
+            assertTrue(inside(mesh, x + 1.55, w / 4, 10.0), "piece $k end wall")
+            assertFalse(inside(mesh, x + 1.65, w / 4, 10.0), "piece $k pocket at the end wall")
+            assertFalse(inside(mesh, x + s - 3.0, 2.0, lipUnder - 0.1), "piece $k under the lip")
+            assertTrue(inside(mesh, x + s - 3.0, 2.0, lipUnder + 0.1), "piece $k lip")
             for (hole in 0 until 6) {
                 val hx = x + s - 2.0 - 3.5 * (hole % 3)
-                val hy = s - 2.0 - 3.5 * (hole / 3)
+                val hy = w / 2 + 3.5 * (hole / 3)
                 assertEquals(hole >= k, inside(mesh, hx, hy, 0.8), "piece $k hole ${hole + 1}")
             }
             x += s + 5.0
@@ -159,14 +168,21 @@ class FitCouponTest {
         for (list in bad) assertFailsWith<ExportRefused>(list.toString()) { bundle(list) }
     }
 
-    @Test fun aPhoneTooSmallForACornerSectionGetsNoCouponAndSaysWhy() {
-        // The section is corner 8 + straight 12 from the outer corner, so the phone must be at least 40 mm across.
-        assertEquals(2, bundle(listOf(0.1, 0.3), sized(80.0, 40.0, 8.0)).coupon().size)
-        val b = bundle(listOf(0.1, 0.3), sized(80.0, 39.9, 8.0))
-        assertEquals(emptyList(), b.coupon())
-        val reason = b.omissions.single()
-        assertTrue("no fit coupon" in reason, reason)
-        assertTrue("\"omitted\": \"$reason\"" in b.text("export.json"))
+    @Test fun aPhoneTooSmallForAnEndSectionGetsNoCouponAndSaysWhy() {
+        // The section is corner 8 + straight 12 long, at most half the phone; its width holds two corners and 1 mm between them.
+        assertEquals(2, bundle(listOf(0.1, 0.3), sized(40.0, 17.0, 8.0)).coupon().size)
+        for (model in listOf(sized(39.9, 30.0, 8.0), sized(80.0, 16.9, 8.0))) {
+            val b = bundle(listOf(0.1, 0.3), model)
+            assertEquals(emptyList(), b.coupon())
+            val reason = b.omissions.single()
+            assertTrue("no fit coupon" in reason, reason)
+            assertTrue("\"omitted\": \"$reason\"" in b.text("export.json"))
+        }
+    }
+
+    @Test fun theCouponSaysThatItTriesTheWidthOnly() {
+        val b = bundle(listOf(0.1, 0.3))
+        for (path in listOf("export.json", "${stem}_fit_coupon_build123d.py")) assertTrue("not the length" in b.text(path), path)
     }
 
     @Test fun aProfileThatOnlyTheCouponUsedIsStillRecorded() {

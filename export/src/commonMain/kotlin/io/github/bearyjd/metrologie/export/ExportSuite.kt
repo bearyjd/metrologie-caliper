@@ -181,7 +181,7 @@ public object ExportSuite {
             files += text("${model.stem}_fit_coupon_build123d.py", it, ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
         }
         if (options.meshes) {
-            val mesh = FitCoupon.mesh(block.h, clearances, corner, options.fitProfile)
+            val mesh = FitCoupon.mesh(block.w, block.h, clearances, corner, options.fitProfile)
             val report = mesh.validate()
             val header = (if (model.synthetic) "SYNTHETIC " else "") + (if (model.hasPlaceholder) "PLACEHOLDER " else "") +
                 "fit coupon mm ASSUMED, not verified on a print"
@@ -252,14 +252,14 @@ public object ExportSuite {
         }
         val id = exportId(model, options)
         val meshOmitted = caseMeshes?.omitted
-        val hasCase = wantsCase && noCase == null && (options.scripts || meshOmitted == null)
+        val hasCase = files.any { "_phone_case" in it.path }
         // The coupon takes wall and lip from the profile even when the bundle holds no case file.
         val applied = options.fitProfile.takeIf { hasCase || !coupon?.files.isNullOrEmpty() }
         val header = ExportHeader.build(
             id, model, context, files, measurements, hasCase, options.caseSketch, noCase, meshOmitted, applied, coupon?.record,
         )
         files += ExportFile("export.json", header.encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
-        val unapplied = "the fit profile was not applied: this export has no phone case".takeIf { options.fitProfile != null && applied == null }
+        val unapplied = "the fit profile was not applied: this export holds no phone case or coupon file".takeIf { options.fitProfile != null && applied == null }
         val noCoupon = coupon?.record?.run { omitted ?: meshOmitted }
         return ExportBundle(id, files, listOfNotNull(noCase, meshOmitted, unapplied, noCoupon) + leftOut)
     }
@@ -357,7 +357,8 @@ public object ExportHeader {
             "gapMm" to JsonOut.Raw(Fmt.num(FitCoupon.GAP)),
             "holeDiameterMm" to JsonOut.Raw(Fmt.num(FitCoupon.HOLE_DIAMETER)),
             "pieces" to coupon.clearancesMm.mapIndexed { i, fit -> linkedMapOf<String, Any?>("holes" to i + 1, "fitMm" to JsonOut.Raw(Fmt.num(fit))) },
-            "statement" to "The clearances are choices, not recommendations. No coupon has been printed.",
+            "statement" to "The clearances are choices, not recommendations. A piece tries the width of one end of the phone, " +
+                "not the length. No coupon has been printed.",
         )
         coupon.meshOmitted?.let { record["meshOmitted"] = it }
         return record

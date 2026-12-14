@@ -1,8 +1,8 @@
 """What the fit coupon is, derived from its parameters and constants, independently of the script.
 
-One piece per clearance, in a row along x with a gap between them. A piece is the corner of a phone case with its back
-on z = 0, clipped to a square that reaches `straight` past the outer corner arc. Piece k (from 1) has k holes through
-its floor, in rows of three counted from the cut corner of the square.
+One piece per clearance, in a row along x with a gap between them. A piece is one end of a phone case with its back on
+z = 0: the end wall and the two side walls, clipped `straight` past the outer corner arcs. Piece k (from 1) has k holes
+through its floor, in rows of three counted from the cut face and from the middle of the width.
 """
 
 import math
@@ -15,61 +15,66 @@ STRAIGHT_MM, GAP_MM, HOLE_MM = 12.0, 5.0, 2.0
 """`FitCoupon` (export module)."""
 _OFFSET = 0.4
 """Distance of a probe from the face it tests: more than one sampling step of the device mesh."""
-_TIGHT = 0.1
+_TIGHT = 0.05
 """For flat faces whose place depends on the clearance, which the device mesh puts where the script does."""
 
 
 def hole_inset(index: int) -> tuple[float, float]:
-    """Distances of hole `index` (from 0) from the two cut faces of its piece."""
-    return (HOLE_INSET_MM + HOLE_PITCH_MM * (index % HOLES_PER_ROW),
-            HOLE_INSET_MM + HOLE_PITCH_MM * (index // HOLES_PER_ROW))
+    """Distance of hole `index` (from 0) from the cut face of its piece, and from the middle of its width."""
+    return (HOLE_INSET_MM + HOLE_PITCH_MM * (index % HOLES_PER_ROW), HOLE_PITCH_MM * (index // HOLES_PER_ROW))
 
 
 def coupon_probes(values: dict, fits: list[float]) -> tuple[tuple, list[tuple[str, tuple, bool]]]:
     """The upper corner of the coupon and (location, point, is solid) for probes at the named places of every piece."""
-    wall, lip, lip_t, corner, height = (values[n] for n in ("wall", "lip", "lip_t", "corner", "H"))
+    phone, wall, lip, lip_t, corner, height = (values[n] for n in ("W", "wall", "lip", "lip_t", "corner", "H"))
     probes: list[tuple[str, tuple, bool]] = []
     x = right = 0.0
-    depth = upper = 0.0
+    widest = upper = 0.0
     for number, fit in enumerate(fits, start=1):
         side = corner + fit + wall + STRAIGHT_MM
+        width = phone + 2 * fit + 2 * wall
         radius = corner + fit + wall
         under_lip = wall + height + 2 * fit
         top = under_lip + lip_t
         rim = under_lip + lip_t / 2
         middle = wall + height / 2 + fit
         along = side - STRAIGHT_MM / 2
+        # A place of the floor that is clear of every wall and hole, whatever the corner radius.
+        floor = (max(radius, wall + lip) + _OFFSET, width / 4)
 
         def add(location: str, u: float, v: float, z: float, solid: bool) -> None:
             probes.append((f"piece {number} {location}", (x + u, v, z), solid))
 
-        add("floor", radius, radius, wall / 2, True)
-        add("pocket above the floor", radius, radius, wall + _OFFSET, False)
-        add("end along x", side - _TIGHT, side / 2, wall / 2, True)
-        add("past the end along x", side + _TIGHT, side / 2, wall / 2, False)
-        add("end along y", wall / 2, side - _TIGHT, middle, True)
-        add("past the end along y", wall / 2, side + _TIGHT, middle, False)
-        for u, v, swap in ((wall / 2, along, False), (along, wall / 2, True)):
-            add("wall", u, v, middle, True)
-            add("top of the wall", u, v, top - _TIGHT, True)
-            add("above the wall", u, v, top + _TIGHT, False)
-
-            def across(distance: float) -> tuple[float, float]:
-                return (along, distance) if swap else (distance, along)
-
-            add("outside the wall", *across(-_OFFSET), middle, False)
-            add("pocket beside the wall", *across(wall + _OFFSET), middle, False)
-            add("screen opening", *across(wall + lip + _OFFSET), rim, False)
-            add("lip", *across(wall + lip / 2), rim, True)
-            add("under the lip", *across(wall + lip / 2), under_lip - _TIGHT, False)
-            add("lip underside", *across(wall + lip / 2), under_lip + _TIGHT, True)
+        add("floor", *floor, wall / 2, True)
+        add("top of the floor", *floor, wall - _TIGHT, True)
+        add("pocket above the floor", *floor, wall + _TIGHT, False)
+        add("end along x", side - _TIGHT, floor[1], wall / 2, True)
+        add("past the end along x", side + _TIGHT, floor[1], wall / 2, False)
+        # The three walls, each at a point `depth` in from its outer face.
+        for name, at in (
+            ("end wall", lambda depth: (depth, floor[1])),
+            ("low side wall", lambda depth: (along, depth)),
+            ("high side wall", lambda depth: (along, width - depth)),
+        ):
+            add(name, *at(wall / 2), middle, True)
+            add(f"top of the {name}", *at(wall / 2), top - _TIGHT, True)
+            add(f"above the {name}", *at(wall / 2), top + _TIGHT, False)
+            add(f"outside the {name}", *at(-_OFFSET), middle, False)
+            add(f"face of the {name}", *at(wall - _TIGHT), middle, True)
+            add(f"pocket beside the {name}", *at(wall + _TIGHT), middle, False)
+            add(f"lip of the {name}", *at(wall + lip / 2), rim, True)
+            add(f"edge of the lip of the {name}", *at(wall + lip - _TIGHT), rim, True)
+            add(f"screen opening beside the {name}", *at(wall + lip + _TIGHT), rim, False)
+            add(f"under the lip of the {name}", *at(wall + lip / 2), under_lip - _TIGHT, False)
+            add(f"underside of the lip of the {name}", *at(wall + lip / 2), under_lip + _TIGHT, True)
         for location, reach, solid in (("outside the corner", radius + _OFFSET, False), ("corner", radius - _OFFSET, True)):
             d = radius - reach / math.sqrt(2)
-            add(location, d, d, wall / 2, solid)
+            add(f"low {location}", d, d, wall / 2, solid)
+            add(f"high {location}", d, width - d, wall / 2, solid)
         for index in range(min(number + 1, MAX_PIECES)):
             du, dv = hole_inset(index)
-            add(f"hole {index + 1}", side - du, side - dv, wall / 2, index >= number)
+            add(f"hole {index + 1}", side - du, width / 2 + dv, wall / 2, index >= number)
         right = x + side
-        depth, upper = max(depth, side), max(upper, top)
+        widest, upper = max(widest, width), max(upper, top)
         x = right + GAP_MM
-    return (right, depth, upper), probes
+    return (right, widest, upper), probes

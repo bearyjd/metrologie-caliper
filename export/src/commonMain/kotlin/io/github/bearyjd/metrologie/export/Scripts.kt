@@ -216,8 +216,8 @@ public object Scripts {
     // ------------------------------------------------------------------ Fit coupon (build123d)
 
     /**
-     * The corner section of the case once per clearance of [clearancesMm], as one script; piece k has k holes in its floor.
-     * Only the phone's thickness comes from the model: a corner section needs neither length nor width. Null when there is no
+     * One end of the case once per clearance of [clearancesMm], as one script; piece k has k holes in its floor.
+     * The phone's width and thickness come from the model: an end section does not depend on the length. Null when there is no
      * such coupon (see [FitCoupon.unbuildable]). tools/atelier accepts exactly this text and nothing else.
      */
     public fun fitCouponBuild123d(m: ExportModel, clearancesMm: List<Double>, sketch: CaseSketch? = null, profile: FitProfile? = null): String? {
@@ -227,12 +227,14 @@ public object Scripts {
         if (FitCoupon.unbuildable(block.l, block.w, block.h, CaseDesign.sizes(profile), corner, clearancesMm) != null) return null
         val sb = StringBuilder()
         sb.append(banner(m, "#")).append("\n\n")
-        sb.append("# FIT COUPON: one corner of the phone case per clearance, to try on a corner of the phone. Piece k has k holes.\n")
+        sb.append("# FIT COUPON: one end of the phone case per clearance, to try on an end of the phone. Piece k has k holes.\n")
+        sb.append("# It tries the width, not the length, and has no cut-outs.\n")
         sb.append("# The clearances are choices to compare, not recommendations. Nothing here has been printed.\n")
         sb.append("# A poor fit can also come from the corner radius, which was not measured.\n")
         sb.append("\nfrom build123d import *\n\n")
-        sb.append("# ---- parameter (millimetres) ----\n")
-        sb.append(paramBlock(m, "#") { n, v -> "$n = $v" }.lines().single { it.startsWith("H = ") }).append("\n\n")
+        sb.append("# ---- parameters (millimetres) ----\n")
+        val parameters = paramBlock(m, "#") { n, v -> "$n = $v" }.lines()
+        sb.append(parameters.filter { it.startsWith("W = ") || it.startsWith("H = ") }.joinToString("\n")).append("\n\n")
         sb.append("# ---- design constants: ASSUMED, not measured; edit freely ----\n")
         for (c in CaseDesign.assumed(sketch, profile)) when (c.name) {
             "fit" -> Unit // the coupon varies it
@@ -245,6 +247,7 @@ public object Scripts {
         sb.append('\n')
         for (k in 1..clearancesMm.size) {
             sb.append("s_$k = corner + fit_$k + wall + straight\n")
+            sb.append("w_$k = W + 2 * fit_$k + 2 * wall\n")
             sb.append(if (k == 1) "x_1 = 0\n" else "x_$k = x_${k - 1} + s_${k - 1} + gap\n")
         }
         sb.append("\nwith BuildPart() as part:\n")
@@ -255,26 +258,26 @@ public object Scripts {
 
     /** The statements of piece [k]; the subtracted shapes are clipped to the piece so that they leave its neighbours alone. */
     private fun couponPiece(k: Int, fit: String): String = buildString {
-        fun sketch(shape: String, side: String, plane: String = "") {
+        fun sketch(shape: String, length: String, plane: String = "") {
             append("    with BuildSketch($plane):\n")
-            append("        with Locations((x_$k + s_$k, s_$k)):\n")
+            append("        with Locations((x_$k + s_$k, w_$k / 2)):\n")
             append("            RectangleRounded($shape)\n")
             append("        with Locations((x_$k, 0)):\n")
-            append("            Rectangle($side, $side, align=(Align.MIN, Align.MIN), mode=Mode.INTERSECT)\n")
+            append("            Rectangle($length, w_$k, align=(Align.MIN, Align.MIN), mode=Mode.INTERSECT)\n")
         }
         val height = "wall + H + 2 * fit_$k + lip_t"
         append("    # piece $k: $k hole(s), fit $fit mm\n")
-        sketch("2 * s_$k, 2 * s_$k, corner + fit_$k + wall", "s_$k")
+        sketch("2 * s_$k, w_$k, corner + fit_$k + wall", "s_$k")
         append("    extrude(amount=$height)\n")
-        val cavity = "2 * s_$k - 2 * wall"
-        sketch("$cavity, $cavity, max(0.01, corner + fit_$k)", "s_$k + 1", "Plane.XY.offset(wall)")
+        val length = "2 * s_$k - 2 * wall"
+        val cavity = "w_$k - 2 * wall"
+        sketch("$length, $cavity, max(0.01, corner + fit_$k)", "s_$k + 1", "Plane.XY.offset(wall)")
         append("    extrude(amount=H + 2 * fit_$k, mode=Mode.SUBTRACT)\n")
-        val open = "$cavity - 2 * lip"
-        sketch("$open, $open, max(0.01, corner + fit_$k - lip)", "s_$k + 1", "Plane.XY.offset(wall - 0.01)")
+        sketch("$length - 2 * lip, $cavity - 2 * lip, max(0.01, corner + fit_$k - lip)", "s_$k + 1", "Plane.XY.offset(wall - 0.01)")
         append("    extrude(amount=$height + 1, mode=Mode.SUBTRACT)\n")
         for (hole in 0 until k) {
             val (dx, dy) = FitCoupon.holeInset(hole)
-            append("    with Locations((x_$k + s_$k - ${Fmt.num(dx)}, s_$k - ${Fmt.num(dy)}, -1)):\n")
+            append("    with Locations((x_$k + s_$k - ${Fmt.num(dx)}, w_$k / 2 + ${Fmt.num(dy)}, -1)):\n")
             append("        Cylinder(hole / 2, wall + 2, align=(Align.CENTER, Align.CENTER, Align.MIN), mode=Mode.SUBTRACT)\n")
         }
     }

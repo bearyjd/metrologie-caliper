@@ -22,13 +22,14 @@ Clearance values offered are choices, not recommendations; no print has been tri
 
 ## As built (2026-12-14)
 - `FitProfile(printer, material, fitMm, wallMm, lipMm)`; no built-in values (DECISIONS D12, D13).
-- Coupon pieces are separate and lie in a row, so that a phone corner can be tried in one without the next in its way.
+- Coupon pieces are one end of the case each, not the corner the approach above names: a corner has no opposing walls, so a phone could be pushed against both of its walls at any clearance (review finding, docs/reviews/m6.md). A piece holds the end wall and both side walls, the phone's width plus twice the clearance apart. It tries the width only, not the length, and takes no cut-outs.
+- The pieces are separate and lie in a row along x.
 - Profiles are carried in the export request and in `export.json`. No store of profiles per printer and material, and no app UI.
-- Not verified: no print, no slicer, no export on a device. A six-piece coupon STL was about 15 MB and is built in memory.
+- Not verified: no print, no slicer, no export on a device. The four-piece coupon STL of the fit fixture (phone 71.5 mm wide) is about 27 MB; it grows with the width and the number of pieces and is built in memory.
 
 ## Recommendations
 - Print one coupon before adding any UI, and record what was learnt as an experiment.
 
 ## Open questions / unverified
-- Whether the corner section predicts the fit of a whole case, and how much of a poor fit is the unmeasured corner radius.
+- Whether the end section predicts the fit of a whole case, and how much of a poor fit is the unmeasured corner radius.
 - The case volume limit of `atelier` has no term for the mesh's sample clearance (0.01 of a grid step), so it can be tight for a case with few edges. The default case with the fixtures' sizes passes.
