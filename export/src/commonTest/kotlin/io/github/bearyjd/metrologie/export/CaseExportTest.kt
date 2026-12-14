@@ -66,7 +66,7 @@ class CaseExportTest {
     private val block: ExportModel = hardwareModel(golden)
 
     private fun bundle(sketch: CaseSketch? = null, model: ExportModel = block): ExportBundle =
-        ExportSuite.generate(model, ctx, fromHardware(golden), options = ExportOptions(caseSketch = sketch))
+        ExportSuite.generate(model, ctx, fromHardware(golden), options = ExportOptions(caseSketch = sketch, caseThreeMf = true))
 
     private fun ExportBundle.text(path: String) = file(path).bytes.decodeToString()
 
@@ -152,7 +152,7 @@ class CaseExportTest {
                 assertTrue(NONE in b.text(name), name)
             assertTrue(NONE in b.file("${stem}_phone_case.stl").bytes.copyOf(80).decodeToString())
         }
-        val synthetic = ExportSuite.generate(modelOf(golden), ctx, golden.state.measurements)
+        val synthetic = ExportSuite.generate(modelOf(golden), ctx, golden.state.measurements, options = ExportOptions(caseThreeMf = true))
         val stl = synthetic.file("${stem}_phone_case.stl").bytes.copyOf(80).decodeToString()
         assertTrue("SYNTHETIC" in stl && NONE in stl, stl)
     }
@@ -168,20 +168,76 @@ class CaseExportTest {
         assertTrue("${stem}_phone_case.3mf" in header)
     }
 
-    @Test fun aMeshThatDoesNotValidateRefusesTheExport() {
+    @Test fun byDefaultAnExportHasNoCaseThreeMf() {
+        val stem = block.stem
+        val b = ExportSuite.generate(block, ctx, fromHardware(golden))
+        val paths = b.files.map { it.path }
+        assertTrue("${stem}_phone_case.3mf" !in paths, paths.toString())
+        for (name in listOf("_phone_case.scad", "_phone_case_build123d.py", "_phone_case.stl")) assertTrue(stem + name in paths, name)
+        assertTrue("_phone_case.3mf" !in b.text("export.json"))
+        assertTrue(b.exportId != bundle().exportId, "the option is part of the export id")
+    }
+
+    /** A hardware-read block of the given size. */
+    private fun sized(l: Double, w: Double, h: Double): ExportModel {
         val ir = golden.state.modelIRs.single()
-        val sizes = mapOf("L" to 60.0, "W" to 40.0, "H" to 8.0)
-        val small = ExportModel.from(
+        val sizes = mapOf("L" to l, "W" to w, "H" to h)
+        return ExportModel.from(
             ir.copy(parameters = ir.parameters.map { p -> p.copy(posterior = p.posterior.copy(mean = sizes.getValue(p.name))) }),
             golden.state.templateInstances.firstOrNull(), golden.state.measurements,
         )
+    }
+
+    @Test fun roundBlockSizesGetACaseMesh() {
+        for ((l, w, h) in listOf(Triple(10.0, 10.0, 10.0), Triple(20.0, 10.0, 5.0), Triple(15.0, 10.0, 3.0))) {
+            val model = sized(l, w, h)
+            val report = CaseMesh.build(l, w, h).validate()
+            assertTrue(report.valid, "$l x $w x $h: ${report.problems}")
+            val b = ExportSuite.generate(model, ctx, options = ExportOptions(caseThreeMf = true))
+            for (name in listOf(".stl", "_phone_case.stl", "_phone_case.3mf")) assertTrue(b.files.any { it.path == model.stem + name }, "$l x $w x $h $name")
+            assertTrue(b.omissions.isEmpty() && "meshOmitted" !in b.text("export.json"))
+        }
+    }
+
+    @Test fun aCaseMeshThatDoesNotValidateIsLeftOutAndSaidSo() {
+        val small = sized(60.0, 40.0, 8.0)
         // Two camera holes whose margins meet at a corner: the surface nets give a non-manifold edge there.
         val pinch = CaseSketch(8.0, listOf(CaseCutout(CutoutRole.CAMERA, -15.0, -10.0, -5.0, 0.0), CaseCutout(CutoutRole.CAMERA, -3.0, 2.0, 8.0, 10.0)))
         assertFalse(CaseMesh.build(60.0, 40.0, 8.0, pinch).validate().valid, "the input must make a bad mesh")
-        val refused = assertFailsWith<ExportRefused> { bundle(pinch, small) }
-        assertTrue("phone case mesh" in refused.reasons.single(), refused.reasons.single())
-        // Without meshes there is nothing to validate.
-        ExportSuite.generate(small, ctx, options = ExportOptions(meshes = false, caseSketch = pinch))
+        val b = bundle(pinch, small)
+        val paths = b.files.map { it.path }
+        assertTrue("${small.stem}_phone_case.stl" !in paths && "${small.stem}_phone_case.3mf" !in paths, paths.toString())
+        for (name in listOf(".stl", ".3mf", ".scad", "_phone_case.scad", "_phone_case_build123d.py")) assertTrue(small.stem + name in paths, name)
+        val reason = b.omissions.single()
+        assertTrue("phone case mesh" in reason && "failed validation" in reason, reason)
+        assertTrue("\"meshOmitted\": \"$reason\"" in b.text("export.json"))
+    }
+
+    @Test fun aBlockTooNarrowForTheScreenOpeningGetsNoCaseFiles() {
+        // open = size + 2 * fit - 2 * lip = size - 1 mm: nothing is left at 1 mm.
+        for ((l, w) in listOf(60.0 to 0.8, 60.0 to 1.0, 0.9 to 8.0)) {
+            val model = sized(l, w, 8.0)
+            assertEquals(null, Scripts.phoneCaseOpenScad(model))
+            assertEquals(null, Scripts.phoneCaseBuild123d(model))
+            val b = ExportSuite.generate(model, ctx, options = ExportOptions(caseThreeMf = true))
+            assertTrue(b.files.none { "_phone_case" in it.path }, "$l x $w")
+            assertTrue(b.files.any { it.path == model.stem + ".stl" })
+            assertTrue("no phone case" in b.omissions.single())
+            val header = b.text("export.json")
+            assertTrue("\"assumed\": []" in header && "\"omitted\": \"${b.omissions.single()}\"" in header, header)
+        }
+        assertTrue(Scripts.phoneCaseBuild123d(sized(60.0, 1.1, 8.0)) != null)
+    }
+
+    @Test fun theCaseStlHeaderSaysPlaceholder() {
+        for (sketch in listOf(null, FIVE_WAYS)) for (model in listOf(modelOf(golden), hardwareModel(golden))) {
+            assertTrue(model.hasPlaceholder, "the fixture rests on PLACEHOLDER uncertainty")
+            val b = ExportSuite.generate(model, ctx, options = ExportOptions(caseSketch = sketch))
+            val header = b.file("${model.stem}_phone_case.stl").bytes.copyOf(80).decodeToString()
+            assertTrue("PLACEHOLDER" in header && "ASSUMED" in header, header)
+            assertEquals(model.synthetic, "SYNTHETIC" in header, header)
+            if (sketch == null) assertTrue(NONE in header, header)
+        }
     }
 
     @Test fun thePartMeshGoesThroughTheSameGate() {

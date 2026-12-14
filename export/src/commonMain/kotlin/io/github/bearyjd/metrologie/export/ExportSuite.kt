@@ -15,7 +15,12 @@ public class ExportFile(public val path: String, public val bytes: ByteArray, pu
 }
 
 /** The set of files for one export plus its provenance header (`export.json`, already included in [files]). */
-public class ExportBundle(public val exportId: String, public val files: List<ExportFile>) {
+public class ExportBundle(
+    public val exportId: String,
+    public val files: List<ExportFile>,
+    /** What was asked for and is not in [files], one sentence each with the reason. */
+    public val omissions: List<String> = emptyList(),
+) {
     public fun file(path: String): ExportFile = files.first { it.path == path }
 }
 
@@ -24,6 +29,11 @@ public data class ExportOptions(
     val scripts: Boolean = true,
     val drawings: Boolean = true,
     val meshes: Boolean = true,
+    /**
+     * Also write the phone case mesh as 3MF (needs [meshes]). Off by default: for a phone-sized case it is tens of megabytes
+     * held in memory, and that has not been tried on a device.
+     */
+    val caseThreeMf: Boolean = false,
     val freeCadMacro: Boolean = false,
     val readings: Boolean = true,
     val chordTolMm: Double = 0.005,
@@ -50,7 +60,7 @@ public object ExportSuite {
      * Raise this whenever a writer changes its output. It is part of the export id, so a corrected writer produces a new
      * export folder; without it the session keeps the files already written under the old id.
      */
-    private const val WRITER_REVISION: Int = 4
+    private const val WRITER_REVISION: Int = 5
 
     /** A deterministic function of what is exported: `ex-` + 12 hex of SHA-256(model id, template, ledger heads, options, writer revision). */
     public fun exportId(model: ExportModel, options: ExportOptions = ExportOptions()): String =
@@ -88,26 +98,48 @@ public object ExportSuite {
         else -> "Metrologie ${m.templateId} units mm determined unverified"
     }
 
-    /** The phone case STL and 3MF, built on the device from the same sizes and [CaseDesign] constants as the scripts. */
-    private fun caseMeshes(model: ExportModel, block: PartGeometry.Block, sketch: CaseSketch?): List<ExportFile> {
-        val mesh = validated(CaseMesh.build(block.l, block.w, block.h, sketch), "phone case")
-        val openings = CaseDesign.openings(sketch)
-        // An STL header holds 80 bytes: without cut-outs the statement about openings takes the place of the longer wording.
-        val header = when {
-            sketch?.cutouts.isNullOrEmpty() -> (if (model.synthetic) "SYNTHETIC case" else "phone case") + " mm ASSUMED unverified; $openings"
-            model.synthetic -> "SYNTHETIC phone case, mm, ASSUMED fit and wall, not verified on a print"
-            else -> "phone case, units mm, ASSUMED fit and wall, not verified on a print"
+    /** The case mesh files, or why there are none. */
+    private class CaseMeshes(val files: List<ExportFile>, val omitted: String?)
+
+    /**
+     * The phone case STL (and 3MF when asked for), built on the device from the same sizes and [CaseDesign] constants as the
+     * scripts. A case mesh that fails validation is left out; it does not take the part export with it.
+     */
+    private fun caseMeshes(model: ExportModel, block: PartGeometry.Block, sketch: CaseSketch?, withThreeMf: Boolean): CaseMeshes {
+        val mesh = CaseMesh.build(block.l, block.w, block.h, sketch)
+        val report = mesh.validate()
+        if (!report.valid) {
+            return CaseMeshes(emptyList(), "the phone case mesh failed validation and was left out: " + report.problems.joinToString("; "))
         }
-        val constants = CaseDesign.assumed(sketch).joinToString { "${it.name} = ${Fmt.num(it.value)} ${it.unit}" }
-        val description = model.bannerLines() + "Phone case, ASSUMED design constants: $constants" + openings + "Fit is not verified on a print."
-        val threeMf = ThreeMf.package3mf(
-            mesh,
-            listOf("Title" to "${model.modelId} phone case", "Description" to description.joinToString(" | "), "Application" to "Metrologie"),
-        )
-        return listOf(
-            ExportFile("${model.stem}_phone_case.stl", Stl.binary(mesh, header), ExportLevel.MESH, "model/stl"),
-            ExportFile("${model.stem}_phone_case.3mf", threeMf, ExportLevel.MESH, "model/3mf"),
-        )
+        val files = mutableListOf(ExportFile("${model.stem}_phone_case.stl", Stl.binary(mesh, caseStlHeader(model, sketch)), ExportLevel.MESH, "model/stl"))
+        if (withThreeMf) {
+            val constants = CaseDesign.assumed(sketch).joinToString { "${it.name} = ${Fmt.num(it.value)} ${it.unit}" }
+            val description = model.bannerLines() + "Phone case, ASSUMED design constants: $constants" + CaseDesign.openings(sketch) +
+                "Fit is not verified on a print."
+            val threeMf = ThreeMf.package3mf(
+                mesh,
+                listOf("Title" to "${model.modelId} phone case", "Description" to description.joinToString(" | "), "Application" to "Metrologie"),
+            )
+            files += ExportFile("${model.stem}_phone_case.3mf", threeMf, ExportLevel.MESH, "model/3mf")
+        }
+        return CaseMeshes(files, null)
+    }
+
+    /**
+     * An STL header holds 80 bytes, so SYNTHETIC and PLACEHOLDER go first and the wording after them is shorter. Without
+     * cut-outs the statement about openings takes the place of the longer wording.
+     */
+    private fun caseStlHeader(m: ExportModel, sketch: CaseSketch?): String {
+        val labels = (if (m.synthetic) "SYNTHETIC " else "") + (if (m.hasPlaceholder) "PLACEHOLDER " else "")
+        val openings = CaseDesign.openings(sketch)
+        return when {
+            !sketch?.cutouts.isNullOrEmpty() && m.hasPlaceholder -> "${labels}case mm ASSUMED fit and wall, not verified on a print"
+            !sketch?.cutouts.isNullOrEmpty() ->
+                if (m.synthetic) "SYNTHETIC phone case, mm, ASSUMED fit and wall, not verified on a print"
+                else "phone case, units mm, ASSUMED fit and wall, not verified on a print"
+            m.hasPlaceholder -> "${labels}case mm ASSUMED; $openings"
+            else -> (if (m.synthetic) "SYNTHETIC case" else "phone case") + " mm ASSUMED unverified; $openings"
+        }
     }
 
     public fun generate(
@@ -121,6 +153,10 @@ public object ExportSuite {
             throw ExportRefused(listOf("parameters " + model.placeholderParams.joinToString(", ") { it.name } + " rest on PLACEHOLDER uncertainty (policy REFUSE)"))
         val files = ArrayList<ExportFile>()
         val stem = model.stem
+        val block = PartGeometry.from(model) as? PartGeometry.Block
+        val wantsCase = block != null && (options.scripts || options.meshes)
+        val noCase = if (wantsCase) CaseDesign.unbuildable(block!!.l, block.w) else null
+        var caseMeshes: CaseMeshes? = null
         if (options.scripts) {
             files += text("$stem.scad", Scripts.openScad(model), ExportLevel.PARAMETRIC_SCRIPT, "text/plain")
             Scripts.phoneCaseOpenScad(model, options.caseSketch)?.let { files += text("${stem}_phone_case.scad", it, ExportLevel.PARAMETRIC_SCRIPT, "text/plain") }
@@ -136,7 +172,9 @@ public object ExportSuite {
         }
         if (options.meshes) {
             files += ExportFile("$stem.stl", stl(model, options.chordTolMm), ExportLevel.MESH, "model/stl")
-            (PartGeometry.from(model) as? PartGeometry.Block)?.let { files += caseMeshes(model, it, options.caseSketch) }
+            if (block != null && noCase == null) {
+                caseMeshes = caseMeshes(model, block, options.caseSketch, options.caseThreeMf).also { files += it.files }
+            }
             files += ExportFile("$stem.3mf", threeMf(model, options.chordTolMm), ExportLevel.MESH, "model/3mf")
         }
         if (options.readings && measurements.isNotEmpty()) {
@@ -144,10 +182,11 @@ public object ExportSuite {
             files += text("readings.csv", MeasurementExport.csv(measurements, rawFrames, options.policy), ExportLevel.DATA, "text/csv")
         }
         val id = exportId(model, options)
-        val hasCase = (options.scripts || options.meshes) && PartGeometry.from(model) is PartGeometry.Block
-        val header = ExportHeader.build(id, model, context, files, measurements, hasCase, options.caseSketch)
+        val meshOmitted = caseMeshes?.omitted
+        val hasCase = wantsCase && noCase == null && (options.scripts || meshOmitted == null)
+        val header = ExportHeader.build(id, model, context, files, measurements, hasCase, options.caseSketch, noCase, meshOmitted)
         files += ExportFile("export.json", header.encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
-        return ExportBundle(id, files)
+        return ExportBundle(id, files, listOfNotNull(noCase, meshOmitted))
     }
 }
 
@@ -161,6 +200,9 @@ public object ExportHeader {
         /** True when the bundle holds phone case files; their design constants are then listed under `assumed`. */
         phoneCase: Boolean = false,
         caseSketch: CaseSketch? = null,
+        /** Why the bundle holds no phone case at all, or no case mesh. */
+        caseOmitted: String? = null,
+        caseMeshOmitted: String? = null,
     ): String {
         val readingsPlaceholder = measurements.any { it.uncertainty.isPlaceholder }
         val placeholder = model.hasPlaceholder || readingsPlaceholder
@@ -198,12 +240,16 @@ public object ExportHeader {
                 linkedMapOf<String, Any?>("path" to it.path, "size" to it.bytes.size, "sha256" to it.sha256, "role" to "export", "level" to it.level, "mediaType" to it.mediaType)
             },
         )
-        if (phoneCase) header["phoneCase"] = linkedMapOf<String, Any?>(
-            "openings" to CaseDesign.openings(caseSketch),
-            "openingCount" to (caseSketch?.cutouts?.size ?: 0),
-            "cornerRadiusMm" to JsonOut.Raw(Fmt.num(caseSketch?.cornerRadiusMm ?: CaseDesign.DEFAULT_CORNER)),
-            "cornerRadiusClass" to if (caseSketch == null) "ASSUMED" else "ESTIMATED",
-        )
+        val case = linkedMapOf<String, Any?>()
+        if (phoneCase) {
+            case["openings"] = CaseDesign.openings(caseSketch)
+            case["openingCount"] = caseSketch?.cutouts?.size ?: 0
+            case["cornerRadiusMm"] = JsonOut.Raw(Fmt.num(caseSketch?.cornerRadiusMm ?: CaseDesign.DEFAULT_CORNER))
+            case["cornerRadiusClass"] = if (caseSketch == null) "ASSUMED" else "ESTIMATED"
+        }
+        caseOmitted?.let { case["omitted"] = it }
+        caseMeshOmitted?.let { case["meshOmitted"] = it }
+        if (case.isNotEmpty()) header["phoneCase"] = case
         return JsonOut.write(header)
     }
 }

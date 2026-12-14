@@ -2,7 +2,7 @@
 
 All native parsing (lib3mf, OpenCascade) and all geometry work happens here. Reads `job.json`, `script.py`,
 `device.stl`, `device.3mf`, `part.step` and `part.3mf` (and, for a phone case, `case.py`, `device_case.stl`,
-`device_case.3mf`, `case.step` and `case.3mf`) from the current directory; writes `checks.json`.
+`device_case.3mf` when the bundle holds them, `case.step` and `case.3mf`) from the current directory; writes `checks.json`.
 """
 
 import json
@@ -131,8 +131,11 @@ def _check_case(checks: Checks, case: dict, expected: dict | None) -> None:
     verifier = CaseVerifier(checks, values, cuts, expected, MESH_BBOX_TOL_MM)
     reference = Path("case.3mf").read_bytes()
     verifier.brep(Path("case.step"), reference)
-    verifier.stl("case_device_stl", Path("device_case.stl").read_bytes())
-    verifier.three_mf("case_device_3mf", Path("device_case.3mf").read_bytes(), device=True)
+    # Present only when the bundle holds them; `bundle.load` decides which may be absent.
+    if Path("device_case.stl").exists():
+        verifier.stl("case_device_stl", Path("device_case.stl").read_bytes())
+    if Path("device_case.3mf").exists():
+        verifier.three_mf("case_device_3mf", Path("device_case.3mf").read_bytes(), device=True)
     verifier.three_mf("case_atelier_3mf", reference, device=False)
 
 

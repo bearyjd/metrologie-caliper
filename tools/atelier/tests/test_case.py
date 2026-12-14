@@ -210,7 +210,7 @@ def test_expecting_a_case_that_the_bundle_lacks_fails(bundle, build, tmp_path):
     assert run.failed() == {("case_parameters", "the bundle holds a phone case")}
 
 
-@pytest.mark.parametrize("missing", ["ir-0001_phone_case.stl", "ir-0001_phone_case.3mf", "assumed", "phoneCase"])
+@pytest.mark.parametrize("missing", ["ir-0001_phone_case.stl", "assumed", "phoneCase"])
 def test_an_incomplete_case_is_refused(case_bundle, build, missing):
     copy = case_bundle()
     header = copy.header
@@ -221,6 +221,41 @@ def test_an_incomplete_case_is_refused(case_bundle, build, missing):
     copy.write_header(header)
     run = build(copy, expected=False)
     assert run.code == 2
+
+
+def _without(copy, *paths: str, **case: str):
+    """Unlist `paths` from the bundle and add `case` to its phoneCase entry."""
+    header = copy.header
+    header["files"] = [f for f in header["files"] if f["path"] not in paths]
+    header["phoneCase"] |= case
+    copy.write_header(header)
+    return copy
+
+
+def test_a_case_without_a_3mf_is_checked_by_its_stl(case_bundle, build):
+    run = build(_without(case_bundle(), "ir-0001_phone_case.3mf"), expected=False)
+    assert run.code == 0, run.failed()
+    subjects = {c["subject"] for c in run.report["checks"]}
+    assert CASE_SUBJECTS - {"case_device_3mf"} <= subjects and "case_device_3mf" not in subjects
+    assert "on-device case 3MF: not in the bundle" in run.report["notChecked"]
+
+
+REASON = "the phone case mesh failed validation and was left out"
+MESHES = ("ir-0001_phone_case.stl", "ir-0001_phone_case.3mf")
+
+
+def test_a_stated_omission_of_the_case_mesh_still_builds_the_script(case_bundle, build):
+    run = build(_without(case_bundle(), *MESHES, meshOmitted=REASON), expected=False)
+    assert run.code == 0, run.failed()
+    subjects = {c["subject"] for c in run.report["checks"]}
+    assert {"case_brep", "case_atelier_3mf"} <= subjects
+    assert not subjects & {"case_device_stl", "case_device_3mf"}
+    assert f"on-device case mesh: {REASON}" in run.report["notChecked"]
+    assert "ir-0001_phone_case.step" in run.report["outputs"]
+
+
+def test_an_omission_that_the_file_list_contradicts_is_refused(case_bundle, build):
+    assert build(_without(case_bundle(), meshOmitted=REASON), expected=False).code == 2
 
 
 def test_ray_parity_agrees_with_the_winding_number(tmp_path):

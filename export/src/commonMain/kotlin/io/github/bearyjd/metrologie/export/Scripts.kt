@@ -71,7 +71,8 @@ public object Scripts {
     /**
      * A printable phone case from a block-shaped model: L = phone length, W = phone width, H = phone thickness
      * (caliper readings). The design constants of [CaseDesign] are ASSUMED; the phone's own corner radius, camera bump,
-     * buttons and ports are not measured, so without a [sketch] there are no cut-outs. Null for non-block models.
+     * buttons and ports are not measured, so without a [sketch] there are no cut-outs. Null for non-block models and for a
+     * block too narrow for a screen opening.
      */
     public fun phoneCaseOpenScad(m: ExportModel, sketch: CaseSketch? = null): String? {
         val block = caseBlock(m, sketch) ?: return null
@@ -177,6 +178,7 @@ public object Scripts {
 
     private fun caseBlock(m: ExportModel, sketch: CaseSketch?): PartGeometry.Block? {
         val block = PartGeometry.from(m) as? PartGeometry.Block ?: return null
+        if (CaseDesign.unbuildable(block.l, block.w) != null) return null
         if (sketch != null) sketch.problems(block.l, block.w).takeIf { it.isNotEmpty() }?.let { throw ExportRefused(it) }
         return block
     }

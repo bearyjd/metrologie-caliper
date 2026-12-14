@@ -38,6 +38,8 @@ class Case:
     """Those of them that were estimated from a photo; the rest are ASSUMED."""
     openings: str
     opening_count: int
+    mesh_omitted: str | None
+    """Why the export holds no on-device case mesh, when it says it left it out."""
 
 
 @dataclass(frozen=True)
@@ -129,7 +131,8 @@ def _case(header: dict) -> Case:
         estimated = frozenset({"corner"})
     if not {"fit", "wall", "lip", "lip_t"} <= constants.keys():
         raise BundleRefused("export.json: assumed lacks a constant of the phone case")
-    return Case(constants, estimated, _field(case, "openings", str), _field(case, "openingCount", int))
+    omitted = _field(case, "meshOmitted", str) if "meshOmitted" in case else None
+    return Case(constants, estimated, _field(case, "openings", str), _field(case, "openingCount", int), omitted)
 
 
 def _files(root: int, header: dict) -> dict[str, bytes]:
@@ -199,7 +202,12 @@ def _load(root: int) -> Bundle:
     if case is not None:
         if not {"L", "W", "H"} <= parameters.keys():
             raise BundleRefused("export.json: a phone case needs L, W and H")
-        needed_files += [stem + "_phone_case.stl", stem + "_phone_case.3mf"]
+        # The case 3MF is an export option and may be absent; the case STL may only be absent when the export says so.
+        meshes = {stem + "_phone_case.stl", stem + "_phone_case.3mf"}
+        if case.mesh_omitted is None:
+            needed_files.append(stem + "_phone_case.stl")
+        elif meshes & files.keys():
+            raise BundleRefused("export.json: the case mesh is stated as left out but listed")
     for needed in needed_files:
         if needed not in files:
             raise BundleRefused(f"the bundle does not list {needed}")

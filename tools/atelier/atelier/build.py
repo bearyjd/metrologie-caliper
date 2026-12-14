@@ -91,6 +91,15 @@ def _case_job(bundle: Bundle) -> dict | None:
     }
 
 
+def _case_not_checked(bundle: Bundle) -> list[str]:
+    """The on-device case meshes that the bundle does not hold, so that a pass is not read as covering them."""
+    if bundle.case is None:
+        return []
+    if bundle.case.mesh_omitted is not None:
+        return [f"on-device case mesh: {bundle.case.mesh_omitted}"]
+    return [] if f"{bundle.stem}_phone_case.3mf" in bundle.files else ["on-device case 3MF: not in the bundle"]
+
+
 def _job(bundle: Bundle, expected: dict | None) -> dict:
     radius = bundle.part.radius
     return {
@@ -170,8 +179,9 @@ def _build(bundle: Bundle, out: int, expected_path: Path | None, timeout: float,
     if bundle.case is not None:
         inputs["case.py"] = bundle.files[bundle.stem + CASE_SCRIPT_SUFFIX]
         geometry |= {"case.step": _GEOMETRY_LIMIT_BYTES, "case.3mf": _GEOMETRY_LIMIT_BYTES}
-        device |= {"device_case.stl": bundle.files[f"{bundle.stem}_phone_case.stl"],
-                   "device_case.3mf": bundle.files[f"{bundle.stem}_phone_case.3mf"]}
+        for internal, suffix in (("device_case.stl", "_phone_case.stl"), ("device_case.3mf", "_phone_case.3mf")):
+            if bundle.stem + suffix in bundle.files:
+                device[internal] = bundle.files[bundle.stem + suffix]
         names |= {"case.step": f"{bundle.stem}_phone_case.step", "case.3mf": f"{bundle.stem}_phone_case.3mf"}
     used, produced = _worker("runner", inputs, geometry, timeout, allow_unsandboxed)
     inputs |= produced | device
@@ -193,7 +203,7 @@ def _build(bundle: Bundle, out: int, expected_path: Path | None, timeout: float,
         "dataOrigin": {"readingSources": bundle.reading_sources, "instruments": bundle.instruments},
         "sandbox": used,
         "outputs": list(published),
-        "notChecked": ["the physical part", "behaviour in any slicer"],
+        "notChecked": ["the physical part", "behaviour in any slicer", *_case_not_checked(bundle)],
         "checks": checks,
     }
     for name, data in published.items():
