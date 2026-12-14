@@ -10,7 +10,7 @@ An open-source, Android-native assistant for reverse-engineering physical parts 
 
 ## The problem
 
-Someone with a digital caliper and a phone wants a 3D-printable case that fits a real object, without learning CAD and without trusting numbers nobody checked. Métrologie takes the caliper readings (typed, or sent by the caliper's data button), optionally a photo for cut-outs, and produces a printable STL and an OpenSCAD script, keeping every reading's provenance. Full statement: [docs/PROBLEM.md](docs/PROBLEM.md). Where we are: [docs/STATUS.md](docs/STATUS.md).
+Someone with a digital caliper and a phone wants a 3D-printable case that fits a real object, without learning CAD and without trusting numbers nobody checked. Métrologie takes the caliper readings (typed, or sent by the caliper's data button), and produces a printable STL and an OpenSCAD script, keeping every reading's provenance. (A photo sketch for cut-outs exists in the app and in the export library, but the app does not yet pass the sketch to the export.) Full statement: [docs/PROBLEM.md](docs/PROBLEM.md). Where we are: [docs/STATUS.md](docs/STATUS.md).
 
 ## Build
 

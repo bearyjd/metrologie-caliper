@@ -3,6 +3,7 @@ package io.github.bearyjd.metrologie.export
 import io.github.bearyjd.metrologie.core.model.Measurement
 import io.github.bearyjd.metrologie.core.model.RawFrame
 import io.github.bearyjd.metrologie.core.model.Sha256
+import io.github.bearyjd.metrologie.core.model.ValueSource
 
 /** What a file is (ADR-0005 item 3: the UI states the level of every output). */
 public enum class ExportLevel { PARAMETRIC_SCRIPT, DIMENSIONED_SKETCH, MESH, DATA, PROVENANCE }
@@ -44,9 +45,15 @@ public data class ExportContext(
 public object ExportSuite {
     private fun text(path: String, s: String, level: ExportLevel, media: String) = ExportFile(path, s.encodeToByteArray(), level, media)
 
-    /** The export id is a deterministic function of what is exported: `ex-` + 12 hex of SHA-256(model id, ledger heads, options, readings count). */
+    /**
+     * Raise this whenever a writer changes its output. It is part of the export id, so a corrected writer produces a new
+     * export folder; without it the session keeps the files already written under the old id.
+     */
+    private const val WRITER_REVISION: Int = 2
+
+    /** A deterministic function of what is exported: `ex-` + 12 hex of SHA-256(model id, template, ledger heads, options, writer revision). */
     public fun exportId(model: ExportModel, options: ExportOptions = ExportOptions()): String =
-        "ex-" + Sha256.hex(listOf(model.modelId, model.templateHash, model.ledgerHeads.entries.joinToString(",") { it.key + "=" + it.value }, options.toString()).joinToString("\u001f")).substring(0, 12)
+        "ex-" + Sha256.hex(listOf(model.modelId, model.templateHash, model.ledgerHeads.entries.joinToString(",") { it.key + "=" + it.value }, options.toString(), WRITER_REVISION.toString()).joinToString("\u001f")).substring(0, 12)
 
     public fun stl(model: ExportModel, chordTolMm: Double = 0.005): ByteArray =
         Stl.binary(PartGeometry.from(model).mesh(chordTolMm), stlHeader(model))
@@ -139,6 +146,7 @@ public object ExportHeader {
                     )
                 },
             ),
+            "synthetic" to (model.synthetic || measurements.any { it.source == ValueSource.SIMULATED }),
             "placeholderUncertainty" to placeholder,
             "placeholderParameters" to model.placeholderParams.map { it.name },
             "placeholderStatement" to if (placeholder) "This export contains values whose uncertainty is a PLACEHOLDER; they are unverified and make no accuracy claim." else null,

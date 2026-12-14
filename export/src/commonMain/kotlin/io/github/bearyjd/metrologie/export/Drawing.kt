@@ -109,10 +109,9 @@ public object Drawings {
                     // ey is ASSUMED (= ex): drawn on the ASSUMED layer, not as a measured dimension
                     b.line(l, 0.0, l + 8.0, 0.0, DrawLayer.ASSUMED); b.line(l, ey, l + 8.0, ey, DrawLayer.ASSUMED); b.line(l + 6.0, 0.0, l + 6.0, ey, DrawLayer.ASSUMED)
                     b.text(l + 9.0, ey / 2, "ey ${Fmt.num(ey)} mm ASSUMED (= ex, layout convention)", DrawLayer.ASSUMED)
-                } else {
-                    b.dimV(0.0, ey, l, l + 8.0, "ey")
-                    if (part.py != null) b.dimV(ey, part.secondRowY, l, l + 18.0, "py")
-                }
+                } else b.dimV(0.0, ey, l, l + 8.0, "ey")
+                if (part.py != null) b.dimV(ey, part.secondRowY, l, l + 18.0, "py")
+                else b.text(l + 9.0, part.secondRowY, "second row at W - ey ASSUMED", DrawLayer.ASSUMED)
                 b.dimDia(part.holeCentres()[3].first, part.holeCentres()[3].second, part.d / 2, l + 9.0, w - 4.0, "d")
                 // side view: width W (vertical) by thickness T (horizontal)
                 val x0 = l + 90.0

@@ -44,8 +44,8 @@ public sealed class PartGeometry {
         init {
             require(listOf(l, w, t, d, ex, px, ey, secondRowY).all { it.isFinite() && it > 0 }) { "plate parameters must be positive" }
             val r = d / 2
-            require(ex - r > 0 && ex + px + r < l && ey - r > 0 && secondRowY + r < w) { "holes must lie inside the plate" }
-            require(px > d && secondRowY - ey > d) { "holes overlap" }
+            require(listOf(ex - r, l - ex - px - r, ey - r, w - secondRowY - r).all { it >= MIN_WEB }) { "holes must lie inside the plate" }
+            require(px - d >= MIN_WEB && secondRowY - ey - d >= MIN_WEB) { "holes overlap" }
         }
     }
 
@@ -66,6 +66,8 @@ public sealed class PartGeometry {
     }
 
     public companion object {
+        /** Design limit, mm: a thinner web could close up when a writer rounds coordinates. Not a print tolerance. */
+        internal const val MIN_WEB: Double = 0.001
         public const val PLATE: String = "rect_plate_4_holes"
         public const val BLOCK: String = "rect_block"
         public const val CYLINDER: String = "cylinder"

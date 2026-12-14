@@ -8,7 +8,7 @@ internal object Golden {
 // WARNING: PLACEHOLDER uncertainty. The sigma of L, W, T, d, ex, px rests on a PLACEHOLDER budget and is unverified; do not rely on these dimensions for fit or tolerance.
 // Assumptions: EQUAL_DIAMETER on d (UNTESTED)
 // Estimator estimator-0.0.0-fixture, generated 2026-12-06T14:00:20.100Z, geometry program gp-plate
-// ey = ex is an ASSUMED layout convention (the model has no y-edge parameter): rows at y = ey and y = W - ey.
+// ey = ex is an ASSUMED layout convention (template has no y-edge parameter): rows at y = ey and y = W - ey.
 // Level: parametric script (editable source). Not verified in the target tool.
 
 // ---- parameters (millimetres) ----
@@ -34,7 +34,7 @@ difference() {
 # WARNING: PLACEHOLDER uncertainty. The sigma of L, W, T, d, ex, px rests on a PLACEHOLDER budget and is unverified; do not rely on these dimensions for fit or tolerance.
 # Assumptions: EQUAL_DIAMETER on d (UNTESTED)
 # Estimator estimator-0.0.0-fixture, generated 2026-12-06T14:00:20.100Z, geometry program gp-plate
-# ey = ex is an ASSUMED layout convention (the model has no y-edge parameter): rows at y = ey and y = W - ey.
+# ey = ex is an ASSUMED layout convention (template has no y-edge parameter): rows at y = ey and y = W - ey.
 # Level: parametric script (editable source). Not verified in the target tool.
 
 import cadquery as cq
@@ -67,7 +67,7 @@ result = (
 # WARNING: PLACEHOLDER uncertainty. The sigma of L, W, T, d, ex, px rests on a PLACEHOLDER budget and is unverified; do not rely on these dimensions for fit or tolerance.
 # Assumptions: EQUAL_DIAMETER on d (UNTESTED)
 # Estimator estimator-0.0.0-fixture, generated 2026-12-06T14:00:20.100Z, geometry program gp-plate
-# ey = ex is an ASSUMED layout convention (the model has no y-edge parameter): rows at y = ey and y = W - ey.
+# ey = ex is an ASSUMED layout convention (template has no y-edge parameter): rows at y = ey and y = W - ey.
 # Level: parametric script (editable source). Not verified in the target tool.
 
 from build123d import *
