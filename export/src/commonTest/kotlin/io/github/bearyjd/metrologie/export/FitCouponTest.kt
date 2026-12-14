@@ -124,10 +124,10 @@ class FitCouponTest {
     }
 
     @Test fun theCouponTakesWallAndLipFromTheProfileAndItsCornerFromTheSketch() {
-        val profile = FitProfile("p", "m", fitMm = 0.9, wallMm = 2.0, lipMm = 0.0)
+        val profile = FitProfile("p", "m", fitMm = 0.9, wallMm = 2.0, lipMm = 0.6)
         val s = bundle(listOf(0.1, 0.3), options = ExportOptions(fitProfile = profile, caseSketch = CaseSketch(9.5, emptyList())))
             .text("${stem}_fit_coupon_build123d.py")
-        for (line in listOf("wall = 2 ", "lip = 0 ", "corner = 9.5 ")) assertTrue("\n$line" in s, "$line in $s")
+        for (line in listOf("wall = 2 ", "lip = 0.6 ", "corner = 9.5 ")) assertTrue("\n$line" in s, "$line in $s")
         assertTrue("ESTIMATED from a photo" in s)
         assertTrue("fit_1 = 0.1 " in s && "0.9" !in s.substring(s.indexOf("fit_1")), "the coupon varies fit itself")
     }

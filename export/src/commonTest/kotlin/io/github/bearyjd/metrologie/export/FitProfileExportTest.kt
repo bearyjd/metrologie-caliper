@@ -86,14 +86,14 @@ class FitProfileExportTest {
         val bad = listOf(
             good.copy(printer = " "), good.copy(material = ""), good.copy(printer = "a\nb"), good.copy(material = "x".repeat(81)),
             good.copy(fitMm = -0.51), good.copy(fitMm = 2.01), good.copy(fitMm = Double.NaN),
-            good.copy(wallMm = 0.89), good.copy(wallMm = 10.1), good.copy(lipMm = 0.2), good.copy(lipMm = 5.1), good.copy(lipMm = -1.0),
+            good.copy(wallMm = 0.89), good.copy(wallMm = 10.1), good.copy(lipMm = 0.0), good.copy(lipMm = 0.59), good.copy(lipMm = 5.1), good.copy(lipMm = -1.0),
         )
         for (profile in bad) {
             assertFailsWith<ExportRefused>(profile.toString()) { bundle(profile) }
             assertFailsWith<ExportRefused>(profile.toString()) { Scripts.phoneCaseBuild123d(block, profile = profile) }
             assertFailsWith<ExportRefused>(profile.toString()) { CaseMesh.build(80.0, 50.0, 8.0, profile = profile) }
         }
-        assertEquals(emptyList(), bundle(good.copy(lipMm = 0.0)).omissions)
+        assertEquals(emptyList(), bundle(good.copy(lipMm = 0.6)).omissions)
     }
 
     @Test fun aProfileIsSaidToBeUnappliedWhenThereIsNoPhoneCase() {

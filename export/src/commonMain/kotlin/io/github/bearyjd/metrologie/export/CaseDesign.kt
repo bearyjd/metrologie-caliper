@@ -32,8 +32,11 @@ public object CaseDesign {
     /** Three steps of the mesh grid. */
     public const val MIN_WALL: Double = 0.9
     public const val MAX_WALL: Double = 10.0
-    /** One step of the mesh grid; a lip of 0 means none. */
-    public const val MIN_LIP: Double = 0.3
+    /**
+     * Two steps of the mesh grid. A narrower lip, or none, gave on-device meshes that tools/atelier does not accept at some
+     * wall thicknesses.
+     */
+    public const val MIN_LIP: Double = 0.6
     public const val MAX_LIP: Double = 5.0
     public const val MAX_PROFILE_TEXT: Int = 80
 
@@ -47,7 +50,7 @@ public object CaseDesign {
                 add("the fit profile's $what must be 1 to $MAX_PROFILE_TEXT characters on one line")
         if (profile.fitMm !in MIN_FIT..MAX_FIT) add("the fit profile's clearance must be between $MIN_FIT and $MAX_FIT mm per side")
         profile.wallMm?.let { if (it !in MIN_WALL..MAX_WALL) add("the fit profile's wall must be between $MIN_WALL and $MAX_WALL mm") }
-        profile.lipMm?.let { if (it != 0.0 && it !in MIN_LIP..MAX_LIP) add("the fit profile's lip must be 0 or between $MIN_LIP and $MAX_LIP mm") }
+        profile.lipMm?.let { if (it !in MIN_LIP..MAX_LIP) add("the fit profile's lip must be between $MIN_LIP and $MAX_LIP mm") }
     }
 
     /** The constants of a case made with [profile]; the defaults without one. Throws [ExportRefused] on an unusable profile. */

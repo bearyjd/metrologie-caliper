@@ -14,6 +14,6 @@ public data class FitProfile(
     val fitMm: Double,
     /** Wall and back thickness; null keeps the case default. */
     val wallMm: Double? = null,
-    /** How far the rim folds over the screen edge (0 = no lip); null keeps the case default. */
+    /** How far the rim folds over the screen edge; null keeps the case default. */
     val lipMm: Double? = null,
 )
