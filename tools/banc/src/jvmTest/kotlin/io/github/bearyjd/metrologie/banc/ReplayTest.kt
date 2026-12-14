@@ -21,7 +21,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 private val fixtures = File(System.getProperty("banc.fixtures"))
-private val NAMES = listOf("blindbore", "block", "cylinder", "hollow", "phonecase", "plate", "plategrid")
+private val NAMES = listOf("blindbore", "block", "cylinder", "hollow", "phonecase", "plate", "plategrid", "slot")
 
 private fun json(f: File): JsonObject = Json.parseToJsonElement(f.readText()).jsonObject
 private fun JsonElement.text() = jsonPrimitive.content
