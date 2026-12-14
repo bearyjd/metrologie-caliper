@@ -15,6 +15,9 @@ include(":drivers:api", ":drivers:decoders")
 include(":project", ":session", ":geometry", ":export")
 include(":perception:api", ":perception:markeronly", ":perception:fiducial", ":perception:shape")
 include(":testing:fixtures")
+// Desktop tools
+include(":banc")
+project(":banc").projectDir = file("tools/banc")
 // Android
 include(":drivers:android")
 include(":ui:design")

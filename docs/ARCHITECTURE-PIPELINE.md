@@ -36,7 +36,7 @@ caliper (BLE HID / BLE GATT)        typed entry        photo / pose (context onl
 | Session, provenance, storage | `:session`, `:project`, `:core:model` | Exists |
 | Part model, what to measure | `:engine:constraints`, `:engine:planner` | Exists, 8 template families |
 | Geometry and writers | `:geometry`, `:export` | Exists for 2x2 plate, block, cylinder, phone case |
-| Headless replay | `tools/banc` (Gradle `:banc`, JVM) | Planned (M2) |
+| Headless replay | `tools/banc` (Gradle `:banc`, JVM) | Exists. Run on synthetic traces only; no captured trace yet |
 | STEP/3MF and verification | `tools/atelier` (Python, build123d; not a Gradle module) | Planned (M3) |
 | Print send | `tools/atelier envoi` (desktop only) | Planned, gated |
 | Camera context | `:perception:*`, `:feature:viewfinder` | Exists; never supplies a dimension |
@@ -65,7 +65,16 @@ Planned additions, each needing its own ADR before code: free-form profile featu
 
 ## 4. Trace format for replay
 
-`raw/*.jsonl` lines (`RawFrame`, exists). A trace is replayable through `ReplayTransport` into the same decoder that ran on the phone. Traces in the repository are labelled `synthetic` (built from observed strings with invented timing) or `captured` (from a real session, device address and serial removed).
+`raw/*.jsonl` lines (`RawFrame`, exists). A trace is replayable through `ReplayTransport` into the same decoder that ran on the phone. Traces in the repository are labelled `synthetic` (invented values and timing; every frame carries `meta.synthetic = "true"`) or `captured` (from a real session, device address and serial removed).
+
+`:banc` replays one trace with a job file (`name`, `template`, `discrete`, `units` = `mm`, `traceOrigin`, `steps` of `item` = technique id and `jawMode`, one step per Enter-terminated burst):
+
+```
+./gradlew :banc:run --args="--job <job.json> --trace <trace.jsonl> --out <dir>"
+./gradlew :banc:fixtures        # tools/banc/fixtures/* -> tools/banc/build/bundles/<name>/
+```
+
+Confirmation is automated (`AUTO_ACCEPTED`), a synthetic run yields `SIMULATED` readings in a synthetic project, and any warning, refused burst or capture needing attention ends the run. Each fixture has a hand-written `<name>.expected.json`: `parameters` (export names, mm), `solid` and `empty` probe points in part coordinates, and for the plate `holes`.
 
 ## Recommendations
 - Keep `export.json` the only contract between phone and computer.

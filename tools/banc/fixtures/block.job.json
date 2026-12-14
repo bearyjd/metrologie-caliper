@@ -1,0 +1,25 @@
+{
+  "name": "Synthetic block",
+  "template": "block",
+  "discrete": {},
+  "units": "mm",
+  "traceOrigin": "synthetic",
+  "steps": [
+    {
+      "item": "len_L",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "len_W",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "len_T",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "len_L_2",
+      "jawMode": "OUTSIDE"
+    }
+  ]
+}
