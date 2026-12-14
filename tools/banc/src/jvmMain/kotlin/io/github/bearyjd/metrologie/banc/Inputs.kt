@@ -1,6 +1,7 @@
 package io.github.bearyjd.metrologie.banc
 
 import io.github.bearyjd.metrologie.core.model.ContactMode
+import io.github.bearyjd.metrologie.core.model.FitProfile
 import io.github.bearyjd.metrologie.core.model.RawFrame
 import io.github.bearyjd.metrologie.drivers.api.RawFrameJsonl
 import io.github.bearyjd.metrologie.drivers.decoders.KeyInput
@@ -28,6 +29,10 @@ internal data class Job(
     val units: String,
     /** Template assumptions the part does not satisfy, turned off before the first reading as the user would. */
     val relax: List<String> = emptyList(),
+    /** Clearance, wall and lip for the phone case outputs; the readings are not changed by it. */
+    val fitProfile: FitProfile? = null,
+    /** Clearances (mm per side) of a fit coupon to write; none without it. */
+    val fitCouponMm: List<Double>? = null,
     val steps: List<Step>,
 )
 

@@ -21,7 +21,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 private val fixtures = File(System.getProperty("banc.fixtures"))
-private val NAMES = listOf("blindbore", "block", "cylinder", "hollow", "lbracket", "phonecase", "plate", "plategrid", "shaft", "slot")
+private val NAMES = listOf("blindbore", "block", "cylinder", "hollow", "lbracket", "phonecase", "phonecasefit", "plate", "plategrid", "shaft", "slot")
 
 private fun json(f: File): JsonObject = Json.parseToJsonElement(f.readText()).jsonObject
 private fun JsonElement.text() = jsonPrimitive.content
@@ -89,7 +89,7 @@ class ReplayTest {
     @Test fun exportedMeshMatchesTheProbePoints() {
         for (name in NAMES) {
             val out = bundle(name)
-            val mesh = triangles(out.listFiles()!!.single { it.name.endsWith(".stl") && !it.name.endsWith("_phone_case.stl") })
+            val mesh = triangles(out.listFiles()!!.single { it.name.endsWith(".stl") && !it.name.endsWith("_phone_case.stl") && !it.name.endsWith("_fit_coupon.stl") })
             val expected = json(File(fixtures, "$name.expected.json"))
             for (p in expected.points("solid")) assertTrue(inside(p, mesh), "$name: $p should be solid")
             for (p in expected.points("empty")) assertFalse(inside(p, mesh), "$name: $p should be empty")
@@ -111,6 +111,30 @@ class ReplayTest {
         val case = json(File(fixtures, "phonecase.expected.json")).getValue("case").jsonObject
         for (p in case.points("solid")) assertTrue(inside(p, mesh), "$p should be solid")
         for (p in case.points("empty")) assertFalse(inside(p, mesh), "$p should be empty")
+    }
+
+    @Test fun aJobsFitProfileAndCouponReachTheBundleWithoutTouchingTheReadings() {
+        val out = bundle("phonecasefit")
+        val header = json(File(out, "export.json"))
+        val profile = header.getValue("fitProfile").jsonObject
+        assertEquals("synthetic printer (fixture)", profile.getValue("printer").text())
+        assertEquals(0.5, profile.getValue("fitMm").jsonPrimitive.double)
+        assertEquals(4, header.getValue("fitCoupon").jsonObject.getValue("pieces").jsonArray.size)
+        val expected = json(File(fixtures, "phonecasefit.expected.json"))
+        for ((suffix, key) in listOf("_phone_case.stl" to "case", "_fit_coupon.stl" to "coupon")) {
+            val mesh = triangles(out.listFiles()!!.single { it.name.endsWith(suffix) })
+            val probes = expected.getValue(key).jsonObject
+            for (p in probes.points("solid")) assertTrue(inside(p, mesh), "$key: $p should be solid")
+            for (p in probes.points("empty")) assertFalse(inside(p, mesh), "$key: $p should be empty")
+        }
+        assertTrue(out.list()!!.any { it.endsWith("_fit_coupon_build123d.py") })
+        fun values(bundle: File) = readings(bundle).map { it.getValue("valueMm").toString() }
+        assertEquals(values(bundle("phonecase")), values(out))
+    }
+
+    @Test fun anUnusableFitProfileFailsTheRun() {
+        val wide = edited(job("phonecasefit")) { it.replace("\"fitMm\": 0.5", "\"fitMm\": 9") }
+        assertTrue("clearance" in refused(wide, trace("phonecasefit")))
     }
 
     @Test fun theBundleHoldsEveryFileItLists() {

@@ -58,14 +58,14 @@ with BuildPart() as part:
         Box((cx - -35 + cut_margin) - (cx - -15 - cut_margin), (cy - -20 + cut_margin) - (cy - -5 - cut_margin), wall + 2, align=(Align.MIN, Align.MIN, Align.MIN), mode=Mode.SUBTRACT)
     # BUTTON
     with Locations((-1, cy - 0 - cut_margin, wall)):
-        Box((wall + fit + 1) + 1, (cy - -12 + cut_margin) - (cy - 0 - cut_margin), total_h, align=(Align.MIN, Align.MIN, Align.MIN), mode=Mode.SUBTRACT)
+        Box((wall + max(fit + 1, lip + 0.5)) + 1, (cy - -12 + cut_margin) - (cy - 0 - cut_margin), total_h, align=(Align.MIN, Align.MIN, Align.MIN), mode=Mode.SUBTRACT)
     # BUTTON
-    with Locations((cav_l + 2 * wall - (wall + fit + 1), cy - 6 - cut_margin, wall)):
-        Box((wall + fit + 1) + 1, (cy - -6 + cut_margin) - (cy - 6 - cut_margin), total_h, align=(Align.MIN, Align.MIN, Align.MIN), mode=Mode.SUBTRACT)
+    with Locations((cav_l + 2 * wall - (wall + max(fit + 1, lip + 0.5)), cy - 6 - cut_margin, wall)):
+        Box((wall + max(fit + 1, lip + 0.5)) + 1, (cy - -6 + cut_margin) - (cy - 6 - cut_margin), total_h, align=(Align.MIN, Align.MIN, Align.MIN), mode=Mode.SUBTRACT)
     # PORT
     with Locations((cx - 5 - cut_margin, -1, wall)):
-        Box((cx - -5 + cut_margin) - (cx - 5 - cut_margin), (wall + fit + 1) + 1, total_h, align=(Align.MIN, Align.MIN, Align.MIN), mode=Mode.SUBTRACT)
+        Box((cx - -5 + cut_margin) - (cx - 5 - cut_margin), (wall + max(fit + 1, lip + 0.5)) + 1, total_h, align=(Align.MIN, Align.MIN, Align.MIN), mode=Mode.SUBTRACT)
     # SPEAKER
-    with Locations((cx - 20 - cut_margin, cav_w + 2 * wall - (wall + fit + 1), wall)):
-        Box((cx - 10 + cut_margin) - (cx - 20 - cut_margin), (wall + fit + 1) + 1, total_h, align=(Align.MIN, Align.MIN, Align.MIN), mode=Mode.SUBTRACT)
+    with Locations((cx - 20 - cut_margin, cav_w + 2 * wall - (wall + max(fit + 1, lip + 0.5)), wall)):
+        Box((cx - 10 + cut_margin) - (cx - 20 - cut_margin), (wall + max(fit + 1, lip + 0.5)) + 1, total_h, align=(Align.MIN, Align.MIN, Align.MIN), mode=Mode.SUBTRACT)
 result = part.part
