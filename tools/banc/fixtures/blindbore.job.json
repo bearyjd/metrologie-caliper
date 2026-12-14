@@ -1,0 +1,28 @@
+{
+  "name": "Synthetic cylinder with blind bore",
+  "template": "cylinder_hollow_blind",
+  "discrete": {},
+  "units": "mm",
+  "steps": [
+    {
+      "item": "dia_a",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "len_H",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "dia_i_a",
+      "jawMode": "INSIDE"
+    },
+    {
+      "item": "depth_Hb",
+      "jawMode": "DEPTH"
+    },
+    {
+      "item": "wall",
+      "jawMode": "OUTSIDE"
+    }
+  ]
+}
