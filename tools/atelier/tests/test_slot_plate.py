@@ -37,10 +37,15 @@ def test_a_parameter_set_of_another_shape_is_refused(parameters):
 @pytest.mark.parametrize("change, message", [
     ({"sl": 6.8}, "longer"), ({"sl": 5.0}, "longer"), ({"ex": 41.0}, "inside"), ({"ey": 31.8}, "inside"),
     ({"ex": 0.0009}, "inside"), ({"ey": 0.0009}, "inside"), ({"sw": 0.0009}, "narrower"),
+    ({"T": 0.0000004}, "thickness is below the design limit"), ({"T": 0.0009}, "thickness is below the design limit"),
 ])
 def test_impossible_sizes_are_refused(change, message):
     with pytest.raises(ValueError, match=message):
         part_for(SLOTTED, SLOT | change)
+
+
+def test_a_thickness_on_the_design_limit_is_accepted():
+    assert part_for(SLOTTED, SLOT | {"T": 0.001}).upper[2] == 0.001
 
 
 def _solid(values, x, y, z):

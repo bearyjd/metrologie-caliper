@@ -218,6 +218,18 @@ class ReplayTest {
         assertTrue("IMPLAUSIBLE" in refused(job("block"), off))
     }
 
+    /** The slot of the fixture is off centre, which the template's centred_slot assumption rules out until it is relaxed. */
+    @Test fun aReadingAgainstAnAssumptionFailsUnlessTheJobRelaxesIt() {
+        val held = edited(job("slot")) { it.replace("\"centred_slot\"", "") }
+        val message = refused(held, trace("slot"))
+        assertTrue("lig_side_far" in message && "IMPLAUSIBLE" in message, message)
+    }
+
+    @Test fun relaxingAnAssumptionTheTemplateDoesNotHaveFails() {
+        val job = edited(job("slot")) { it.replace("centred_slot", "centred_slit") }
+        assertTrue("centred_slit" in refused(job, trace("slot")))
+    }
+
     @Test fun aJobNameThatIsNotASafePathComponentFails() {
         for (name in listOf("..", "a/b", "../x", "", " lead")) {
             val job = edited(job("block")) { it.replace("Synthetic block", name) }

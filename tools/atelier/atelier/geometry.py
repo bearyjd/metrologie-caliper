@@ -162,6 +162,8 @@ def _slot_plate(p: dict[str, float]) -> Part:
     upper = (p["L"], p["W"], p["T"])
     width, length, x0, y0 = p["sw"], p["sl"], p["ex"], p["ey"]
     least = MIN_WEB_MM - ROUNDING_MM
+    if upper[2] < least:
+        raise ValueError("the thickness is below the design limit")
     if width < least:
         raise ValueError("the slot is narrower than the design limit")
     if length - width < least:

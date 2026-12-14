@@ -143,6 +143,7 @@ public sealed class PartGeometry {
             require(listOf(l, w, t, slotWidth, slotLength, ex, ey).all { it.isFinite() && it > 0 }) { "slot plate parameters must be positive" }
             // The sizes are decimals: a difference that lands on the limit must not fall under it in binary.
             val least = MIN_WEB - ROUNDING
+            require(t >= least) { "the thickness is below the design limit of $MIN_WEB mm" }
             require(slotWidth >= least) { "the slot is narrower than the design limit of $MIN_WEB mm" }
             require(slotLength - slotWidth >= least) { "the slot is not longer than it is wide" }
             require(listOf(ex, l - ex - slotLength, ey, w - ey - slotWidth).all { it >= least }) { "the slot must lie inside the plate" }

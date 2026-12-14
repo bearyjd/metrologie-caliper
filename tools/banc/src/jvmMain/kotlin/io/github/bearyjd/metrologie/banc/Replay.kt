@@ -103,6 +103,7 @@ private class Run(
     /** The directory of the export bundle inside the working project. */
     fun bundle(): File {
         val projectId = checkNotNull(send(UserEvent.CreateProject(NewProjectRequest(job.name, job.template, job.discrete))).message)
+        job.relax.forEach { send(UserEvent.ToggleAssumption(it, on = false)) }
         send(UserEvent.ConnectInstrument(instrument.id))
         job.steps.forEachIndexed { i, step -> read("step ${i + 1} (${step.item})", step, trace.bursts[i]) }
         trace.rest.forEach { feed(it) }

@@ -26,6 +26,8 @@ internal data class Job(
     val discrete: Map<String, Int> = emptyMap(),
     /** The unit mode of the caliper. HID has no in-band unit, so only `mm` is accepted. */
     val units: String,
+    /** Template assumptions the part does not satisfy, turned off before the first reading as the user would. */
+    val relax: List<String> = emptyList(),
     val steps: List<Step>,
 )
 

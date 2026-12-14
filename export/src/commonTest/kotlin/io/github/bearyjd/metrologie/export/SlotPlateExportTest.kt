@@ -87,6 +87,12 @@ class SlotPlateExportTest {
         assertTrue("positive" in refused(slot(SLOT + ("T" to 0.0))))
     }
 
+    /** The six-decimal writers would round such a thickness to nothing, so it would not reach the geometry. */
+    @Test fun aThicknessUnderTheDesignLimitRefuses() {
+        for (t in listOf(0.0000004, 0.0009)) assertTrue("design limit" in refused(slot(SLOT + ("T" to t))), "T = $t")
+        assertTrue(PartGeometry.from(slot(SLOT + ("T" to 0.001))).mesh().validate().valid)
+    }
+
     @Test fun theBundleHoldsABuild123dScriptAndMeshesAndSaysWhatItLeftOut() {
         val bundle = ExportSuite.generate(slot(), context, options = ExportOptions(freeCadMacro = true))
         assertEquals(listOf("ir-0001_build123d.py", "ir-0001.stl", "ir-0001.3mf", "export.json"), bundle.files.map { it.path })

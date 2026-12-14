@@ -67,7 +67,7 @@ Planned additions, each needing its own ADR before code: free-form profile featu
 
 `raw/*.jsonl` lines (`RawFrame`, exists). A trace is replayable through `ReplayTransport` into the same decoder that ran on the phone. Traces in the repository are labelled `synthetic` (invented values and timing; every frame carries `meta.synthetic = "true"`) or `captured` (from a real session, device address and serial removed).
 
-`:banc` replays one trace with a job file (`name`, `template`, `discrete`, `units` = `mm`, `steps` of `item` = technique id and `jawMode`, one step per Enter-terminated burst):
+`:banc` replays one trace with a job file (`name`, `template`, `discrete`, `units` = `mm`, `steps` of `item` = technique id and `jawMode`, one step per Enter-terminated burst, and optionally `relax`, the template assumption ids the part does not satisfy, which are turned off before the first reading):
 
 ```
 ./gradlew :banc:run --args="--job <job.json> --trace <trace.jsonl> --out <dir>"
