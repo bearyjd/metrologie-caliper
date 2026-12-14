@@ -34,6 +34,22 @@ object RawFrameJsonl {
     }
 }
 
+/**
+ * Decodes a whole recording as the live pipeline did: every frame in order, then the timer flush that follows the last
+ * one. Gaps between frames need no timer: decoders apply their silence rule when the next frame arrives.
+ */
+fun <S> ProtocolDecoder<S>.decodeRecording(frames: List<RawFrame>): List<DecodedEvent> {
+    var state = initialState()
+    val events = ArrayList<DecodedEvent>()
+    for (f in frames) decode(state, f).let { state = it.state; events += it.events }
+    val last = frames.lastOrNull()?.stamp ?: return events
+    events += tick(state, last.copy(bootNanos = last.bootNanos + FLUSH_AFTER_NANOS)).events
+    return events
+}
+
+/** Longer than any decoder's silence rule. */
+private const val FLUSH_AFTER_NANOS = 10_000_000_000L
+
 enum class ReplayPace {
     /** Emit everything immediately; deterministic and fastest. */
     INSTANT,

@@ -18,6 +18,7 @@ import io.github.bearyjd.metrologie.drivers.api.LinkState
 import io.github.bearyjd.metrologie.drivers.api.ProtocolDecoder
 import io.github.bearyjd.metrologie.drivers.api.RawFrameRecorder
 import io.github.bearyjd.metrologie.drivers.api.StampClock
+import io.github.bearyjd.metrologie.drivers.api.TraceRecorder
 import io.github.bearyjd.metrologie.drivers.api.Transport
 import io.github.bearyjd.metrologie.drivers.decoders.DriverRegistry
 import io.github.bearyjd.metrologie.drivers.decoders.HidWedgeDecoder
@@ -158,6 +159,8 @@ class BleInstrumentFactory(
     private val maxAgeNanos: Long = 30_000_000_000L,
     /** Per-install secret mixed into instrument ids so they cannot be brute-forced back to a MAC. */
     private val idSalt: String = "",
+    /** Receives every frame of every connected instrument; it keeps those of the instrument it is recording. */
+    private val trace: TraceRecorder? = null,
 ) : InstrumentFactory {
     private companion object { const val TABLE_RETENTION = 4 }
 
@@ -269,7 +272,10 @@ class BleInstrumentFactory(
             )
         }
         frameLogJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            instrument.events.filterIsInstance<AcquisitionEvent.Frame>().collect { log.frame(label, it.frame) }
+            instrument.events.filterIsInstance<AcquisitionEvent.Frame>().collect {
+                log.frame(label, it.frame)
+                trace?.record(it.frame, listOfNotNull(address, advert.name, instrument.identity.value.serial))
+            }
         }
         return instrument
     }

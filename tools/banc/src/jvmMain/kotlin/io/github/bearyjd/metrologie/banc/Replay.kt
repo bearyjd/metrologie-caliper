@@ -17,6 +17,7 @@ import io.github.bearyjd.metrologie.session.SessionConfig
 import io.github.bearyjd.metrologie.session.UserEvent
 import java.io.File
 import java.nio.file.Files
+import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineDispatcher
@@ -45,20 +46,40 @@ private class QueueDispatcher : CoroutineDispatcher() {
  * (which must be absent or empty). Throws [ReplayFailure], leaving [out] untouched, on anything unexpected.
  */
 fun replay(jobFile: File, traceFile: File, out: File) {
-    if (out.exists() && out.list()?.isEmpty() != true) fail("output ${out.path} exists and is not an empty directory")
+    val target = out.absoluteFile
+    refuseSymlink(target)
+    if (target.exists() && target.list()?.isEmpty() != true) fail("output ${out.path} exists and is not an empty directory")
     val job = readJob(jobFile)
-    val trace = readTrace(traceFile, job.traceOrigin)
+    val trace = readTrace(traceFile)
     if (trace.bursts.size != job.steps.size) fail("the trace holds ${trace.bursts.size} bursts but the job has ${job.steps.size} steps")
 
     val work = Files.createTempDirectory("banc").toFile()
     val dispatcher = QueueDispatcher()
     val scope = CoroutineScope(dispatcher + SupervisorJob())
     try {
-        Run(job, trace, work, scope, dispatcher).bundle().copyRecursively(out)
+        publish(Run(job, trace, work, scope, dispatcher).bundle(), target)
     } finally {
         scope.cancel()
         dispatcher.drain()
         work.deleteRecursively()
+    }
+}
+
+internal fun refuseSymlink(file: File) {
+    if (Files.isSymbolicLink(file.toPath())) fail("output ${file.path} is a symbolic link; nothing is written through one")
+}
+
+/** Copies next to [target] first and moves the finished directory into place, so that no partial bundle is left there. */
+private fun publish(bundle: File, target: File) {
+    val parent = target.parentFile.apply { mkdirs() }
+    val stage = Files.createDirectory(parent.toPath().resolve(".banc-" + UUID.randomUUID())).toFile()
+    try {
+        bundle.copyRecursively(stage)
+        // Deletes only an empty directory, and the move then refuses to replace anything that appeared in between.
+        Files.deleteIfExists(target.toPath())
+        Files.move(stage.toPath(), target.toPath())
+    } finally {
+        stage.deleteRecursively()
     }
 }
 
@@ -72,7 +93,7 @@ private class Run(
     private val stamp = trace.first.stamp
     private val clock = ManualStampClock(stamp.bootId, stamp.bootNanos - LEAD_NANOS, stamp.wall.toEpochMilliseconds() - stamp.bootNanos / 1_000_000)
     private val transport = FedTransport()
-    private val instrument = ReplayInstrumentFactory(transport, job.traceOrigin == TraceOrigin.SYNTHETIC, clock)
+    private val instrument = ReplayInstrumentFactory(transport, clock)
     private val session = ProjectSession.create(
         SessionConfig(FileSystem.SYSTEM, work.toOkioPath(), TOOL, clock, scope, listOf(instrument)),
     )

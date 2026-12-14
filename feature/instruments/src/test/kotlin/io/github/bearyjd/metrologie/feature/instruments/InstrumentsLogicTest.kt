@@ -35,6 +35,17 @@ class InstrumentsLogicTest {
         assertFalse(canConnect(inst()))
     }
 
+    @Test fun aTraceNeedsAPresentSourceAndIsSharedOnlyAfterPreview() {
+        val idle = TraceUi(listOf(TraceSource("k", "Keyboard")), "k", false, 0, false, emptyList(), 0, {}, {}, {}, {})
+        assertTrue(canRecord(idle))
+        assertFalse(canShare(idle))
+        assertFalse(canRecord(idle.copy(selected = null)))
+        assertFalse(canRecord(idle.copy(sources = emptyList())))
+        assertFalse(canRecord(idle.copy(recording = true)))
+        assertTrue(canShare(idle.copy(preview = listOf("0.00"))))
+        assertFalse(canShare(idle.copy(recording = true, preview = listOf("0.00"))))
+    }
+
     @Test fun batteryIsClampedAndLowDetected() {
         assertEquals(100, batteryPercent(inst(battery = 130)))
         assertEquals(0, batteryPercent(inst(battery = -5)))

@@ -272,7 +272,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         is UserEvent.PinItem -> withDoc { selectItem(it, e.id, pin = true) }
         is UserEvent.WaiveItem -> withDoc { waive(it, e.id, e.reason) }
         is UserEvent.UnwaiveItem -> withDoc { unwaive(it, e.id) }
-        is UserEvent.ConfirmCapture -> withDoc { confirm(it, e.id, autoReason = if (e.automated) "confirmed automatically, no user tap" else null) }
+        is UserEvent.ConfirmCapture -> withDoc { confirmFromEvent(it, e) }
         is UserEvent.CorrectCapture -> withDoc { correct(it, e.id, e.text) }
         is UserEvent.RetakeCapture -> withDoc { retake(it, e.id) }
         is UserEvent.AssignCapture -> withDoc { assign(it, e.id, e.item) }
@@ -695,7 +695,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val drv = rt.instrument.driver
         val quality = if (inc.method == CaptureMethod.HID_WEDGE) TimingQuality.COARSE else TimingQuality.FINE
         return MData(
-            if (rt.offer.synthetic) ValueSource.SIMULATED else ValueSource.INSTRUMENT, instrumentRef(rt), inc.value, inc.display, inc.resolution, instrumentMode(inc.mode), inc.method, inc.receivedAt, quality,
+            if (rt.simulated) ValueSource.SIMULATED else ValueSource.INSTRUMENT, instrumentRef(rt), inc.value, inc.display, inc.resolution, instrumentMode(inc.mode), inc.method, inc.receivedAt, quality,
             RawRef(inc.frames, drv.protocolId, drv.decoderVersion, inc.rawText), inc.note, rt.declaredJaw, rt.simulated,
         )
     }
@@ -829,6 +829,13 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     }
 
     // ============================================================ capture commands
+
+    /** An automated confirmation is for replays only: a reading from hardware or the simulator needs the tap or the timer. */
+    private suspend fun confirmFromEvent(d: ProjectDoc, e: UserEvent.ConfirmCapture): CommandResult {
+        if (!e.automated) return confirm(d, e.id, autoReason = null)
+        if (d.liveOf(e.id)?.instrument?.transport != TransportKind.REPLAY) return CommandResult.Rejected("only a replayed reading can be confirmed automatically")
+        return confirm(d, e.id, autoReason = "confirmed automatically by a replay, no user tap")
+    }
 
     /** [autoReason] is null when the user tapped; otherwise it is recorded as the reason of the automatic acceptance. */
     private suspend fun confirm(d: ProjectDoc, cid: CaptureId, autoReason: String?): CommandResult {

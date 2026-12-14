@@ -50,14 +50,14 @@ internal class FedTransport : Transport {
 /** The keyboard caliper of the app, with [FedTransport] in place of the Android key sink. */
 internal class ReplayInstrumentFactory(
     private val transport: FedTransport,
-    private val synthetic: Boolean,
     private val clock: StampClock,
 ) : InstrumentFactory {
-    /** Named in every export, so that a synthetic run says so next to each dimension. */
-    val id = InstrumentId(if (synthetic) "synthetic-replay" else "captured-replay")
+    /** Named in every export, so that a replay says so next to each dimension. */
+    val id = InstrumentId("synthetic-replay")
 
+    /** Always synthetic: a trace file is not authenticated, so what it says is never a measurement. */
     override fun offers(): List<InstrumentOffer> =
-        listOf(InstrumentOffer(id, "Replayed keyboard-type caliper", DRIVER, TransportKind.REPLAY, synthetic))
+        listOf(InstrumentOffer(id, "Replayed keyboard-type caliper", DRIVER, TransportKind.REPLAY, synthetic = true))
 
     override fun create(id: InstrumentId, recorder: RawFrameRecorder, scope: CoroutineScope): Instrument? {
         if (id != this.id) return null

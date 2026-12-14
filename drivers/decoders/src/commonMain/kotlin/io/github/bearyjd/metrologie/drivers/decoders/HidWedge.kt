@@ -61,7 +61,9 @@ data class KeyInput(
             if (f.kind != FrameKind.KEY_DOWN && f.kind != FrameKind.KEY_UP) return null
             val kind = f.meta["key"]?.let { n -> KeyKind.entries.firstOrNull { it.name == n } } ?: return null
             val text = f.bytes.decodeToString()
-            val ch = if (kind == KeyKind.CHAR) text.firstOrNull() ?: return null else null
+            // A release may have no payload (traces clear it); a character press without one is unusable.
+            val ch = if (kind == KeyKind.CHAR) text.firstOrNull() else null
+            if (kind == KeyKind.CHAR && ch == null && f.kind == FrameKind.KEY_DOWN) return null
             return KeyInput(
                 kind, ch, f.stamp.bootNanos, f.meta["code"]?.toIntOrNull() ?: 0, f.meta["scan"]?.toIntOrNull() ?: 0,
                 f.meta["dev"], f.kind == FrameKind.KEY_DOWN, f.ref,

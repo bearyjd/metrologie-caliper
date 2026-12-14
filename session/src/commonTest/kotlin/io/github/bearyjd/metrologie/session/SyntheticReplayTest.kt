@@ -13,6 +13,7 @@ import io.github.bearyjd.metrologie.drivers.api.Instrument
 import io.github.bearyjd.metrologie.drivers.api.RawFrameRecorder
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.runTest
@@ -22,12 +23,12 @@ class SyntheticReplayTest {
     private val id = InstrumentId("replay")
 
     /** A replay-kind instrument that is not the simulator, offered with or without the synthetic mark. */
-    private fun factory(fake: FakeInstrument, synthetic: Boolean) = object : InstrumentFactory {
+    private fun factory(fake: FakeInstrument, synthetic: Boolean, kind: TransportKind = TransportKind.REPLAY) = object : InstrumentFactory {
         private val replay = object : Instrument by fake {
-            override val transportKind = TransportKind.REPLAY
+            override val transportKind = kind
             override val driver = fake.driver.copy(driverId = "hid-wedge")
         }
-        override fun offers() = listOf(InstrumentOffer(id, "Replay", "hid-wedge", TransportKind.REPLAY, synthetic))
+        override fun offers() = listOf(InstrumentOffer(id, "Replay", "hid-wedge", kind, synthetic))
         override fun create(id: InstrumentId, recorder: RawFrameRecorder, scope: CoroutineScope): Instrument = replay
     }
 
@@ -76,6 +77,35 @@ class SyntheticReplayTest {
         val m = rig.live(pid)
         assertEquals(ValueSource.INSTRUMENT, m.source)
         assertEquals(Confirmation.AUTO_ACCEPTED, m.confirmation)
+        assertNoProblems(rig.problems(pid))
+    }
+
+    @Test fun automatedConfirmationIsRefusedForAHardwareCapture() = runTest {
+        val clock = io.github.bearyjd.metrologie.drivers.api.ManualStampClock()
+        val fake = FakeInstrument(id, clock = clock, config = FakeConfig(session = "r-1"))
+        val rig = Rig(this, clock = clock, extraFactories = listOf(factory(fake, synthetic = false, kind = TransportKind.BLE_HID_KEYS)))
+        val pid = captureBlockLength(rig, fake)
+        assertIs<CommandResult.Rejected>(rig.send(UserEvent.ConfirmCapture(rig.pending.single().id, automated = true)))
+        assertEquals(Confirmation.PROPOSED, rig.live(pid).confirmation)
+    }
+
+    @Test fun automatedConfirmationIsRefusedForTheSimulator() = runTest {
+        val rig = Rig(this)
+        rig.createPlate()
+        rig.connect()
+        rig.press(rig.truthFor(rig.guidance.active!!.techniqueId))
+        val capture = rig.pending.single()
+        assertIs<CommandResult.Rejected>(rig.send(UserEvent.ConfirmCapture(capture.id, automated = true)))
+        assertEquals(CaptureStatus.AWAITING_CONFIRMATION, rig.capture(capture.id).status)
+    }
+
+    @Test fun theBuiltInSimulatorRecordsSimulatedReadings() = runTest {
+        val rig = Rig(this)
+        val pid = rig.createPlate()
+        rig.connect()
+        rig.measureAndConfirm()
+        val stored = rig.reopen(pid).fold().state.measurements
+        assertTrue(stored.isNotEmpty() && stored.all { it.source == ValueSource.SIMULATED })
         assertNoProblems(rig.problems(pid))
     }
 }
