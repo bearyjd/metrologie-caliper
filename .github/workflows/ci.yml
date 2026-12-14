@@ -76,6 +76,15 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0"
 
+      # atelier refuses to run without a working bwrap. Ubuntu 24.04 denies unprivileged user namespaces through
+      # AppArmor, so allow them; the runner is discarded after the job.
+      - name: Install bubblewrap and allow unprivileged user namespaces
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --unshare-all --ro-bind / / true
+
       - name: Install atelier requirements
         run: pip install -r tools/atelier/requirements.txt
 
@@ -85,7 +94,6 @@ jobs:
       - name: Build the bench bundles
         run: ./gradlew --no-daemon :banc:fixtures
 
-      # The hosted runner has no usable bwrap; the scripts run here are the ones this commit's exporter wrote.
       - name: Geometry consistency of every bench bundle
         env:
           PYTHONPATH: tools/atelier
@@ -97,6 +105,7 @@ jobs:
           for bundle in "${bundles[@]}"; do
             name="$(basename "$bundle")"
             python -m atelier build "$bundle" --out "atelier-out/$name" --expected "tools/banc/fixtures/$name.expected.json"
+            jq -e '.passed and .sandbox == "bwrap"' "atelier-out/$name/consistency.json" >/dev/null
           done
 
       - uses: actions/upload-artifact@v4
