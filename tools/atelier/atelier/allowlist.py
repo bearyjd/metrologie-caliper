@@ -12,6 +12,8 @@ PARAMETER_NAMES = frozenset({"L", "W", "H", "T", "D", "d", "ex", "ey", "px", "py
 # The 2x2 plate also lists the engine's per-hole values; no other name matches.
 HOLE_PARAMETER_NAME = re.compile(r"[xyd]_[01]_[01]")
 MAX_VALUE_MM = 10_000.0
+MIN_SHAFT_VALUE_MM = 0.001
+"""The exporter's design limit of a step size."""
 # The exporter emits about two dozen statements and four hole points.
 MAX_STATEMENTS = 64
 MAX_HOLE_POINTS = 16
@@ -314,6 +316,9 @@ def _shaft_module(body: list[ast.stmt]) -> dict[str, float]:
         if name is None or name in values or not SHAFT_NAME.fullmatch(name):
             raise _refuse(node)
         values[name] = _number(node.value)
+        # Halved in the script: a tiny number would reach the kernel as a cylinder of no size.
+        if values[name] < MIN_SHAFT_VALUE_MM:
+            raise _refuse(node)
     steps = len(values) // 2
     if steps < 2 or values.keys() != {f"{n}_{k}" for k in range(1, steps + 1) for n in "Dl"}:
         raise structure

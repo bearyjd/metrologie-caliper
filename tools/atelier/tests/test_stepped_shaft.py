@@ -228,6 +228,46 @@ def test_an_oversized_number_in_the_script_is_refused(digits):
         validate(SCRIPT.replace("D_1 = 18.6", f"D_1 = {digits}"))
 
 
+def _device_mesh(values, segments):
+    """A shaft as the exporter tessellates it, one polygon for every ring, in the single precision of a binary STL."""
+    steps = len(values) // 2
+    rings, z = [(0.0, 0.0)], 0.0
+    for k in range(1, steps + 1):
+        rings.append((values[f"D_{k}"] / 2, z))
+        z += values[f"l_{k}"]
+        rings.append((values[f"D_{k}"] / 2, z))
+    rings.append((0.0, z))
+    angles = 2 * math.pi * np.arange(segments) / segments
+    vertices = np.array([[r * math.cos(a), r * math.sin(a), height] for r, height in rings for a in angles])
+    vertices = vertices.astype(np.float32).astype(float)
+    triangles = []
+    for ring in range(len(rings) - 1):
+        for i in range(segments):
+            a, b = ring * segments + i, ring * segments + (i + 1) % segments
+            c, d = a + segments, b + segments
+            # The rings on the axis are one point each, so one of the two triangles there is empty.
+            if ring:
+                triangles.append([a, b, d if ring < len(rings) - 2 else c])
+            if ring < len(rings) - 2:
+                triangles.append([a, d, c] if ring else [a, d, c])
+    used, indices = np.unique(vertices, axis=0, return_inverse=True)
+    return Mesh(used, indices.reshape(-1)[np.array(triangles)])
+
+
+def test_single_precision_rounding_of_a_thin_step_far_from_the_origin_is_not_a_fault():
+    """The exporter accepts this shaft: its STL holds the 0.001 mm step, but some 2 % shorter."""
+    values = {"D_1": 0.1, "l_1": 2000.0, "D_2": 200.0, "l_2": 0.001}
+    mesh = _device_mesh(values, 316)
+    checks = Checks()
+    Verifier(checks, part_for("stepped_shaft_2", values), None).mesh("device_stl", mesh, mesh.is_manifold_and_oriented())
+    assert [r for r in checks.results if not r["passed"]] == []
+
+
+def test_a_script_size_under_the_design_limit_is_refused():
+    with pytest.raises(ScriptRefused):
+        validate(SCRIPT.replace("D_1 = 18.6", "D_1 = 5e-324"))
+
+
 def test_the_expected_amounts_follow_the_scripts_own_values():
     exact = SHAFT | {"l_2": 0.4000004}
     scripted = as_scripted(part_for(THREE, exact), exact | {"l_2": 0.4})

@@ -36,7 +36,8 @@ class Part:
     """Layout conventions the geometry relies on because the model has no such parameter."""
     chord_deficit: float = 0.0
     """Upper bound of the relative volume a mesh may differ by because holes are polygons; set where walls or webs can be
-    thin: the hole grid, the slotted plate, the bored cylinder and the stepped shaft."""
+    thin: the hole grid, the slotted plate, the bored cylinder and the stepped shaft. For the shaft it includes the
+    single-precision rounding of a binary STL."""
     area_deficit: float = 0.0
     """The same bound for the surface area."""
     bore: tuple[float, float] | None = None
@@ -274,9 +275,13 @@ def _stepped_shaft(p: dict[str, float]) -> Part:
     # Every ring of the device mesh is one polygon, fine enough for the largest circle, so each circle loses the same
     # fraction: at most that of the largest (see `_plate_grid`).
     deficit = 4 * CHORD_TOL_MM / (3 * largest)
+    # A binary STL also rounds every level, which can lengthen or shorten a step by one single-precision spacing: a
+    # visible part of the volume of a thin wide step far from the origin.
+    volume_rounding = spacing * sum(math.pi * r * r for r, _, _ in steps) / volume
+    area_rounding = spacing * sum(2 * math.pi * r for r, _, _ in steps) / area
     return Part((-largest, -largest, 0), (largest, largest, length), volume, area, "shaft", largest, [], solid, empty,
                 ["steps round and coaxial with flat square shoulders, no chamfer, fillet or groove (not measured)"],
-                chord_deficit=deficit, area_deficit=deficit, steps=steps)
+                chord_deficit=deficit + volume_rounding, area_deficit=deficit + area_rounding, steps=steps)
 
 
 def _plate(p: dict[str, float]) -> Part:

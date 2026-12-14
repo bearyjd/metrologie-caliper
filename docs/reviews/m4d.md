@@ -23,3 +23,14 @@ Each was reproduced by a failing test before the fix.
    **Disposition:** Fixed for the stepped shaft. Other templates have the same gap, which predates this milestone and is not changed here.
 
 The bored cylinder's mesh checks have no corresponding one-face check within its thin tolerance. That predates this milestone and was not examined or changed here.
+
+## Round 2: `codex exec -s read-only` on the branch diff
+
+Each was reproduced by a failing test before the fix.
+
+1. **Medium. atelier refused a correct exporter STL: far from the origin single-precision rounding shortened a thin wide step, and the volume differed by more than the mesh tolerance.**
+   **Disposition:** Fixed. The volume and area tolerances of a stepped shaft mesh now include one single-precision spacing on the length of every step.
+2. **Low. A script diameter such as `5e-324` passed the allow-list and reached the CAD worker as a cylinder of no size; nothing could be published.**
+   **Disposition:** Fixed for the stepped shaft: the allow-list refuses a step size under 0.001 mm.
+
+The round 2 fixes were checked by tests and the gates, not by a further review round.
