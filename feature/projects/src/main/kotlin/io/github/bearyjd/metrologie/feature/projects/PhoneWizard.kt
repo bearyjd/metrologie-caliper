@@ -1,0 +1,109 @@
+package io.github.bearyjd.metrologie.feature.projects
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import io.github.bearyjd.metrologie.session.NewProjectRequest
+import io.github.bearyjd.metrologie.ui.design.LargeTitle
+import io.github.bearyjd.metrologie.ui.design.PrimaryButton
+import io.github.bearyjd.metrologie.ui.design.SecondaryButton
+import io.github.bearyjd.metrologie.ui.design.Space
+import io.github.bearyjd.metrologie.ui.design.StepDots
+
+private const val STEPS = 4
+
+/**
+ * Phone case wizard (UI plan, PR 4): one question per screen, one primary button. Typed sizes are only a starting guess
+ * (USER_ASSUMPTION priors, ADR-0014); the caliper readings come next in the guided screen and replace them.
+ */
+@Composable
+internal fun PhoneWizard(assist: PhoneAssist?, onDismiss: () -> Unit, onCreate: (NewProjectRequest) -> Unit) {
+    var step by rememberSaveable { mutableIntStateOf(0) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var l by rememberSaveable { mutableStateOf("") }
+    var w by rememberSaveable { mutableStateOf("") }
+    var t by rememberSaveable { mutableStateOf("") }
+    var sketching by remember { mutableStateOf(false) }
+    val problem = phoneCaseProblem(name, l, w, t)
+    val request = phoneCaseRequest(name, l, w, t)
+    val sl = l.trim().replace(',', '.').toDoubleOrNull(); val sw = w.trim().replace(',', '.').toDoubleOrNull()
+    val fill = { spec: PhoneSpec -> name = spec.name; l = fmtMm(spec.lengthMm); w = fmtMm(spec.widthMm); t = fmtMm(spec.thicknessMm) }
+
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.systemBarsPadding().imePadding().padding(horizontal = Space.m)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.projects_cancel)) }
+                    StepDots(STEPS, step, Modifier.weight(1f))
+                    Spacer(Modifier.padding(Space.xl))
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                    when (step) {
+                        0 -> {
+                            LargeTitle(stringResource(R.string.wiz_name_title), subtitle = stringResource(R.string.wiz_name_body))
+                            OutlinedTextField(name, { name = it.take(MAX_NAME_LENGTH) }, label = { Text(stringResource(R.string.phone_case_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            AskMyApp(fill)
+                            if (assist != null) PhoneLookup(assist, fill)
+                        }
+                        1 -> {
+                            LargeTitle(stringResource(R.string.wiz_size_title), subtitle = stringResource(R.string.wiz_size_body))
+                            Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                                OutlinedTextField(l, { l = it.take(7) }, label = { Text(stringResource(R.string.phone_case_length)) }, singleLine = true, modifier = Modifier.weight(1f))
+                                OutlinedTextField(w, { w = it.take(7) }, label = { Text(stringResource(R.string.phone_case_width)) }, singleLine = true, modifier = Modifier.weight(1f))
+                                OutlinedTextField(t, { t = it.take(7) }, label = { Text(stringResource(R.string.phone_case_thickness)) }, singleLine = true, modifier = Modifier.weight(1f))
+                            }
+                            Text(stringResource(R.string.phone_lookup_check), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (problem != null) Text(problem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                        }
+                        2 -> {
+                            LargeTitle(stringResource(R.string.wiz_photo_title), subtitle = stringResource(R.string.wiz_photo_body))
+                            if (sl != null && sw != null && sl > 0 && sw > 0) SecondaryButton(stringResource(R.string.sketch_open), onClick = { sketching = true })
+                            else Text(stringResource(R.string.wiz_photo_needs_size), style = MaterialTheme.typography.bodyMedium)
+                            if (sketching && sl != null && sw != null) SketchOnPhoto(sl, sw) { sketching = false }
+                        }
+                        else -> {
+                            LargeTitle(stringResource(R.string.wiz_go_title), subtitle = stringResource(R.string.wiz_go_body))
+                            Text(name.ifBlank { stringResource(R.string.wiz_unnamed) }, style = MaterialTheme.typography.titleLarge)
+                            if (sl != null && sw != null) Text("$l × $w × $t mm (" + stringResource(R.string.wiz_guess) + ")", style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+                Column(Modifier.padding(vertical = Space.m), verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                    if (step < STEPS - 1) {
+                        PrimaryButton(stringResource(if (step == 1 && l.isBlank() && w.isBlank() && t.isBlank()) R.string.wiz_skip else R.string.wiz_next), onClick = { step++ }, enabled = problem == null)
+                    } else {
+                        PrimaryButton(stringResource(R.string.wiz_start_measuring), onClick = { request?.let(onCreate) }, enabled = request != null)
+                    }
+                    if (step > 0) SecondaryButton(stringResource(R.string.wiz_back), onClick = { step-- })
+                    Spacer(Modifier.height(Space.xs))
+                }
+            }
+        }
+    }
+}
