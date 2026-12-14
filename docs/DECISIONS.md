@@ -1,0 +1,15 @@
+# Decision log (overnight build, 2026-12-14)
+
+Decisions taken without asking. Architecture decisions that outlive this run also get an ADR.
+
+| # | Decision | Alternatives | Why |
+|---|---|---|---|
+| D1 | Existing `ROADMAP.md` renamed to `ROADMAP_RESEARCH.md`; new pipeline roadmap takes the requested name | append to the old file; other name | the brief asks for `docs/ROADMAP.md`; the research record must survive |
+| D2 | Work in a separate git worktree | work in the main checkout | something else switched the main checkout's branch and pulled during the run |
+| D3 | STEP is produced on a computer by `tools/atelier`, not on the phone | add an OpenCascade binding to the app | ADR-0005; native size and 16 KB alignment work |
+| D4 | New tools and modules: `banc`, `atelier`, `ajustage`, `retouche`, `quincaillerie`, `envoi`, `silhouette` | English names | brief asks for French names; existing modules keep theirs |
+| D5 | Replay path (M2, M3) built before the trace recorder (M1) | recorder first, as the brief says when no captures exist | the recorder yields nothing until the owner's next session, while M2/M3 are the definition-of-done path; M1 follows directly |
+| D6 | Commits are DCO signed off with the repository's git identity, with a Claude co-author line | unsigned | CI requires sign-off and earlier agent commits did this; **the owner should confirm this is acceptable** |
+| D7 | xr3d contributes ideas only | port code | its public repo has no Android code |
+| D8 | No OrcaSlicer download to run locally | fetch and run a release binary | brief forbids running downloaded code and no slicer is installed; 3MF checked with lib3mf instead, slicer check left as H3 |
+| D9 | Third-party Python packages (build123d, lib3mf) installed only in a throwaway virtualenv and in CI | vendor them | registry installs, pinned versions |

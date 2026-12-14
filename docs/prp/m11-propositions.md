@@ -1,0 +1,18 @@
+# PRP M11: Proposal interface
+
+Status: 2026-12-14. Roadmap: [../ROADMAP.md](../ROADMAP.md).
+
+## Problem
+No safe way to take AI suggestions.
+
+## Approach
+`ProposalSource` interface, off by default, on-device first; cloud only behind the existing ADR-0014 consent.
+
+## Interfaces
+`propose(context): List<Proposal>`.
+
+## Test plan
+A proposal cannot determine a parameter.
+
+## Risks
+Hallucinated dimensions.

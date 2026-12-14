@@ -35,7 +35,7 @@ At every step there is one obvious thing to do. Caliper readings are the only so
 
 ## What this is not (yet)
 
-Not a general reverse-engineering suite, not a scanner, not a slicer. The wider research programme (`docs/DECISION_MEMORANDUM.md`, `docs/ROADMAP.md`) covers templates beyond phone cases, camera boards and instrument tracking; the phone case is the first end-to-end use that the owner can verify against a real object.
+Not a general reverse-engineering suite, not a scanner, not a slicer. The wider research programme (`docs/DECISION_MEMORANDUM.md`, `docs/ROADMAP_RESEARCH.md`) covers templates beyond phone cases, camera boards and instrument tracking; the phone case is the first end-to-end use that the owner can verify against a real object.
 
 ## Recommendations
 
