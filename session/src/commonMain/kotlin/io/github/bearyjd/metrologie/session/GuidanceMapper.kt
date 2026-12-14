@@ -5,6 +5,8 @@ import io.github.bearyjd.metrologie.core.model.PlanDecisionKind
 import io.github.bearyjd.metrologie.core.model.PlanItemId
 import io.github.bearyjd.metrologie.core.model.PlanStatus
 import io.github.bearyjd.metrologie.core.model.PlannedMeasurement
+import io.github.bearyjd.metrologie.core.model.ValueClass
+import io.github.bearyjd.metrologie.engine.constraints.Expr
 import io.github.bearyjd.metrologie.engine.planner.ConflictKind
 
 /** `PlanResult` + session state to [GuidanceState]. Pure; the UI never recomputes any of it. */
@@ -64,16 +66,25 @@ internal object GuidanceMapper {
             )
         }
         val specs = doc.model.parameters.associateBy { it.name }
-        val parameters = plan.analysis.parameters.map { p ->
+        val sized = doc.sized
+        val parameters = sized.ir.parameters.map { p ->
             ParameterView(p.name, specs[p.name]?.label ?: p.name, p.posterior.mean, p.posterior.sigma, p.valueClass, p.isDetermined())
         }
+        val held = sized.ir.parameters.filter { it.name in sized.held }.associate { it.name to it.posterior.mean }
         val outputs = plan.inferred.map { o ->
-            OutputView(o.name, o.label, o.valueMm, o.uncertainty.standard, o.valueClass, o.determined, o.key, o.uncertainty.basis, o.uncertainty.isPlaceholder)
+            // An output that is a held diameter shows the table value too, so that it is nowhere shown as measured.
+            val expr = tmpl.outputs.firstOrNull { it.name == o.name }?.let { doc.model.resolve(it.expr) }
+            val size = (expr as? Expr.Param)?.let { held[it.name] }
+            OutputView(
+                o.name, o.label, size ?: o.valueMm, o.uncertainty.standard, if (size != null) ValueClass.ASSUMED else o.valueClass,
+                o.determined, o.key, o.uncertainty.basis, o.uncertainty.isPlaceholder,
+            )
         }
+        val status = if (held.isEmpty()) c.status else sized.ir.status
         val placeholder = items.any { it.expectedUncertainty.isPlaceholder } || doc.accepted().any { it.uncertainty.isPlaceholder }
 
         return GuidanceState(
-            revision = revision, status = c.status, statusText = statusText(c.status, c.determinedParameters, c.parameters, c.redundancy, c.verifiedBlockers),
+            revision = revision, status = status, statusText = statusText(status, c.determinedParameters, c.parameters, c.redundancy, c.verifiedBlockers),
             completeness = CompletenessView(
                 summary = "determined ${c.determinedParameters}/${c.parameters} · verified ${c.checksPassed}/${c.checksPlanned}",
                 parameters = c.parameters, determinedParameters = c.determinedParameters, dof = c.dof, redundancy = c.redundancy,

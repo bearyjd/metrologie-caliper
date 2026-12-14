@@ -101,6 +101,17 @@ public sealed interface UserEvent {
     // ---- model
     public data class ToggleAssumption(val id: String, val on: Boolean) : UserEvent
 
+    /**
+     * Accepts the standard size [sizeId] (a [io.github.bearyjd.metrologie.core.model.StandardHardware] id, one that
+     * `propose` offers for this reading) for the diameter that the confirmed capture [id] reads. The diameter is then
+     * ASSUMED at the table value in the model and its exports; the reading is not changed. [automated] is for headless
+     * replays, as for [ConfirmCapture]. The app does not send this yet.
+     */
+    public data class AcceptStandardSize(val id: CaptureId, val sizeId: String, val automated: Boolean = false) : UserEvent
+
+    /** Takes the accepted standard size off [parameter], which goes back to what its readings give. */
+    public data class RemoveStandardSize(val parameter: String) : UserEvent
+
     /** Steps back the last undoable action by writing new revisions (history is never edited). */
     public data object Undo : UserEvent
 

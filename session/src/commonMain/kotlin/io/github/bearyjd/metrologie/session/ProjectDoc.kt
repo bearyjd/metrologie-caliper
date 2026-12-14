@@ -20,6 +20,7 @@ import io.github.bearyjd.metrologie.core.model.TemplateInstance
 import io.github.bearyjd.metrologie.core.model.ValueClass
 import io.github.bearyjd.metrologie.core.model.isAccepted
 import io.github.bearyjd.metrologie.engine.constraints.ConstraintModel
+import io.github.bearyjd.metrologie.engine.constraints.StandardSizeResult
 import io.github.bearyjd.metrologie.engine.constraints.TemplateDef
 import io.github.bearyjd.metrologie.engine.planner.PlanResult
 import io.github.bearyjd.metrologie.project.LedgerSpec
@@ -65,6 +66,8 @@ internal class ProjectDoc(
     var lastIr: ModelIR? = null
     lateinit var plan: PlanResult
     lateinit var model: ConstraintModel
+    /** The current fit with the accepted standard sizes in it, which is what the view shows. */
+    lateinit var sized: StandardSizeResult
 
     // ---- active item (session state, not ledgered)
     var activeId: PlanItemId? = null

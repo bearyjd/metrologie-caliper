@@ -3,6 +3,11 @@ package io.github.bearyjd.metrologie.session
 import io.github.bearyjd.metrologie.core.model.Actor
 import io.github.bearyjd.metrologie.core.model.ActorInfo
 import io.github.bearyjd.metrologie.core.model.Assumption
+import io.github.bearyjd.metrologie.core.model.StandardSizeChoice
+import io.github.bearyjd.metrologie.core.model.StandardHardware
+import io.github.bearyjd.metrologie.core.model.ParamRef
+import io.github.bearyjd.metrologie.core.model.AssumptionTestStatus
+import io.github.bearyjd.metrologie.core.model.AssumptionKind
 import io.github.bearyjd.metrologie.core.model.Association
 import io.github.bearyjd.metrologie.core.model.AssociationMethod
 import io.github.bearyjd.metrologie.core.model.AlignmentMethod
@@ -57,6 +62,8 @@ import io.github.bearyjd.metrologie.engine.constraints.ConstraintModel
 import io.github.bearyjd.metrologie.engine.constraints.Reading
 import io.github.bearyjd.metrologie.engine.constraints.TemplateDef
 import io.github.bearyjd.metrologie.engine.constraints.Templates
+import io.github.bearyjd.metrologie.engine.constraints.applyStandardSizes
+import io.github.bearyjd.metrologie.engine.constraints.diameterTarget
 import io.github.bearyjd.metrologie.engine.planner.MeasurementPlanner
 import io.github.bearyjd.metrologie.engine.planner.PlanInput
 import io.github.bearyjd.metrologie.export.ExportContext
@@ -281,6 +288,8 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         is UserEvent.EnterManualReading -> withDoc { manual(it, e.text, e.item) }
         is UserEvent.CaptureLive -> withDoc { captureLive(it, e.instrument) }
         is UserEvent.ToggleAssumption -> withDoc { toggleAssumption(it, e.id, e.on) }
+        is UserEvent.AcceptStandardSize -> withDoc { acceptStandardSize(it, e) }
+        is UserEvent.RemoveStandardSize -> withDoc { removeStandardSize(it, e.parameter) }
         UserEvent.Undo -> withDoc { undoLast() }
         is UserEvent.SetConfirmationPolicy -> { opts = opts.copy(confirmation = e.policy); CommandResult.Done() }
         is UserEvent.Export -> withDoc { export(it, e.request) }
@@ -615,12 +624,13 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         if (persist) {
             d.nextSnapshot = n + 1
             d.store.putPlanSnapshot(res.snapshot)
-            val ir = res.analysis.toModelIR("ir-${pad(n)}", d.evidenceHeads(), now)
+            val ir = res.analysis.applyStandardSizes(res.analysis.toModelIR("ir-${pad(n)}", d.evidenceHeads(), now), d.assumptions.values).ir
             d.store.putModelIr(ir)
             d.lastIr = ir
         }
+        d.sized = res.analysis.applyStandardSizes(res.analysis.toModelIR("ir-view", d.evidenceHeads(), now), d.assumptions.values)
         dirty = true
-        exportView = exportView.copy(readiness = readiness(d, res.analysis.toModelIR("ir-view", d.evidenceHeads(), now)))
+        exportView = exportView.copy(readiness = readiness(d, d.sized.ir))
     }
 
     private fun readiness(d: ProjectDoc, ir: ModelIR): ExportReadiness {
@@ -1069,6 +1079,55 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         return CommandResult.Done(describeChanges(d, before) ?: "assumption updated")
     }
 
+    private suspend fun acceptStandardSize(d: ProjectDoc, e: UserEvent.AcceptStandardSize): CommandResult {
+        val m = d.liveOf(e.id) ?: return CommandResult.Rejected("unknown capture ${e.id.v}")
+        if (!m.confirmation.isAccepted) return CommandResult.Rejected("confirm the reading first")
+        if (e.automated && m.instrument?.transport != TransportKind.REPLAY) return CommandResult.Rejected("only a replayed reading can take a size automatically")
+        val reading = d.plan.analysis.readings.firstOrNull { it.id == m.id } ?: return CommandResult.Rejected("the model does not use this reading")
+        val target = d.model.diameterTarget(reading.techniqueId) ?: return CommandResult.Rejected("only a diameter reading can take a standard size")
+        val jaw = d.template.technique(reading.techniqueId)!!.jaw
+        val proposal = StandardHardware.propose(reading.valueMm, reading.sigmaMm, jaw).firstOrNull { it.id == e.sizeId }
+            ?: return CommandResult.Rejected("the table offers no size '${e.sizeId}' for this reading")
+        val id = standardSizeId(target)
+        val previous = d.assumptions[id]
+        val actor = if (e.automated) appActor else userActor
+        val record = Assumption(
+            id = AssumptionId(id), revision = (previous?.revision ?: 0) + 1, kind = AssumptionKind.STANDARD_SIZE, active = true,
+            targets = listOf(ParamRef(d.instance.id, target)), nominal = proposal.nominal,
+            decision = if (e.automated) Confirmation.AUTO_ACCEPTED else Confirmation.CONFIRMED_BY_USER,
+            testStatus = AssumptionTestStatus.UNTESTED, proposedBy = ValueSource.USER_ASSUMPTION, decidedBy = actor,
+            standardSize = StandardSizeChoice(proposal.id, m.id, reading.valueMm, proposal.differenceMm),
+        )
+        // Other readings of the same diameter can hold the fit away from a size that this one reading looks like.
+        val trial = d.plan.analysis.applyStandardSizes(d.plan.analysis.toModelIR("ir-view", d.evidenceHeads(), cfg.clock.now()), listOf(record))
+        if (trial.held.isEmpty()) return CommandResult.Rejected(trial.notApplied)
+        d.putAssumption(record, actor, "standard size accepted")
+        undo += UndoStep("standard size for $target") {
+            val current = d.assumptions.getValue(id)
+            d.putAssumption((previous ?: record.copy(active = false)).copy(revision = current.revision + 1), userActor, "undo")
+            replan(d, persist = true); refreshActive(d, afterConfirm = false); CommandResult.Done("restored")
+        }
+        replan(d, persist = true)
+        refreshActive(d, afterConfirm = false)
+        return CommandResult.Done("$target is now ASSUMED: ${proposal.label}")
+    }
+
+    private suspend fun removeStandardSize(d: ProjectDoc, parameter: String): CommandResult {
+        val id = standardSizeId(parameter)
+        val record = d.assumptions[id]?.takeIf { it.active } ?: return CommandResult.Rejected("no standard size is accepted for '$parameter'")
+        d.putAssumption(record.copy(revision = record.revision + 1, active = false), userActor, "standard size removed")
+        undo += UndoStep("removal of the standard size for $parameter") {
+            d.putAssumption(record.copy(revision = d.assumptions.getValue(id).revision + 1), userActor, "undo")
+            replan(d, persist = true); refreshActive(d, afterConfirm = false); CommandResult.Done("restored")
+        }
+        replan(d, persist = true)
+        refreshActive(d, afterConfirm = false)
+        return CommandResult.Done("removed")
+    }
+
+    /** One record per parameter; the prefix keeps it apart from the template's assumption ids. */
+    private fun standardSizeId(parameter: String) = "standard-size:$parameter"
+
     // ============================================================ export, share, import
 
     private suspend fun currentIr(d: ProjectDoc): ModelIR {
@@ -1115,7 +1174,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             refusal = emptyList(),
             last = ExportSummary(
                 bundle.exportId, dir, bundle.files.map { ExportFileView(it.path, it.level.name, it.bytes.size, it.sha256) },
-                model.hasPlaceholder, (listOf(model.statusLine()) + bundle.omissions).joinToString(". "),
+                model.hasPlaceholder, (listOf(model.statusLine()) + bundle.omissions + d.sized.notApplied).joinToString(". "),
             ),
         )
         return CommandResult.Done(bundle.exportId)
