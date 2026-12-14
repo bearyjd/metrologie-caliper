@@ -30,3 +30,14 @@ Decisions taken without asking. Architecture decisions that outlive this run als
 | M4 is undersized | Split per family; CadQuery/OpenSCAD writers for new families deferred |
 | Phone-side contract never exercised | `banc` uses the app's export entry point; on-device bundle transfer stays unverified (H3 session) |
 | Claims tests have no milestone | Added to M3 (markers in STEP, 3MF, report) |
+
+## Decisions by the lead during execution
+
+| # | Decision | Alternatives | Why |
+|---|---|---|---|
+| D15 | Everything `banc` replays is `SIMULATED` and the project synthetic, even a trace from a real caliper | trust a "captured" flag | a trace file is unauthenticated; real parts come from readings taken in the app |
+| D16 | The built-in simulator and demo mode record `SIMULATED`; a simulated reading may be evidence only in a synthetic project (changes invariants I-2, I-3) | keep `INSTRUMENT` in a synthetic project | exports could not tell invented values from measured ones |
+| D17 | `ConfirmCapture(automated = true)` only for a replay instrument | any capture without warnings | it would have skipped the tap a live reading needs |
+| D18 | `atelier` refuses to run without a working `bwrap` unless `--allow-unsandboxed` | fall back silently | it executes a script from a file |
+| D19 | A trace is bound to one input-device id and consumes keys only while recording | match by descriptor | two keyboards can share a descriptor, and the trace is meant to be public |
+| D20 | Redacted (non-FULL) packages no longer carry `exports/` (PR #84) | rewrite old export files | old exports carried the serial number; they can be regenerated |
