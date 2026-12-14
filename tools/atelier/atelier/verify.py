@@ -98,6 +98,8 @@ class Verifier:
 
     def mesh(self, subject: str, mesh: Mesh, manifold: bool) -> None:
         self.checks.add(subject, "manifold and oriented", manifold)
+        # Every template is one solid without a cavity: a second shell can hide from the surface and volume checks.
+        self.checks.add(subject, "one connected surface", mesh.is_one_shell())
         # A globally reversed winding is still manifold, and the winding number of a probe does not see its sign.
         self.checks.add(subject, "wound outwards", mesh.volume() > 0)
         off = triangles_off_the_part(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)

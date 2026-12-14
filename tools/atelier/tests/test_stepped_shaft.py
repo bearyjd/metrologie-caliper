@@ -153,6 +153,45 @@ def test_the_verifier_refuses_a_turned_ring_on_a_thin_shoulder():
     ]
 
 
+def test_a_second_shell_on_the_corner_circles_is_refused():
+    """A closed sliver shell on the corner circles of a wall passes every check of where the surface lies."""
+    mesh = _device("shaft")
+    part = part_for(THREE, SHAFT)
+    corners = [[9.3 * math.cos(a), 9.3 * math.sin(a), z] for z in (0.0, 14.3) for a in (0.001, 0.002)]
+    shell = np.array([[0, 1, 2], [1, 3, 2], [0, 2, 3], [0, 3, 1]]) + len(mesh.vertices)
+    tampered = Mesh(np.vstack([mesh.vertices, corners]), np.vstack([mesh.triangles, shell]))
+    assert tampered.is_manifold_and_oriented()
+    checks = Checks()
+    Verifier(checks, part, None).mesh("device_stl", tampered, True)
+    assert [r["name"] for r in checks.results if not r["passed"]] == ["one connected surface"]
+
+
+@pytest.mark.parametrize("name", ["shaft", "shaft_thin"])
+def test_the_exporters_mesh_is_one_shell(name):
+    assert _device(name).is_one_shell()
+
+
+@pytest.mark.parametrize("values", [
+    {"D_1": 1e308, "D_2": 5e307, "l_1": 1e308, "l_2": 1e308},
+    {"D_1": 18.6, "D_2": 27.4, "l_1": 10000.001, "l_2": 9.7},
+    {"D_1": 10000.001, "D_2": 27.4, "l_1": 14.3, "l_2": 9.7},
+])
+def test_a_size_above_the_design_maximum_is_refused(values):
+    with pytest.raises(ValueError, match="above the design maximum"):
+        part_for("stepped_shaft_2", values)
+
+
+@pytest.mark.parametrize("value", [1e308, 10**400], ids=["float", "integer"])
+def test_a_hostile_number_in_export_json_is_refused_not_a_crash(bundle, build, value):
+    copy = bundle("shaft")
+    header = copy.header
+    for parameter in header["model"]["parameters"]:
+        if parameter["name"] in ("l_1", "l_2"):
+            parameter["valueMm"] = value
+    copy.write_header(header)
+    assert build(copy, expected=False).code == 2
+
+
 def test_the_expected_amounts_follow_the_scripts_own_values():
     exact = SHAFT | {"l_2": 0.4000004}
     scripted = as_scripted(part_for(THREE, exact), exact | {"l_2": 0.4})

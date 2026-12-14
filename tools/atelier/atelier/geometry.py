@@ -4,6 +4,8 @@ import math
 from dataclasses import dataclass, replace
 from itertools import accumulate
 
+from atelier.allowlist import MAX_VALUE_MM
+
 Point = tuple[float, float, float]
 
 CHORD_TOL_MM = 0.005
@@ -230,6 +232,9 @@ def _slot_plate(p: dict[str, float]) -> Part:
 
 def _stepped_shaft(p: dict[str, float]) -> Part:
     """Coaxial steps along z from the datum end face, `D_k` across and `l_k` long."""
+    # Before any arithmetic: a hostile size overflows the sums and squares below.
+    if max(p.values()) > MAX_VALUE_MM:
+        raise ValueError("a step size is above the design maximum")
     steps = _shaft_steps(p)
     length = steps[-1][2]
     largest = max(r for r, _, _ in steps)

@@ -48,6 +48,23 @@ class Mesh:
             return False
         return bool(np.array_equal(np.sort(b * len(self.vertices) + a), keys))
 
+    def is_one_shell(self) -> bool:
+        """Every triangle is reached from every other across shared edges. Touching in a vertex does not connect."""
+        ends = np.sort(self.triangles[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1).astype(np.int64)
+        keys = ends[:, 0] * len(self.vertices) + ends[:, 1]
+        order = np.argsort(keys)
+        owner = order // 3
+        shared = keys[order][1:] == keys[order][:-1]
+        a, b = owner[:-1][shared], owner[1:][shared]
+        # Every triangle takes the lowest label of its neighbours until none changes.
+        labels = np.arange(len(self.triangles))
+        while np.any(labels[a] != labels[b]):
+            lowest = np.minimum(labels[a], labels[b])
+            np.minimum.at(labels, labels[a], lowest)
+            np.minimum.at(labels, labels[b], lowest)
+            labels = labels[labels]
+        return bool((labels == 0).all())
+
     def contains(self, point) -> bool:
         """Winding number of the surface around the point (sum of solid angles); robust for rays along edges."""
         a, b, c = (self.vertices[self.triangles[:, i]] - np.asarray(point, dtype=float) for i in range(3))
