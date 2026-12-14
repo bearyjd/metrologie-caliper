@@ -253,11 +253,13 @@ public object ExportSuite {
         val id = exportId(model, options)
         val meshOmitted = caseMeshes?.omitted
         val hasCase = wantsCase && noCase == null && (options.scripts || meshOmitted == null)
+        // The coupon takes wall and lip from the profile even when the bundle holds no case file.
+        val applied = options.fitProfile.takeIf { hasCase || !coupon?.files.isNullOrEmpty() }
         val header = ExportHeader.build(
-            id, model, context, files, measurements, hasCase, options.caseSketch, noCase, meshOmitted, options.fitProfile, coupon?.record,
+            id, model, context, files, measurements, hasCase, options.caseSketch, noCase, meshOmitted, applied, coupon?.record,
         )
         files += ExportFile("export.json", header.encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
-        val unapplied = "the fit profile was not applied: this export has no phone case".takeIf { options.fitProfile != null && !hasCase }
+        val unapplied = "the fit profile was not applied: this export has no phone case".takeIf { options.fitProfile != null && applied == null }
         val noCoupon = coupon?.record?.run { omitted ?: meshOmitted }
         return ExportBundle(id, files, listOfNotNull(noCase, meshOmitted, unapplied, noCoupon) + leftOut)
     }
@@ -279,7 +281,7 @@ public object ExportHeader {
         /** Why the bundle holds no phone case at all, or no case mesh. */
         caseOmitted: String? = null,
         caseMeshOmitted: String? = null,
-        /** Recorded only when the bundle holds a phone case, since only then was it applied. */
+        /** The profile that was applied to a case or coupon file; null when none was. */
         fitProfile: FitProfile? = null,
         coupon: CouponRecord? = null,
     ): String {
@@ -330,7 +332,7 @@ public object ExportHeader {
         caseOmitted?.let { case["omitted"] = it }
         caseMeshOmitted?.let { case["meshOmitted"] = it }
         if (case.isNotEmpty()) header["phoneCase"] = case
-        if (phoneCase && fitProfile != null) header["fitProfile"] = profileRecord(fitProfile)
+        fitProfile?.let { header["fitProfile"] = profileRecord(it) }
         coupon?.let { header["fitCoupon"] = couponRecord(it) }
         return JsonOut.write(header)
     }

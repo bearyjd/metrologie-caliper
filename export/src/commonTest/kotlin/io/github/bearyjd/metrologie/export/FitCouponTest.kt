@@ -169,6 +169,17 @@ class FitCouponTest {
         assertTrue("\"omitted\": \"$reason\"" in b.text("export.json"))
     }
 
+    @Test fun aProfileThatOnlyTheCouponUsedIsStillRecorded() {
+        // The case mesh pinches and is left out, and no script is written: the coupon mesh alone applies the profile.
+        val pinch = CaseSketch(8.0, listOf(CaseCutout(CutoutRole.CAMERA, -15.0, -10.0, -5.0, 0.0), CaseCutout(CutoutRole.CAMERA, -3.0, 2.0, 8.0, 10.0)))
+        val options = ExportOptions(scripts = false, caseSketch = pinch, fitProfile = FitProfile("p", "m", fitMm = 0.3))
+        val b = bundle(listOf(0.1, 0.3), sized(60.0, 40.0, 8.0), options)
+        assertEquals(1, b.coupon().size)
+        assertTrue(b.files.none { "_phone_case" in it.path }, b.files.map { it.path }.toString())
+        assertTrue("\"fitProfile\"" in b.text("export.json"))
+        assertTrue(b.omissions.none { "not applied" in it }, b.omissions.toString())
+    }
+
     @Test fun noPhoneCaseMeansNoCoupon() {
         val cylinder = GoldenProjects.cylinder()
         val b = ExportSuite.generate(hardwareModel(cylinder), couponContext, options = ExportOptions(fitCouponMm = listOf(0.1, 0.3)))
