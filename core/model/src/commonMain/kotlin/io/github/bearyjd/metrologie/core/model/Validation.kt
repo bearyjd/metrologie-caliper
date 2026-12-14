@@ -48,8 +48,12 @@ public data class ProjectState(
 
 /** True if this reading may be estimator evidence: accepted, not superseded and not an extremum/hold mode unless declared. */
 public fun ProjectState.isEstimatorEvidence(m: Measurement): Boolean =
-    m.confirmation.isAccepted && m.source.canBeMeasured && m.id in liveMeasurements.map { it.id }.toSet() &&
+    m.confirmation.isAccepted && isEvidenceSource(m.source) && m.id in liveMeasurements.map { it.id }.toSet() &&
         (!m.instrumentMode.isExtremumOrHold || isModeDeclared(m))
+
+/** Sources whose readings may be evidence here: measured ones, and simulated ones in a project labelled synthetic (I-14). */
+private fun ProjectState.isEvidenceSource(source: ValueSource): Boolean =
+    source.canBeMeasured || (source == ValueSource.SIMULATED && synthetic)
 
 /** I-17 declaration: a live USER_ASSIGNED association to a plan item and `modeDeclaredBy == USER`. */
 public fun ProjectState.isModeDeclared(m: Measurement): Boolean =
@@ -141,6 +145,9 @@ public object ProjectValidator {
                     if (raw == null || raw.frameRefs.isNotEmpty() || raw.rawText.isNullOrBlank())
                         out += v(Invariant.I2_RAW_FIRST, m.id.v, "MANUAL_ENTRY must carry the typed text in raw.rawText and no frame refs")
                 }
+                // A replayed synthetic trace goes through a real decoder: its frames are cited and must exist.
+                ValueSource.SIMULATED -> raw?.frameRefs.orEmpty().filterNot { it in frames }
+                    .forEach { out += v(Invariant.I2_RAW_FIRST, m.id.v, "raw frame ${it.session}#${it.seq} not appended before decoding") }
                 else -> if (raw != null && raw.frameRefs.isNotEmpty()) out += v(Invariant.I2_RAW_FIRST, m.id.v, "${m.source} reading must not reference raw frames")
             }
         }
@@ -157,7 +164,7 @@ public object ProjectValidator {
             when {
                 m == null -> out += v(Invariant.I3_MEASURED_REQUIRES_CONFIRMED, use, "evidence ${id.v} does not exist")
                 !m.confirmation.isAccepted -> out += v(Invariant.I3_MEASURED_REQUIRES_CONFIRMED, use, "evidence ${id.v} is ${m.confirmation}, not confirmed")
-                !m.source.canBeMeasured -> out += v(Invariant.I3_MEASURED_REQUIRES_CONFIRMED, use, "evidence ${id.v} has source ${m.source}")
+                !s.isEvidenceSource(m.source) -> out += v(Invariant.I3_MEASURED_REQUIRES_CONFIRMED, use, "evidence ${id.v} has source ${m.source}")
                 id !in live -> out += v(Invariant.I3_MEASURED_REQUIRES_CONFIRMED, use, "evidence ${id.v} is superseded")
             }
         }

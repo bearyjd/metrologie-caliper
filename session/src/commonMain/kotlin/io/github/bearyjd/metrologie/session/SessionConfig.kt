@@ -28,8 +28,13 @@ public enum class ConfirmationPolicy {
     TIMED,
 }
 
-/** An instrument the app can connect to (paired, discovered, simulated). */
-public data class InstrumentOffer(val id: InstrumentId, val label: String, val driverId: String, val transport: TransportKind)
+/**
+ * An instrument the app can connect to (paired, discovered, simulated). [synthetic] marks an instrument whose data was
+ * invented (a replayed synthetic trace): its readings are SIMULATED and the project is labelled synthetic (I-14).
+ */
+public data class InstrumentOffer(
+    val id: InstrumentId, val label: String, val driverId: String, val transport: TransportKind, val synthetic: Boolean = false,
+)
 
 /**
  * Supplies instruments to the session. Android supplies factories that wrap `DriverRegistry`, `BleGattTransport`

@@ -11,8 +11,10 @@ public object Scripts {
     private fun layoutNote(m: ExportModel): List<String> {
         if (m.templateId != PartGeometry.PLATE) return emptyList()
         val names = m.params.map { it.name }.toSet()
+        val noEy = "ey = ex is an ASSUMED layout convention (template has no y-edge parameter): rows at y = ey and y = W - ey."
         return when {
-            "ey" !in names -> listOf("ey = ex is an ASSUMED layout convention (the model has no y-edge parameter): rows at y = ey and y = W - ey.")
+            "ey" !in names && "py" !in names -> listOf(noEy)
+            "ey" !in names -> listOf("ey = ex is an ASSUMED layout convention (the model has no y-edge parameter).")
             "py" !in names -> listOf("The second hole row at y = W - ey is an ASSUMED symmetric layout (the model has no y pitch).")
             else -> emptyList()
         }

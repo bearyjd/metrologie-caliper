@@ -12,7 +12,7 @@ kotlin {
 // Architecture rule 2: no android.*, java.*, javax.* in commonMain.
 val checkNoPlatformImports = tasks.register("checkNoPlatformImports") {
     val dirs = layout.projectDirectory.dir("src/commonMain")
-    inputs.dir(dirs).optional()
+    inputs.files(fileTree(dirs))   // a tree, not a dir: a JVM-only module has no commonMain
     doLast {
         val bad = Regex("""^\s*import\s+(android|java|javax)\.""")
         val hits = fileTree(dirs) { include("**/*.kt") }.files.flatMap { f ->

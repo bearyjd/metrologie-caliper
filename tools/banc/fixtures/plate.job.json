@@ -1,0 +1,44 @@
+{
+  "name": "Synthetic plate",
+  "template": "plate_rect_holes",
+  "discrete": {
+    "nx": 2,
+    "ny": 2
+  },
+  "units": "mm",
+  "traceOrigin": "synthetic",
+  "steps": [
+    {
+      "item": "len_L",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "len_W",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "len_T",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "dia_0_0",
+      "jawMode": "INSIDE"
+    },
+    {
+      "item": "edge_near_x_0",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "edge_near_y_0",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "pitch_lig_x_0_0",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "pitch_lig_y_1_0",
+      "jawMode": "OUTSIDE"
+    }
+  ]
+}
