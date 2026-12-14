@@ -10,3 +10,14 @@ Each was reproduced by a failing test before the fix.
    **Disposition:** Fixed. The fixture slot now has `ey = 11.20` and reads 17.60 on `lig_side_far`, with probes rederived by hand. The template holds `centred_slot`, under which that reading is implausible, so the banc job now names the assumptions to relax, as the user can in the app.
 2. **Low. A thickness under the 0.001 mm design limit was accepted and then rounded to zero by the writers.**
    **Disposition:** Fixed for the slotted plate: the exporter and atelier refuse it. The four-hole plate and the hole grid have the same gap, which predates this milestone and is not changed here.
+
+## Round 1: `codex exec -s read-only` on the branch diff
+
+Each was reproduced by a failing test before the fix.
+
+1. **Medium. atelier passed a device mesh with a floor left under a very narrow slot: the floor lay within the 0.01 mm face tolerance of the bottom face, and every slot probe was above it.**
+   **Disposition:** Fixed. A slotted-plate mesh must also lie on its faces within a tenth of the thinnest web, wall or slot width (never more than 0.01 mm, never under twice the single-precision spacing), with chord sag allowed only at the round ends.
+2. **Medium. atelier passed a device mesh with a cut through a web thinner than the face tolerance.**
+   **Disposition:** Fixed by the same check.
+
+The same face tolerance applies to the four-hole plate and the hole grid. That predates this milestone and was not examined or changed here.

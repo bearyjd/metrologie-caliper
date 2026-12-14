@@ -8,7 +8,10 @@ import pytest
 
 from atelier.allowlist import ScriptRefused, validate
 from atelier.geometry import as_scripted, part_for
-from atelier.surfaces import triangles_off_the_part
+from atelier.surfaces import triangles_off_the_part, triangles_off_the_slot
+from atelier.verify import Verifier
+from atelier.checks import Checks
+from atelier.meshes import Mesh
 from conftest import DATA
 
 SLOTTED = "slot_plate"
@@ -88,6 +91,43 @@ def test_only_the_faces_of_the_obround_count():
     assert _off(part, inner) == 1
     # A lid over the mouth.
     assert _off(part, [[20, 12, 4.2], [30, 12, 4.2], [30, 17, 4.2]]) == 1
+
+
+def _thin(part, points):
+    return triangles_off_the_slot(part, np.array(points, dtype=float), np.array([[0, 1, 2]]), 0.01)
+
+
+def test_a_floor_thinner_than_the_face_tolerance_is_not_the_bottom_face():
+    part = part_for(SLOTTED, SLOT | {"sw": 0.002})
+    floor = [[20, 11.3, 0.005], [40, 11.3, 0.005], [40, 11.302, 0.005]]
+    assert _off(part, floor) == 0  # within the face tolerance of z = 0
+    assert _thin(part, floor) == 1
+
+
+def test_a_cut_through_a_web_thinner_than_the_face_tolerance_is_found():
+    part = part_for(SLOTTED, SLOT | {"ey": 0.001})
+    side_of_the_cut = [[25, 0, 0], [25, 0.001, 0], [25, 0, 4.2]]
+    assert _off(part, side_of_the_cut) == 0
+    assert _thin(part, side_of_the_cut) == 1
+    near = part_for(SLOTTED, SLOT | {"ex": 0.001})
+    assert _thin(near, [[0, 14.7, 0], [0.001, 14.7, 0], [0.001, 14.7, 4.2]]) == 1
+
+
+def test_a_chord_of_a_round_end_stays_on_a_thin_slotted_plate():
+    part = part_for(SLOTTED, SLOT | {"ex": 0.001})
+    cx, cy, r, step = 3.401, 14.7, 3.4, 0.1
+    a, b = ([cx - r * math.cos(t), cy + r * math.sin(t)] for t in (0.3, 0.3 + step))
+    assert r * (1 - math.cos(step / 2)) > 0.001  # it sags further than the web is wide
+    assert _thin(part, [[*a, 0], [*b, 0], [*b, 4.2]]) == 0  # the wall of the end
+    assert _thin(part, [[*a, 4.2], [*b, 4.2], [0, 16.0, 4.2]]) == 0  # the face around its mouth
+
+
+def test_the_verifier_refuses_a_mesh_off_by_less_than_the_face_tolerance():
+    values = SLOT | {"sw": 0.002}
+    checks = Checks()
+    floor = np.array([[20, 11.3, 0.005], [40, 11.3, 0.005], [40, 11.302, 0.005]], dtype=float)
+    Verifier(checks, part_for(SLOTTED, values), None).mesh("device_stl", Mesh(floor, np.array([[0, 1, 2]])), False)
+    assert [r["passed"] for r in checks.results if r["name"] == "surface within the thinnest feature"] == [False]
 
 
 def test_the_expected_amounts_follow_the_scripts_own_values():
