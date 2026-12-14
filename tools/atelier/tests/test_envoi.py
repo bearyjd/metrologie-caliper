@@ -20,7 +20,7 @@ from atelier.__main__ import main
 KEY_VARIABLE = "MOONRAKER_API_KEY"
 KEY = "0123456789abcdef0123456789abcdef"
 GCODE = b"; sliced by the user\nG28\nG1 X10 Y10 F3000\nM104 S0\n"
-UPLOAD = ("POST", "/server/files/upload")
+UPLOAD = "POST /server/files/upload HTTP/1.1"
 HEADERS = {"host", "accept-encoding", "content-type", "content-length"}
 
 
@@ -33,6 +33,8 @@ class FakeMoonraker:
         """Bytes to answer with instead of the normal success body."""
         self.reply_headers = {}
         self.with_key = False
+        self.read_body = True
+        """False: answer from the headers alone and close, leaving the body unread."""
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -50,13 +52,17 @@ class FakeMoonraker:
         self.thread.start()
 
     def handle(self, request):
-        body = request.rfile.read(int(request.headers.get("Content-Length", 0)))
+        length = int(request.headers.get("Content-Length", 0))
+        body = request.rfile.read(length) if self.read_body else b""
         record = {"headers": {k.lower(): v for k, v in request.headers.items()}}
         self.requests.append(record)
-        if (request.command, request.path) != UPLOAD:
-            self.violations.append(f"unexpected request {request.command} {request.path}")
-        else:
+        # The request line as sent: `request.path` has leading slashes collapsed.
+        if request.requestline != UPLOAD:
+            self.violations.append(f"unexpected request {request.requestline}")
+        elif self.read_body:
             self.check(request, body, record)
+        else:
+            request.close_connection = True
         reply = self.reply
         if reply is None:
             reply = json.dumps({
@@ -105,6 +111,18 @@ class FakeMoonraker:
 @pytest.fixture(autouse=True)
 def environment(monkeypatch):
     monkeypatch.delenv(KEY_VARIABLE, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def loopback_only(monkeypatch):
+    """A test that would reach beyond this machine fails before the connection is made."""
+    connect = socket.socket.connect
+
+    def guarded(self, address):
+        assert address[0] in ("127.0.0.1", "::1"), f"a test tried to connect to {address}"
+        return connect(self, address)
+
+    monkeypatch.setattr(socket.socket, "connect", guarded)
 
 
 @pytest.fixture
@@ -246,6 +264,41 @@ def test_an_unauthorised_answer_names_the_variable(printer, gcode, capsys):
     assert KEY_VARIABLE in capsys.readouterr().err
 
 
+LARGE = GCODE + b"G1 X1 Y1\n" * 1_000_000
+"""Far more than the socket buffers hold, so a server that stops reading breaks the send."""
+
+
+@pytest.mark.parametrize("status", [401, 413])
+def test_a_refusal_sent_before_the_body_is_read_is_reported(printer, gcode, capsys, status):
+    printer.read_body = False
+    printer.status = status
+    printer.reply = json.dumps({"error": {"code": status, "message": "refused early"}}).encode()
+    assert send(printer, gcode(content=LARGE)) == 1
+    error = capsys.readouterr().err
+    assert f"answered {status}: refused early" in error
+    assert (KEY_VARIABLE in error) == (status == 401)
+
+
+def test_a_confirmation_of_a_body_that_was_not_taken_is_a_failure(printer, gcode, capsys):
+    printer.read_body = False
+    printer.reply = json.dumps(NOT_STARTED | {"item": {"path": stored_name(LARGE), "root": "gcodes"}}).encode()
+    assert send(printer, gcode(content=LARGE)) == 1
+    captured = capsys.readouterr()
+    assert "the connection failed" in captured.err
+    assert "nothing was started" not in captured.out
+
+
+def test_the_fake_server_rejects_a_path_with_extra_slashes():
+    fake = FakeMoonraker()
+    try:
+        with socket.create_connection(("127.0.0.1", fake.port), timeout=10) as client:
+            client.sendall(b"POST //server/files/upload HTTP/1.1\r\nHost: x\r\nContent-Length: 0\r\n\r\n")
+            client.recv(1024)
+    finally:
+        fake.close()
+    assert fake.violations == ["unexpected request POST //server/files/upload HTTP/1.1"]
+
+
 def test_a_redirect_is_not_followed(printer, gcode, monkeypatch):
     monkeypatch.setenv(KEY_VARIABLE, KEY)
     printer.with_key = True
@@ -309,7 +362,9 @@ def test_an_oversized_file_is_refused(printer, gcode, monkeypatch):
 @pytest.mark.parametrize(
     "host",
     ["http://127.0.0.1", "127.0.0.1/printer/print/start", "127.0.0.1:7125", "user@127.0.0.1",
-     "127.0.0.1\r\nX-Other: 1", "fe80::1%\r\n", "-h", ""],
+     "127.0.0.1\r\nX-Other: 1", "fe80::1%\r\n", "-h", "",
+     # The resolver reads these as other addresses than they look like (010.0.0.5 is 8.0.0.5).
+     "010.0.0.5", "10.5", "0x0a.0.0.5", "10.0.0.0X5", "010.0.0.5.", "167772165"],
 )
 def test_a_host_that_is_more_than_a_host_is_refused(printer, gcode, host):
     assert main(["envoi", f"--host={host}", "--port", str(printer.port), str(gcode())]) == 2

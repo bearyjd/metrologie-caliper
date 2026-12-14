@@ -18,7 +18,7 @@ Proposed. Part of the 2026-12-14 build (roadmap M9); the owner has not accepted 
 1. `python -m atelier envoi --host <h> [--port 7125] <file>.gcode`, in `tools/atelier`, run on a computer. No app module gets network code.
 2. **One request.** `POST /server/files/upload` with exactly `root=gcodes`, `print=false`, `checksum` (SHA-256) and `file`. There is no option to print, and no code for any other endpoint: no start, no queue, no list, no delete. A person starts the print at the printer.
 3. **Input.** Only a `.gcode` file that the user sliced: a regular file (not a link), plain ASCII name, no NUL byte, at least one `G` or `M` command line, at most 512 MiB. These checks catch a wrong file; they do not show that the G-code is safe to run.
-4. **No silent replacement.** The stored name is `<name>-<first 12 hex of the SHA-256>.gcode`, so a different file never takes the place of one already on the printer.
+4. **Content in the name.** The stored name is `<name>-<first 12 hex of the SHA-256>.gcode`, so two different local files get different names (up to a collision of that 48-bit prefix). The upload has no create-only condition: a file under that name that was changed on the printer, or put there by another client, is overwritten.
 5. **API key** only from the environment variable `MOONRAKER_API_KEY`, sent as `X-Api-Key`; optional, because a trusted client needs none. There is no command-line option and no config file. The key is not written anywhere and is removed from any server text before it is printed.
 6. **Direct connection.** No redirects are followed and proxy variables are ignored, so the key goes only to the host named.
 7. **Answer checked.** Success means status 201 with `print_started` and `print_queued` both `false`. Anything else exits non-zero and says to check the printer.
@@ -39,7 +39,7 @@ Proposed. Part of the 2026-12-14 build (roadmap M9); the owner has not accepted 
 
 Positive: a file reaches the printer without a USB stick, and nothing moves or heats.
 
-Negative: the connection is plain HTTP, so the key and the file are readable by others on that network; use it only on a network you trust. Where the printer trusts the whole LAN, anyone on it can already print, whatever this tool does (check this: H4). The same content uploaded under the same name replaces its identical copy. The whole file is held in memory.
+Negative: the connection is plain HTTP, so the key and the file are readable by others on that network. Someone on the path can also change the request, including `print=false` into `print=true`, and forge the success answer; the checksum travels in the same request and covers only the file bytes. "Never starts a print" describes what `envoi` asks for, not what reaches the printer. Use it only on a network you trust. Where the printer trusts the whole LAN, anyone on it can already print, whatever this tool does (check this: H4). Uploading the same file again replaces whatever the printer holds under that name. The whole file is held in memory.
 
 ## Open questions / unverified
 

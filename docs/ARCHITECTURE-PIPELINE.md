@@ -38,7 +38,7 @@ caliper (BLE HID / BLE GATT)        typed entry        photo / pose (context onl
 | Geometry and writers | `:geometry`, `:export` | Exists for 2x2 plate, block, cylinder, phone case |
 | Headless replay | `tools/banc` (Gradle `:banc`, JVM) | Exists. Run on synthetic traces only; no captured trace yet |
 | STEP/3MF and verification | `tools/atelier` (Python, build123d; not a Gradle module) | Planned (M3) |
-| Print send | `tools/atelier envoi` (desktop only, [ADR-0017](adr/0017-desktop-gcode-upload.md)) | Exists (M9): uploads sliced G-code, never starts a print. Tested against a fake server only; gate H4 open |
+| Print send | `tools/atelier envoi` (desktop only, [ADR-0017](adr/0017-desktop-gcode-upload.md)) | Exists (M9): uploads sliced G-code, never asks for a print. Tested against a fake server only; gate H4 open |
 | Camera context | `:perception:*`, `:feature:viewfinder` | Exists; never supplies a dimension |
 
 Rules: no module above `:drivers:android` imports Android; nothing in `foss` gets network code (printer upload lives only in the desktop tool); `tools/*` depend on the app modules, never the reverse.

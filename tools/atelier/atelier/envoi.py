@@ -44,7 +44,8 @@ def send(host: str, port: int, path: Path, timeout: float) -> str:
     key = _api_key()
     name, data = _read_gcode(path)
     digest = hashlib.sha256(data).hexdigest()
-    # The content is part of the name, so a different file never replaces one already on the printer.
+    # The content is part of the name, so two different local files do not share one. A file changed on the
+    # printer under that name is overwritten.
     stored = f"{name}-{digest[:12]}.gcode"
     try:
         status, answer = _post(host, port, timeout, key, stored, digest, data)
@@ -63,7 +64,10 @@ def _check_address(host: str, port: int, timeout: float) -> None:
         ipaddress.ip_address(host)
         plain = "%" not in host
     except ValueError:
-        plain = _HOST_NAME.fullmatch(host) is not None
+        # A name ending in a number is read by the resolver as an address in a looser notation
+        # (010.0.0.5 is 8.0.0.5), so the key and the file would go somewhere else.
+        last = host.rstrip(".").rsplit(".", 1)[-1].lower()
+        plain = _HOST_NAME.fullmatch(host) is not None and not (last.isdigit() or last.startswith("0x"))
     if not plain:
         raise Refused(f"--host takes a host name or an IP address only, not {host!r}")
     if not 0 < port < 65536:
@@ -127,9 +131,22 @@ def _post(host, port, timeout, key, stored, digest, data) -> tuple[int, bytes]:
     # HTTPConnection, unlike urllib, neither follows redirects nor reads proxy variables.
     connection = http.client.HTTPConnection(host, port, timeout=timeout)
     try:
-        connection.request("POST", _UPLOAD_PATH, body=body(), headers=headers)
-        response = connection.getresponse()
-        return response.status, response.read(_ANSWER_LIMIT_BYTES)
+        connection.connect()
+        unsent = None
+        try:
+            connection.request("POST", _UPLOAD_PATH, body=body(), headers=headers)
+        except ConnectionError as error:
+            # A server may refuse from the headers alone and close; its answer can still be there to read.
+            unsent = error
+        try:
+            response = connection.getresponse()
+            status, answer = response.status, response.read(_ANSWER_LIMIT_BYTES)
+        except (OSError, http.client.HTTPException) as error:
+            raise unsent or error
+        if unsent and status == 201:
+            # Success cannot be believed for a body that was not taken.
+            raise unsent
+        return status, answer
     finally:
         connection.close()
 
