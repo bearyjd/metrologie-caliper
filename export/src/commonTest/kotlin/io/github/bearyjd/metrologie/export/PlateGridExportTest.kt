@@ -129,6 +129,23 @@ class PlateGridExportTest {
         }
     }
 
+    @Test fun aPlateWithOneLargerHoleIsExported() {
+        val values = tiedValues(2, 3, l = 26.0, w = 34.0, d = 3.2, ex = 8.0, ey = 7.0, sx = 10.0, sy = 10.0) - "d" + ("d_1_1" to 8.0)
+        val m = gridModel(2, 3, values)
+        assertHolesInMesh(grid(m))
+        val bundle = ExportSuite.generate(m, ExportContext("foss", null, "test", createdWall = "2026-12-14T00:00:00Z"))
+        assertTrue(bundle.files.any { it.path == "ir-0001.stl" })
+    }
+
+    /** A hole too small to have a polygon: the grid rules allow it, the mesh cannot be built. */
+    @Test fun aMeshThatCannotBeBuiltRefusesTheExportWithAReason() {
+        val m = gridModel(2, 3, FREE_2X3 + ("d_1_0" to 1e-18))
+        val refusal = assertFailsWith<ExportRefused> {
+            ExportSuite.generate(m, ExportContext("foss", null, "test", createdWall = "2026-12-14T00:00:00Z"))
+        }
+        assertTrue("part mesh could not be built" in refusal.reasons.joinToString(), refusal.reasons.joinToString())
+    }
+
     @Test fun aTiedScriptPlacesHolesByTheGridParameters() {
         val script = Scripts.build123d(gridModel(3, 2, tiedValues(3, 2)))
         for (at in listOf("ex, ey", "ex + sx, ey", "ex + 2 * sx, ey", "ex, ey + sy", "ex + sx, ey + sy", "ex + 2 * sx, ey + sy"))

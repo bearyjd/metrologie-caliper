@@ -68,6 +68,15 @@ public object Triangulator {
         return !(neg && pos)
     }
 
+    /** True when the segment from [a] towards [b] starts inside the polygon's angle at [a] (interior on the left). */
+    private fun locallyInside(a: Node, b: Node, epsA: Double): Boolean =
+        if (cross(a.prev, a, a.next) > epsA) cross(a, a.next, b) >= -epsA && cross(a.prev, a, b) >= -epsA
+        else cross(a, a.next, b) > epsA || cross(a.prev, a, b) > epsA
+
+    /**
+     * The node of [head]'s ring that [m], the rightmost vertex of a hole, can be joined to. Earlier bridges leave two
+     * nodes on one point, each with its own part of the angle there, so only a node that faces [m] is taken.
+     */
     private fun findBridge(m: Node, head: Node, epsA: Double, epsL: Double): Node {
         var bestX = Double.POSITIVE_INFINITY
         var hit: Node? = null
@@ -75,29 +84,36 @@ public object Triangulator {
         var p = head
         do {
             val q = p.next
-            if (p.y != q.y && ((p.y <= m.y && q.y >= m.y) || (p.y >= m.y && q.y <= m.y))) {
+            // The interior is on the left, so a ray in +x leaves it through an edge that goes up.
+            if (p.y < q.y && p.y <= m.y && q.y >= m.y) {
                 val x = p.x + (m.y - p.y) * (q.x - p.x) / (q.y - p.y)
-                if (x >= m.x - epsL && x < bestX - epsL) {
-                    bestX = x
-                    when {
-                        abs(x - p.x) <= epsL -> { hit = p; exact = true }
-                        abs(x - q.x) <= epsL -> { hit = q; exact = true }
-                        else -> { hit = if (p.x > q.x) p else q; exact = false }
+                if (x >= m.x - epsL && x <= bestX + epsL) {
+                    val vertex = when {
+                        abs(m.y - p.y) <= epsL -> p
+                        abs(m.y - q.y) <= epsL -> q
+                        else -> null
+                    }
+                    val candidate = vertex ?: if (p.x > q.x) p else q
+                    // Where several edges meet the ray at one point, the one whose node faces the hole is the boundary.
+                    if (x < bestX - epsL || (vertex != null && locallyInside(vertex, m, epsA))) {
+                        bestX = x
+                        hit = candidate
+                        exact = vertex != null
                     }
                 }
             }
             p = q
         } while (p !== head)
         val h = hit ?: throw GeometryException("hole is not inside the outer ring (no ray hit)")
-        if (exact) return h
-        // Nearest reflex vertex inside triangle (M, I, P) wins, by smallest angle to the ray.
-        var best = h
-        var bestTan = abs(h.y - m.y) / max(h.x - m.x, epsL)
-        var bestDist = (h.x - m.x) * (h.x - m.x) + (h.y - m.y) * (h.y - m.y)
+        if (exact && locallyInside(h, m, epsA)) return h
+        // A reflex vertex inside triangle (M, I, P) hides P; the one at the smallest angle to the ray is visible.
+        var best: Node? = null
+        var bestTan = Double.POSITIVE_INFINITY
+        var bestDist = Double.POSITIVE_INFINITY
         p = head
         do {
-            if (p !== h && p.x - m.x > epsL && cross(p.prev, p, p.next) < -epsA &&
-                inTriangle(m.x, m.y, bestX, m.y, h.x, h.y, p.x, p.y, epsA)
+            if (p.x - m.x > epsL && (coincident(p, h, 0.0) || cross(p.prev, p, p.next) < -epsA) &&
+                inTriangle(m.x, m.y, bestX, m.y, h.x, h.y, p.x, p.y, epsA) && locallyInside(p, m, epsA)
             ) {
                 val tan = abs(p.y - m.y) / (p.x - m.x)
                 val dist = (p.x - m.x) * (p.x - m.x) + (p.y - m.y) * (p.y - m.y)
@@ -105,7 +121,7 @@ public object Triangulator {
             }
             p = p.next
         } while (p !== head)
-        return best
+        return best ?: throw GeometryException("no vertex of the outline is visible from a hole")
     }
 
     private fun coincident(a: Node, b: Node, eps: Double): Boolean = abs(a.x - b.x) <= eps && abs(a.y - b.y) <= eps
@@ -116,7 +132,6 @@ public object Triangulator {
         val cr = cross(a, b, c)
         if (mode == 1) return abs(cr) <= epsA
         if (cr <= epsA) return false
-        if (mode == 2) return true
         val minX = minOf(a.x, b.x, c.x); val maxX = maxOf(a.x, b.x, c.x)
         val minY = minOf(a.y, b.y, c.y); val maxY = maxOf(a.y, b.y, c.y)
         var q = c.next
@@ -143,8 +158,8 @@ public object Triangulator {
                 p = p.next
             }
             if (found == null) {
-                // Escalate: proper ears -> zero-area ears -> any convex vertex ignoring blockers.
-                if (mode < 2) { mode++ ; continue }
+                // Escalate from proper ears to zero-area ears. An ear with a vertex inside it is never clipped.
+                if (mode == 0) { mode = 1; continue }
                 throw GeometryException("triangulation failed: no ear found with $count vertices left (self-intersecting input?)")
             }
             mode = 0
@@ -154,6 +169,8 @@ public object Triangulator {
             cur = a
             count--
         }
+        // The last three are what is left, whichever way round they are: a clockwise triangle means the cap folds over.
+        if (cross(cur.prev, cur, cur.next) < -epsA) throw GeometryException("triangulation failed: the cap folds over itself (self-intersecting input?)")
         out += cur.prev.idx; out += cur.idx; out += cur.next.idx
         return out.toIntArray()
     }

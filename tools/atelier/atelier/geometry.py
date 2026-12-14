@@ -6,6 +6,8 @@ from dataclasses import dataclass, replace
 Point = tuple[float, float, float]
 
 CHORD_TOL_MM = 0.005
+MIN_WEB_MM = 0.001
+"""Thinnest web a hole grid may have; the same design limit as `PartGeometry`."""
 PROBE_DELTA_MM = 0.02
 """Distance of a feature probe from the surface it tests; above the chord tolerance, below any real error."""
 
@@ -30,12 +32,12 @@ class Part:
     """Upper bound of the relative volume a mesh may differ by because holes are polygons; set for the hole grid."""
 
 
-def _box_probes(upper: Point) -> tuple[list[Point], list[Point]]:
+def _box_probes(upper: Point, delta: float = PROBE_DELTA_MM) -> tuple[list[Point], list[Point]]:
     """A pair of probes across each face of the box from the origin to `upper`, next to one of the face's corners."""
     solid, empty = [], []
     for axis in range(3):
-        for face, inward in ((0.0, PROBE_DELTA_MM), (upper[axis], -PROBE_DELTA_MM)):
-            point = [PROBE_DELTA_MM] * 3
+        for face, inward in ((0.0, delta), (upper[axis], -delta)):
+            point = [delta] * 3
             for target, offset in ((solid, inward), (empty, -inward)):
                 point[axis] = face + offset
                 target.append(tuple(point))
@@ -79,13 +81,19 @@ def _plate(p: dict[str, float]) -> Part:
 def _drilled(upper: Point, bores: list[tuple[float, float, float]], assumed: list[str]) -> Part:
     """A plate from the origin to `upper` with through holes along z."""
     length, width, thickness = upper
-    solid, empty = _box_probes(upper)
+    # A probe stays within half of the thinnest web, so that it cannot leave the plate or fall into the next hole.
+    web = min(
+        min(min(x - r, length - x - r, y - r, width - y - r) for x, y, r in bores),
+        min((math.hypot(x - u, y - v) - r - s for k, (x, y, r) in enumerate(bores) for u, v, s in bores[k + 1 :]), default=math.inf),
+    )
+    delta = min(PROBE_DELTA_MM, max(web, MIN_WEB_MM) / 2)
+    solid, empty = _box_probes(upper, delta)
     for x, y, r in bores:
         z = thickness / 2
         empty.append((x, y, z))
         for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            empty.append((x + dx * (r - PROBE_DELTA_MM), y + dy * (r - PROBE_DELTA_MM), z))
-            solid.append((x + dx * (r + PROBE_DELTA_MM), y + dy * (r + PROBE_DELTA_MM), z))
+            empty.append((x + dx * (r - delta), y + dy * (r - delta), z))
+            solid.append((x + dx * (r + delta), y + dy * (r + delta), z))
     mouths = sum(math.pi * r * r for _, _, r in bores)
     volume = (length * width - mouths) * thickness
     area = _box_area(*upper) + sum(2 * math.pi * r * thickness for _, _, r in bores) - 2 * mouths
@@ -94,7 +102,6 @@ def _drilled(upper: Point, bores: list[tuple[float, float, float]], assumed: lis
 
 GRID = range(1, 7)
 """Holes along one side of a plate, as the engine's plate template allows."""
-MIN_WEB_MM = 0.001
 
 
 def _plate_grid(p: dict[str, float], nx: int, ny: int) -> Part:

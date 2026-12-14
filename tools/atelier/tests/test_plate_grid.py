@@ -172,3 +172,13 @@ def test_a_device_mesh_with_another_diameter_fails(bundle, build):
     assert run.code != 0
     assert {"device_stl", "device_3mf"} <= {subject for subject, _ in run.failed()}
     assert "brep" not in {subject for subject, _ in run.failed()}
+
+
+@pytest.mark.parametrize("change", [{"x_0_0": 2.01}, {"x_0_0": 51.99, "y_0_0": 9.5}])
+def test_probes_stay_inside_a_thin_web(change):
+    """A web thinner than the usual probe offset: no probe may leave the plate or fall into the next hole."""
+    part = part_for(TEMPLATE, FREE | change, (2, 3))
+    length, width, _ = part.upper
+    for x, y, z in part.solid:
+        assert 0 < x < length and 0 < y < width, (x, y, z)
+        assert all(math.hypot(x - u, y - v) > r for u, v, r in part.bores), (x, y, z)

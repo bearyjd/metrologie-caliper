@@ -4,6 +4,7 @@ import io.github.bearyjd.metrologie.core.model.Measurement
 import io.github.bearyjd.metrologie.core.model.RawFrame
 import io.github.bearyjd.metrologie.core.model.Sha256
 import io.github.bearyjd.metrologie.core.model.isSimulated
+import io.github.bearyjd.metrologie.geometry.GeometryException
 import io.github.bearyjd.metrologie.geometry.Mesh
 
 /** What a file is (ADR-0005 item 3: the UI states the level of every output). */
@@ -60,7 +61,7 @@ public object ExportSuite {
      * Raise this whenever a writer changes its output. It is part of the export id, so a corrected writer produces a new
      * export folder; without it the session keeps the files already written under the old id.
      */
-    private const val WRITER_REVISION: Int = 5
+    private const val WRITER_REVISION: Int = 6
 
     /** A deterministic function of what is exported: `ex-` + 12 hex of SHA-256(model id, template, ledger heads, options, writer revision). */
     public fun exportId(model: ExportModel, options: ExportOptions = ExportOptions()): String =
@@ -73,7 +74,13 @@ public object ExportSuite {
         return mesh
     }
 
-    private fun partMesh(model: ExportModel, chordTolMm: Double): Mesh = validated(PartGeometry.from(model).mesh(chordTolMm), "part")
+    private fun partMesh(model: ExportModel, chordTolMm: Double): Mesh {
+        val part = PartGeometry.from(model)
+        val mesh = try { part.mesh(chordTolMm) } catch (e: GeometryException) {
+            throw ExportRefused(listOf("the part mesh could not be built: " + e.message))
+        }
+        return validated(mesh, "part")
+    }
 
     public fun stl(model: ExportModel, chordTolMm: Double = 0.005): ByteArray =
         Stl.binary(partMesh(model, chordTolMm), stlHeader(model))

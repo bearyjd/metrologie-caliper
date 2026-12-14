@@ -1,0 +1,14 @@
+# M4a review: hole-grid plate export
+
+Status: 2026-12-14. Plan: [../prp/m4-coverage.md](../prp/m4-coverage.md), one family only (`rect_plate_hole_grid`). Nothing here was printed, sliced, calibrated or run on a phone.
+
+## Round 0: findings handed to the milestone
+
+Each was reproduced by a failing test before the fix.
+
+1. **High. The cap triangulator failed on valid hole layouts (for example a 2x3 plate with one larger hole), and the exception aborted the whole export without a reason.**
+   **Disposition:** Fixed. The bridge search now takes only outline edges that face the hole and, where earlier bridges left two nodes on one point, the node that faces it. A mesh that still cannot be built is an `ExportRefused` with the reason. Seeded tests cover unequal diameters, jittered grids and scattered holes; a one-off run of 180,000 such layouts on the JVM had no failure.
+2. **High. Some layouts gave folded cap triangles that `Mesh.validate()` accepted.**
+   **Disposition:** Fixed. The escalation that clipped a corner with vertices inside it is removed, and a clockwise last triangle is refused; the tests require every cap triangle to be counter-clockwise. Writer revision raised to 6.
+3. **Low. With a web under 0.02 mm, atelier's probes left the plate or fell into the next hole.**
+   **Disposition:** Fixed. The probe offset of a drilled plate is at most half its thinnest web.
