@@ -8,6 +8,7 @@ import pytest
 from atelier.allowlist import ScriptRefused, validate
 from atelier.checks import Checks
 from atelier.geometry import part_for
+from atelier.meshes import Mesh, read_stl
 from atelier.surfaces import triangles_off_the_part
 from atelier.verify import Verifier
 from conftest import DATA
@@ -43,6 +44,7 @@ def test_a_parameter_set_of_another_shape_is_refused(template, parameters):
 @pytest.mark.parametrize("template, change, message", [
     (HOLLOW, {"Di": 31.6}, "wall"), (HOLLOW, {"Di": 31.5999}, "wall"), (HOLLOW, {"Di": 40.0}, "wall"),
     (BLIND, {"Hb": 47.2}, "floor"), (BLIND, {"Hb": 60.0}, "floor"),
+    (HOLLOW, {"Di": 4e-7}, "bore"), (BLIND, {"Di": 0.0009}, "bore"), (BLIND, {"Hb": 4e-7}, "depth"),
 ])
 def test_impossible_sizes_are_refused(template, change, message):
     with pytest.raises(ValueError, match=message):
@@ -159,3 +161,41 @@ def test_the_computer_geometry_of_a_thin_walled_cup_agrees(bundle, build):
     copy.script = copy.script.replace("Di = 18.4", "Di = 31.5").replace("Hb = 29.8", "Hb = 47.15")
     run = build(copy, expected=False)
     assert {subject for subject, _ in run.failed()} == {"device_stl", "device_3mf"}, run.failed()
+
+
+def _resized(copy, values: dict[str, float]):
+    """The bundle with other sizes: export.json as written, the script rounded to six decimals as the exporter does."""
+    header = copy.header
+    for parameter in header["model"]["parameters"]:
+        parameter["valueMm"] = values[parameter["name"]]
+    copy.write_header(header)
+    script = copy.script
+    for name, value in values.items():
+        old = f"{name} = {TUBE.get(name, CUP.get(name))}  #"
+        assert old in script
+        script = script.replace(old, f"{name} = {round(value, 6)}  #")
+    copy.script = script
+    return copy
+
+
+@pytest.mark.parametrize("name, values", [
+    # Nine decimals in export.json, six in the script: the wall is 0.098 mm, then 0.0012 mm.
+    ("tube", {"D": 31.603333333, "L": 47.2, "Di": 31.406666667}),
+    ("tube", {"D": 31.6, "L": 47.2, "Di": 31.5976}),
+    ("tube", {"D": 31.6, "L": 47.2, "Di": 31.598}),
+    ("cup", {"D": 31.603333333, "L": 47.203333333, "Di": 31.600933333, "Hb": 47.201933333}),
+])
+def test_the_computer_geometry_of_a_very_thin_wall_agrees(bundle, build, name, values):
+    """Only the device meshes, still those of the thick part, disagree."""
+    run = build(_resized(bundle(name), values), expected=False)
+    assert {subject for subject, _ in run.failed()} == {"device_stl", "device_3mf"}, run.failed()
+
+
+def test_an_inward_wound_mesh_fails_however_thin_the_wall():
+    part = part_for(HOLLOW, TUBE | {"Di": 31.5976})
+    mesh = read_stl((DATA / "tube" / "ir-0001.stl").read_bytes())
+    checks = Checks()
+    verifier = Verifier(checks, part, None)
+    assert max(verifier.mesh_tolerances()) <= 0.5
+    verifier.mesh("inward", Mesh(mesh.vertices, mesh.triangles[:, ::-1]), True)
+    assert ("inward", "wound outwards") in {(c["subject"], c["name"]) for c in checks.results if not c["passed"]}

@@ -100,6 +100,8 @@ public object ExportSuite {
 
     /** An STL header holds 80 bytes, so SYNTHETIC goes first and the wording after it is shorter. */
     private fun stlHeader(m: ExportModel): String = when {
+        m.geometryAssumption != null -> (if (m.synthetic) "SYNTHETIC " else "") + m.templateId +
+            (if (m.hasPlaceholder) " mm PLACEHOLDER UNVERIFIED" else " units mm determined unverified") + " bore ASSUMED"
         m.synthetic -> "SYNTHETIC Metrologie ${m.templateId} mm" + if (m.hasPlaceholder) " PLACEHOLDER UNVERIFIED" else " unverified"
         m.hasPlaceholder -> "Metrologie ${m.templateId} units mm PLACEHOLDER-UNCERTAINTY UNVERIFIED"
         else -> "Metrologie ${m.templateId} units mm determined unverified"
@@ -223,6 +225,7 @@ public object ExportHeader {
         val readingsPlaceholder = measurements.any { it.uncertainty.isPlaceholder }
         val placeholder = model.hasPlaceholder || readingsPlaceholder
         val instruments = (model.params.mapNotNull { it.instrument }.flatMap { it.split("; ") }).distinct().sorted()
+        val geometryAssumptions = model.geometryAssumption?.let { mapOf("geometryAssumptions" to listOf(it)) }.orEmpty()
         val header = linkedMapOf<String, Any?>(
             "format" to FORMAT,
             "formatVersion" to FORMAT_VERSION,
@@ -242,7 +245,7 @@ public object ExportHeader {
                         "instrument" to p.instrument, "evidence" to p.evidence,
                     )
                 },
-            ),
+            ) + geometryAssumptions,
             "synthetic" to (model.synthetic || measurements.any { it.isSimulated }),
             "placeholderUncertainty" to placeholder,
             "placeholderParameters" to model.placeholderParams.map { it.name },

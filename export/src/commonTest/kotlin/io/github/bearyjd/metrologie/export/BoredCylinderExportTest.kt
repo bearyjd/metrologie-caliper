@@ -98,6 +98,29 @@ class BoredCylinderExportTest {
         assertTrue("# $blind" in Scripts.build123d(cup()))
     }
 
+    @Test fun aBoreOrDepthBelowTheDesignLimitRefuses() {
+        // Either would round away in a script or collapse in a 32-bit mesh, so the parameter would not reach the file.
+        assertTrue("bore" in refused(tube(TUBE + ("Di" to 4e-7))))
+        assertTrue("bore" in refused(cup(CUP + ("Di" to 0.0009))))
+        assertTrue("depth" in refused(cup(CUP + ("Hb" to 4e-7))))
+        PartGeometry.from(cup(CUP + ("Hb" to 0.001) + ("Di" to 0.001)))
+    }
+
+    @Test fun exportJsonAndTheStlHeaderStateTheAssumedBore() {
+        for ((model, sentence) in listOf(
+            tube() to "the bore is coaxial with the outside and goes through (neither was measured).",
+            cup() to "the bore is coaxial with the outside, has a flat floor and opens at the top face z = L (none of these was measured).",
+        )) {
+            val bundle = ExportSuite.generate(model, context)
+            val json = bundle.file("export.json").bytes.decodeToString()
+            assertTrue("\"geometryAssumptions\": [\n      \"ASSUMED geometry: $sentence\"\n    ]" in json, json)
+            val header = bundle.file("ir-0001.stl").bytes.copyOf(80).decodeToString().trimEnd()
+            assertTrue(header.startsWith("bin SYNTHETIC ") && header.endsWith("bore ASSUMED"), header)
+        }
+        val solid = syntheticModel(PartGeometry.CYLINDER, mapOf("D" to 31.6, "L" to 47.2))
+        assertTrue("geometryAssumptions" !in ExportSuite.generate(solid, context).file("export.json").bytes.decodeToString())
+    }
+
     @Test fun theScriptsNameEveryParameterInTheSolid() {
         val outside = "    Cylinder(D / 2, L, align=(Align.CENTER, Align.CENTER, Align.MIN))\n"
         val cut = "align=(Align.CENTER, Align.CENTER, Align.MIN), mode=Mode.SUBTRACT)\n"

@@ -112,6 +112,8 @@ public sealed class PartGeometry {
         init {
             require(listOfNotNull(d, len, bore, depth).all { it.isFinite() && it > 0 }) { "cylinder parameters must be positive" }
             require((d - bore) / 2 >= MIN_WEB) { "the bore leaves no wall" }
+            require(bore >= MIN_WEB) { "the bore is narrower than the design limit of $MIN_WEB mm" }
+            require(depth == null || depth >= MIN_WEB) { "the bore depth is below the design limit of $MIN_WEB mm" }
             require(depth == null || len - depth >= MIN_WEB) { "the blind bore leaves no floor" }
         }
     }

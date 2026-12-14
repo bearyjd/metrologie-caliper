@@ -25,7 +25,7 @@ public object Parts {
             if (boreDepth != null) throw GeometryException("a bore depth needs a bore")
             return Extrude.extrude(Profile(Profiles.circle(0.0, 0.0, d / 2, chordTol)), len)
         }
-        if (bore <= 0 || bore >= d) throw GeometryException("bore must satisfy 0 < bore < d")
+        if (!(bore > 0 && bore < d)) throw GeometryException("bore must satisfy 0 < bore < d")
         if (!(len > 0.0)) throw GeometryException("height must be positive")
         if (boreDepth != null && !(boreDepth > 0 && boreDepth < len)) throw GeometryException("bore depth must satisfy 0 < depth < len")
         val outer = d / 2

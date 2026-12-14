@@ -72,6 +72,29 @@ def _cylinder(p: dict[str, float]) -> Part:
     return Part((-r, -r, 0), (r, r, length), math.pi * r * r * length, area, "cylinder", r, [], solid, empty, [])
 
 
+def _bored_amounts(outer: float, inner: float, length: float, floor: float) -> tuple[float, float]:
+    """Volume and surface area of a bored cylinder; a floor at 0 means the bore goes through."""
+    depth = length - floor
+    volume = math.pi * (outer * outer * length - inner * inner * depth)
+    # Outside, bore, and the two ends: rings for a through bore; a disk, a ring and the floor disk for a blind one.
+    ends = 2 * math.pi * (outer * outer - (0 if floor else inner * inner))
+    return volume, 2 * math.pi * (outer * length + inner * depth) + ends
+
+
+def as_scripted(part: Part, values: dict[str, float]) -> Part:
+    """The part with the volume and area of the script's own values, for the solid built from that script.
+
+    The script carries six decimals and export.json nine. The volume of a thin wall moves by about their difference over
+    the wall, which is more than a B-rep is allowed to differ. Only for values that already match export.json.
+    """
+    if part.bore is None:
+        return part
+    length = values["L"]
+    floor = length - values["Hb"] if "Hb" in values else 0.0
+    volume, area = _bored_amounts(values["D"] / 2, values["Di"] / 2, length, floor)
+    return replace(part, volume=volume, area=area)
+
+
 def _bored_cylinder(p: dict[str, float]) -> Part:
     """A cylinder with a coaxial bore from the top face, through or, with a depth Hb, blind with a flat floor."""
     outer, inner, length = p["D"] / 2, p["Di"] / 2, p["L"]
@@ -81,6 +104,10 @@ def _bored_cylinder(p: dict[str, float]) -> Part:
         raise ValueError("the bore leaves no wall")
     if "Hb" in p and floor < MIN_WEB_MM - ROUNDING_MM:
         raise ValueError("the blind bore leaves no floor")
+    if p["Di"] < MIN_WEB_MM - ROUNDING_MM:
+        raise ValueError("the bore is narrower than the design limit")
+    if "Hb" in p and p["Hb"] < MIN_WEB_MM - ROUNDING_MM:
+        raise ValueError("the bore depth is below the design limit")
 
     delta = min(PROBE_DELTA_MM, max(wall, MIN_WEB_MM) / 2, inner / 2, (length - floor) / 2)
     if floor:
@@ -101,10 +128,7 @@ def _bored_cylinder(p: dict[str, float]) -> Part:
         assumed = "bore coaxial with the outside and going through (not measured)"
 
     depth = length - floor
-    volume = math.pi * (outer * outer * length - inner * inner * depth)
-    # Outside, bore, and the two ends: rings for a through bore; a disk, a ring and the floor disk for a blind one.
-    ends = 2 * math.pi * (outer * outer - (0 if floor else inner * inner))
-    area = 2 * math.pi * (outer * length + inner * depth) + ends
+    volume, area = _bored_amounts(outer, inner, length, floor)
     # No ring of a mesh, outer or inner, loses more than the outer circle does (see `_plate_grid`); the outer one takes
     # volume away and the inner one adds it, so their losses do not add up.
     end_loss = 4 * math.pi * outer * CHORD_TOL_MM / 3

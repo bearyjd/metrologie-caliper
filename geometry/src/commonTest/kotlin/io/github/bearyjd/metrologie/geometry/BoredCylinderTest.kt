@@ -49,5 +49,7 @@ class BoredCylinderTest {
         assertFailsWith<GeometryException> { Parts.cylinder(30.0, 40.0, bore = 10.0, boreDepth = 40.0) }
         assertFailsWith<GeometryException> { Parts.cylinder(30.0, 40.0, bore = 10.0, boreDepth = 0.0) }
         assertFailsWith<GeometryException> { Parts.cylinder(30.0, 40.0, boreDepth = 10.0) }
+        assertFailsWith<GeometryException> { Parts.cylinder(30.0, 40.0, bore = Double.NaN) }
+        assertFailsWith<GeometryException> { Parts.cylinder(Double.NaN, 40.0, bore = 10.0) }
     }
 }

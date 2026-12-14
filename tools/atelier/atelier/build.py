@@ -107,6 +107,10 @@ def _case_not_checked(bundle: Bundle) -> list[str]:
 
 def _job(bundle: Bundle, expected: dict | None) -> dict:
     radius = bundle.part.radius
+    deflection = CHORD_TOL_MM
+    if bundle.part.bore:
+        # The probes of a bored cylinder sit up to half a wall from it, so the mesh may not sag further than a quarter.
+        deflection = min(deflection, (radius - bundle.part.bore[0]) / 4)
     return {
         "templateId": bundle.template_id,
         "parameters": bundle.parameters,
@@ -116,9 +120,9 @@ def _job(bundle: Bundle, expected: dict | None) -> dict:
         "title": _title(bundle),
         "timestamp": bundle.created_wall,
         "provenance": _provenance(bundle),
-        "linearDeflection": CHORD_TOL_MM,
+        "linearDeflection": deflection,
         # The angle at which a chord of the largest circle sags by the chord tolerance.
-        "angularDeflection": min(0.1, 2 * math.acos(1 - min(CHORD_TOL_MM / radius, 1))) if radius else 0.1,
+        "angularDeflection": min(0.1, 2 * math.acos(1 - min(deflection / radius, 1))) if radius else 0.1,
     }
 
 
