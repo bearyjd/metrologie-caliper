@@ -1,5 +1,6 @@
 package io.github.bearyjd.metrologie.export
 
+import io.github.bearyjd.metrologie.core.model.FitProfile
 import io.github.bearyjd.metrologie.geometry.Mesh
 import kotlin.math.abs
 import kotlin.math.max
@@ -24,19 +25,22 @@ public object CaseMesh {
         }
     }
 
-    private fun rrect(px: Double, py: Double, cx: Double, cy: Double, w: Double, h: Double, r: Double): Double {
+    internal fun rrect(px: Double, py: Double, cx: Double, cy: Double, w: Double, h: Double, r: Double): Double {
         val rr = max(0.01, min(r, min(w, h) / 2 - 0.01))
         val qx = abs(px - cx) - (w / 2 - rr); val qy = abs(py - cy) - (h / 2 - rr)
         val ox = max(qx, 0.0); val oy = max(qy, 0.0)
         return sqrt(ox * ox + oy * oy) + min(max(qx, qy), 0.0) - rr
     }
 
-    private fun slab(d2: Double, z: Double, z0: Double, z1: Double): Double = max(d2, max(z0 - z, z - z1))
+    internal fun slab(d2: Double, z: Double, z0: Double, z1: Double): Double = max(d2, max(z0 - z, z - z1))
 
-    public fun build(lengthMm: Double, widthMm: Double, thicknessMm: Double, sketch: CaseSketch? = null, stepMm: Double = 0.3): Mesh {
+    public fun build(
+        lengthMm: Double, widthMm: Double, thicknessMm: Double, sketch: CaseSketch? = null, stepMm: Double = 0.3,
+        profile: FitProfile? = null,
+    ): Mesh {
         require(lengthMm > 0 && widthMm > 0 && thicknessMm > 0 && stepMm >= 0.1) { "sizes must be positive, step at least 0.1 mm" }
         sketch?.problems(lengthMm, widthMm)?.takeIf { it.isNotEmpty() }?.let { throw ExportRefused(it) }
-        val fit = CaseDesign.FIT; val wall = CaseDesign.WALL; val lip = CaseDesign.LIP; val lipT = CaseDesign.LIP_T
+        val (fit, wall, lip) = CaseDesign.sizes(profile); val lipT = CaseDesign.LIP_T
         val corner = sketch?.cornerRadiusMm ?: CaseDesign.DEFAULT_CORNER
         val cavL = lengthMm + 2 * fit; val cavW = widthMm + 2 * fit
         val outL = cavL + 2 * wall; val outW = cavW + 2 * wall

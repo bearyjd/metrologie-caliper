@@ -1,5 +1,6 @@
 package io.github.bearyjd.metrologie.export
 
+import io.github.bearyjd.metrologie.core.model.FitProfile
 import io.github.bearyjd.metrologie.core.model.Measurement
 import io.github.bearyjd.metrologie.core.model.RawFrame
 import io.github.bearyjd.metrologie.core.model.Sha256
@@ -41,6 +42,10 @@ public data class ExportOptions(
     val policy: PlaceholderPolicy = PlaceholderPolicy.LABEL,
     /** Photo-sketched corner radius and cut-outs for the phone case (ADR-0015); null exports the plain case. */
     val caseSketch: CaseSketch? = null,
+    /** Clearance, wall and lip chosen for one printer and material; changes design constants of the case and coupon only. */
+    val fitProfile: FitProfile? = null,
+    /** Also write a fit coupon (script and STL, as [scripts] and [meshes] say) with one piece per clearance; null writes none. */
+    val fitCouponMm: List<Double>? = null,
 )
 
 /** Inputs recorded in the provenance header that the exporters cannot derive from the model. */
@@ -120,15 +125,17 @@ public object ExportSuite {
      * The phone case STL (and 3MF when asked for), built on the device from the same sizes and [CaseDesign] constants as the
      * scripts. A case mesh that fails validation is left out; it does not take the part export with it.
      */
-    private fun caseMeshes(model: ExportModel, block: PartGeometry.Block, sketch: CaseSketch?, withThreeMf: Boolean): CaseMeshes {
-        val mesh = CaseMesh.build(block.l, block.w, block.h, sketch)
+    private fun caseMeshes(
+        model: ExportModel, block: PartGeometry.Block, sketch: CaseSketch?, withThreeMf: Boolean, profile: FitProfile?,
+    ): CaseMeshes {
+        val mesh = CaseMesh.build(block.l, block.w, block.h, sketch, profile = profile)
         val report = mesh.validate()
         if (!report.valid) {
             return CaseMeshes(emptyList(), "the phone case mesh failed validation and was left out: " + report.problems.joinToString("; "))
         }
         val files = mutableListOf(ExportFile("${model.stem}_phone_case.stl", Stl.binary(mesh, caseStlHeader(model, sketch)), ExportLevel.MESH, "model/stl"))
         if (withThreeMf) {
-            val constants = CaseDesign.assumed(sketch).joinToString { "${it.name} = ${Fmt.num(it.value)} ${it.unit}" }
+            val constants = CaseDesign.assumed(sketch, profile).joinToString { "${it.name} = ${Fmt.num(it.value)} ${it.unit}" }
             val description = model.bannerLines() + "Phone case, ASSUMED design constants: $constants" + CaseDesign.openings(sketch) +
                 "Fit is not verified on a print."
             val threeMf = ThreeMf.package3mf(
@@ -157,6 +164,33 @@ public object ExportSuite {
         }
     }
 
+    /** The coupon files and what export.json says about them. */
+    private class Coupon(val files: List<ExportFile>, val record: CouponRecord)
+
+    private fun coupon(
+        model: ExportModel, block: PartGeometry.Block?, noCase: String?, options: ExportOptions, clearances: List<Double>,
+    ): Coupon {
+        fun none(reason: String) = Coupon(emptyList(), CouponRecord(clearances, omitted = reason))
+        if (block == null || noCase != null) return none("no fit coupon: this export has no phone case")
+        val corner = options.caseSketch?.cornerRadiusMm ?: CaseDesign.DEFAULT_CORNER
+        val sizes = CaseDesign.sizes(options.fitProfile)
+        FitCoupon.unbuildable(block.l, block.w, block.h, sizes, corner, clearances)?.let { return none(it) }
+        val files = ArrayList<ExportFile>()
+        var meshOmitted: String? = null
+        if (options.scripts) Scripts.fitCouponBuild123d(model, clearances, options.caseSketch, options.fitProfile)?.let {
+            files += text("${model.stem}_fit_coupon_build123d.py", it, ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
+        }
+        if (options.meshes) {
+            val mesh = FitCoupon.mesh(block.h, clearances, corner, options.fitProfile)
+            val report = mesh.validate()
+            val header = (if (model.synthetic) "SYNTHETIC " else "") + (if (model.hasPlaceholder) "PLACEHOLDER " else "") +
+                "fit coupon mm ASSUMED, not verified on a print"
+            if (report.valid) files += ExportFile("${model.stem}_fit_coupon.stl", Stl.binary(mesh, header), ExportLevel.MESH, "model/stl")
+            else meshOmitted = "the fit coupon mesh failed validation and was left out: " + report.problems.joinToString("; ")
+        }
+        return Coupon(files, CouponRecord(clearances, meshOmitted = meshOmitted))
+    }
+
     public fun generate(
         model: ExportModel,
         context: ExportContext,
@@ -166,6 +200,9 @@ public object ExportSuite {
     ): ExportBundle {
         if (options.policy == PlaceholderPolicy.REFUSE && model.hasPlaceholder)
             throw ExportRefused(listOf("parameters " + model.placeholderParams.joinToString(", ") { it.name } + " rest on PLACEHOLDER uncertainty (policy REFUSE)"))
+        // Refused before anything is built, whether or not the model has a phone case to apply them to.
+        val sizes = CaseDesign.sizes(options.fitProfile)
+        options.fitCouponMm?.let { FitCoupon.requireUsable(it) }
         val files = ArrayList<ExportFile>()
         val stem = model.stem
         // Geometry is built only for outputs that need it: a model it refuses can still export its readings.
@@ -185,12 +222,12 @@ public object ExportSuite {
             "there is no drawing for this $shape".takeIf { options.drawings },
         )
         val wantsCase = block != null
-        val noCase = if (wantsCase) CaseDesign.unbuildable(block!!.l, block.w) else null
+        val noCase = if (wantsCase) CaseDesign.unbuildable(block!!.l, block.w, block.h, sizes) else null
         var caseMeshes: CaseMeshes? = null
         if (options.scripts) {
             if (!scriptOnly) files += text("$stem.scad", Scripts.openScad(model), ExportLevel.PARAMETRIC_SCRIPT, "text/plain")
-            Scripts.phoneCaseOpenScad(model, options.caseSketch)?.let { files += text("${stem}_phone_case.scad", it, ExportLevel.PARAMETRIC_SCRIPT, "text/plain") }
-            Scripts.phoneCaseBuild123d(model, options.caseSketch)?.let { files += text("${stem}_phone_case_build123d.py", it, ExportLevel.PARAMETRIC_SCRIPT, "text/x-python") }
+            Scripts.phoneCaseOpenScad(model, options.caseSketch, options.fitProfile)?.let { files += text("${stem}_phone_case.scad", it, ExportLevel.PARAMETRIC_SCRIPT, "text/plain") }
+            Scripts.phoneCaseBuild123d(model, options.caseSketch, options.fitProfile)?.let { files += text("${stem}_phone_case_build123d.py", it, ExportLevel.PARAMETRIC_SCRIPT, "text/x-python") }
             if (!scriptOnly) files += text("${stem}_cadquery.py", Scripts.cadQuery(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
             files += text("${stem}_build123d.py", Scripts.build123d(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
         }
@@ -203,10 +240,12 @@ public object ExportSuite {
         if (options.meshes) {
             files += ExportFile("$stem.stl", stl(model, options.chordTolMm), ExportLevel.MESH, "model/stl")
             if (block != null && noCase == null) {
-                caseMeshes = caseMeshes(model, block, options.caseSketch, options.caseThreeMf).also { files += it.files }
+                caseMeshes = caseMeshes(model, block, options.caseSketch, options.caseThreeMf, options.fitProfile).also { files += it.files }
             }
             files += ExportFile("$stem.3mf", threeMf(model, options.chordTolMm), ExportLevel.MESH, "model/3mf")
         }
+        val coupon = options.fitCouponMm?.let { coupon(model, block, noCase, options, it) }
+        coupon?.let { files += it.files }
         if (options.readings && measurements.isNotEmpty()) {
             files += text("readings.json", MeasurementExport.json(measurements, rawFrames, options.policy), ExportLevel.DATA, "application/json")
             files += text("readings.csv", MeasurementExport.csv(measurements, rawFrames, options.policy), ExportLevel.DATA, "text/csv")
@@ -214,11 +253,18 @@ public object ExportSuite {
         val id = exportId(model, options)
         val meshOmitted = caseMeshes?.omitted
         val hasCase = wantsCase && noCase == null && (options.scripts || meshOmitted == null)
-        val header = ExportHeader.build(id, model, context, files, measurements, hasCase, options.caseSketch, noCase, meshOmitted)
+        val header = ExportHeader.build(
+            id, model, context, files, measurements, hasCase, options.caseSketch, noCase, meshOmitted, options.fitProfile, coupon?.record,
+        )
         files += ExportFile("export.json", header.encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
-        return ExportBundle(id, files, listOfNotNull(noCase, meshOmitted) + leftOut)
+        val unapplied = "the fit profile was not applied: this export has no phone case".takeIf { options.fitProfile != null && !hasCase }
+        val noCoupon = coupon?.record?.run { omitted ?: meshOmitted }
+        return ExportBundle(id, files, listOfNotNull(noCase, meshOmitted, unapplied, noCoupon) + leftOut)
     }
 }
+
+/** What export.json records about a requested fit coupon: its pieces, or why it or its mesh is missing. */
+public data class CouponRecord(val clearancesMm: List<Double>, val omitted: String? = null, val meshOmitted: String? = null)
 
 /** Builder for `exports/<exportId>/export.json` (PROJECT_FORMAT section 11.2). */
 public object ExportHeader {
@@ -233,6 +279,9 @@ public object ExportHeader {
         /** Why the bundle holds no phone case at all, or no case mesh. */
         caseOmitted: String? = null,
         caseMeshOmitted: String? = null,
+        /** Recorded only when the bundle holds a phone case, since only then was it applied. */
+        fitProfile: FitProfile? = null,
+        coupon: CouponRecord? = null,
     ): String {
         val readingsPlaceholder = measurements.any { it.uncertainty.isPlaceholder }
         val placeholder = model.hasPlaceholder || readingsPlaceholder
@@ -262,7 +311,7 @@ public object ExportHeader {
             "placeholderUncertainty" to placeholder,
             "placeholderParameters" to model.placeholderParams.map { it.name },
             "placeholderStatement" to if (placeholder) "This export contains values whose uncertainty is a PLACEHOLDER; they are unverified and make no accuracy claim." else null,
-            "assumed" to (if (phoneCase) CaseDesign.assumed(caseSketch) else emptyList()).map {
+            "assumed" to (if (phoneCase) CaseDesign.assumed(caseSketch, fitProfile) else emptyList()).map {
                 linkedMapOf<String, Any?>("name" to it.name, "value" to JsonOut.Raw(Fmt.num(it.value)), "unit" to it.unit, "meaning" to it.meaning)
             },
             "instruments" to instruments,
@@ -281,6 +330,34 @@ public object ExportHeader {
         caseOmitted?.let { case["omitted"] = it }
         caseMeshOmitted?.let { case["meshOmitted"] = it }
         if (case.isNotEmpty()) header["phoneCase"] = case
+        if (phoneCase && fitProfile != null) header["fitProfile"] = profileRecord(fitProfile)
+        coupon?.let { header["fitCoupon"] = couponRecord(it) }
         return JsonOut.write(header)
+    }
+
+    private fun profileRecord(profile: FitProfile): Map<String, Any?> {
+        val sizes = CaseDesign.sizes(profile)
+        return linkedMapOf(
+            "printer" to profile.printer,
+            "material" to profile.material,
+            "fitMm" to JsonOut.Raw(Fmt.num(sizes.fit)),
+            "wallMm" to JsonOut.Raw(Fmt.num(sizes.wall)),
+            "lipMm" to JsonOut.Raw(Fmt.num(sizes.lip)),
+            "statement" to "Design constants chosen for this printer and material, not a measurement and not verified on a print. " +
+                "Clearance is per side; positive = more clearance.",
+        )
+    }
+
+    private fun couponRecord(coupon: CouponRecord): Map<String, Any?> {
+        if (coupon.omitted != null) return mapOf("omitted" to coupon.omitted)
+        val record = linkedMapOf<String, Any?>(
+            "straightMm" to JsonOut.Raw(Fmt.num(FitCoupon.STRAIGHT)),
+            "gapMm" to JsonOut.Raw(Fmt.num(FitCoupon.GAP)),
+            "holeDiameterMm" to JsonOut.Raw(Fmt.num(FitCoupon.HOLE_DIAMETER)),
+            "pieces" to coupon.clearancesMm.mapIndexed { i, fit -> linkedMapOf<String, Any?>("holes" to i + 1, "fitMm" to JsonOut.Raw(Fmt.num(fit))) },
+            "statement" to "The clearances are choices, not recommendations. No coupon has been printed.",
+        )
+        coupon.meshOmitted?.let { record["meshOmitted"] = it }
+        return record
     }
 }

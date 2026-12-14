@@ -1,5 +1,7 @@
 package io.github.bearyjd.metrologie.export
 
+import io.github.bearyjd.metrologie.core.model.FitProfile
+
 /**
  * Parametric source generators: OpenSCAD, CadQuery, build123d and a FreeCAD macro. Pure functions of an
  * [ExportModel]; output is deterministic text with LF line endings. Parameter names equal the template's.
@@ -109,16 +111,16 @@ public object Scripts {
      * buttons and ports are not measured, so without a [sketch] there are no cut-outs. Null for non-block models and for a
      * block too narrow for a usable screen opening.
      */
-    public fun phoneCaseOpenScad(m: ExportModel, sketch: CaseSketch? = null): String? {
-        val block = caseBlock(m, sketch) ?: return null
+    public fun phoneCaseOpenScad(m: ExportModel, sketch: CaseSketch? = null, profile: FitProfile? = null): String? {
+        val block = caseBlock(m, sketch, profile) ?: return null
         val sb = StringBuilder()
         sb.append(banner(m, "//")).append("\n\n")
-        caseNotes(sketch).forEach { sb.append("// ").append(it).append('\n') }
+        caseNotes(sketch, profile).forEach { sb.append("// ").append(it).append('\n') }
         sb.append('\n')
         sb.append("// ---- parameters (millimetres) ----\n")
         sb.append(paramBlock(m, "//") { n, v -> "$n = $v;" }).append("\n\n")
         sb.append("// ---- design constants: ASSUMED, not measured; edit freely ----\n")
-        for (c in CaseDesign.assumed(sketch)) {
+        for (c in CaseDesign.assumed(sketch, profile)) {
             if (c.name == "cut_margin") sb.append(sketchedCorner(sketch!!, ";", "    //"))
             val statement = "${c.name} = ${CaseDesign.literal(c)};"
             sb.append(statement.padEnd(maxOf(15, statement.length + 2))).append("// ASSUMED: ").append(c.meaning).append('\n')
@@ -155,16 +157,16 @@ public object Scripts {
      * The same case as [phoneCaseOpenScad] for build123d: rounded rectangles extruded and subtracted, then one box per cut-out
      * with the same placement expressions. tools/atelier accepts exactly this text and nothing else.
      */
-    public fun phoneCaseBuild123d(m: ExportModel, sketch: CaseSketch? = null): String? {
-        val block = caseBlock(m, sketch) ?: return null
+    public fun phoneCaseBuild123d(m: ExportModel, sketch: CaseSketch? = null, profile: FitProfile? = null): String? {
+        val block = caseBlock(m, sketch, profile) ?: return null
         val sb = StringBuilder()
         sb.append(banner(m, "#")).append("\n\n")
-        caseNotes(sketch).forEach { sb.append("# ").append(it).append('\n') }
+        caseNotes(sketch, profile).forEach { sb.append("# ").append(it).append('\n') }
         sb.append("\nfrom build123d import *\n\n")
         sb.append("# ---- parameters (millimetres) ----\n")
         sb.append(paramBlock(m, "#") { n, v -> "$n = $v" }).append("\n\n")
         sb.append("# ---- design constants: ASSUMED, not measured; edit freely ----\n")
-        for (c in CaseDesign.assumed(sketch)) {
+        for (c in CaseDesign.assumed(sketch, profile)) {
             if (c.name == "cut_margin") sb.append(sketchedCorner(sketch!!, "", "  #"))
             sb.append("${c.name} = ${CaseDesign.literal(c)}  # ASSUMED: ${c.meaning}\n")
         }
@@ -211,17 +213,85 @@ public object Scripts {
         return sb.toString()
     }
 
-    private fun caseBlock(m: ExportModel, sketch: CaseSketch?): PartGeometry.Block? {
+    // ------------------------------------------------------------------ Fit coupon (build123d)
+
+    /**
+     * The corner section of the case once per clearance of [clearancesMm], as one script; piece k has k holes in its floor.
+     * Only the phone's thickness comes from the model: a corner section needs neither length nor width. Null when there is no
+     * such coupon (see [FitCoupon.unbuildable]). tools/atelier accepts exactly this text and nothing else.
+     */
+    public fun fitCouponBuild123d(m: ExportModel, clearancesMm: List<Double>, sketch: CaseSketch? = null, profile: FitProfile? = null): String? {
+        FitCoupon.requireUsable(clearancesMm)
+        val block = caseBlock(m, sketch, profile) ?: return null
+        val corner = sketch?.cornerRadiusMm ?: CaseDesign.DEFAULT_CORNER
+        if (FitCoupon.unbuildable(block.l, block.w, block.h, CaseDesign.sizes(profile), corner, clearancesMm) != null) return null
+        val sb = StringBuilder()
+        sb.append(banner(m, "#")).append("\n\n")
+        sb.append("# FIT COUPON: one corner of the phone case per clearance, to try on a corner of the phone. Piece k has k holes.\n")
+        sb.append("# The clearances are choices to compare, not recommendations. Nothing here has been printed.\n")
+        sb.append("# A poor fit can also come from the corner radius, which was not measured.\n")
+        sb.append("\nfrom build123d import *\n\n")
+        sb.append("# ---- parameter (millimetres) ----\n")
+        sb.append(paramBlock(m, "#") { n, v -> "$n = $v" }.lines().single { it.startsWith("H = ") }).append("\n\n")
+        sb.append("# ---- design constants: ASSUMED, not measured; edit freely ----\n")
+        for (c in CaseDesign.assumed(sketch, profile)) when (c.name) {
+            "fit" -> Unit // the coupon varies it
+            "cut_margin" -> sb.append(sketchedCorner(sketch!!, "", "  #"))
+            else -> sb.append("${c.name} = ${CaseDesign.literal(c)}  # ASSUMED: ${c.meaning}\n")
+        }
+        for (c in FitCoupon.constants) sb.append("${c.name} = ${Fmt.num(c.value)}  # ASSUMED: ${c.meaning}\n")
+        sb.append("\n# ---- clearances to compare: gap per side, positive = more clearance ----\n")
+        clearancesMm.forEachIndexed { i, fit -> sb.append("fit_${i + 1} = ${Fmt.num(fit)}  # piece ${i + 1}\n") }
+        sb.append('\n')
+        for (k in 1..clearancesMm.size) {
+            sb.append("s_$k = corner + fit_$k + wall + straight\n")
+            sb.append(if (k == 1) "x_1 = 0\n" else "x_$k = x_${k - 1} + s_${k - 1} + gap\n")
+        }
+        sb.append("\nwith BuildPart() as part:\n")
+        clearancesMm.forEachIndexed { i, fit -> sb.append(couponPiece(i + 1, Fmt.num(fit))) }
+        sb.append("result = part.part\n")
+        return sb.toString()
+    }
+
+    /** The statements of piece [k]; the subtracted shapes are clipped to the piece so that they leave its neighbours alone. */
+    private fun couponPiece(k: Int, fit: String): String = buildString {
+        fun sketch(shape: String, side: String, plane: String = "") {
+            append("    with BuildSketch($plane):\n")
+            append("        with Locations((x_$k + s_$k, s_$k)):\n")
+            append("            RectangleRounded($shape)\n")
+            append("        with Locations((x_$k, 0)):\n")
+            append("            Rectangle($side, $side, align=(Align.MIN, Align.MIN), mode=Mode.INTERSECT)\n")
+        }
+        val height = "wall + H + 2 * fit_$k + lip_t"
+        append("    # piece $k: $k hole(s), fit $fit mm\n")
+        sketch("2 * s_$k, 2 * s_$k, corner + fit_$k + wall", "s_$k")
+        append("    extrude(amount=$height)\n")
+        val cavity = "2 * s_$k - 2 * wall"
+        sketch("$cavity, $cavity, max(0.01, corner + fit_$k)", "s_$k + 1", "Plane.XY.offset(wall)")
+        append("    extrude(amount=H + 2 * fit_$k, mode=Mode.SUBTRACT)\n")
+        val open = "$cavity - 2 * lip"
+        sketch("$open, $open, max(0.01, corner + fit_$k - lip)", "s_$k + 1", "Plane.XY.offset(wall - 0.01)")
+        append("    extrude(amount=$height + 1, mode=Mode.SUBTRACT)\n")
+        for (hole in 0 until k) {
+            val (dx, dy) = FitCoupon.holeInset(hole)
+            append("    with Locations((x_$k + s_$k - ${Fmt.num(dx)}, s_$k - ${Fmt.num(dy)}, -1)):\n")
+            append("        Cylinder(hole / 2, wall + 2, align=(Align.CENTER, Align.CENTER, Align.MIN), mode=Mode.SUBTRACT)\n")
+        }
+    }
+
+    private fun caseBlock(m: ExportModel, sketch: CaseSketch?, profile: FitProfile?): PartGeometry.Block? {
+        val sizes = CaseDesign.sizes(profile)
         val block = PartGeometry.from(m) as? PartGeometry.Block ?: return null
-        if (CaseDesign.unbuildable(block.l, block.w) != null) return null
+        if (CaseDesign.unbuildable(block.l, block.w, block.h, sizes) != null) return null
         if (sketch != null) sketch.problems(block.l, block.w).takeIf { it.isNotEmpty() }?.let { throw ExportRefused(it) }
         return block
     }
 
-    private fun caseNotes(sketch: CaseSketch?): List<String> = buildList {
+    private fun caseNotes(sketch: CaseSketch?, profile: FitProfile?): List<String> = buildList {
         add("PHONE CASE: L = phone length, W = phone width, H = phone thickness (sources are named at each parameter).")
         if (sketch != null) add("Corner radius and cut-outs below were sketched on a photo and scaled by the caliper L and W: ESTIMATED, not measured.")
         if (sketch?.cutouts.isNullOrEmpty()) add("This case has ${CaseDesign.NO_OPENINGS}: cut-outs are NOT included (they were not measured).")
+        if (profile != null) add("fit, wall and lip are those of a fit profile (export.json): a choice, not a measurement.")
         add("Fit is untested until a print has been tried on the phone; adjust fit and print again.")
     }
 
