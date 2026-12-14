@@ -85,13 +85,13 @@ def _plate(p: dict[str, float]) -> Part:
 def _drilled(upper: Point, bores: list[tuple[float, float, float]], assumed: list[str]) -> Part:
     """A plate from the origin to `upper` with through holes along z."""
     length, width, thickness = upper
-    # A probe stays within half of the thinnest web and of the smallest radius, so that it cannot leave the plate, fall
-    # into the next hole or cross its own.
+    # A probe stays within half of the thinnest web, of the smallest radius and of the thickness, so that it cannot leave
+    # the plate, fall into the next hole or cross its own.
     web = min(
         min(min(x - r, length - x - r, y - r, width - y - r) for x, y, r in bores),
         min((math.hypot(x - u, y - v) - r - s for k, (x, y, r) in enumerate(bores) for u, v, s in bores[k + 1 :]), default=math.inf),
     )
-    delta = min(PROBE_DELTA_MM, max(web, MIN_WEB_MM) / 2, min(r for _, _, r in bores) / 2)
+    delta = min(PROBE_DELTA_MM, max(web, MIN_WEB_MM) / 2, min(r for _, _, r in bores) / 2, thickness / 2)
     solid, empty = _box_probes(upper, delta)
     for x, y, r in bores:
         z = thickness / 2

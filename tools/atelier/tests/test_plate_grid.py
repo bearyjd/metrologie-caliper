@@ -218,3 +218,8 @@ def test_probes_stay_inside_a_hole_smaller_than_the_probe_offset(diameter):
 def test_the_thinnest_web_survives_the_rounding_of_export_json():
     """The exporter accepts L = 10.0000000004 with this web; export.json carries nine decimals."""
     part_for(TEMPLATE, {"L": 10, "W": 10, "T": 1, "x_0_0": 8.999, "y_0_0": 5, "d_0_0": 2}, (1, 1))
+
+
+def test_probes_stay_inside_a_plate_thinner_than_the_probe_offset():
+    part = part_for(TEMPLATE, {"L": 10, "W": 10, "T": 0.01, "x_0_0": 5, "y_0_0": 5, "d_0_0": 2}, (1, 1))
+    assert all(0 < z < 0.01 for _, _, z in part.solid)

@@ -25,3 +25,12 @@ Each was reproduced by a failing test before the fix.
    **Disposition:** Fixed. The offset is at most half the smallest radius.
 4. **Low. Rounding in `export.json` could make atelier refuse the thinnest accepted web.**
    **Disposition:** Fixed. atelier allows 1e-8 mm below the limit.
+
+## Round 2: `codex exec -s read-only` on the branch diff
+
+No high or medium finding.
+
+1. **Low. atelier's probes sat above a plate thinner than the probe offset.** Fixed: the offset is at most half the thickness.
+2. **Low. Scripts carry six decimals, so atelier refuses the solid of a plate about 0.05 mm thick whose thickness has more.** Not changed: the rounding is shared by every script writer, and the refusal is visible.
+
+The round 2 fix was checked by tests and the gates, not by a further review round.
