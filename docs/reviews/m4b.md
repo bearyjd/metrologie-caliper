@@ -16,3 +16,14 @@ Status: 2026-12-14. Plan: [../prp/m4-coverage.md](../prp/m4-coverage.md), one fa
    **Disposition:** Fixed. The exporter and atelier refuse a bore diameter or depth under the 0.001 mm design limit.
 6. **Low. `Parts.cylinder` with a NaN bore returned a mesh of NaN vertices.**
    **Disposition:** Fixed. It throws, with a test.
+
+## Round 1: `codex exec -s read-only` on the branch diff
+
+Each was reproduced by a failing test before the fix.
+
+1. **Medium. atelier passed a device mesh whose very thin wall was far thicker than the model's: the widened volume tolerance, the face tolerance and the probes all allowed it.**
+   **Disposition:** Fixed. Every vertex of a bored cylinder mesh must lie on a wall or the axis at the height of an end or the floor, within a tenth of the thinner of wall and floor and never more than 0.01 mm.
+2. **Low. A wall or floor exactly on the 0.001 mm limit was refused by the exporter and accepted by atelier.**
+   **Disposition:** Fixed. The exporter allows 1e-8 mm below the limit, as atelier does.
+3. **Low. A through-bored cylinder of near-zero length passed, and its script said `L = 0`.**
+   **Disposition:** Fixed. The exporter and atelier refuse a bored cylinder shorter than 0.001 mm.

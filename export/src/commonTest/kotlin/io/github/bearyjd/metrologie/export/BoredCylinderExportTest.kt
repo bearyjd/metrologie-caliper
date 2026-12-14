@@ -106,6 +106,12 @@ class BoredCylinderExportTest {
         PartGeometry.from(cup(CUP + ("Hb" to 0.001) + ("Di" to 0.001)))
     }
 
+    @Test fun theDesignLimitItselfIsAccepted() {
+        // 30 - 29.998 and 40 - 39.999 come out a hair under the limit in binary; the decimal sizes are on it.
+        PartGeometry.from(cup(mapOf("D" to 30.0, "L" to 40.0, "Di" to 29.998, "Hb" to 39.999)))
+        assertTrue("length" in refused(tube(TUBE + ("L" to 4e-7))))
+    }
+
     @Test fun exportJsonAndTheStlHeaderStateTheAssumedBore() {
         for ((model, sentence) in listOf(
             tube() to "the bore is coaxial with the outside and goes through (neither was measured).",

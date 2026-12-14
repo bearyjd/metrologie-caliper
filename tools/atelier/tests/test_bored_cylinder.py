@@ -45,6 +45,7 @@ def test_a_parameter_set_of_another_shape_is_refused(template, parameters):
     (HOLLOW, {"Di": 31.6}, "wall"), (HOLLOW, {"Di": 31.5999}, "wall"), (HOLLOW, {"Di": 40.0}, "wall"),
     (BLIND, {"Hb": 47.2}, "floor"), (BLIND, {"Hb": 60.0}, "floor"),
     (HOLLOW, {"Di": 4e-7}, "bore"), (BLIND, {"Di": 0.0009}, "bore"), (BLIND, {"Hb": 4e-7}, "depth"),
+    (HOLLOW, {"L": 4e-7}, "length"),
 ])
 def test_impossible_sizes_are_refused(template, change, message):
     with pytest.raises(ValueError, match=message):
@@ -199,3 +200,41 @@ def test_an_inward_wound_mesh_fails_however_thin_the_wall():
     assert max(verifier.mesh_tolerances()) <= 0.5
     verifier.mesh("inward", Mesh(mesh.vertices, mesh.triangles[:, ::-1]), True)
     assert ("inward", "wound outwards") in {(c["subject"], c["name"]) for c in checks.results if not c["passed"]}
+
+
+def _ring_mesh(outer: float, inner: float, length: float, floor: float = 0.0, n: int = 180) -> Mesh:
+    """A bored cylinder as the exporter meshes it: every ring is the same polygon."""
+    meridian = [(0, 0), (outer, 0), (outer, length), (inner, length), (inner, floor), (0, floor)] if floor else [
+        (inner, 0), (outer, 0), (outer, length), (inner, length)]
+    angles = 2 * np.pi * np.arange(n) / n
+    vertices, rings, triangles = [], [], []
+    for radius, z in meridian:
+        start = len(vertices)
+        vertices += [(radius * math.cos(a), radius * math.sin(a), z) for a in (angles if radius else angles[:1])]
+        rings.append([start + (k if radius else 0) for k in range(n)])
+    for i, (a, b) in enumerate(zip(rings, rings[1:] + rings[:1])):
+        for k in range(n):
+            following = (k + 1) % n
+            if meridian[i][0]:
+                triangles.append((a[k], a[following], b[following]))
+            if meridian[(i + 1) % len(meridian)][0]:
+                triangles.append((a[k], b[following], b[k]))
+    return Mesh(np.array(vertices, dtype=float), np.array(triangles))
+
+
+def _failed_names(template: str, parameters: dict[str, float], mesh: Mesh) -> set[str]:
+    checks = Checks()
+    Verifier(checks, part_for(template, parameters), None).mesh("mesh", mesh, mesh.is_manifold_and_oriented())
+    return {c["name"] for c in checks.results if not c["passed"]}
+
+
+@pytest.mark.parametrize("template, parameters, wrong", [
+    (HOLLOW, TUBE | {"Di": 31.5976}, {"inner": 15.7983}),
+    (BLIND, CUP | {"Hb": 47.1988}, {"floor": 0.0017}),
+    (HOLLOW, TUBE, {"inner": 9.18}),
+])
+def test_a_mesh_with_another_wall_or_floor_fails(template, parameters, wrong):
+    sizes = {"outer": parameters["D"] / 2, "inner": parameters["Di"] / 2, "length": parameters["L"],
+             "floor": parameters["L"] - parameters["Hb"] if "Hb" in parameters else 0.0}
+    assert _failed_names(template, parameters, _ring_mesh(**sizes)) == set()
+    assert "vertices on the walls and levels" in _failed_names(template, parameters, _ring_mesh(**sizes | wrong))

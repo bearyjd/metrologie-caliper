@@ -100,6 +100,8 @@ def _bored_cylinder(p: dict[str, float]) -> Part:
     outer, inner, length = p["D"] / 2, p["Di"] / 2, p["L"]
     floor = length - p["Hb"] if "Hb" in p else 0.0
     wall = outer - inner
+    if length < MIN_WEB_MM - ROUNDING_MM:
+        raise ValueError("the length is below the design limit")
     if wall < MIN_WEB_MM - ROUNDING_MM:
         raise ValueError("the bore leaves no wall")
     if "Hb" in p and floor < MIN_WEB_MM - ROUNDING_MM:

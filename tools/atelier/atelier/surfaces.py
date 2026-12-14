@@ -54,3 +54,18 @@ def triangles_off_the_part(part: Part, vertices: np.ndarray, triangles: np.ndarr
     for distance in _face_distances(part, samples):
         on_a_face |= distance.max(axis=1) <= tolerance
     return int((~on_a_face).sum())
+
+
+def vertices_off_the_bore(part: Part, vertices: np.ndarray, triangles: np.ndarray, tolerance: float) -> int:
+    """For a bored cylinder: how many mesh vertices are not on a wall or the axis, at the height of an end or the floor.
+
+    Volume, probes and faces cannot tell one thin wall or floor from another, so the tolerance is a tenth of the thinner
+    of the two, and at most `tolerance`. A mesh with vertices anywhere else is refused.
+    """
+    inner, floor = part.bore
+    tolerance = min(tolerance, (part.radius - inner) / 10, floor / 10 if floor else tolerance)
+    used = vertices[np.unique(triangles)]
+    rho, z = np.hypot(used[:, 0], used[:, 1]), used[:, 2]
+    radial = np.min([np.abs(rho - radius) for radius in (0, inner, part.radius)], axis=0)
+    height = np.min([np.abs(z - level) for level in (0, floor, part.upper[2])], axis=0)
+    return int(((radial > tolerance) | (height > tolerance)).sum())

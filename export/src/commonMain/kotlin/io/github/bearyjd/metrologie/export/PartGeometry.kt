@@ -111,16 +111,21 @@ public sealed class PartGeometry {
         override fun mesh(chordTol: Double): Mesh = Parts.cylinder(d, len, bore, chordTol, depth)
         init {
             require(listOfNotNull(d, len, bore, depth).all { it.isFinite() && it > 0 }) { "cylinder parameters must be positive" }
-            require((d - bore) / 2 >= MIN_WEB) { "the bore leaves no wall" }
-            require(bore >= MIN_WEB) { "the bore is narrower than the design limit of $MIN_WEB mm" }
-            require(depth == null || depth >= MIN_WEB) { "the bore depth is below the design limit of $MIN_WEB mm" }
-            require(depth == null || len - depth >= MIN_WEB) { "the blind bore leaves no floor" }
+            // The sizes are decimals: a difference that lands on the limit must not fall under it in binary.
+            val least = MIN_WEB - ROUNDING
+            require(len >= least) { "the length is below the design limit of $MIN_WEB mm" }
+            require((d - bore) / 2 >= least) { "the bore leaves no wall" }
+            require(bore >= least) { "the bore is narrower than the design limit of $MIN_WEB mm" }
+            require(depth == null || depth >= least) { "the bore depth is below the design limit of $MIN_WEB mm" }
+            require(depth == null || len - depth >= least) { "the blind bore leaves no floor" }
         }
     }
 
     public companion object {
         /** Design limit, mm: a thinner web could close up when a writer rounds coordinates. Not a print tolerance. */
         internal const val MIN_WEB: Double = 0.001
+        /** More than binary arithmetic moves a difference of two sizes. */
+        private const val ROUNDING: Double = 1e-8
         public const val PLATE: String = "rect_plate_4_holes"
         public const val BLOCK: String = "rect_block"
         public const val CYLINDER: String = "cylinder"
