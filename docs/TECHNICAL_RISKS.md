@@ -1,8 +1,8 @@
 # Technical risk register (Wave 2)
 
-Status: 2026-12-06. Inputs: all WS summaries, `SYNTHESIS.md` §4-5, `VALIDATION.md`, `INSTRUMENT_TRACKING.md`, `LICENSING_AND_PRIVACY.md`, `EXPERIMENTS.md`, `MVP.md`, `ROADMAP.md`. Evidence labels as in `workstreams/_RULES.md`.
+Status: 2026-12-06. Inputs: all WS summaries, `SYNTHESIS.md` §4-5, `VALIDATION.md`, `INSTRUMENT_TRACKING.md`, `LICENSING_AND_PRIVACY.md`, `EXPERIMENTS.md`, `MVP.md`, `ROADMAP_RESEARCH.md`. Evidence labels as in `workstreams/_RULES.md`.
 
-Scales: **Likelihood (L)** and **Impact (I)**: H / M / L. Likelihood is the probability the risk materialises *given current evidence*; since nothing has been run on a device, several likelihoods are judgements (PLAUSIBLE) and will move after Phase 0b. Impact: H = invalidates the MVP or the product's credibility; M = forces a fallback or removes a post-MVP capability; L = cosmetic or localised. "Owner" is the experiment or track that reduces the uncertainty (EXPERIMENTS.md IDs; tracks V/L/H from ROADMAP.md). "Pivot trigger" is a concrete observation that changes the plan.
+Scales: **Likelihood (L)** and **Impact (I)**: H / M / L. Likelihood is the probability the risk materialises *given current evidence*; since nothing has been run on a device, several likelihoods are judgements (PLAUSIBLE) and will move after Phase 0b. Impact: H = invalidates the MVP or the product's credibility; M = forces a fallback or removes a post-MVP capability; L = cosmetic or localised. "Owner" is the experiment or track that reduces the uncertainty (EXPERIMENTS.md IDs; tracks V/L/H from ROADMAP_RESEARCH.md). "Pivot trigger" is a concrete observation that changes the plan.
 
 ## Top risks at a glance
 

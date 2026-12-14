@@ -220,7 +220,7 @@ Failure paths the first-day flow must handle: caliper out of range or asleep; re
 
 ## Recommendations
 
-1. Define the MVP as Phases 1-3 of the revised roadmap (ROADMAP.md) and put the camera layer behind an explicit gate; do not let board or ARCore work block the planner-to-export path.
+1. Define the MVP as Phases 1-3 of the revised roadmap (ROADMAP_RESEARCH.md) and put the camera layer behind an explicit gate; do not let board or ARCore work block the planner-to-export path.
 2. Ship Sylvac + manual entry as the supported instruments; add HID only if Exp 18 passes; build ESP32 only if both cheap paths fail. Tell the user plainly that "inexpensive Bluetooth caliper" means "HID, degraded" until that is settled.
 3. Hard-code the claims policy of section 6 into the product (CI lint on UI strings, provenance badges, "determined, unverified"), because over-claiming is the project's largest credibility risk (R-19).
 4. Run the section 8 value test at the first usable build; its outcome should be allowed to change the roadmap.

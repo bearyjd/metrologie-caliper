@@ -84,7 +84,7 @@ The wave-2 documents (architecture, data model, UX, experiments, MVP, roadmap, r
 
 ## 7. Wave-2 amendments to the baseline (2026-12-06)
 
-Wave 2 (architecture, UX, planning agents) challenged section 6 with evidence (full text: `ARCHITECTURE.md` and `ROADMAP.md`, "Wave-2 challenges"; `VIEWFINDER_UX.md`, `UX_WORKFLOWS.md`, `GUIDED_METROLOGY.md`). Accepted amendments, which supersede section 6 where they differ:
+Wave 2 (architecture, UX, planning agents) challenged section 6 with evidence (full text: `ARCHITECTURE.md` and `ROADMAP_RESEARCH.md`, "Wave-2 challenges"; `VIEWFINDER_UX.md`, `UX_WORKFLOWS.md`, `GUIDED_METROLOGY.md`). Accepted amendments, which supersede section 6 where they differ:
 
 | # | Amendment | Source |
 |---|---|---|
