@@ -19,6 +19,10 @@ internal fun fail(message: String): Nothing = throw ReplayFailure(message)
 @Serializable
 internal data class Step(val item: String, val jawMode: ContactMode)
 
+/** A standard size the part's maker names for the diameter that step [item] reads. */
+@Serializable
+internal data class Size(val item: String, val size: String)
+
 /** What the trace cannot say: the part's template and which item each burst of keys measures, in trace order. */
 @Serializable
 internal data class Job(
@@ -34,6 +38,8 @@ internal data class Job(
     /** Clearances (mm per side) of a fit coupon to write; none without it. */
     val fitCouponMm: List<Double>? = null,
     val steps: List<Step>,
+    /** Standard sizes accepted after the readings, recorded as automated like the confirmations; none without them. */
+    val sizes: List<Size> = emptyList(),
     /**
      * Readings of an object printed from this export, in the trace after those of [steps]: a technique id of the template
      * or a case dimension (`case_inner_L`, `case_inner_W`, `case_wall`). They go to the report only, never to the model.

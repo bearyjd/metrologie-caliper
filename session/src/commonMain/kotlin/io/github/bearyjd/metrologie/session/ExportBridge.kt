@@ -9,6 +9,7 @@ import io.github.bearyjd.metrologie.core.model.TemplateInstance
 import io.github.bearyjd.metrologie.core.model.ValueSource
 import io.github.bearyjd.metrologie.export.ExportModel
 import io.github.bearyjd.metrologie.export.ExportRefused
+import io.github.bearyjd.metrologie.export.PartGeometry
 import io.github.bearyjd.metrologie.export.PlaceholderPolicy
 
 /**
@@ -56,10 +57,13 @@ internal object ExportBridge {
         mappingOf(ir.templateId, ir.parameters.mapTo(HashSet()) { it.name })?.renames?.entries?.associate { (engine, exported) -> exported to engine }.orEmpty()
 
     /** Resolves the export model, or the reasons it would be refused. [policy] LABEL never refuses on placeholders. */
-    fun model(ir: ModelIR, instance: TemplateInstance, evidence: List<Measurement>, policy: PlaceholderPolicy): Result<ExportModel> {
+    fun model(
+        ir: ModelIR, instance: TemplateInstance, evidence: List<Measurement>, policy: PlaceholderPolicy,
+        sizesNotApplied: List<String> = emptyList(),
+    ): Result<ExportModel> {
         val (air, ainst) = adapt(ir, instance)
         return try {
-            Result.success(ExportModel.from(air, ainst, evidence, policy))
+            Result.success(ExportModel.from(air, ainst, evidence, policy, sizesNotApplied))
         } catch (e: ExportRefused) {
             Result.failure(e)
         }
@@ -68,6 +72,14 @@ internal object ExportBridge {
     /** Reasons an export of [ir] would be refused now; empty when it would be produced (possibly labelled). */
     fun blockers(ir: ModelIR, instance: TemplateInstance, evidence: List<Measurement>): List<String> =
         (model(ir, instance, evidence, PlaceholderPolicy.LABEL).exceptionOrNull() as? ExportRefused)?.reasons.orEmpty()
+
+    /** Why no solid can be built from [ir]; empty when one can. */
+    fun geometryRefusal(ir: ModelIR, instance: TemplateInstance, evidence: List<Measurement>): List<String> = try {
+        PartGeometry.from(model(ir, instance, evidence, PlaceholderPolicy.LABEL).getOrThrow())
+        emptyList()
+    } catch (e: ExportRefused) {
+        e.reasons
+    }
 
     fun statusStatement(status: ModelStatus, placeholder: Boolean): String = when {
         status == ModelStatus.VERIFIED && !placeholder -> "Model status VERIFIED: self-consistent within the stated uncertainty. Not an accuracy claim."

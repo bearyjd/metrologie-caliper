@@ -471,7 +471,8 @@ data class Assumption(
     val targets: List<ParamRef>, val nominal: Quantity?,       // USER_NOMINAL and STANDARD_SIZE
     val decision: Confirmation,                                 // standard-size snapping is offered, never silent (FEATURE_RECOGNITION §5 rule 5)
     val testPlanItems: List<PlanItemId>, val testStatus: AssumptionTestStatus, val waiveReason: String?,
-    val proposedBy: ValueSource, val decidedBy: ActorInfo?)
+    val proposedBy: ValueSource, val decidedBy: ActorInfo?,
+    val standardSize: StandardSizeChoice? = null)              // STANDARD_SIZE only: size id, reading id, reading, difference; absent when null
 ```
 
 Assumptions are first-class, toggleable and testable (MEASUREMENT_PLANNER recommendation 5). Discrete choices such as hole count or through/blind that were inferred rather than confirmed are assumptions (planner §3.3).

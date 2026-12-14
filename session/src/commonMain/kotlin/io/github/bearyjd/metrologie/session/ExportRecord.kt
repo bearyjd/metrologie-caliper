@@ -98,7 +98,9 @@ internal class ExportRecord private constructor(
             )
         }
         val synthetic = header.getValue("synthetic").jsonPrimitive.boolean || print.any { it.synthetic }
-        return DeviationReport(exportId, synthetic, header.getValue("placeholderUncertainty").jsonPrimitive.boolean, rows, print, case)
+        val held = header.getValue("model").jsonObject["standardSizes"]?.jsonArray.orEmpty()
+            .flatMap { s -> s.jsonObject.getValue("parameters").jsonArray.map { it.jsonPrimitive.content } }.toSet()
+        return DeviationReport(exportId, synthetic, header.getValue("placeholderUncertainty").jsonPrimitive.boolean, rows, print, case, held)
     }
 
     /**

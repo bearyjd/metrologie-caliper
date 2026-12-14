@@ -21,7 +21,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 private val fixtures = File(System.getProperty("banc.fixtures"))
-private val NAMES = listOf("blindbore", "block", "cylinder", "hollow", "lbracket", "phonecase", "phonecasefit", "plate", "plategrid", "shaft", "slot")
+private val NAMES = listOf("blindbore", "block", "cylinder", "hollow", "lbracket", "phonecase", "phonecasefit", "plate", "plategrid", "shaft", "slot", "standardsize")
 
 private fun json(f: File): JsonObject = Json.parseToJsonElement(f.readText()).jsonObject
 private fun JsonElement.text() = jsonPrimitive.content
@@ -111,6 +111,28 @@ class ReplayTest {
         val case = json(File(fixtures, "phonecase.expected.json")).getValue("case").jsonObject
         for (p in case.points("solid")) assertTrue(inside(p, mesh), "$p should be solid")
         for (p in case.points("empty")) assertFalse(inside(p, mesh), "$p should be empty")
+    }
+
+    @Test fun anAcceptedSizeIsAssumedInTheBundleAndTheReadingKeepsItsValue() {
+        // The fixture's bore reads the seat size exactly; here its last digit is 4 instead.
+        val over = edited(trace("standardsize")) { text ->
+            text.lines().joinToString("\n") { if ("\"seq\":17," in it) it.replace("\"bytesHex\":\"30\"", "\"bytesHex\":\"34\"") else it }
+        }
+        val out = bundle("standardsize", trace = over)
+        val model = json(File(out, "export.json")).getValue("model").jsonObject
+        val bore = model.getValue("parameters").jsonArray.map { it.jsonObject }.single { it.getValue("name").text() == "Di" }
+        assertEquals("ASSUMED", bore.getValue("valueClass").text())
+        val record = model.getValue("standardSizes").jsonArray.single().jsonObject
+        assertEquals("AUTO_ACCEPTED", record.getValue("acceptedBy").text())
+        assertEquals(16.0, record.getValue("nominalMm").jsonPrimitive.double)
+        assertEquals(16.04, record.getValue("readingMm").jsonPrimitive.double, 1e-9)
+        assertEquals(0.04, record.getValue("differenceMm").jsonPrimitive.double, 1e-9)
+        assertTrue(readings(out).any { it.getValue("valueMm").text() == "16.04" })
+    }
+
+    @Test fun aSizeThatTheReadingDoesNotLookLikeEndsTheRun() {
+        val wrong = edited(job("standardsize")) { it.replace("bearing:M8-16-4:D", "bearing:M5-19-6:D") }
+        assertTrue("size for dia_i_a" in refused(wrong, trace("standardsize")))
     }
 
     @Test fun aJobsFitProfileAndCouponReachTheBundleWithoutTouchingTheReadings() {

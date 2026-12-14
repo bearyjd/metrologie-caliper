@@ -4,6 +4,7 @@ import io.github.bearyjd.metrologie.core.model.FitProfile
 import io.github.bearyjd.metrologie.core.model.Measurement
 import io.github.bearyjd.metrologie.core.model.RawFrame
 import io.github.bearyjd.metrologie.core.model.Sha256
+import io.github.bearyjd.metrologie.core.model.ValueClass
 import io.github.bearyjd.metrologie.core.model.isSimulated
 import io.github.bearyjd.metrologie.geometry.GeometryException
 import io.github.bearyjd.metrologie.geometry.Mesh
@@ -325,7 +326,7 @@ public object ExportHeader {
                         "instrument" to p.instrument, "evidence" to p.evidence,
                     )
                 },
-            ) + geometryAssumptions,
+            ) + geometryAssumptions + standardSizes(model),
             "synthetic" to (model.synthetic || measurements.any { it.isSimulated }),
             "placeholderUncertainty" to placeholder,
             "placeholderParameters" to model.placeholderParams.map { it.name },
@@ -352,6 +353,25 @@ public object ExportHeader {
         fitProfile?.let { header["fitProfile"] = profileRecord(it) }
         coupon?.let { header["fitCoupon"] = couponRecord(it) }
         return JsonOut.write(header)
+    }
+
+    /** Present only when a standard size was accepted: the ones the model holds, and why any other is not used. */
+    private fun standardSizes(model: ExportModel): Map<String, Any?> {
+        val dropped = if (model.sizesNotApplied.isEmpty()) emptyMap() else mapOf("sizesNotApplied" to model.sizesNotApplied)
+        if (model.standardSizes.isEmpty()) return dropped
+        return dropped + mapOf("standardSizes" to model.standardSizes.map { s ->
+            linkedMapOf<String, Any?>(
+                "parameters" to s.parameters, "valueClass" to ValueClass.ASSUMED, "sizeId" to s.size.id, "label" to s.size.label,
+                "nominalMm" to JsonOut.Raw(Fmt.num(s.size.nominalMm, 9)), "readingId" to s.readingId,
+                "readingMm" to JsonOut.Raw(Fmt.num(s.readingMm, 9)), "differenceMm" to JsonOut.Raw(Fmt.num(s.differenceMm, 9)),
+                "acceptedBy" to s.acceptedBy,
+                "source" to linkedMapOf<String, Any?>(
+                    "repository" to s.size.source.repository, "commit" to s.size.source.commit, "file" to s.size.source.file,
+                    "licence" to s.size.source.licence,
+                ),
+                "statement" to s.statement(),
+            )
+        })
     }
 
     private fun profileRecord(profile: FitProfile): Map<String, Any?> {
