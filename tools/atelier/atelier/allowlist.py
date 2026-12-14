@@ -12,8 +12,8 @@ PARAMETER_NAMES = frozenset({"L", "W", "H", "T", "D", "d", "ex", "ey", "px", "py
 # The 2x2 plate also lists the engine's per-hole values; no other name matches.
 HOLE_PARAMETER_NAME = re.compile(r"[xyd]_[01]_[01]")
 MAX_VALUE_MM = 10_000.0
-MIN_SHAFT_VALUE_MM = 0.001
-"""The exporter's design limit of a step size."""
+MIN_SIZE_MM = 0.001
+"""The exporter's design limit of a step size and of an L-bracket size."""
 # The exporter emits about two dozen statements and four hole points.
 MAX_STATEMENTS = 64
 MAX_HOLE_POINTS = 16
@@ -23,6 +23,7 @@ GRID_HOLE_NAME = re.compile(r"[xyd]_([0-5])_([0-5])")
 GRID_NAMES = frozenset({"L", "W", "T", "d", "ex", "ey", "sx", "sy"})
 SLOT_NAMES = frozenset({"L", "W", "T", "sw", "sl", "ex", "ey"})
 SHAFT_NAME = re.compile(r"[Dl]_[1-8]")
+BRACKET_NAMES = frozenset({"A", "B", "Wd", "t1", "t2"})
 
 
 class ScriptRefused(Exception):
@@ -317,12 +318,54 @@ def _shaft_module(body: list[ast.stmt]) -> dict[str, float]:
             raise _refuse(node)
         values[name] = _number(node.value)
         # Halved in the script: a tiny number would reach the kernel as a cylinder of no size.
-        if values[name] < MIN_SHAFT_VALUE_MM:
+        if values[name] < MIN_SIZE_MM:
             raise _refuse(node)
     steps = len(values) // 2
     if steps < 2 or values.keys() != {f"{n}_{k}" for k in range(1, steps + 1) for n in "Dl"}:
         raise structure
     if ast.dump(build) != ast.dump(_shaft_part(steps)):
+        raise _refuse(build)
+    if not _same(result, "result = part.part"):
+        raise _refuse(result)
+    return values
+
+
+def _is_bracket(body: list[ast.stmt]) -> bool:
+    """Whether the script names a width along the bend; only the L-bracket has one."""
+    return any(_assigned_name(node) == "Wd" for node in body)
+
+
+# The one BuildPart statement `Scripts.build123d` writes for an L-bracket.
+_BRACKET_PART = """
+with BuildPart() as part:
+    with BuildSketch():
+        Polygon((0, 0), (A, 0), (A, t1), (t2, t1), (t2, B), (0, B), align=(Align.NONE, Align.NONE))
+    extrude(amount=Wd)
+"""
+
+
+def _bracket_module(body: list[ast.stmt]) -> dict[str, float]:
+    """The L-bracket script: its five numbers, then exactly the part."""
+    structure = ScriptRefused("the script does not have the exporter's structure")
+    if len(body) < 3 or not _same(body[0], "from build123d import *"):
+        raise structure
+    *assignments, build, result = body[1:]
+    values: dict[str, float] = {}
+    for node in assignments:
+        name = _assigned_name(node)
+        if name is None or name in values or name not in BRACKET_NAMES:
+            raise _refuse(node)
+        values[name] = _number(node.value)
+        if values[name] < MIN_SIZE_MM:
+            raise _refuse(node)
+    if values.keys() != BRACKET_NAMES:
+        raise structure
+    # A leg that does not reach past the other makes the outline degenerate or cross itself. The exporter writes the
+    # script at six decimals, which can take up to a millionth off a difference that is on the limit.
+    least = MIN_SIZE_MM - 1.1e-6
+    if values["A"] - values["t2"] < least or values["B"] - values["t1"] < least:
+        raise ScriptRefused("a leg of the bracket does not reach past the other one")
+    if not _same(build, _BRACKET_PART):
         raise _refuse(build)
     if not _same(result, "result = part.part"):
         raise _refuse(result)
@@ -337,7 +380,8 @@ def validate(source: str) -> tuple[ast.Module, dict[str, float]]:
         bored = _is_bored(tree.body)
         slotted = not bored and _is_slotted(tree.body)
         stepped = not bored and not slotted and _is_stepped(tree.body)
-        grid = not bored and not slotted and not stepped and _is_hole_grid(tree.body)
+        bracket = not bored and not slotted and not stepped and _is_bracket(tree.body)
+        grid = not bored and not slotted and not stepped and not bracket and _is_hole_grid(tree.body)
         if sum(isinstance(node, ast.stmt) for node in ast.walk(tree)) > (MAX_GRID_STATEMENTS if grid else MAX_STATEMENTS):
             raise ScriptRefused("the script has too many statements")
         if bored:
@@ -346,6 +390,8 @@ def validate(source: str) -> tuple[ast.Module, dict[str, float]]:
             return tree, _slot_module(tree.body)
         if stepped:
             return tree, _shaft_module(tree.body)
+        if bracket:
+            return tree, _bracket_module(tree.body)
         if grid:
             return tree, _grid_module(tree.body)
         grammar.module(tree.body)

@@ -478,6 +478,8 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         for (l in Ledgers.all) store.entries(l).lastOrNull()?.let { d.heads[l.name] = it.hash }
         d.lastIr = s.modelIRs.maxByOrNull { it.id }
         d.lastConfirmedJaw = d.accepted().maxByOrNull { it.sequence }?.contactMode?.takeIf { it != ContactMode.UNSPECIFIED }
+        // A project saved before its readings' features were all recorded gets the missing ones.
+        d.associations.mapNotNull { it.featureId }.distinct().forEach { d.declareFeature(it) }
         doc = d
         store.openNotes.forEach { notice(NoticeLevel.INFO, "Recovery: $it") }
         fold.quarantined.forEach { notice(NoticeLevel.WARN, "Unreadable record kept but not used: ${it.message}") }

@@ -1,0 +1,32 @@
+{
+  "name": "Synthetic L-bracket",
+  "template": "l_bracket",
+  "discrete": {},
+  "units": "mm",
+  "steps": [
+    {
+      "item": "outer_A",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "outer_B",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "width",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "thick_1",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "thick_2",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "inner_A",
+      "jawMode": "OUTSIDE"
+    }
+  ]
+}

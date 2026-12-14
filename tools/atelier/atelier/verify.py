@@ -21,12 +21,16 @@ from atelier.geometry import CHORD_TOL_MM, Part, Point, as_scripted, part_for  #
 from atelier.meshes import Mesh, MeshError, read_3mf, read_3mf_package, read_stl  # noqa: E402
 from atelier.surfaces import (  # noqa: E402
     bore_corners_outside,
+    bracket_corners_missing,
     step_corners_missing,
     step_corners_outside,
     triangles_across_steps,
+    triangles_into_the_notch,
+    triangles_off_the_bracket,
     triangles_off_the_part,
     triangles_off_the_slot,
     vertices_off_the_bore,
+    vertices_off_the_bracket,
     vertices_off_the_steps,
 )
 
@@ -122,6 +126,15 @@ class Verifier:
             self.checks.add(subject, "every step and shoulder", missing == 0, f"{missing} corner circles without a vertex")
             crossed = step_corners_outside(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
             self.checks.add(subject, "walls apart", crossed == 0, f"{crossed} corners of a step outside the wider wall")
+        if self.part.legs:
+            off = triangles_off_the_bracket(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
+            self.checks.add(subject, "surface within the thinnest feature", off == 0, f"{off} triangles off it")
+            off = vertices_off_the_bracket(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
+            self.checks.add(subject, "vertices on the corners", off == 0, f"{off} vertices off them")
+            missing = bracket_corners_missing(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
+            self.checks.add(subject, "every corner", missing == 0, f"{missing} corners without a vertex")
+            into = triangles_into_the_notch(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
+            self.checks.add(subject, "inner corner clear", into == 0, f"{into} triangles reach between the legs")
         lower, upper = mesh.bounds()
         self.shape(subject, lower, upper, mesh.volume(), mesh.area(), mesh.contains, MESH_BBOX_TOL_MM, *self.mesh_tolerances())
 
