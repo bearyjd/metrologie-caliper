@@ -93,6 +93,16 @@ class SlotPlateExportTest {
         assertTrue(PartGeometry.from(slot(SLOT + ("T" to 0.001))).mesh().validate().valid)
     }
 
+    /** Single precision is coarser than such a feature this far from the origin, so the STL could not hold it. */
+    @Test fun aPartTooLargeForItsThinnestFeatureInAnStlRefuses() {
+        for (values in listOf(
+            SLOT + ("L" to 9000.0) + ("ey" to 0.001),
+            SLOT + ("W" to 8193.0) + ("sw" to 0.0016) + ("ey" to 8192.00053),
+        )) assertTrue("single-precision" in refused(slot(values)), "$values")
+        PartGeometry.from(slot(SLOT + ("L" to 2000.0) + ("ey" to 0.001)))
+        PartGeometry.from(slot(SLOT + ("L" to 9000.0)))
+    }
+
     @Test fun theBundleHoldsABuild123dScriptAndMeshesAndSaysWhatItLeftOut() {
         val bundle = ExportSuite.generate(slot(), context, options = ExportOptions(freeCadMacro = true))
         assertEquals(listOf("ir-0001_build123d.py", "ir-0001.stl", "ir-0001.3mf", "export.json"), bundle.files.map { it.path })

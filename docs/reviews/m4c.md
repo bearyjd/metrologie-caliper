@@ -21,3 +21,14 @@ Each was reproduced by a failing test before the fix.
    **Disposition:** Fixed by the same check.
 
 The same face tolerance applies to the four-hole plate and the hole grid. That predates this milestone and was not examined or changed here.
+
+## Round 2: `codex exec -s read-only` on the branch diff
+
+Each was reproduced by a failing test before the fix.
+
+1. **Medium. On a plate several metres long the single-precision allowance grew wider than a 0.001 mm web, so atelier passed a mesh with a cut through it.**
+   **Disposition:** Fixed. The exporter and atelier refuse a slotted plate when twice the single-precision spacing of its largest size is more than a quarter of its thinnest web, width or thickness: a binary STL cannot hold such a feature.
+2. **Low. On such a plate atelier failed its own probe of a correct mesh after single-precision rounding.**
+   **Disposition:** Fixed by the same refusal.
+
+The round 2 fixes were checked by tests and the gates, not by a further review round.

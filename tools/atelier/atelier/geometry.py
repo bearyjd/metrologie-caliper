@@ -171,6 +171,10 @@ def _slot_plate(p: dict[str, float]) -> Part:
     web = min(x0, upper[0] - x0 - length, y0, upper[1] - y0 - width)
     if web < least:
         raise ValueError("the slot must lie inside the plate")
+    # Binary STL holds single precision: far from the origin it is too coarse for a very thin feature.
+    spacing = math.ldexp(1, math.frexp(max(upper))[1] - 24)
+    if 2 * spacing > min(upper[2], width, web) / 4:
+        raise ValueError("the plate is too large for a single-precision STL to hold its thinnest feature")
 
     r, thickness = width / 2, upper[2]
     delta = min(PROBE_DELTA_MM, max(web, MIN_WEB_MM) / 2, r / 2, thickness / 2)

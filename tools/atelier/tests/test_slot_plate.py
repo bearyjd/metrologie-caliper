@@ -47,6 +47,19 @@ def test_impossible_sizes_are_refused(change, message):
         part_for(SLOTTED, SLOT | change)
 
 
+@pytest.mark.parametrize("change", [
+    {"L": 9000.0, "ey": 0.001}, {"W": 8193.0, "sw": 0.0016, "ey": 8192.00053},
+])
+def test_a_part_too_large_for_its_thinnest_feature_in_an_stl_is_refused(change):
+    with pytest.raises(ValueError, match="single-precision"):
+        part_for(SLOTTED, SLOT | change)
+
+
+@pytest.mark.parametrize("change", [{"L": 2000.0, "ey": 0.001}, {"L": 9000.0}])
+def test_a_large_part_whose_features_an_stl_can_hold_is_accepted(change):
+    assert part_for(SLOTTED, SLOT | change).upper[0] == change["L"]
+
+
 def test_a_thickness_on_the_design_limit_is_accepted():
     assert part_for(SLOTTED, SLOT | {"T": 0.001}).upper[2] == 0.001
 

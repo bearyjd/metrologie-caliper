@@ -8,6 +8,7 @@ import io.github.bearyjd.metrologie.geometry.SlotSpec
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.ulp
 
 /**
  * The parametric part a template describes, with the coordinate convention shared by every exporter: prismatic
@@ -146,7 +147,12 @@ public sealed class PartGeometry {
             require(t >= least) { "the thickness is below the design limit of $MIN_WEB mm" }
             require(slotWidth >= least) { "the slot is narrower than the design limit of $MIN_WEB mm" }
             require(slotLength - slotWidth >= least) { "the slot is not longer than it is wide" }
-            require(listOf(ex, l - ex - slotLength, ey, w - ey - slotWidth).all { it >= least }) { "the slot must lie inside the plate" }
+            val webs = listOf(ex, l - ex - slotLength, ey, w - ey - slotWidth)
+            require(webs.all { it >= least }) { "the slot must lie inside the plate" }
+            // Binary STL holds single precision: far from the origin it is too coarse for a very thin feature.
+            require(2 * maxOf(l, w, t).toFloat().ulp <= minOf(t, slotWidth, webs.min()) / 4) {
+                "the plate is too large for a single-precision STL to hold its thinnest feature"
+            }
         }
     }
 
