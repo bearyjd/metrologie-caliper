@@ -1,7 +1,8 @@
-"""Allow-list for the build123d script of a bundle.
+"""Allow-lists for the build123d scripts of a bundle.
 
-The grammar is the one `Scripts.build123d` (export module) emits, nothing more. Every statement is matched
-against it; anything else is refused, so the script cannot reach builtins, attributes or other imports.
+`validate` takes the grammar `Scripts.build123d` (export module) emits and `validate_case` the one of
+`Scripts.phoneCaseBuild123d`, nothing more. Every statement is matched against them; anything else is refused, so a
+script cannot reach builtins, attributes or other imports.
 """
 
 import ast
@@ -156,3 +157,167 @@ def validate(source: str) -> tuple[ast.Module, dict[str, float]]:
     except (SyntaxError, ValueError, RecursionError, MemoryError) as error:
         raise ScriptRefused(f"the script cannot be parsed: {type(error).__name__}") from error
     return tree, grammar.parameters
+
+
+# ------------------------------------------------------------------ phone case
+
+MAX_CASE_STATEMENTS = 96
+MAX_CUTS = 12
+"""`CaseSketch.MAX_CUTOUTS` (export module)."""
+_CASE_NAMES = ["L", "W", "H", "fit", "wall", "lip", "lip_t", "corner"]
+_MAY_BE_ZERO = frozenset({"lip", "corner"})
+
+# The fixed part of the case script, statement for statement. Only the numbers above it and the cut-outs vary.
+_CASE_BODY = """
+cav_l = L + 2 * fit
+cav_w = W + 2 * fit
+out_l = cav_l + 2 * wall
+out_w = cav_w + 2 * wall
+total_h = wall + H + 2 * fit + lip_t
+cx = out_l / 2
+cy = out_w / 2
+open_l = cav_l - 2 * lip
+open_w = cav_w - 2 * lip
+outer_r = max(0.01, min(corner + fit + wall, min(out_l, out_w) / 2 - 0.01))
+pocket_r = max(0.01, min(corner + fit, min(cav_l, cav_w) / 2 - 0.01))
+open_r = max(0.01, min(max(0.01, corner + fit - lip), min(open_l, open_w) / 2 - 0.01))
+
+with BuildPart() as part:
+    with BuildSketch():
+        with Locations((cx, cy)):
+            RectangleRounded(out_l, out_w, outer_r)
+    extrude(amount=total_h)
+    with BuildSketch(Plane.XY.offset(wall)):
+        with Locations((cx, cy)):
+            RectangleRounded(cav_l, cav_w, pocket_r)
+    extrude(amount=H + 2 * fit, mode=Mode.SUBTRACT)
+    with BuildSketch(Plane.XY.offset(wall - 0.01)):
+        with Locations((cx, cy)):
+            RectangleRounded(open_l, open_w, open_r)
+    extrude(amount=total_h + 1, mode=Mode.SUBTRACT)
+"""
+
+_XA, _XB = "cx - X1 - cut_margin", "cx - X0 + cut_margin"
+_YA, _YB = "cy - Y1 - cut_margin", "cy - Y0 + cut_margin"
+_SX, _SY = f"({_XB}) - ({_XA})", f"({_YB}) - ({_YA})"
+_DEPTH = "wall + fit + 1"
+_THROUGH = f"({_DEPTH}) + 1"
+
+
+def _cut(position: str, size: str) -> ast.stmt:
+    align = "align=(Align.MIN, Align.MIN, Align.MIN), mode=Mode.SUBTRACT"
+    return ast.parse(f"with Locations(({position})):\n    Box({size}, {align})").body[0]
+
+
+# The five cut-outs the exporter can write; X0, X1, Y0 and Y1 stand for numbers from the sketch.
+_CUTS = [
+    _cut(f"{_XA}, {_YA}, -1", f"{_SX}, {_SY}, wall + 2"),
+    _cut(f"cav_l + 2 * wall - ({_DEPTH}), {_YA}, wall", f"{_THROUGH}, {_SY}, total_h"),
+    _cut(f"-1, {_YA}, wall", f"{_THROUGH}, {_SY}, total_h"),
+    _cut(f"{_XA}, cav_w + 2 * wall - ({_DEPTH}), wall", f"{_SX}, {_THROUGH}, total_h"),
+    _cut(f"{_XA}, -1, wall", f"{_SX}, {_THROUGH}, total_h"),
+]
+_HOLES = frozenset({"X0", "X1", "Y0", "Y1"})
+
+
+def _signed(node: ast.AST) -> float | None:
+    """A literal number, possibly with one minus sign, within the size limit; None for anything else."""
+    sign = 1.0
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
+        sign, node = -1.0, node.operand
+    if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+        if math.isfinite(node.value) and 0 <= node.value <= MAX_VALUE_MM:
+            return sign * float(node.value)
+    return None
+
+
+def _matches(pattern: object, node: object, found: dict[str, float]) -> bool:
+    """Whether node is the pattern, where each hole of the pattern stands for one number, the same every time."""
+    if isinstance(pattern, ast.Name) and pattern.id in _HOLES:
+        value = _signed(node)
+        return value is not None and found.setdefault(pattern.id, value) == value
+    if type(pattern) is not type(node):
+        return False
+    if isinstance(pattern, ast.AST):
+        return all(_matches(value, getattr(node, field, None), found) for field, value in ast.iter_fields(pattern))
+    if isinstance(pattern, list):
+        return len(pattern) == len(node) and all(_matches(p, n, found) for p, n in zip(pattern, node))
+    return pattern == node
+
+
+Box = tuple[tuple[float, float, float], tuple[float, float, float]]
+
+
+def _cut_box(node: ast.stmt, values: dict[str, float]) -> Box:
+    """The low corner and size of the box that the cut-out statement removes."""
+    for pattern in _CUTS:
+        found: dict[str, float] = {}
+        if _matches(pattern, node, found):
+            break
+    else:
+        raise _refuse(node)
+    if any(f"{a}0" in found and not found[f"{a}0"] < found[f"{a}1"] for a in "XY"):
+        raise _refuse(node)
+    wall, fit, margin = values["wall"], values["fit"], values["cut_margin"]
+    total = wall + values["H"] + 2 * fit + values["lip_t"]
+    out = [values["L"] + 2 * fit + 2 * wall, values["W"] + 2 * fit + 2 * wall]
+    depth = wall + fit + 1
+    position = pattern.items[0].context_expr.args[0].elts
+    low, size = [], []
+    for axis, name in enumerate("XY"):
+        if f"{name}0" in found:
+            low.append(out[axis] / 2 - found[f"{name}1"] - margin)
+            size.append(found[f"{name}1"] - found[f"{name}0"] + 2 * margin)
+        else:
+            # A notch through a side wall: from outside the case, at the low or at the high end of this axis.
+            low.append(-1.0 if _signed(position[axis]) == -1 else out[axis] - depth)
+            size.append(depth + 1)
+    through_the_back = _signed(position[2]) == -1
+    low.append(-1.0 if through_the_back else wall)
+    size.append(wall + 2 if through_the_back else total)
+    return tuple(low), tuple(size)
+
+
+def _case_module(body: list[ast.stmt]) -> tuple[dict[str, float], list[Box]]:
+    structure = ScriptRefused("the script does not have the exporter's structure")
+    fixed = ast.parse(_CASE_BODY).body
+    *assignments_expected, part_expected = fixed
+    if not body or not _same(body[0], "from build123d import *"):
+        raise structure
+    names = [_assigned_name(node) for node in body[1:]]
+    count = len(_CASE_NAMES) + (names[len(_CASE_NAMES) : len(_CASE_NAMES) + 1] == ["cut_margin"])
+    expected_names = [*_CASE_NAMES, "cut_margin"][:count]
+    if names[:count] != expected_names or len(body) != 1 + count + len(fixed) + 1:
+        raise structure
+    values = {}
+    for name, node in zip(expected_names, body[1 : 1 + count]):
+        value = _signed(node.value)
+        if value is None or isinstance(node.value, ast.UnaryOp) or (value == 0 and name not in _MAY_BE_ZERO):
+            raise _refuse(node)
+        values[name] = value
+    *assignments, part, result = body[1 + count :]
+    for node, wanted in zip(assignments, assignments_expected):
+        if ast.dump(node) != ast.dump(wanted):
+            raise _refuse(node)
+    if not (isinstance(part, ast.With) and [ast.dump(i) for i in part.items] == [ast.dump(i) for i in part_expected.items]):
+        raise _refuse(part)
+    shell, cuts = part.body[: len(part_expected.body)], part.body[len(part_expected.body) :]
+    if [ast.dump(n) for n in shell] != [ast.dump(n) for n in part_expected.body]:
+        raise _refuse(part)
+    if len(cuts) > (MAX_CUTS if "cut_margin" in values else 0):
+        raise ScriptRefused("the script has cut-outs it cannot have")
+    if not _same(result, "result = part.part"):
+        raise _refuse(result)
+    return values, [_cut_box(node, values) for node in cuts]
+
+
+def validate_case(source: str) -> tuple[ast.Module, dict[str, float], list[Box]]:
+    """Return the checked tree, the script's numbers and the boxes its cut-outs remove."""
+    try:
+        tree = ast.parse(source)
+        if sum(isinstance(node, ast.stmt) for node in ast.walk(tree)) > MAX_CASE_STATEMENTS:
+            raise ScriptRefused("the script has too many statements")
+        values, cuts = _case_module(tree.body)
+    except (SyntaxError, ValueError, RecursionError, MemoryError) as error:
+        raise ScriptRefused(f"the script cannot be parsed: {type(error).__name__}") from error
+    return tree, values, cuts

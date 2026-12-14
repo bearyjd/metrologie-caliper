@@ -36,6 +36,12 @@ class BundleCopy:
         entry["sha256"] = hashlib.sha256(data).hexdigest()
         self.write_header(header)
 
+    def add(self, name: str, data: bytes) -> None:
+        header = self.header
+        header["files"].append({"path": name, "size": 0, "sha256": ""})
+        self.write_header(header)
+        self.write(name, data)
+
     @property
     def script(self) -> str:
         return self.read("ir-0001_build123d.py").decode()

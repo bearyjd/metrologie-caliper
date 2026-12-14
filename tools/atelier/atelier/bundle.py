@@ -14,17 +14,30 @@ from pathlib import Path
 from atelier.files import UnsafeFile, open_directory, read_regular
 from atelier.geometry import Part, part_for
 
-# A phone case STL is tens of megabytes; the other files of a bundle are small.
-MAX_FILE_BYTES = 64 * 1024**2
-MAX_BUNDLE_BYTES = 128 * 1024**2
+# The STL and 3MF of a phone-sized case are each tens of megabytes (about 110 MB for the 3MF of a large one); the
+# other files of a bundle are small.
+MAX_FILE_BYTES = 160 * 1024**2
+MAX_BUNDLE_BYTES = 256 * 1024**2
 MAX_FILES = 32
 MAX_HEADER_BYTES = 1024**2
 MAX_SCRIPT_BYTES = 16 * 1024
 SCRIPT_SUFFIX = "_build123d.py"
+CASE_SCRIPT_SUFFIX = "_phone_case" + SCRIPT_SUFFIX
+CASE_CONSTANTS = frozenset({"fit", "wall", "lip", "lip_t", "corner", "cut_margin"})
 
 
 class BundleRefused(Exception):
     pass
+
+
+@dataclass(frozen=True)
+class Case:
+    constants: dict[str, float]
+    """Every number of the case script apart from L, W and H."""
+    estimated: frozenset[str]
+    """Those of them that were estimated from a photo; the rest are ASSUMED."""
+    openings: str
+    opening_count: int
 
 
 @dataclass(frozen=True)
@@ -41,6 +54,7 @@ class Bundle:
     assumed: list[str]
     instruments: list[str]
     reading_sources: list[str]
+    case: Case | None
 
 
 def read_json(data: bytes, what: str):
@@ -93,6 +107,29 @@ def _parameters(model: dict) -> tuple[dict[str, float], list[str]]:
         if parameter.get("valueClass") == "ASSUMED":
             assumed.append(f"{name} is an ASSUMED value")
     return values, assumed
+
+
+def _case(header: dict) -> Case:
+    constants: dict[str, float] = {}
+    for entry in _field(header, "assumed", list):
+        name = _field(entry, "name", str)
+        value = entry.get("value")
+        if name not in CASE_CONSTANTS or name in constants or _field(entry, "unit", str) != "mm":
+            raise BundleRefused(f"export.json: unexpected assumed constant {name!r}")
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            raise BundleRefused(f"export.json: assumed constant {name} must be a number of millimetres")
+        constants[name] = float(value)
+    case = _field(header, "phoneCase", dict)
+    estimated = frozenset()
+    if "corner" not in constants:
+        radius = case.get("cornerRadiusMm")
+        if case.get("cornerRadiusClass") != "ESTIMATED" or type(radius) not in (int, float) or not math.isfinite(radius) or radius < 0:
+            raise BundleRefused("export.json: phoneCase has no usable corner radius")
+        constants["corner"] = float(radius)
+        estimated = frozenset({"corner"})
+    if not {"fit", "wall", "lip", "lip_t"} <= constants.keys():
+        raise BundleRefused("export.json: assumed lacks a constant of the phone case")
+    return Case(constants, estimated, _field(case, "openings", str), _field(case, "openingCount", int))
 
 
 def _files(root: int, header: dict) -> dict[str, bytes]:
@@ -152,11 +189,18 @@ def _load(root: int) -> Bundle:
         raise BundleRefused(f"export.json: {error}") from error
 
     files = _files(root, header)
-    scripts = [path for path in files if path.endswith(SCRIPT_SUFFIX) and "/" not in path]
+    scripts = [path for path in files
+               if path.endswith(SCRIPT_SUFFIX) and not path.endswith(CASE_SCRIPT_SUFFIX) and "/" not in path]
     if len(scripts) != 1:
         raise BundleRefused(f"the bundle must list exactly one *{SCRIPT_SUFFIX}")
     stem = scripts[0].removesuffix(SCRIPT_SUFFIX)
-    for needed in (stem + ".stl", stem + ".3mf"):
+    case = _case(header) if stem + CASE_SCRIPT_SUFFIX in files else None
+    needed_files = [stem + ".stl", stem + ".3mf"]
+    if case is not None:
+        if not {"L", "W", "H"} <= parameters.keys():
+            raise BundleRefused("export.json: a phone case needs L, W and H")
+        needed_files += [stem + "_phone_case.stl", stem + "_phone_case.3mf"]
+    for needed in needed_files:
         if needed not in files:
             raise BundleRefused(f"the bundle does not list {needed}")
 
@@ -173,4 +217,5 @@ def _load(root: int) -> Bundle:
         assumed=_strings(model, "assumptions") + part.assumed + assumed_values,
         instruments=_strings(header, "instruments"),
         reading_sources=_reading_sources(files),
+        case=case,
     )
