@@ -6,7 +6,11 @@
 
 An open-source, Android-native assistant for reverse-engineering physical parts with a Bluetooth digital caliper: it works out which measurements a part needs, guides you through taking them, records every reading with its provenance and uncertainty, and exports an editable parametric model or a printable file.
 
-> **Status: pre-release, no real caliper yet.** Phase 0 research is complete (`docs/`). The app builds and is unit-tested on the JVM: planner/estimator, instrument drivers, project store, exporters, Compose UI, a CameraX viewfinder and an experimental fiducial-board detector. **On a device (a Pixel 10 Pro Fold, debug build) only a smoke test has been done:** it launches, demo mode runs with a simulated caliper, the Bluetooth and camera permission prompts appear, and the camera session opens. **No real caliper has been connected, and the board detector has only run on synthetic images.** All uncertainties are placeholders and no accuracy is claimed until the Phase 0b experiments (`docs/EXPERIMENTS.md`); the first caliper session is scripted in `docs/THURSDAY_RUNBOOK.md`.
+> **Status: pre-release.** The phone-case path (Home, wizard, Measure, STL/OpenSCAD export, photo sketch) is built and installed on the owner's Pixel 10 Pro Fold; see [docs/STATUS.md](docs/STATUS.md). **No printed case, no real-photo test and no live online-lookup call yet.** Earlier note: no real caliper yet. Phase 0 research is complete (`docs/`). The app builds and is unit-tested on the JVM: planner/estimator, instrument drivers, project store, exporters, Compose UI, a CameraX viewfinder and an experimental fiducial-board detector. **On a device (a Pixel 10 Pro Fold, debug build) only a smoke test has been done:** it launches, demo mode runs with a simulated caliper, the Bluetooth and camera permission prompts appear, and the camera session opens. **No real caliper has been connected, and the board detector has only run on synthetic images.** All uncertainties are placeholders and no accuracy is claimed until the Phase 0b experiments (`docs/EXPERIMENTS.md`); the first caliper session is scripted in `docs/THURSDAY_RUNBOOK.md`.
+
+## The problem
+
+Someone with a digital caliper and a phone wants a 3D-printable case that fits a real object, without learning CAD and without trusting numbers nobody checked. Métrologie takes the caliper readings (typed, or sent by the caliper's data button), optionally a photo for cut-outs, and produces a printable STL and an OpenSCAD script, keeping every reading's provenance. Full statement: [docs/PROBLEM.md](docs/PROBLEM.md). Where we are: [docs/STATUS.md](docs/STATUS.md).
 
 ## Build
 
@@ -35,6 +39,8 @@ The first release is a guided measurement notebook with a planner and exporter (
 | What the MVP is | [docs/MVP.md](docs/MVP.md) |
 | What to test first | [docs/EXPERIMENTS.md](docs/EXPERIMENTS.md) |
 | The architecture and decisions | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/adr/](docs/adr/) |
+| The problem and current status | [docs/PROBLEM.md](docs/PROBLEM.md), [docs/STATUS.md](docs/STATUS.md) |
+| The UI plan | [docs/UI_PLAN.md](docs/UI_PLAN.md) |
 | The work backlog | [docs/BACKLOG.md](docs/BACKLOG.md) |
 | The original brief | [docs/PHASE0_BRIEF.md](docs/PHASE0_BRIEF.md) |
 

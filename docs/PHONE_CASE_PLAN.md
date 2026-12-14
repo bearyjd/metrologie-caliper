@@ -1,5 +1,7 @@
 # Phone case from a photo, refined by caliper: plan (2026-12-13)
 
+> Status 2026-12-14: superseded in part by shipped work; see [STATUS.md](STATUS.md). Built: typed start, share-sheet and opt-in lookup, photo sketch, case STL. ARCore scale was tried and dropped.
+
 Labels per AGENTS.md. Here VERIFIED means "stated on Google's live page as read today through a summarising fetch tool", not raw HTML and not a real API call. Nothing was run on a device. No files in the repo were edited.
 
 ## 1. Gemini and alternatives
