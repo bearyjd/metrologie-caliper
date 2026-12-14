@@ -59,11 +59,11 @@ internal object ExportBridge {
     /** Resolves the export model, or the reasons it would be refused. [policy] LABEL never refuses on placeholders. */
     fun model(
         ir: ModelIR, instance: TemplateInstance, evidence: List<Measurement>, policy: PlaceholderPolicy,
-        sizesNotApplied: List<String> = emptyList(),
+        sizesNotApplied: List<String> = emptyList(), synthetic: Boolean = false,
     ): Result<ExportModel> {
         val (air, ainst) = adapt(ir, instance)
         return try {
-            Result.success(ExportModel.from(air, ainst, evidence, policy, sizesNotApplied))
+            Result.success(ExportModel.from(air, ainst, evidence, policy, sizesNotApplied, synthetic))
         } catch (e: ExportRefused) {
             Result.failure(e)
         }
