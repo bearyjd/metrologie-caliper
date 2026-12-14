@@ -35,7 +35,7 @@ caliper (BLE HID / BLE GATT)        typed entry        photo / pose (context onl
 | Transport, decoding | `:drivers:api`, `:drivers:decoders`, `:drivers:android` | Exists. HID wedge met one caliper; Sylvac and Digimatic never met hardware |
 | Session, provenance, storage | `:session`, `:project`, `:core:model` | Exists |
 | Part model, what to measure | `:engine:constraints`, `:engine:planner` | Exists, 8 template families |
-| Geometry and writers | `:geometry`, `:export` | Exists for NxM hole plates (build123d and meshes only beyond the regular 2x2), block, cylinder, hollow and blind-bore cylinder (build123d and meshes only), phone case |
+| Geometry and writers | `:geometry`, `:export` | Exists for NxM hole plates (build123d and meshes only beyond the regular 2x2), block, cylinder, hollow and blind-bore cylinder and slotted plate (build123d and meshes only), phone case |
 | Headless replay | `tools/banc` (Gradle `:banc`, JVM) | Exists. Run on synthetic traces only; no captured trace yet |
 | STEP/3MF and verification | `tools/atelier` (Python, build123d; not a Gradle module) | Planned (M3) |
 | Print send | `tools/atelier envoi` (desktop only, [ADR-0017](adr/0017-desktop-gcode-upload.md)) | Exists (M9): uploads sliced G-code, never asks for a print. Tested against a fake server only; gate H4 open |
