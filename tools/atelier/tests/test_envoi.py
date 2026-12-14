@@ -5,6 +5,7 @@ exactly. Anything else is recorded as a violation and fails the test.
 """
 
 import hashlib
+import http.client
 import json
 import socket
 import threading
@@ -35,6 +36,8 @@ class FakeMoonraker:
         self.with_key = False
         self.read_body = True
         """False: answer from the headers alone and close, leaving the body unread."""
+        self.missing = 0
+        """Bytes announced in Content-Length beyond those sent before closing."""
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -59,9 +62,11 @@ class FakeMoonraker:
         # The request line as sent: `request.path` has leading slashes collapsed.
         if request.requestline != UPLOAD:
             self.violations.append(f"unexpected request {request.requestline}")
-        elif self.read_body:
-            self.check(request, body, record)
         else:
+            self.check_headers(request)
+            if self.read_body:
+                self.check(request, body, record)
+        if not self.read_body or self.missing:
             request.close_connection = True
         reply = self.reply
         if reply is None:
@@ -72,11 +77,11 @@ class FakeMoonraker:
         request.send_response(self.status)
         for name, value in self.reply_headers.items():
             request.send_header(name, value)
-        request.send_header("Content-Length", str(len(reply)))
+        request.send_header("Content-Length", str(len(reply) + self.missing))
         request.end_headers()
         request.wfile.write(reply)
 
-    def check(self, request, body, record):
+    def check_headers(self, request):
         names = [name.lower() for name in request.headers.keys()]
         allowed = HEADERS | ({"x-api-key"} if self.with_key else set())
         if sorted(names) != sorted(allowed):
@@ -84,7 +89,9 @@ class FakeMoonraker:
         content_type = request.headers.get("Content-Type", "")
         if not content_type.startswith("multipart/form-data; boundary="):
             self.violations.append(f"content type {content_type}")
-            return
+
+    def check(self, request, body, record):
+        content_type = request.headers.get("Content-Type", "")
         message = BytesParser(policy=policy.HTTP).parsebytes(f"Content-Type: {content_type}\r\n\r\n".encode() + body)
         fields = {}
         for part in message.iter_parts():
@@ -255,6 +262,57 @@ def test_an_error_status_is_a_failure_and_server_text_is_cleaned(printer, gcode,
     assert str(status) in error
     assert "\x1b" not in error
     assert KEY[:8] not in error
+
+
+def test_without_a_key_the_server_message_is_shown_cleaned(printer, gcode, capsys):
+    printer.status = 500
+    printer.reply = json.dumps({"error": {"code": 500, "message": "\x1b[31mdisk " + "x" * 500}}).encode()
+    assert send(printer, gcode()) == 1
+    error = capsys.readouterr().err
+    assert "answered 500:  [31mdisk xxx" in error
+    assert "\x1b" not in error
+    assert "x" * 201 not in error
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        b"<p>Invalid key demo&amp;key</p>",
+        b'{"detail": "demo\\u0026key"}',
+        b'{"error": {"message": "demo%26key"}}',
+    ],
+)
+def test_with_a_key_no_server_text_is_shown_in_any_encoding(printer, gcode, monkeypatch, capsys, reply):
+    monkeypatch.setenv(KEY_VARIABLE, "demo&key")
+    printer.with_key = True
+    printer.status = 403
+    printer.reply = reply
+    assert send(printer, gcode()) == 1
+    error = capsys.readouterr().err
+    assert "answered 403" in error
+    assert "demo" not in error
+
+
+def test_with_a_key_a_garbled_status_line_is_not_echoed(printer, gcode, monkeypatch, capsys):
+    monkeypatch.setenv(KEY_VARIABLE, KEY)
+    printer.with_key = True
+
+    def garbled(response):
+        raise http.client.BadStatusLine(f"you sent {KEY[:16]}")
+
+    monkeypatch.setattr(http.client.HTTPConnection, "getresponse", garbled)
+    assert send(printer, gcode()) == 1
+    error = capsys.readouterr().err
+    assert "the connection failed: BadStatusLine" in error
+    assert KEY[:8] not in error
+
+
+def test_a_confirmation_cut_short_of_its_announced_length_is_a_failure(printer, gcode, capsys):
+    printer.missing = 400
+    assert send(printer, gcode()) == 1
+    captured = capsys.readouterr()
+    assert "check the printer" in captured.err
+    assert "nothing was started" not in captured.out
 
 
 def test_an_unauthorised_answer_names_the_variable(printer, gcode, capsys):

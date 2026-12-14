@@ -2,6 +2,7 @@
 
 One request is made, `POST /server/files/upload` with `print=false` (ADR-0017). The connection is plain HTTP,
 follows no redirect and uses no proxy. The API key, if any, comes from the environment and is never written.
+With a key set, no text from the server is printed: it could echo the key in a form that cannot be recognised.
 """
 
 import hashlib
@@ -50,10 +51,12 @@ def send(host: str, port: int, path: Path, timeout: float) -> str:
     try:
         status, answer = _post(host, port, timeout, key, stored, digest, data)
     except (OSError, http.client.HTTPException, UnicodeError) as error:
-        raise Failed(f"the connection failed: {_clean(str(error), key)}; {_CHECK}") from error
+        detail = type(error).__name__ if key else _clean(str(error))
+        raise Failed(f"the connection failed: {detail}; {_CHECK}") from error
     if status != 201:
         hint = f"; if the printer needs a key, set {KEY_VARIABLE}" if status == 401 else ""
-        raise Failed(f"the server answered {status}: {_clean(_server_message(answer), key)}{hint}; {_CHECK}")
+        message = "" if key else f": {_clean(_server_message(answer))}"
+        raise Failed(f"the server answered {status}{message}{hint}; {_CHECK}")
     if not _confirms(answer, stored):
         raise Failed(f"the server did not confirm an upload without a print; {_CHECK}")
     return stored
@@ -141,6 +144,9 @@ def _post(host, port, timeout, key, stored, digest, data) -> tuple[int, bytes]:
         try:
             response = connection.getresponse()
             status, answer = response.status, response.read(_ANSWER_LIMIT_BYTES)
+            if status == 201 and response.length:
+                # A bounded read returns a short body without complaint; a cut answer confirms nothing.
+                raise http.client.IncompleteRead(answer, response.length)
         except (OSError, http.client.HTTPException) as error:
             raise unsent or error
         if unsent and status == 201:
@@ -172,8 +178,6 @@ def _server_message(answer: bytes) -> str:
         return answer.decode("utf-8", "replace")
 
 
-def _clean(text: str, key: str | None) -> str:
-    """Server text made safe to print: the key removed (before cutting), no control characters, short."""
-    if key:
-        text = text.replace(key, "[redacted]")
+def _clean(text: str) -> str:
+    """Text made safe to print: no control characters, short."""
     return "".join(c if c.isprintable() else " " for c in text)[:200]
