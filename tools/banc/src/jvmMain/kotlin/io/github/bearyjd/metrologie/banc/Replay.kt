@@ -20,6 +20,7 @@ import io.github.bearyjd.metrologie.session.SessionConfig
 import io.github.bearyjd.metrologie.session.UserEvent
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.Path
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.coroutines.CoroutineContext
@@ -37,6 +38,9 @@ private val TOOL = ToolInfo("metrologie-banc", "0.1.0", "foss", "headless replay
 /** How long before the first key the project is opened, so that the first reading is not contested. */
 private const val LEAD_NANOS = 2_000_000_000L
 
+/** How many symbolic links an output path may pass through, which also ends a loop of links. */
+private const val MAX_LINKS = 40
+
 /** Runs everything queued on the calling thread: after [drain], a frame or a command has been fully handled. */
 private class QueueDispatcher : CoroutineDispatcher() {
     private val queue = ConcurrentLinkedQueue<Runnable>()
@@ -53,7 +57,7 @@ fun replay(jobFile: File, traceFile: File, out: File, report: File? = null) {
     val target = emptyTarget(out)
     val reportTarget = report?.let { emptyTarget(it) }
     reportTarget?.let {
-        val (a, b) = it.toPath().normalize() to target.toPath().normalize()
+        val (a, b) = resolved(it) to resolved(target)
         if (a.startsWith(b) || b.startsWith(a)) fail("the report needs a directory of its own, outside the bundle")
     }
     val job = readJob(jobFile)
@@ -67,8 +71,7 @@ fun replay(jobFile: File, traceFile: File, out: File, report: File? = null) {
     val scope = CoroutineScope(dispatcher + SupervisorJob())
     try {
         val output = Run(job, trace, work, scope, dispatcher).output()
-        publish(output.bundle, target)
-        reportTarget?.let { publish(output.report, it) }
+        publish(listOfNotNull(output.bundle to target, reportTarget?.let { output.report to it }))
     } finally {
         scope.cancel()
         dispatcher.drain()
@@ -90,17 +93,51 @@ internal fun refuseSymlink(file: File) {
 /** The directories of one run, both inside the working directory. */
 private class Output(val bundle: File, val report: File)
 
-/** Copies next to [target] first and moves the finished directory into place, so that no partial output is left there. */
-private fun publish(source: File, target: File) {
-    val parent = target.parentFile.apply { mkdirs() }
-    val stage = Files.createDirectory(parent.toPath().resolve(".banc-" + UUID.randomUUID())).toFile()
+/** Where [file] would really be written: every link on the way followed, also one whose target does not exist yet. */
+private fun resolved(file: File): Path {
+    var links = 0
+    fun walk(from: Path, path: Path): Path = path.fold(from) { at, name ->
+        when (name.toString()) {
+            "." -> at
+            ".." -> at.parent ?: at
+            else -> at.resolve(name).let { next ->
+                if (!Files.isSymbolicLink(next)) next else {
+                    if (++links > MAX_LINKS) fail("output ${file.path}: too many symbolic links")
+                    val to = Files.readSymbolicLink(next)
+                    walk(to.root ?: at, to)
+                }
+            }
+        }
+    }
+    val absolute = file.absoluteFile.toPath()
+    return walk(absolute.root, absolute)
+}
+
+/**
+ * Copies each source next to its target first and only then moves the finished directories into place, so that a failure
+ * leaves neither a partial output nor one output without the other.
+ */
+private fun publish(outputs: List<Pair<File, File>>) {
+    val stages = ArrayList<File>()
+    val moved = ArrayList<File>()
     try {
-        source.copyRecursively(stage)
-        // Deletes only an empty directory, and the move then refuses to replace anything that appeared in between.
-        Files.deleteIfExists(target.toPath())
-        Files.move(stage.toPath(), target.toPath())
+        for ((source, target) in outputs) {
+            val parent = target.parentFile.apply { mkdirs() }
+            val stage = Files.createDirectory(parent.toPath().resolve(".banc-" + UUID.randomUUID())).toFile()
+            stages += stage
+            source.copyRecursively(stage)
+        }
+        outputs.forEachIndexed { i, (_, target) ->
+            // Deletes only an empty directory, and the move then refuses to replace anything that appeared in between.
+            Files.deleteIfExists(target.toPath())
+            Files.move(stages[i].toPath(), target.toPath())
+            moved += target
+        }
+    } catch (e: Exception) {
+        moved.forEach { it.deleteRecursively() }
+        throw e
     } finally {
-        stage.deleteRecursively()
+        stages.forEach { it.deleteRecursively() }
     }
 }
 

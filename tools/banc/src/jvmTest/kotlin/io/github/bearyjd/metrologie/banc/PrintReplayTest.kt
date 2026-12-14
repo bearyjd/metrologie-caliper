@@ -29,7 +29,7 @@ class PrintReplayTest {
     /** The phone case job with invented readings of the printed case after the part's readings. */
     private fun printRun(vararg readings: Pair<String, String>): Pair<File, File> {
         val job = File(tmp, "print.job.json")
-        val print = readings.joinToString(",") { (item, _) -> "{\"item\":\"$item\",\"jawMode\":\"INSIDE\"}" }
+        val print = readings.joinToString(",") { (item, _) -> "{\"item\":\"$item\",\"jawMode\":\"${if (item.startsWith("case_inner")) "INSIDE" else "OUTSIDE"}\"}" }
         job.writeText(partJob.readText().trimEnd().removeSuffix("}") + ",\"print\":[$print]}")
 
         val lines = partTrace.readText().trimEnd().lines().toMutableList()
@@ -118,6 +118,46 @@ class PrintReplayTest {
         val flagged = modelReadings("block", off).filter { it.text("differsOnDisplay") == "true" }
         assertEquals(listOf("len_L", "len_L_2"), flagged.map { it.text("item") }.sorted())
         assertEquals(listOf(-0.01, 0.01), flagged.map { it.number("residualMm") }.sorted())
+    }
+
+    /** The L-bracket without the step for leg 1's outer length: A then follows from leg 1's inner length and leg 2's thickness. */
+    @Test fun aValueThatFollowsFromTwoReadingsListsBoth() {
+        fun rows(job: File, trace: File, name: String): Map<String, List<String>> {
+            val reports = File(tmp, "report-$name")
+            replay(job, trace, File(tmp, "bundle-$name"), reports)
+            return json(File(reports, "deviation.json")).list("parameters")
+                .associate { row -> row.text("name") to row.list("readings").map { it.text("item") } }
+        }
+        val job = File(fixtures, "lbracket.job.json")
+        val trace = File(fixtures, "lbracket.trace.jsonl")
+        assertTrue(rows(job, trace, "full").getValue("A").containsAll(listOf("outer_A", "inner_A", "thick_2")))
+
+        val outerA = Regex("\\{\\s*\"item\": \"outer_A\",\\s*\"jawMode\": \"OUTSIDE\"\\s*},")
+        val less = File(tmp, "less.job.json").apply { writeText(job.readText().replace(outerA, "")) }
+        // The first burst is the first step's.
+        val lines = trace.readLines()
+        val rest = lines.drop(lines.indexOfFirst { "\"ENTER\"" in it } + 1)
+        val lessTrace = File(tmp, "less.trace.jsonl").apply { writeText(rest.joinToString("\n") + "\n") }
+        val rows = rows(less, lessTrace, "less")
+        assertEquals(listOf("inner_A", "thick_2"), rows.getValue("A").sorted())
+        assertEquals(listOf("thick_2"), rows.getValue("t2"))
+    }
+
+    @Test fun aReportCannotBeSteeredIntoTheBundleThroughALink() {
+        val out = File(tmp, "bundle")
+        val alias = File(tmp, "alias")
+        Files.createSymbolicLink(alias.toPath(), out.toPath())
+        val message = assertFailsWith<ReplayFailure> { replay(partJob, partTrace, out, File(alias, "report")) }.message!!
+        assertTrue("report" in message, message)
+        assertFalse(out.exists())
+    }
+
+    @Test fun aReportThatCannotBeWrittenLeavesNoBundle() {
+        val file = File(tmp, "file").apply { writeText("x") }
+        val out = File(tmp, "out")
+        assertFailsWith<Exception> { replay(partJob, partTrace, out, File(file, "report")) }
+        assertFalse(out.exists())
+        assertEquals(listOf("file"), tmp.list()!!.toList(), "no staging directory is left behind")
     }
 
     private fun refused(job: File, trace: File, reports: File?): String {
