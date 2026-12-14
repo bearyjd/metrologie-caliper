@@ -20,7 +20,8 @@ public object CaseDesign {
 
     /** Why no case can be made for a phone of [lengthMm] x [widthMm]; null when one can. */
     internal fun unbuildable(lengthMm: Double, widthMm: Double): String? =
-        if (minOf(lengthMm, widthMm) + 2 * FIT - 2 * LIP > 0) null
+        // The scripts round the opening's corners with a radius of at least 0.01 mm, so it has to be wider than two of those.
+        if (minOf(lengthMm, widthMm) + 2 * FIT - 2 * LIP > 0.02) null
         else "no phone case: the lip would close the screen opening of a block ${Fmt.num(minOf(lengthMm, widthMm))} mm across"
 
     /**

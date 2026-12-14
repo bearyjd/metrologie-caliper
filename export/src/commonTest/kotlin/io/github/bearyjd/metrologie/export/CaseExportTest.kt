@@ -215,7 +215,7 @@ class CaseExportTest {
 
     @Test fun aBlockTooNarrowForTheScreenOpeningGetsNoCaseFiles() {
         // open = size + 2 * fit - 2 * lip = size - 1 mm: nothing is left at 1 mm.
-        for ((l, w) in listOf(60.0 to 0.8, 60.0 to 1.0, 0.9 to 8.0)) {
+        for ((l, w) in listOf(60.0 to 0.8, 60.0 to 1.0, 60.0 to 1.01, 0.9 to 8.0)) {
             val model = sized(l, w, 8.0)
             assertEquals(null, Scripts.phoneCaseOpenScad(model))
             assertEquals(null, Scripts.phoneCaseBuild123d(model))
