@@ -77,4 +77,8 @@ class ExportLogicTest {
     @Test fun everyFormatBelongsToAGroupShownToTheUser() {
         assertEquals(ExportGroup.entries.toSet(), ExportFormat.entries.map { it.group }.toSet())
     }
+
+    @Test fun theAppDoesNotAskForTheCaseThreeMf() {
+        assertFalse(toRequest(ExportSelection()).caseThreeMf)
+    }
 }

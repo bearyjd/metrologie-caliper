@@ -22,7 +22,8 @@ public object Crc32 {
 public object StoredZip {
     public fun write(entries: List<Pair<String, ByteArray>>): ByteArray {
         require(entries.map { it.first }.toSet().size == entries.size) { "duplicate zip entry names" }
-        val out = ByteSink(4096)
+        // Sized once: a phone case model is tens of megabytes and doubling buffers would hold it several times.
+        val out = ByteSink(22 + entries.sumOf { (name, data) -> data.size + 2 * name.length + 76 })
         val central = ByteSink(1024)
         for ((name, data) in entries) {
             require(name.all { it.code in 0x20..0x7e }) { "zip names are limited to printable ASCII here" }
@@ -100,8 +101,13 @@ public object ThreeMf {
             "</Relationships>\n"
 
     /** The model part; [metadata] entries become `<metadata name=...>` (name/value, escaped). */
-    public fun modelXml(mesh: Mesh, metadata: List<Pair<String, String>>): String {
+    public fun modelXml(mesh: Mesh, metadata: List<Pair<String, String>>): String = modelBytes(mesh, metadata).decodeToString()
+
+    private fun modelBytes(mesh: Mesh, metadata: List<Pair<String, String>>): ByteArray {
+        // About 45 bytes per vertex and 50 per triangle; written as bytes so that no second copy as text is held.
+        val out = ByteSink(1024 + 56 * (mesh.vertexCount + mesh.triangleCount))
         val sb = StringBuilder()
+        fun flush() { out.ascii(sb.toString()); sb.clear() }
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
         sb.append("<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">\n")
         for ((k, v) in metadata) sb.append("  <metadata name=\"${Fmt.xmlEscape(k)}\">${Fmt.xmlEscape(Fmt.oneLine(v))}</metadata>\n")
@@ -109,14 +115,17 @@ public object ThreeMf {
         for (i in 0 until mesh.vertexCount) {
             val v = mesh.vertex(i)
             sb.append("          <vertex x=\"${Fmt.num(v.x)}\" y=\"${Fmt.num(v.y)}\" z=\"${Fmt.num(v.z)}\"/>\n")
+            flush()
         }
         sb.append("        </vertices>\n        <triangles>\n")
         for (t in 0 until mesh.triangleCount) {
             val (a, b, c) = mesh.triangle(t)
             sb.append("          <triangle v1=\"$a\" v2=\"$b\" v3=\"$c\"/>\n")
+            flush()
         }
         sb.append("        </triangles>\n      </mesh>\n    </object>\n  </resources>\n  <build>\n    <item objectid=\"1\"/>\n  </build>\n</model>\n")
-        return sb.toString()
+        flush()
+        return out.toByteArray()
     }
 
     /** Complete package bytes: `[Content_Types].xml`, `_rels/.rels`, `3D/3dmodel.model`, stored. */
@@ -124,7 +133,7 @@ public object ThreeMf {
         listOf(
             "[Content_Types].xml" to contentTypes().encodeToByteArray(),
             "_rels/.rels" to rels().encodeToByteArray(),
-            MODEL_PATH to modelXml(mesh, metadata).encodeToByteArray(),
+            MODEL_PATH to modelBytes(mesh, metadata),
         ),
     )
 }

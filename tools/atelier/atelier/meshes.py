@@ -13,8 +13,9 @@ from lib3mf import get_wrapper
 
 _CORE = "{http://schemas.microsoft.com/3dmanufacturing/core/2015/02}"
 _MODEL_PATH = "3D/3dmodel.model"
-_MAX_UNPACKED_BYTES = 64 * 1024 * 1024
-MAX_TRIANGLES = 500_000
+_MAX_UNPACKED_BYTES = 192 * 1024 * 1024
+MAX_TRIANGLES = 2_000_000
+"""A phone case has 0.7 million triangles, one around a large unfolded foldable about 1.3 million."""
 
 
 class MeshError(Exception):
@@ -41,9 +42,11 @@ class Mesh:
 
     def is_manifold_and_oriented(self) -> bool:
         """Every edge is used once in each direction."""
-        edges = self.triangles[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2)
-        directed = {(int(a), int(b)) for a, b in edges}
-        return len(directed) == len(edges) and all(a != b and (b, a) in directed for a, b in directed)
+        a, b = self.triangles[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2).T.astype(np.int64)
+        keys = np.sort(a * len(self.vertices) + b)
+        if np.any(a == b) or np.any(keys[1:] == keys[:-1]):
+            return False
+        return bool(np.array_equal(np.sort(b * len(self.vertices) + a), keys))
 
     def contains(self, point) -> bool:
         """Winding number of the surface around the point (sum of solid angles); robust for rays along edges."""

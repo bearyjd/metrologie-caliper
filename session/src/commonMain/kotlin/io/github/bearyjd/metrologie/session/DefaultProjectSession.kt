@@ -1084,7 +1084,10 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val frames = if (req.readings) d.store.fold().state.rawFrames else emptyList()
         val ctx = ExportContext("FULL", d.store.manifestSha256(), cfg.tool.appVersion ?: "dev", MeasurementPlanner.VERSION, emptyList(), ir.generatedAt.wall.toString())
         val bundle = try {
-            ExportSuite.generate(model, ctx, evidence, frames, ExportFormats(req.scripts, req.drawings, req.meshes, false, req.readings, policy = policy))
+            val formats = ExportFormats(
+                scripts = req.scripts, drawings = req.drawings, meshes = req.meshes, caseThreeMf = req.caseThreeMf, readings = req.readings, policy = policy,
+            )
+            ExportSuite.generate(model, ctx, evidence, frames, formats)
         } catch (e: io.github.bearyjd.metrologie.export.ExportRefused) {
             exportView = exportView.copy(refusal = e.reasons)
             return CommandResult.Rejected(e.reasons)
@@ -1104,7 +1107,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             refusal = emptyList(),
             last = ExportSummary(
                 bundle.exportId, dir, bundle.files.map { ExportFileView(it.path, it.level.name, it.bytes.size, it.sha256) },
-                model.hasPlaceholder, model.statusLine(),
+                model.hasPlaceholder, (listOf(model.statusLine()) + bundle.omissions).joinToString(". "),
             ),
         )
         return CommandResult.Done(bundle.exportId)

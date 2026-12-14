@@ -33,6 +33,8 @@ public data class ExportRequest(
     val readings: Boolean = true,
     /** `true` refuses an export that would contain PLACEHOLDER uncertainty instead of labelling it. */
     val refusePlaceholder: Boolean = false,
+    /** Also write the phone case as 3MF. Off unless a caller asks: it is large and untried on a device; the app does not ask. */
+    val caseThreeMf: Boolean = false,
 )
 
 /**

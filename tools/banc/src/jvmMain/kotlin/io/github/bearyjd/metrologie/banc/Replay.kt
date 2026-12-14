@@ -10,6 +10,7 @@ import io.github.bearyjd.metrologie.project.errors
 import io.github.bearyjd.metrologie.session.Attention
 import io.github.bearyjd.metrologie.session.CaptureStatus
 import io.github.bearyjd.metrologie.session.CommandResult
+import io.github.bearyjd.metrologie.session.ExportRequest
 import io.github.bearyjd.metrologie.session.NewProjectRequest
 import io.github.bearyjd.metrologie.session.NoticeLevel
 import io.github.bearyjd.metrologie.session.ProjectSession
@@ -109,7 +110,7 @@ private class Run(
         val guidance = checkNotNull(state.guidance)
         if (guidance.status == ModelStatus.UNDER_CONSTRAINED || guidance.status == ModelStatus.INCONSISTENT)
             fail("after the last step: ${guidance.statusText}")
-        send(UserEvent.Export())
+        send(UserEvent.Export(ExportRequest(caseThreeMf = true)))
         val export = checkNotNull(state.export.last)
         send(UserEvent.CloseProject)
 

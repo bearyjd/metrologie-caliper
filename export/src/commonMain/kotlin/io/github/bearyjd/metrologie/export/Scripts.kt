@@ -70,30 +70,25 @@ public object Scripts {
 
     /**
      * A printable phone case from a block-shaped model: L = phone length, W = phone width, H = phone thickness
-     * (caliper readings). Only the design constants below are ASSUMED; the phone's own corner radius, camera bump,
-     * buttons and ports are not measured, so there are no cut-outs. Null for non-block models.
+     * (caliper readings). The design constants of [CaseDesign] are ASSUMED; the phone's own corner radius, camera bump,
+     * buttons and ports are not measured, so without a [sketch] there are no cut-outs. Null for non-block models and for a
+     * block too narrow for a usable screen opening.
      */
     public fun phoneCaseOpenScad(m: ExportModel, sketch: CaseSketch? = null): String? {
-        val block = PartGeometry.from(m) as? PartGeometry.Block ?: return null
-        if (sketch != null) sketch.problems(block.l, block.w).takeIf { it.isNotEmpty() }?.let { throw ExportRefused(it) }
+        val block = caseBlock(m, sketch) ?: return null
         val sb = StringBuilder()
         sb.append(banner(m, "//")).append("\n\n")
-        sb.append("// PHONE CASE: L = phone length, W = phone width, H = phone thickness (from the caliper).\n")
-        if (sketch == null) sb.append("// Cut-outs for the camera, buttons and ports are NOT included: they were not measured.\n")
-        else sb.append("// Corner radius and cut-outs below were sketched on a photo and scaled by the caliper L and W: ESTIMATED, not measured.\n")
-        sb.append("// Fit is untested until a print has been tried on the phone; adjust fit and print again.\n\n")
+        caseNotes(sketch).forEach { sb.append("// ").append(it).append('\n') }
+        sb.append('\n')
         sb.append("// ---- parameters (millimetres) ----\n")
         sb.append(paramBlock(m, "//") { n, v -> "$n = $v;" }).append("\n\n")
         sb.append("// ---- design constants: ASSUMED, not measured; edit freely ----\n")
-        sb.append("fit = 0.3;     // ASSUMED: gap on each side between phone and case\n")
-        sb.append("wall = 1.6;    // ASSUMED: wall and back thickness\n")
-        sb.append("lip = 0.8;     // ASSUMED: how far the rim folds over the screen edge (0 = no lip)\n")
-        sb.append("lip_t = 1.2;   // ASSUMED: thickness of that rim\n")
-        if (sketch == null) sb.append("corner = 8;    // ASSUMED: phone corner radius (not measured; check against the phone)\n\n")
-        else {
-            sb.append("corner = ${Fmt.num(sketch.cornerRadiusMm)};    // ESTIMATED from a photo (not measured)\n")
-            sb.append("cut_margin = 1.0;  // ASSUMED: extra room around every cut-out\n\n")
+        for (c in CaseDesign.assumed(sketch)) {
+            if (c.name == "cut_margin") sb.append(sketchedCorner(sketch!!, ";", "    //"))
+            val statement = "${c.name} = ${CaseDesign.literal(c)};"
+            sb.append(statement.padEnd(maxOf(15, statement.length + 2))).append("// ASSUMED: ").append(c.meaning).append('\n')
         }
+        sb.append('\n')
         sb.append("\$fn = 64;\n\n")
         sb.append("module rrect(x, y, h, r) {\n")
         sb.append("    rr = max(0.01, min(r, min(x, y) / 2 - 0.01));\n")
@@ -110,40 +105,111 @@ public object Scripts {
         sb.append("    // screen opening, smaller than the pocket by the lip\n")
         sb.append("    translate([wall + lip, wall + lip, wall - 0.01])\n")
         sb.append("        rrect(cav_l - 2 * lip, cav_w - 2 * lip, total_h + 1, max(0.01, corner + fit - lip));\n")
-        if (sketch != null && sketch.cutouts.isNotEmpty()) sb.append(cutoutScad(sketch, block))
+        if (sketch != null && sketch.cutouts.isNotEmpty()) {
+            sb.append("    // cut-outs from the photo sketch (ESTIMATED); picture x and y are mirrored through the centre (see above)\n")
+            sb.append("    cx = (cav_l + 2 * wall) / 2; cy = (cav_w + 2 * wall) / 2;\n")
+            for (c in cutBoxes(sketch, block)) sb.append("    // ${c.role}\n    translate([${c.at}]) cube([${c.size}]);\n")
+        }
         sb.append("}\n")
         return sb.toString()
     }
 
+    // ------------------------------------------------------------------ Phone case (build123d)
+
     /**
-     * The picture shows the phone's back from outside; the case is modelled with its back on z = 0 and looked at from +z, so both
-     * picture axes are negated about the case centre (one place, here). Camera: a hole through the back. Others: a notch through the
-     * nearest side wall over the sketched span, open to the rim.
+     * The same case as [phoneCaseOpenScad] for build123d: rounded rectangles extruded and subtracted, then one box per cut-out
+     * with the same placement expressions. tools/atelier accepts exactly this text and nothing else.
      */
-    private fun cutoutScad(sk: CaseSketch, b: PartGeometry.Block): String {
+    public fun phoneCaseBuild123d(m: ExportModel, sketch: CaseSketch? = null): String? {
+        val block = caseBlock(m, sketch) ?: return null
         val sb = StringBuilder()
-        sb.append("    // cut-outs from the photo sketch (ESTIMATED); picture x and y are mirrored through the centre (see above)\n")
-        sb.append("    cx = (cav_l + 2 * wall) / 2; cy = (cav_w + 2 * wall) / 2;\n")
-        for (c in sk.cutouts) {
-            val xa = "cx - ${Fmt.num(c.x1)} - cut_margin"; val xb = "cx - ${Fmt.num(c.x0)} + cut_margin"
-            val ya = "cy - ${Fmt.num(c.y1)} - cut_margin"; val yb = "cy - ${Fmt.num(c.y0)} + cut_margin"
-            if (c.role == CutoutRole.CAMERA) {
-                sb.append("    // ${c.role}\n    translate([$xa, $ya, -1]) cube([($xb) - ($xa), ($yb) - ($ya), wall + 2]);\n")
-                continue
-            }
-            val mx = (c.x0 + c.x1) / 2; val my = (c.y0 + c.y1) / 2
-            val dLeft = mx + b.l / 2; val dRight = b.l / 2 - mx; val dTop = my + b.w / 2; val dBottom = b.w / 2 - my
-            val nearest = minOf(dLeft, dRight, dTop, dBottom)
-            val depth = "wall + fit + 1"
-            sb.append("    // ${c.role}\n")
-            when (nearest) {
-                dLeft -> sb.append("    translate([cav_l + 2 * wall - ($depth), $ya, wall]) cube([($depth) + 1, ($yb) - ($ya), total_h]);\n")
-                dRight -> sb.append("    translate([-1, $ya, wall]) cube([($depth) + 1, ($yb) - ($ya), total_h]);\n")
-                dTop -> sb.append("    translate([$xa, cav_w + 2 * wall - ($depth), wall]) cube([($xb) - ($xa), ($depth) + 1, total_h]);\n")
-                else -> sb.append("    translate([$xa, -1, wall]) cube([($xb) - ($xa), ($depth) + 1, total_h]);\n")
-            }
+        sb.append(banner(m, "#")).append("\n\n")
+        caseNotes(sketch).forEach { sb.append("# ").append(it).append('\n') }
+        sb.append("\nfrom build123d import *\n\n")
+        sb.append("# ---- parameters (millimetres) ----\n")
+        sb.append(paramBlock(m, "#") { n, v -> "$n = $v" }).append("\n\n")
+        sb.append("# ---- design constants: ASSUMED, not measured; edit freely ----\n")
+        for (c in CaseDesign.assumed(sketch)) {
+            if (c.name == "cut_margin") sb.append(sketchedCorner(sketch!!, "", "  #"))
+            sb.append("${c.name} = ${CaseDesign.literal(c)}  # ASSUMED: ${c.meaning}\n")
         }
+        sb.append(
+            """
+            cav_l = L + 2 * fit
+            cav_w = W + 2 * fit
+            out_l = cav_l + 2 * wall
+            out_w = cav_w + 2 * wall
+            total_h = wall + H + 2 * fit + lip_t
+            cx = out_l / 2
+            cy = out_w / 2
+            open_l = cav_l - 2 * lip
+            open_w = cav_w - 2 * lip
+            # corner radii, limited to what each rectangle can take
+            outer_r = max(0.01, min(corner + fit + wall, min(out_l, out_w) / 2 - 0.01))
+            pocket_r = max(0.01, min(corner + fit, min(cav_l, cav_w) / 2 - 0.01))
+            open_r = max(0.01, min(max(0.01, corner + fit - lip), min(open_l, open_w) / 2 - 0.01))
+
+            with BuildPart() as part:
+                with BuildSketch():
+                    with Locations((cx, cy)):
+                        RectangleRounded(out_l, out_w, outer_r)
+                extrude(amount=total_h)
+                # pocket for the phone
+                with BuildSketch(Plane.XY.offset(wall)):
+                    with Locations((cx, cy)):
+                        RectangleRounded(cav_l, cav_w, pocket_r)
+                extrude(amount=H + 2 * fit, mode=Mode.SUBTRACT)
+                # screen opening, smaller than the pocket by the lip
+                with BuildSketch(Plane.XY.offset(wall - 0.01)):
+                    with Locations((cx, cy)):
+                        RectangleRounded(open_l, open_w, open_r)
+                extrude(amount=total_h + 1, mode=Mode.SUBTRACT)
+
+            """.trimIndent().let { "\n" + it },
+        )
+        if (sketch != null) for (c in cutBoxes(sketch, block)) {
+            sb.append("    # ${c.role}\n")
+            sb.append("    with Locations((${c.at})):\n")
+            sb.append("        Box(${c.size}, align=(Align.MIN, Align.MIN, Align.MIN), mode=Mode.SUBTRACT)\n")
+        }
+        sb.append("result = part.part\n")
         return sb.toString()
+    }
+
+    private fun caseBlock(m: ExportModel, sketch: CaseSketch?): PartGeometry.Block? {
+        val block = PartGeometry.from(m) as? PartGeometry.Block ?: return null
+        if (CaseDesign.unbuildable(block.l, block.w) != null) return null
+        if (sketch != null) sketch.problems(block.l, block.w).takeIf { it.isNotEmpty() }?.let { throw ExportRefused(it) }
+        return block
+    }
+
+    private fun caseNotes(sketch: CaseSketch?): List<String> = buildList {
+        add("PHONE CASE: L = phone length, W = phone width, H = phone thickness (sources are named at each parameter).")
+        if (sketch != null) add("Corner radius and cut-outs below were sketched on a photo and scaled by the caliper L and W: ESTIMATED, not measured.")
+        if (sketch?.cutouts.isNullOrEmpty()) add("This case has ${CaseDesign.NO_OPENINGS}: cut-outs are NOT included (they were not measured).")
+        add("Fit is untested until a print has been tried on the phone; adjust fit and print again.")
+    }
+
+    private fun sketchedCorner(sketch: CaseSketch, end: String, comment: String): String =
+        "corner = ${Fmt.num(sketch.cornerRadiusMm)}$end$comment ESTIMATED from a photo (not measured)\n"
+
+    /** A box removed from the case: its low corner and its size, as expressions both scripts understand. */
+    private class CutBox(val role: CutoutRole, val at: String, val size: String)
+
+    private fun cutBoxes(sk: CaseSketch, b: PartGeometry.Block): List<CutBox> = sk.cutouts.map { c ->
+        val xa = "cx - ${Fmt.num(c.x1)} - cut_margin"; val xb = "cx - ${Fmt.num(c.x0)} + cut_margin"
+        val ya = "cy - ${Fmt.num(c.y1)} - cut_margin"; val yb = "cy - ${Fmt.num(c.y0)} + cut_margin"
+        val sx = "($xb) - ($xa)"; val sy = "($yb) - ($ya)"
+        val depth = "wall + fit + 1"
+        val through = "($depth) + 1"
+        val (at, size) = when (c.side(b.l, b.w)) {
+            CutSide.BACK -> "$xa, $ya, -1" to "$sx, $sy, wall + 2"
+            CutSide.HIGH_X -> "cav_l + 2 * wall - ($depth), $ya, wall" to "$through, $sy, total_h"
+            CutSide.LOW_X -> "-1, $ya, wall" to "$through, $sy, total_h"
+            CutSide.HIGH_Y -> "$xa, cav_w + 2 * wall - ($depth), wall" to "$sx, $through, total_h"
+            CutSide.LOW_Y -> "$xa, -1, wall" to "$sx, $through, total_h"
+        }
+        CutBox(c.role, at, size)
     }
 
     // ------------------------------------------------------------------ CadQuery

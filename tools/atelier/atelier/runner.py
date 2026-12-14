@@ -1,6 +1,7 @@
 """Worker process: run one checked build123d script and export its solid. Started by `atelier.sandbox`.
 
-Reads `job.json` and `script.py` from the current directory; writes `part.step` and `part.3mf` there.
+Reads `job.json`, `script.py` and, when the bundle has a phone case, `case.py` from the current directory; writes
+`part.step` and `part.3mf` (and `case.step` and `case.3mf`) there.
 """
 
 import json
@@ -12,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from build123d import Mesher, export_step  # noqa: E402
 
-from atelier.allowlist import ScriptRefused, validate  # noqa: E402
+from atelier.allowlist import ScriptRefused, validate, validate_case  # noqa: E402
 
 METADATA_NAMESPACE = "metrologie"
 
@@ -23,10 +24,10 @@ def step_string(text: str) -> str:
     return "'" + printable.replace("\\", "\\\\").replace("'", "''") + "'"
 
 
-def write_step(part, job: dict) -> None:
-    export_step(part, "part.step", timestamp=job["timestamp"])
-    path = Path("part.step")
-    lines = [job["title"], *(f"{label}: {value}" for label, value in job["provenance"].values())]
+def write_step(part, job: dict, name: str, title: str, provenance: dict) -> None:
+    export_step(part, f"{name}.step", timestamp=job["timestamp"])
+    path = Path(f"{name}.step")
+    lines = [title, *(f"{label}: {value}" for label, value in provenance.values())]
     description = f"FILE_DESCRIPTION(({','.join(map(step_string, lines))}),'2;1');"
     text, count = re.subn(r"FILE_DESCRIPTION\(.*?\);", lambda _: description, path.read_text(), count=1, flags=re.S)
     if count != 1:
@@ -34,26 +35,34 @@ def write_step(part, job: dict) -> None:
     path.write_text(text)
 
 
-def write_3mf(part, job: dict) -> None:
+def write_3mf(part, job: dict, name: str, title: str, provenance: dict) -> None:
     mesher = Mesher()
     mesher.add_shape(part, linear_deflection=job["linearDeflection"], angular_deflection=job["angularDeflection"])
-    mesher.add_meta_data("", "Title", job["title"], "xs:string", True)
-    for key, (_, value) in job["provenance"].items():
+    mesher.add_meta_data("", "Title", title, "xs:string", True)
+    for key, (_, value) in provenance.items():
         mesher.add_meta_data(METADATA_NAMESPACE, key, value, "xs:string", True)
-    mesher.write("part.3mf")
+    mesher.write(f"{name}.3mf")
+
+
+def run_script(filename: str, check, job: dict, name: str, title: str, provenance: dict) -> None:
+    """Check the script, run the checked tree with nothing but what its grammar uses, and export its solid."""
+    try:
+        tree = check(Path(filename).read_text(encoding="utf-8"))[0]
+    except ScriptRefused as error:
+        raise SystemExit(f"script refused: {error}") from error
+    namespace = {"__builtins__": {"__import__": __import__, "max": max, "min": min}, "__name__": "bundle_script"}
+    exec(compile(tree, filename, "exec"), namespace)
+    part = namespace["result"]
+    write_step(part, job, name, title, provenance)
+    write_3mf(part, job, name, title, provenance)
 
 
 def main() -> None:
     job = json.loads(Path("job.json").read_text())
-    try:
-        tree, _ = validate(Path("script.py").read_text(encoding="utf-8"))
-    except ScriptRefused as error:
-        raise SystemExit(f"script refused: {error}") from error
-    namespace = {"__builtins__": {"__import__": __import__}, "__name__": "bundle_script"}
-    exec(compile(tree, "script.py", "exec"), namespace)
-    part = namespace["result"]
-    write_step(part, job)
-    write_3mf(part, job)
+    run_script("script.py", validate, job, "part", job["title"], job["provenance"])
+    case = job["case"]
+    if case is not None:
+        run_script("case.py", validate_case, job, "case", case["title"], case["provenance"])
 
 
 if __name__ == "__main__":

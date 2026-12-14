@@ -1,7 +1,8 @@
 """Worker process: check every geometry against the parameters. Started by `atelier.sandbox`.
 
 All native parsing (lib3mf, OpenCascade) and all geometry work happens here. Reads `job.json`, `script.py`,
-`device.stl`, `device.3mf`, `part.step` and `part.3mf` from the current directory; writes `checks.json`.
+`device.stl`, `device.3mf`, `part.step` and `part.3mf` (and, for a phone case, `case.py`, `device_case.stl`,
+`device_case.3mf` when the bundle holds them, `case.step` and `case.3mf`) from the current directory; writes `checks.json`.
 """
 
 import json
@@ -13,7 +14,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np  # noqa: E402
 from build123d import import_step  # noqa: E402
 
-from atelier.allowlist import ScriptRefused, validate  # noqa: E402
+from atelier.allowlist import ScriptRefused, validate, validate_case  # noqa: E402
+from atelier.case import CaseVerifier  # noqa: E402
+from atelier.checks import Checks, check_amount, check_probes  # noqa: E402
 from atelier.geometry import CHORD_TOL_MM, Part, Point, part_for  # noqa: E402
 from atelier.meshes import Mesh, MeshError, read_3mf, read_3mf_package, read_stl  # noqa: E402
 from atelier.surfaces import triangles_off_the_part  # noqa: E402
@@ -25,15 +28,6 @@ BREP_BBOX_TOL_MM = 0.001
 BREP_RELATIVE_TOL = 1e-6
 MESH_BBOX_TOL_MM = 0.01
 MESH_RELATIVE_TOL = 0.002
-
-
-class Checks:
-    def __init__(self) -> None:
-        self.results: list[dict] = []
-
-    def add(self, subject: str, name: str, passed: bool, detail: str = "") -> bool:
-        self.results.append({"subject": subject, "name": name, "passed": bool(passed), "detail": detail})
-        return bool(passed)
 
 
 def _check_parameters(checks: Checks, parameters: dict, expected: dict | None, in_script: dict) -> None:
@@ -55,17 +49,6 @@ def _check_parameters(checks: Checks, parameters: dict, expected: dict | None, i
     checks.add("parameters", "expected parameters", not wrong, "; ".join(wrong))
 
 
-def _check_probes(checks: Checks, subject: str, name: str, contains, solid: list[Point], empty: list[Point]) -> None:
-    wrong = [f"{p} should be solid" for p in solid if not contains(p)]
-    wrong += [f"{p} should be empty" for p in empty if contains(p)]
-    checks.add(subject, name, not wrong, "; ".join(wrong[:5]) if wrong else f"{len(solid)} solid, {len(empty)} empty")
-
-
-def _check_amount(checks: Checks, subject: str, name: str, value: float, wanted: float, tolerance: float) -> None:
-    relative = (value - wanted) / wanted
-    checks.add(subject, name, abs(relative) <= tolerance, f"relative error {relative:.2e}, limit {tolerance:.2e}")
-
-
 class Verifier:
     def __init__(self, checks: Checks, part: Part, expected: dict | None) -> None:
         self.checks, self.part, self.expected = checks, part, expected
@@ -74,11 +57,11 @@ class Verifier:
         part = self.part
         error = float(max(np.abs(np.subtract(lower, part.lower)).max(), np.abs(np.subtract(upper, part.upper)).max()))
         self.checks.add(subject, "bounding box", error <= bbox_tol, f"largest corner error {error:.6f} mm, limit {bbox_tol}")
-        _check_amount(self.checks, subject, "volume", volume, part.volume, relative_tol)
-        _check_amount(self.checks, subject, "surface area", area, part.area, relative_tol)
-        _check_probes(self.checks, subject, "feature probes", contains, part.solid, part.empty)
+        check_amount(self.checks, subject, "volume", volume, part.volume, relative_tol)
+        check_amount(self.checks, subject, "surface area", area, part.area, relative_tol)
+        check_probes(self.checks, subject, "feature probes", contains, part.solid, part.empty)
         if self.expected is not None:
-            _check_probes(self.checks, subject, "expected probes", contains, self.expected["solid"], self.expected["empty"])
+            check_probes(self.checks, subject, "expected probes", contains, self.expected["solid"], self.expected["empty"])
 
     def brep(self, step: Path) -> None:
         solids = import_step(step).solids()
@@ -128,6 +111,34 @@ class Verifier:
         self.mesh(subject, mesh, manifold)
 
 
+def _check_case(checks: Checks, case: dict, expected: dict | None) -> None:
+    """The phone case: the script against export.json, then every geometry against the script's solid."""
+    try:
+        _, values, cuts = validate_case(Path("case.py").read_text(encoding="utf-8"))
+    except ScriptRefused as error:
+        raise SystemExit(f"case script refused: {error}") from error
+    wanted = case["parameters"] | case["constants"]
+    wrong = sorted(
+        name
+        for name in values.keys() | wanted.keys()
+        if name not in values or name not in wanted or abs(values[name] - wanted[name]) > SCRIPT_PARAMETER_TOL_MM
+    )
+    if len(cuts) != case["openingCount"]:
+        wrong.append(f"openings ({len(cuts)} cut, {case['openingCount']} stated)")
+    checks.add("case_parameters", "script matches export.json", not wrong, f"differs: {wrong}" if wrong else "")
+    if wrong:
+        return
+    verifier = CaseVerifier(checks, values, cuts, expected, MESH_BBOX_TOL_MM)
+    reference = Path("case.3mf").read_bytes()
+    verifier.brep(Path("case.step"), reference)
+    # Present only when the bundle holds them; `bundle.load` decides which may be absent.
+    if Path("device_case.stl").exists():
+        verifier.stl("case_device_stl", Path("device_case.stl").read_bytes())
+    if Path("device_case.3mf").exists():
+        verifier.three_mf("case_device_3mf", Path("device_case.3mf").read_bytes(), device=True)
+    verifier.three_mf("case_atelier_3mf", reference, device=False)
+
+
 def main() -> None:
     job = json.loads(Path("job.json").read_text())
     try:
@@ -141,6 +152,11 @@ def main() -> None:
     verifier.stl("device_stl", Path("device.stl").read_bytes())
     verifier.three_mf("device_3mf", Path("device.3mf").read_bytes())
     verifier.three_mf("atelier_3mf", Path("part.3mf").read_bytes())
+    expected_case = job["expected"] and job["expected"].get("case")
+    if job["case"] is not None:
+        _check_case(checks, job["case"], expected_case)
+    elif expected_case is not None:
+        checks.add("case_parameters", "the bundle holds a phone case", False, "a case was expected")
     Path("checks.json").write_text(json.dumps(checks.results))
 
 

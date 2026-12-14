@@ -12,14 +12,14 @@ import tempfile
 from pathlib import Path
 
 from atelier import sandbox
-from atelier.bundle import SCRIPT_SUFFIX, Bundle, BundleRefused, load, read_json
+from atelier.bundle import CASE_SCRIPT_SUFFIX, SCRIPT_SUFFIX, Bundle, BundleRefused, load, read_json
 from atelier.files import UnsafeFile, open_directory, read_regular, remove, replace_file
 from atelier.geometry import CHORD_TOL_MM
 
 TITLE = "geometry consistency, not verification of the part"
 GEOMETRY_TITLE = "Metrologie geometry: " + TITLE
 REPORT = "consistency.json"
-_GEOMETRY_LIMIT_BYTES = 32 * 1024**2
+_GEOMETRY_LIMIT_BYTES = 64 * 1024**2
 _REPORT_LIMIT_BYTES = 1024**2
 
 
@@ -31,12 +31,17 @@ def read_expected(path: Path) -> dict:
     data = read_json(content, "expected file")
     try:
         parameters = {name: _finite(value) for name, value in data["parameters"].items()}
-        solid, empty = ([_point(p) for p in data[key]] for key in ("solid", "empty"))
+        solid, empty = _probes(data)
+        case = dict(zip(("solid", "empty"), _probes(data["case"]))) if "case" in data else None
         if not parameters:
             raise ValueError
     except (KeyError, TypeError, ValueError, AttributeError) as error:
         raise BundleRefused('expected file: need {"parameters": {name: mm}, "solid": [[x,y,z]], "empty": [...]}') from error
-    return {"parameters": parameters, "solid": solid, "empty": empty}
+    return {"parameters": parameters, "solid": solid, "empty": empty, "case": case}
+
+
+def _probes(data) -> tuple[list, list]:
+    return tuple([_point(p) for p in data[key]] for key in ("solid", "empty"))
 
 
 def _finite(value) -> float:
@@ -58,11 +63,46 @@ def _provenance(bundle: Bundle) -> dict[str, tuple[str, str]]:
     sources = ", ".join(bundle.reading_sources) or "not recorded"
     instruments = ", ".join(bundle.instruments) or "none recorded"
     return {
+        **({"synthetic": ("data label", "SYNTHETIC: made from simulated readings")} if bundle.synthetic else {}),
         "exportId": ("export id", bundle.export_id),
         "placeholderUncertainty": ("placeholder uncertainty", placeholder),
         "assumed": ("assumed", "; ".join(bundle.assumed) or "none listed"),
         "dataOrigin": ("data origin", f"reading sources {sources}; instruments {instruments}"),
     }
+
+
+def _title(bundle: Bundle) -> str:
+    return ("SYNTHETIC " if bundle.synthetic else "") + GEOMETRY_TITLE
+
+
+def _case_job(bundle: Bundle) -> dict | None:
+    case = bundle.case
+    if case is None:
+        return None
+    constants = [
+        f"{name} = {value:g} mm ({'ESTIMATED from a photo' if name in case.estimated else 'ASSUMED'})"
+        for name, value in case.constants.items()
+    ]
+    provenance = _provenance(bundle)
+    label, assumed = provenance["assumed"]
+    provenance["assumed"] = (label, "; ".join([*([assumed] if bundle.assumed else []), *constants]))
+    provenance["openings"] = ("openings", case.openings)
+    return {
+        "parameters": {name: bundle.parameters[name] for name in ("L", "W", "H")},
+        "constants": case.constants,
+        "openingCount": case.opening_count,
+        "title": _title(bundle) + " (phone case)",
+        "provenance": provenance,
+    }
+
+
+def _case_not_checked(bundle: Bundle) -> list[str]:
+    """The on-device case meshes that the bundle does not hold, so that a pass is not read as covering them."""
+    if bundle.case is None:
+        return []
+    if bundle.case.mesh_omitted is not None:
+        return [f"on-device case mesh: {bundle.case.mesh_omitted}"]
+    return [] if f"{bundle.stem}_phone_case.3mf" in bundle.files else ["on-device case 3MF: not in the bundle"]
 
 
 def _job(bundle: Bundle, expected: dict | None) -> dict:
@@ -71,7 +111,8 @@ def _job(bundle: Bundle, expected: dict | None) -> dict:
         "templateId": bundle.template_id,
         "parameters": bundle.parameters,
         "expected": expected,
-        "title": GEOMETRY_TITLE,
+        "case": _case_job(bundle),
+        "title": _title(bundle),
         "timestamp": bundle.created_wall,
         "provenance": _provenance(bundle),
         "linearDeflection": CHORD_TOL_MM,
@@ -135,28 +176,40 @@ def build(bundle_directory: Path, out: Path, expected_path: Path | None, timeout
 
 def _build(bundle: Bundle, out: int, expected_path: Path | None, timeout: float, allow_unsandboxed: bool) -> dict:
     expected = read_expected(expected_path) if expected_path else None
-    inputs = {"job.json": json.dumps(_job(bundle, expected)).encode(), "script.py": bundle.files[bundle.stem + SCRIPT_SUFFIX]}
+    job = _job(bundle, expected)
+    inputs = {"job.json": json.dumps(job).encode(), "script.py": bundle.files[bundle.stem + SCRIPT_SUFFIX]}
     geometry = {"part.step": _GEOMETRY_LIMIT_BYTES, "part.3mf": _GEOMETRY_LIMIT_BYTES}
+    device = {"device.stl": bundle.files[f"{bundle.stem}.stl"], "device.3mf": bundle.files[f"{bundle.stem}.3mf"]}
+    names = {"part.step": f"{bundle.stem}.step", "part.3mf": f"{bundle.stem}.3mf"}
+    if bundle.case is not None:
+        inputs["case.py"] = bundle.files[bundle.stem + CASE_SCRIPT_SUFFIX]
+        geometry |= {"case.step": _GEOMETRY_LIMIT_BYTES, "case.3mf": _GEOMETRY_LIMIT_BYTES}
+        for internal, suffix in (("device_case.stl", "_phone_case.stl"), ("device_case.3mf", "_phone_case.3mf")):
+            if bundle.stem + suffix in bundle.files:
+                device[internal] = bundle.files[bundle.stem + suffix]
+        names |= {"case.step": f"{bundle.stem}_phone_case.step", "case.3mf": f"{bundle.stem}_phone_case.3mf"}
     used, produced = _worker("runner", inputs, geometry, timeout, allow_unsandboxed)
-    inputs |= produced
-    inputs |= {"device.stl": bundle.files[f"{bundle.stem}.stl"], "device.3mf": bundle.files[f"{bundle.stem}.3mf"]}
+    inputs |= produced | device
     _, verified = _worker("verify", inputs, {"checks.json": _REPORT_LIMIT_BYTES}, timeout, allow_unsandboxed)
     checks = _results(verified["checks.json"])
 
     passed = all(check["passed"] for check in checks)
-    published = {f"{bundle.stem}.step": produced["part.step"], f"{bundle.stem}.3mf": produced["part.3mf"]} if passed else {}
+    published = {name: produced[internal] for internal, name in names.items()} if passed else {}
     report = {
         "title": TITLE,
         "passed": passed,
         "exportId": bundle.export_id,
         "templateId": bundle.template_id,
+        "synthetic": bundle.synthetic,
         "placeholderUncertainty": bundle.placeholder,
         "placeholderParameters": bundle.placeholder_parameters,
         "assumed": bundle.assumed,
+        **({"phoneCase": {"assumedConstants": {n: v for n, v in bundle.case.constants.items() if n not in bundle.case.estimated},
+                          "openings": bundle.case.openings}} if bundle.case else {}),
         "dataOrigin": {"readingSources": bundle.reading_sources, "instruments": bundle.instruments},
         "sandbox": used,
         "outputs": list(published),
-        "notChecked": ["the physical part", "behaviour in any slicer"],
+        "notChecked": ["the physical part", "behaviour in any slicer", *_case_not_checked(bundle)],
         "checks": checks,
     }
     for name, data in published.items():

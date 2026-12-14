@@ -1,0 +1,24 @@
+{
+  "name": "Synthetic phone case",
+  "template": "block",
+  "discrete": {},
+  "units": "mm",
+  "steps": [
+    {
+      "item": "len_L",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "len_W",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "len_T",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "len_L_2",
+      "jawMode": "OUTSIDE"
+    }
+  ]
+}
