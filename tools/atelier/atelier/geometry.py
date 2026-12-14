@@ -1,0 +1,89 @@
+"""What a template's parameters mean: the part `PartGeometry` (export module) describes, derived independently."""
+
+import math
+from dataclasses import dataclass
+
+Point = tuple[float, float, float]
+
+CHORD_TOL_MM = 0.005
+PROBE_DELTA_MM = 0.02
+"""Distance of a feature probe from the surface it tests; above the chord tolerance, below any real error."""
+
+
+@dataclass(frozen=True)
+class Part:
+    lower: Point
+    upper: Point
+    volume: float
+    radius: float | None
+    """Radius of the part's circles (all equal in every template), None for a part without curves."""
+    solid: list[Point]
+    empty: list[Point]
+    assumed: list[str]
+    """Layout conventions the geometry relies on because the model has no such parameter."""
+
+
+def _box_probes(upper: Point) -> tuple[list[Point], list[Point]]:
+    """A pair of probes across each face of the box from the origin to `upper`, next to one of the face's corners."""
+    solid, empty = [], []
+    for axis in range(3):
+        for face, inward in ((0.0, PROBE_DELTA_MM), (upper[axis], -PROBE_DELTA_MM)):
+            point = [PROBE_DELTA_MM] * 3
+            for target, offset in ((solid, inward), (empty, -inward)):
+                point[axis] = face + offset
+                target.append(tuple(point))
+    return solid, empty
+
+
+def _block(p: dict[str, float]) -> Part:
+    upper = (p["L"], p["W"], p["H"])
+    solid, empty = _box_probes(upper)
+    return Part((0, 0, 0), upper, p["L"] * p["W"] * p["H"], None, solid, empty, [])
+
+
+def _cylinder(p: dict[str, float]) -> Part:
+    r, length = p["D"] / 2, p["L"]
+    solid = [(0, 0, PROBE_DELTA_MM), (0, 0, length - PROBE_DELTA_MM)]
+    empty = [(0, 0, -PROBE_DELTA_MM), (0, 0, length + PROBE_DELTA_MM)]
+    for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        solid.append((dx * (r - PROBE_DELTA_MM), dy * (r - PROBE_DELTA_MM), length / 2))
+        empty.append((dx * (r + PROBE_DELTA_MM), dy * (r + PROBE_DELTA_MM), length / 2))
+    return Part((-r, -r, 0), (r, r, length), math.pi * r * r * length, r, solid, empty, [])
+
+
+def _plate(p: dict[str, float]) -> Part:
+    length, width, thickness, r = p["L"], p["W"], p["T"], p["d"] / 2
+    first = p.get("ey", p["ex"])
+    second = first + p["py"] if "py" in p else width - first
+    assumed = []
+    if "ey" not in p:
+        assumed.append("ey = ex (layout convention, no y-edge parameter); hole rows at y = ey and y = W - ey")
+    elif "py" not in p:
+        assumed.append("second hole row at y = W - ey (layout convention, no y pitch)")
+    solid, empty = _box_probes((length, width, thickness))
+    for x in (p["ex"], p["ex"] + p["px"]):
+        for y in (first, second):
+            z = thickness / 2
+            empty.append((x, y, z))
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                empty.append((x + dx * (r - PROBE_DELTA_MM), y + dy * (r - PROBE_DELTA_MM), z))
+                solid.append((x + dx * (r + PROBE_DELTA_MM), y + dy * (r + PROBE_DELTA_MM), z))
+    volume = (length * width - 4 * math.pi * r * r) * thickness
+    return Part((0, 0, 0), (length, width, thickness), volume, r, solid, empty, assumed)
+
+
+_TEMPLATES = {
+    "rect_plate_4_holes": (_plate, {"L", "W", "T", "d", "ex", "px"}, {"ey", "py"}),
+    "rect_block": (_block, {"L", "W", "H"}, set()),
+    "cylinder": (_cylinder, {"D", "L"}, set()),
+}
+
+
+def part_for(template_id: str, parameters: dict[str, float]) -> Part:
+    if template_id not in _TEMPLATES:
+        raise ValueError(f"unsupported template {template_id!r}")
+    make, required, optional = _TEMPLATES[template_id]
+    names = set(parameters)
+    if not (required <= names <= required | optional):
+        raise ValueError(f"template {template_id} cannot have the parameters {sorted(names)}")
+    return make(parameters)
