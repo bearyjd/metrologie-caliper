@@ -109,8 +109,9 @@ def _job(bundle: Bundle, expected: dict | None) -> dict:
     radius = bundle.part.radius
     deflection = CHORD_TOL_MM
     if bundle.part.bore:
-        # The probes of a bored cylinder sit up to half a wall from it, so the mesh may not sag further than a quarter.
-        deflection = min(deflection, (radius - bundle.part.bore[0]) / 4)
+        # The probes of a bored cylinder sit up to half a wall, or half the bore's radius, from a curved face, so the mesh
+        # may not sag further than a quarter of either.
+        deflection = min(deflection, (radius - bundle.part.bore[0]) / 4, bundle.part.bore[0] / 4)
     return {
         "templateId": bundle.template_id,
         "parameters": bundle.parameters,

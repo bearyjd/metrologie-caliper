@@ -19,7 +19,7 @@ from atelier.case import CaseVerifier  # noqa: E402
 from atelier.checks import Checks, check_amount, check_probes  # noqa: E402
 from atelier.geometry import CHORD_TOL_MM, Part, Point, as_scripted, part_for  # noqa: E402
 from atelier.meshes import Mesh, MeshError, read_3mf, read_3mf_package, read_stl  # noqa: E402
-from atelier.surfaces import triangles_off_the_part, vertices_off_the_bore  # noqa: E402
+from atelier.surfaces import bore_corners_outside, triangles_off_the_part, vertices_off_the_bore  # noqa: E402
 
 SCRIPT_PARAMETER_TOL_MM = 1e-6
 """The script carries six decimals, export.json nine."""
@@ -97,6 +97,8 @@ class Verifier:
         if self.part.bore:
             off = vertices_off_the_bore(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
             self.checks.add(subject, "vertices on the walls and levels", off == 0, f"{off} vertices off them")
+            crossed = bore_corners_outside(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
+            self.checks.add(subject, "walls apart", crossed == 0, f"{crossed} corners of the bore outside the outer wall")
         lower, upper = mesh.bounds()
         self.shape(subject, lower, upper, mesh.volume(), mesh.area(), mesh.contains, MESH_BBOX_TOL_MM, *self.mesh_tolerances())
 

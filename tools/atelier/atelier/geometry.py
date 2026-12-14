@@ -111,22 +111,25 @@ def _bored_cylinder(p: dict[str, float]) -> Part:
     if "Hb" in p and p["Hb"] < MIN_WEB_MM - ROUNDING_MM:
         raise ValueError("the bore depth is below the design limit")
 
-    delta = min(PROBE_DELTA_MM, max(wall, MIN_WEB_MM) / 2, inner / 2, (length - floor) / 2)
+    # Across the walls and along the axis separately: a shallow bore must not bring the radial probes closer to a
+    # curved wall than the mesh of that wall sags.
+    delta = min(PROBE_DELTA_MM, max(wall, MIN_WEB_MM) / 2, inner / 2)
+    axial = min(PROBE_DELTA_MM, (length - floor) / 2)
     if floor:
-        delta = min(delta, floor / 2)
+        axial = min(axial, floor / 2)
     middle, rim = (floor + length) / 2, (inner + outer) / 2
-    solid = [(rim, 0, delta), (rim, 0, length - delta)]
-    empty = [(rim, 0, -delta), (rim, 0, length + delta), (0, 0, middle)]
+    solid = [(rim, 0, axial), (rim, 0, length - axial)]
+    empty = [(rim, 0, -axial), (rim, 0, length + axial), (0, 0, middle)]
     for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
         for target, rho in ((solid, inner + delta), (solid, outer - delta), (empty, inner - delta), (empty, outer + delta)):
             target.append((dx * rho, dy * rho, middle))
     if floor:
         for x in (0, inner - delta):
-            solid += [(x, 0, delta), (x, 0, floor - delta)]
-            empty += [(x, 0, floor + delta), (x, 0, length - delta)]
+            solid += [(x, 0, axial), (x, 0, floor - axial)]
+            empty += [(x, 0, floor + axial), (x, 0, length - axial)]
         assumed = "bore coaxial with the outside, flat floor, open at the top face z = L (not measured)"
     else:
-        empty += [(0, 0, delta), (0, 0, length - delta)]
+        empty += [(0, 0, axial), (0, 0, length - axial)]
         assumed = "bore coaxial with the outside and going through (not measured)"
 
     depth = length - floor

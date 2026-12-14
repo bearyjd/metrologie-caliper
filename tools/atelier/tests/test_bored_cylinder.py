@@ -9,7 +9,7 @@ from atelier.allowlist import ScriptRefused, validate
 from atelier.checks import Checks
 from atelier.geometry import part_for
 from atelier.meshes import Mesh, read_stl
-from atelier.surfaces import triangles_off_the_part
+from atelier.surfaces import triangles_off_the_part, vertices_off_the_bore
 from atelier.verify import Verifier
 from conftest import DATA
 
@@ -238,3 +238,36 @@ def test_a_mesh_with_another_wall_or_floor_fails(template, parameters, wrong):
              "floor": parameters["L"] - parameters["Hb"] if "Hb" in parameters else 0.0}
     assert _failed_names(template, parameters, _ring_mesh(**sizes)) == set()
     assert "vertices on the walls and levels" in _failed_names(template, parameters, _ring_mesh(**sizes | wrong))
+
+
+def test_walls_that_cross_between_their_vertices_fail():
+    """One corner of the bore turned half a segment: still on its circle, but outside the chord of the outer wall."""
+    sizes = {"outer": 15.8, "inner": 15.799, "length": 47.2}
+    mesh = _ring_mesh(**sizes)
+    vertices = mesh.vertices.copy()
+    moved = math.radians(2 * 22 + 1)
+    for level in (0, 47.2):
+        index = np.flatnonzero(np.isclose(np.hypot(vertices[:, 0], vertices[:, 1]), 15.799)
+                               & np.isclose(np.arctan2(vertices[:, 1], vertices[:, 0]), math.radians(44))
+                               & (vertices[:, 2] == level))
+        assert len(index) == 1
+        vertices[index, :2] = 15.799 * math.cos(moved), 15.799 * math.sin(moved)
+    parameters = TUBE | {"Di": 31.598}
+    assert _failed_names(HOLLOW, parameters, mesh) == set()
+    assert "walls apart" in _failed_names(HOLLOW, parameters, Mesh(vertices, mesh.triangles))
+
+
+@pytest.mark.parametrize("name, values", [
+    ("cup", CUP | {"Hb": 0.001}),
+    ("tube", TUBE | {"Di": 0.001}),
+])
+def test_the_computer_geometry_of_a_very_small_bore_agrees(bundle, build, name, values):
+    run = build(_resized(bundle(name), values), expected=False)
+    assert {subject for subject, _ in run.failed()} == {"device_stl", "device_3mf"}, run.failed()
+
+
+def test_single_precision_coordinates_of_a_large_thin_tube_pass():
+    mesh = _ring_mesh(4096.001, 4096.0, 47.2, n=2012)
+    rounded = Mesh(mesh.vertices.astype(np.float32).astype(float), mesh.triangles)
+    part = part_for(HOLLOW, {"D": 8192.002, "L": 47.2, "Di": 8192.0})
+    assert vertices_off_the_bore(part, rounded.vertices, rounded.triangles, 0.01) == 0

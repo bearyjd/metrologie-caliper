@@ -27,3 +27,16 @@ Each was reproduced by a failing test before the fix.
    **Disposition:** Fixed. The exporter allows 1e-8 mm below the limit, as atelier does.
 3. **Low. A through-bored cylinder of near-zero length passed, and its script said `L = 0`.**
    **Disposition:** Fixed. The exporter and atelier refuse a bored cylinder shorter than 0.001 mm.
+
+## Round 2: `codex exec -s read-only` on the branch diff
+
+Each was reproduced by a failing test before the fix.
+
+1. **Medium. atelier passed a mesh whose two walls crossed between their vertices, on a wall thinner than the sag of a chord.**
+   **Disposition:** Fixed. Every corner of the bore must lie inside the chords of the outer wall.
+2. **Low. atelier rejected its own mesh of a very shallow blind bore: the radial probes followed the depth.**
+   **Disposition:** Fixed. Radial and axial probe offsets are separate, and the mesh deflection is also at most a quarter of the bore radius. The vertex tolerance includes a tenth of the depth.
+3. **Low. The vertex check rejected single-precision coordinates of a thin tube of several metres.**
+   **Disposition:** Fixed. The vertex tolerance is never under twice the single-precision spacing of the part's size.
+
+The round 2 fixes were checked by tests and the gates, not by a further review round.
