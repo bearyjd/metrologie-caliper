@@ -6,6 +6,7 @@ the bench bundles. The two scripts in data/case are kept equal to the writer's o
 
 import json
 import struct
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -256,6 +257,22 @@ def test_a_stated_omission_of_the_case_mesh_still_builds_the_script(case_bundle,
 
 def test_an_omission_that_the_file_list_contradicts_is_refused(case_bundle, build):
     assert build(_without(case_bundle(), meshOmitted=REASON), expected=False).code == 2
+
+
+@pytest.mark.parametrize("synthetic", [True, False])
+def test_a_synthetic_export_is_labelled_in_the_part_and_case_files(case_bundle, build, synthetic):
+    copy = case_bundle()
+    header = copy.header
+    header["synthetic"] = synthetic
+    copy.write_header(header)
+    run = build(copy, expected=False)
+    assert run.code == 0, run.failed()
+    assert run.report["synthetic"] is synthetic
+    for name in ("ir-0001.step", "ir-0001_phone_case.step"):
+        assert ("SYNTHETIC" in (run.out / name).read_text()) is synthetic, name
+    for name in ("ir-0001.3mf", "ir-0001_phone_case.3mf"):
+        model = zipfile.ZipFile(run.out / name).read("3D/3dmodel.model").decode()
+        assert ("SYNTHETIC" in model) is synthetic, name
 
 
 def test_ray_parity_agrees_with_the_winding_number(tmp_path):

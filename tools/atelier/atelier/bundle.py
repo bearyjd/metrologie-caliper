@@ -57,6 +57,8 @@ class Bundle:
     instruments: list[str]
     reading_sources: list[str]
     case: Case | None
+    synthetic: bool
+    """The readings are simulated (I-14); every file made from the bundle says so."""
 
 
 def read_json(data: bytes, what: str):
@@ -224,6 +226,7 @@ def _load(root: int) -> Bundle:
         placeholder_parameters=_strings(header, "placeholderParameters"),
         assumed=_strings(model, "assumptions") + part.assumed + assumed_values,
         instruments=_strings(header, "instruments"),
-        reading_sources=_reading_sources(files),
+        reading_sources=(sources := _reading_sources(files)),
         case=case,
+        synthetic=("synthetic" in header and _field(header, "synthetic", bool)) or "SIMULATED" in sources,
     )

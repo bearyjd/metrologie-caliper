@@ -63,11 +63,16 @@ def _provenance(bundle: Bundle) -> dict[str, tuple[str, str]]:
     sources = ", ".join(bundle.reading_sources) or "not recorded"
     instruments = ", ".join(bundle.instruments) or "none recorded"
     return {
+        **({"synthetic": ("data label", "SYNTHETIC: made from simulated readings")} if bundle.synthetic else {}),
         "exportId": ("export id", bundle.export_id),
         "placeholderUncertainty": ("placeholder uncertainty", placeholder),
         "assumed": ("assumed", "; ".join(bundle.assumed) or "none listed"),
         "dataOrigin": ("data origin", f"reading sources {sources}; instruments {instruments}"),
     }
+
+
+def _title(bundle: Bundle) -> str:
+    return ("SYNTHETIC " if bundle.synthetic else "") + GEOMETRY_TITLE
 
 
 def _case_job(bundle: Bundle) -> dict | None:
@@ -86,7 +91,7 @@ def _case_job(bundle: Bundle) -> dict | None:
         "parameters": {name: bundle.parameters[name] for name in ("L", "W", "H")},
         "constants": case.constants,
         "openingCount": case.opening_count,
-        "title": GEOMETRY_TITLE + " (phone case)",
+        "title": _title(bundle) + " (phone case)",
         "provenance": provenance,
     }
 
@@ -107,7 +112,7 @@ def _job(bundle: Bundle, expected: dict | None) -> dict:
         "parameters": bundle.parameters,
         "expected": expected,
         "case": _case_job(bundle),
-        "title": GEOMETRY_TITLE,
+        "title": _title(bundle),
         "timestamp": bundle.created_wall,
         "provenance": _provenance(bundle),
         "linearDeflection": CHORD_TOL_MM,
@@ -195,6 +200,7 @@ def _build(bundle: Bundle, out: int, expected_path: Path | None, timeout: float,
         "passed": passed,
         "exportId": bundle.export_id,
         "templateId": bundle.template_id,
+        "synthetic": bundle.synthetic,
         "placeholderUncertainty": bundle.placeholder,
         "placeholderParameters": bundle.placeholder_parameters,
         "assumed": bundle.assumed,
