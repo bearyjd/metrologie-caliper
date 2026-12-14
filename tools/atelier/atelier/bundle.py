@@ -1,0 +1,176 @@
+"""Load and check an export bundle (`export.json`, format metrologie-export v1) without executing anything.
+
+The hashes detect corruption, not tampering: whoever can change a file can change `export.json` too.
+"""
+
+import hashlib
+import json
+import math
+import os
+import re
+from dataclasses import dataclass
+from pathlib import Path
+
+from atelier.files import UnsafeFile, open_directory, read_regular
+from atelier.geometry import Part, part_for
+
+# A phone case STL is tens of megabytes; the other files of a bundle are small.
+MAX_FILE_BYTES = 64 * 1024**2
+MAX_BUNDLE_BYTES = 128 * 1024**2
+MAX_FILES = 32
+MAX_HEADER_BYTES = 1024**2
+MAX_SCRIPT_BYTES = 16 * 1024
+SCRIPT_SUFFIX = "_build123d.py"
+
+
+class BundleRefused(Exception):
+    pass
+
+
+@dataclass(frozen=True)
+class Bundle:
+    export_id: str
+    created_wall: str
+    template_id: str
+    stem: str
+    parameters: dict[str, float]
+    part: Part
+    files: dict[str, bytes]
+    placeholder: bool
+    placeholder_parameters: list[str]
+    assumed: list[str]
+    instruments: list[str]
+    reading_sources: list[str]
+
+
+def read_json(data: bytes, what: str):
+    """Strict JSON: no duplicate keys, no NaN or Infinity."""
+
+    def unique(pairs):
+        if len({k for k, _ in pairs}) != len(pairs):
+            raise BundleRefused(f"{what}: duplicate key")
+        return dict(pairs)
+
+    def constant(name):
+        raise BundleRefused(f"{what}: {name} is not a number")
+
+    try:
+        return json.loads(data.decode("utf-8"), object_pairs_hook=unique, parse_constant=constant)
+    except (ValueError, RecursionError) as error:
+        raise BundleRefused(f"{what}: not valid JSON") from error
+
+
+def _field(container: object, name: str, kind: type, where: str = "export.json"):
+    value = container.get(name) if isinstance(container, dict) else None
+    if type(value) is not kind:
+        raise BundleRefused(f"{where}: {name} is missing or not a {kind.__name__}")
+    return value
+
+
+def _strings(container: object, name: str) -> list[str]:
+    values = _field(container, name, list)
+    if not all(isinstance(v, str) for v in values):
+        raise BundleRefused(f"export.json: {name} must hold strings")
+    return values
+
+
+def _millimetres(parameter: object, name: str) -> float:
+    value = parameter.get(name) if isinstance(parameter, dict) else None
+    if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
+        raise BundleRefused(f"export.json: parameter {name} must be a positive number of millimetres")
+    return float(value)
+
+
+def _parameters(model: dict) -> tuple[dict[str, float], list[str]]:
+    values: dict[str, float] = {}
+    assumed = []
+    for parameter in _field(model, "parameters", list):
+        name = _field(parameter, "name", str)
+        if name in values:
+            raise BundleRefused(f"export.json: parameter {name} listed twice")
+        values[name] = _millimetres(parameter, "valueMm")
+        _millimetres(parameter, "sigmaMm")
+        if parameter.get("valueClass") == "ASSUMED":
+            assumed.append(f"{name} is an ASSUMED value")
+    return values, assumed
+
+
+def _files(root: int, header: dict) -> dict[str, bytes]:
+    files: dict[str, bytes] = {}
+    entries = _field(header, "files", list)
+    if len(entries) > MAX_FILES:
+        raise BundleRefused(f"export.json: too many files (limit {MAX_FILES})")
+    remaining = MAX_BUNDLE_BYTES
+    for entry in entries:
+        path = entry.get("path") if isinstance(entry, dict) else None
+        script = isinstance(path, str) and path.endswith(SCRIPT_SUFFIX)
+        data = read_regular(root, path, min(remaining, MAX_SCRIPT_BYTES if script else MAX_FILE_BYTES))
+        remaining -= len(data)
+        if path in files:
+            raise BundleRefused(f"export.json: {path} listed twice")
+        if len(data) != _field(entry, "size", int) or hashlib.sha256(data).hexdigest() != _field(entry, "sha256", str):
+            raise BundleRefused(f"{path}: size or SHA-256 differs from export.json (corrupted bundle)")
+        files[path] = data
+    return files
+
+
+def _reading_sources(files: dict[str, bytes]) -> list[str]:
+    if "readings.json" not in files:
+        return []
+    readings = _field(read_json(files["readings.json"], "readings.json"), "measurements", list, "readings.json")
+    return sorted({_field(reading, "source", str, "readings.json") for reading in readings})
+
+
+def load(directory: Path) -> Bundle:
+    """Read the bundle below one held directory, following no link and within the size limits."""
+    try:
+        root = open_directory(Path(directory).resolve())
+        try:
+            return _load(root)
+        finally:
+            os.close(root)
+    except (UnsafeFile, OSError) as error:
+        raise BundleRefused(str(error)) from error
+
+
+def _load(root: int) -> Bundle:
+    header = read_json(read_regular(root, "export.json", MAX_HEADER_BYTES), "export.json")
+    if not isinstance(header, dict) or header.get("format") != "metrologie-export":
+        raise BundleRefused("export.json: format is not metrologie-export")
+    if _field(header, "formatVersion", int) != 1:
+        raise BundleRefused(f"export.json: unknown formatVersion {header['formatVersion']}")
+    export_id = _field(header, "exportId", str)
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", export_id):
+        raise BundleRefused("export.json: exportId has unexpected characters")
+
+    model = _field(header, "model", dict)
+    template_id = _field(model, "templateId", str)
+    parameters, assumed_values = _parameters(model)
+    try:
+        part = part_for(template_id, parameters)
+    except ValueError as error:
+        raise BundleRefused(f"export.json: {error}") from error
+
+    files = _files(root, header)
+    scripts = [path for path in files if path.endswith(SCRIPT_SUFFIX) and "/" not in path]
+    if len(scripts) != 1:
+        raise BundleRefused(f"the bundle must list exactly one *{SCRIPT_SUFFIX}")
+    stem = scripts[0].removesuffix(SCRIPT_SUFFIX)
+    for needed in (stem + ".stl", stem + ".3mf"):
+        if needed not in files:
+            raise BundleRefused(f"the bundle does not list {needed}")
+
+    return Bundle(
+        export_id=export_id,
+        created_wall=_field(header, "createdWall", str),
+        template_id=template_id,
+        stem=stem,
+        parameters=parameters,
+        part=part,
+        files=files,
+        placeholder=_field(header, "placeholderUncertainty", bool),
+        placeholder_parameters=_strings(header, "placeholderParameters"),
+        assumed=_strings(model, "assumptions") + part.assumed + assumed_values,
+        instruments=_strings(header, "instruments"),
+        reading_sources=_reading_sources(files),
+    )

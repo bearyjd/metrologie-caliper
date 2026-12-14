@@ -1,0 +1,292 @@
+{
+  "export": {
+    "format": "metrologie-readings",
+    "formatVersion": 1,
+    "units": "mm",
+    "placeholderUncertainty": true,
+    "warning": "WARNING: PLACEHOLDER uncertainty. Rows with placeholder=true carry an unverified uncertainty budget; do not treat their sigma as accuracy.",
+    "count": 6
+  },
+  "measurements": [
+    {
+      "id": "m-gb1",
+      "revision": 1,
+      "supersedes": null,
+      "sequence": 1,
+      "source": "INSTRUMENT",
+      "quantity": "LENGTH",
+      "valueMm": 25.00,
+      "valueExact": true,
+      "resolutionMm": 0.01,
+      "contactMode": "OUTSIDE",
+      "instrumentMode": "NORMAL",
+      "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+      "instrumentId": "instr-sim-caliper",
+      "driver": "sim sylvac.sds-sms/1 0.0.0-fixture",
+      "uncertainty": {
+        "standardMm": 0.0231,
+        "basis": "PLACEHOLDER",
+        "placeholder": true,
+        "modelVersion": "budget-0",
+        "terms": [
+          {
+            "name": "resolution",
+            "standard": 0.00289,
+            "source": "display step 0.01 mm"
+          },
+          {
+            "name": "instrument MPE",
+            "standard": 0.01732,
+            "source": "PLACEHOLDER: unverified cheap-caliper class"
+          },
+          {
+            "name": "technique: repeatability and jaw alignment",
+            "standard": 0.015,
+            "source": "PLACEHOLDER"
+          }
+        ]
+      },
+      "calibrationRefs": [],
+      "confirmation": "CONFIRMED_BY_USER",
+      "captureMethod": "BUTTON_ON_INSTRUMENT",
+      "receivedWall": "2026-12-06T14:00:00.250Z",
+      "raw": {
+        "frameBytesHex": [
+          "40787d01"
+        ],
+        "rawResolved": true,
+        "rawText": null,
+        "decoder": "sylvac.sds-sms/1 0.0.0-fixture"
+      },
+      "notes": null
+    },
+    {
+      "id": "m-gb2",
+      "revision": 1,
+      "supersedes": null,
+      "sequence": 2,
+      "source": "INSTRUMENT",
+      "quantity": "LENGTH",
+      "valueMm": 25.01,
+      "valueExact": true,
+      "resolutionMm": 0.01,
+      "contactMode": "OUTSIDE",
+      "instrumentMode": "NORMAL",
+      "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+      "instrumentId": "instr-sim-caliper",
+      "driver": "sim sylvac.sds-sms/1 0.0.0-fixture",
+      "uncertainty": {
+        "standardMm": 0.0231,
+        "basis": "PLACEHOLDER",
+        "placeholder": true,
+        "modelVersion": "budget-0",
+        "terms": [
+          {
+            "name": "resolution",
+            "standard": 0.00289,
+            "source": "display step 0.01 mm"
+          },
+          {
+            "name": "instrument MPE",
+            "standard": 0.01732,
+            "source": "PLACEHOLDER: unverified cheap-caliper class"
+          },
+          {
+            "name": "technique: repeatability and jaw alignment",
+            "standard": 0.015,
+            "source": "PLACEHOLDER"
+          }
+        ]
+      },
+      "calibrationRefs": [],
+      "confirmation": "CONFIRMED_BY_USER",
+      "captureMethod": "BUTTON_ON_INSTRUMENT",
+      "receivedWall": "2026-12-06T14:00:00.750Z",
+      "raw": {
+        "frameBytesHex": [
+          "509f7d01"
+        ],
+        "rawResolved": true,
+        "rawText": null,
+        "decoder": "sylvac.sds-sms/1 0.0.0-fixture"
+      },
+      "notes": null
+    },
+    {
+      "id": "m-D1",
+      "revision": 1,
+      "supersedes": null,
+      "sequence": 3,
+      "source": "INSTRUMENT",
+      "quantity": "LENGTH",
+      "valueMm": 30.02,
+      "valueExact": true,
+      "resolutionMm": 0.01,
+      "contactMode": "OUTSIDE",
+      "instrumentMode": "NORMAL",
+      "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+      "instrumentId": "instr-sim-caliper",
+      "driver": "sim sylvac.sds-sms/1 0.0.0-fixture",
+      "uncertainty": {
+        "standardMm": 0.012,
+        "basis": "GAUGE_BLOCK_CHECK",
+        "placeholder": false,
+        "modelVersion": "budget-0",
+        "terms": [
+          {
+            "name": "instrument check",
+            "standard": 0.012,
+            "source": "gauge-block check cal-check-001"
+          }
+        ]
+      },
+      "calibrationRefs": [
+        "cal-check-001@1"
+      ],
+      "confirmation": "CONFIRMED_BY_USER",
+      "captureMethod": "BUTTON_ON_INSTRUMENT",
+      "receivedWall": "2026-12-06T14:00:01.500Z",
+      "raw": {
+        "frameBytesHex": [
+          "a011ca01"
+        ],
+        "rawResolved": true,
+        "rawText": null,
+        "decoder": "sylvac.sds-sms/1 0.0.0-fixture"
+      },
+      "notes": null
+    },
+    {
+      "id": "m-D2",
+      "revision": 1,
+      "supersedes": null,
+      "sequence": 4,
+      "source": "INSTRUMENT",
+      "quantity": "LENGTH",
+      "valueMm": 30.00,
+      "valueExact": true,
+      "resolutionMm": 0.01,
+      "contactMode": "OUTSIDE",
+      "instrumentMode": "NORMAL",
+      "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+      "instrumentId": "instr-sim-caliper",
+      "driver": "sim sylvac.sds-sms/1 0.0.0-fixture",
+      "uncertainty": {
+        "standardMm": 0.012,
+        "basis": "GAUGE_BLOCK_CHECK",
+        "placeholder": false,
+        "modelVersion": "budget-0",
+        "terms": [
+          {
+            "name": "instrument check",
+            "standard": 0.012,
+            "source": "gauge-block check cal-check-001"
+          }
+        ]
+      },
+      "calibrationRefs": [
+        "cal-check-001@1"
+      ],
+      "confirmation": "CONFIRMED_BY_USER",
+      "captureMethod": "BUTTON_ON_INSTRUMENT",
+      "receivedWall": "2026-12-06T14:00:02.250Z",
+      "raw": {
+        "frameBytesHex": [
+          "80c3c901"
+        ],
+        "rawResolved": true,
+        "rawText": null,
+        "decoder": "sylvac.sds-sms/1 0.0.0-fixture"
+      },
+      "notes": null
+    },
+    {
+      "id": "m-D3",
+      "revision": 1,
+      "supersedes": null,
+      "sequence": 5,
+      "source": "INSTRUMENT",
+      "quantity": "LENGTH",
+      "valueMm": 30.01,
+      "valueExact": true,
+      "resolutionMm": 0.01,
+      "contactMode": "OUTSIDE",
+      "instrumentMode": "NORMAL",
+      "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+      "instrumentId": "instr-sim-caliper",
+      "driver": "sim sylvac.sds-sms/1 0.0.0-fixture",
+      "uncertainty": {
+        "standardMm": 0.012,
+        "basis": "GAUGE_BLOCK_CHECK",
+        "placeholder": false,
+        "modelVersion": "budget-0",
+        "terms": [
+          {
+            "name": "instrument check",
+            "standard": 0.012,
+            "source": "gauge-block check cal-check-001"
+          }
+        ]
+      },
+      "calibrationRefs": [
+        "cal-check-001@1"
+      ],
+      "confirmation": "CONFIRMED_BY_USER",
+      "captureMethod": "BUTTON_ON_INSTRUMENT",
+      "receivedWall": "2026-12-06T14:00:03Z",
+      "raw": {
+        "frameBytesHex": [
+          "90eac901"
+        ],
+        "rawResolved": true,
+        "rawText": null,
+        "decoder": "sylvac.sds-sms/1 0.0.0-fixture"
+      },
+      "notes": null
+    },
+    {
+      "id": "m-L",
+      "revision": 1,
+      "supersedes": null,
+      "sequence": 6,
+      "source": "INSTRUMENT",
+      "quantity": "LENGTH",
+      "valueMm": 100.03,
+      "valueExact": true,
+      "resolutionMm": 0.01,
+      "contactMode": "OUTSIDE",
+      "instrumentMode": "NORMAL",
+      "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+      "instrumentId": "instr-sim-caliper",
+      "driver": "sim sylvac.sds-sms/1 0.0.0-fixture",
+      "uncertainty": {
+        "standardMm": 0.012,
+        "basis": "GAUGE_BLOCK_CHECK",
+        "placeholder": false,
+        "modelVersion": "budget-0",
+        "terms": [
+          {
+            "name": "instrument check",
+            "standard": 0.012,
+            "source": "gauge-block check cal-check-001"
+          }
+        ]
+      },
+      "calibrationRefs": [
+        "cal-check-001@1"
+      ],
+      "confirmation": "CONFIRMED_BY_USER",
+      "captureMethod": "BUTTON_ON_INSTRUMENT",
+      "receivedWall": "2026-12-06T14:00:03.750Z",
+      "raw": {
+        "frameBytesHex": [
+          "3056f605"
+        ],
+        "rawResolved": true,
+        "rawText": null,
+        "decoder": "sylvac.sds-sms/1 0.0.0-fixture"
+      },
+      "notes": null
+    }
+  ]
+}
