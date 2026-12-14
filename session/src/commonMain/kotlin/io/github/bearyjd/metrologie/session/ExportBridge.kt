@@ -18,7 +18,8 @@ import io.github.bearyjd.metrologie.export.PlaceholderPolicy
  * `rect_block` (L W H), `cylinder` (D L), `cylinder_hollow` (D L Di) and `cylinder_hollow_blind` (D L Di Hb); the engine's
  * templates are `plate_rect_holes_<nx>x<ny>`, `block` (L W T), `cylinder` (D H) and the two bored cylinders under the same
  * ids (D H Di, and Hb). A 2x2 plate with a shared diameter and a regular grid is the four-hole plate; every other plate
- * keeps its names and is the hole grid. `slot_plate` (L W T sw sl ex ey) is the same in both, so it needs no mapping.
+ * keeps its names and is the hole grid. `slot_plate` (L W T sw sl ex ey) and `stepped_shaft_<n>` (D_k l_k) are the same in
+ * both, so they need no mapping.
  * This mapping lives here, in the only module that sees both, rather than in either of them. Templates without a mapping
  * pass through unchanged, and `:export` refuses those it does not know with its own "unsupported template" reason.
  */
