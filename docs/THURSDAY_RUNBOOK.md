@@ -21,6 +21,25 @@ App → Instruments → *Show raw input log*. Press the caliper's data button 5 
 - **Nothing at all?** Unpair, switch the caliper to its app/GATT mode (manual), then watch *BLE adverts* for its name and service UUIDs.
 - Tap **Copy** and save the text. It contains BLE addresses; redact before sharing.
 
+## Recording a trace
+
+This makes a replayable test file from the real caliper. No project is needed. Everything here is UNVERIFIED-ON-HARDWARE.
+
+1. Pair the caliper in Android Settings (step 1) and switch it on.
+2. App: Settings tab → **Devices**. In the card **Record a caliper trace**, tap the caliper's name in the list. If it appears more than once or the name is unclear, record one press and read the preview.
+3. Tap **Record**. A red "Recording" bar stays at the top; the screen stays on.
+4. Press the data button once for each, pausing a few seconds between presses:
+   - **0.00** mm (jaws closed, zeroed)
+   - **25.00** mm
+   - **100.00** mm
+   - a **negative** value (zero with the jaws open, then close them)
+   - **one inch-mode press** (switch to inch, press, switch back to mm)
+   - **power off**, power on, wait for it to reconnect, then press at **25.00** mm again
+5. Tap **Stop**. Read **What the file contains**: one line per press, ending in `[Enter]`. Note the value on the caliper's screen for each line. If the press after reconnect is missing, say so (the keys after a reconnect were not recognised as the same device).
+6. Tap **Share** and send the `metrologie-trace-….jsonl` file to the computer. Put it in `testing/fixtures/traces/`, for example `testing/fixtures/traces/gemred-hid-mm.jsonl`, and commit it with the screen values and the app build in the commit message.
+
+Leaving the screen or the app stops the recording; what was captured stays until you tap **Record** again or the app is closed. A connected Bluetooth LE instrument (needs an open project) appears in the same list; only its notifications are recorded, not the setup reads. The file holds no address, serial or device name, but it does hold everything typed on the chosen keyboard while recording.
+
 ## 3. Capture into a project (Exp 2; 20 min)
 1. Create a project: *Plate with holes* (2×2). Open Instruments → connect **Keyboard-type caliper** (or the BLE entry).
 2. Declare jaw mode (*Outside*), measure a 25 mm gauge block or any known stock; the capture should appear as *pending, needs confirmation* (HID is never auto-confirmed). Confirm it.
