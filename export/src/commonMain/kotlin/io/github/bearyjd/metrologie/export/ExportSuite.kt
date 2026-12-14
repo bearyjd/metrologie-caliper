@@ -92,6 +92,10 @@ public object ExportSuite {
         }
         if (options.meshes) {
             files += ExportFile("$stem.stl", stl(model, options.chordTolMm), ExportLevel.MESH, "model/stl")
+            (PartGeometry.from(model) as? PartGeometry.Block)?.let { b ->
+                // The phone case, ready to slice: built on the device from the same sizes and constants as the OpenSCAD script (ASSUMED fit and wall).
+                files += ExportFile("${stem}_phone_case.stl", Stl.binary(CaseMesh.build(b.l, b.w, b.h, options.caseSketch), "phone case, units mm, ASSUMED fit and wall, not verified on a print"), ExportLevel.MESH, "model/stl")
+            }
             files += ExportFile("$stem.3mf", threeMf(model, options.chordTolMm), ExportLevel.MESH, "model/3mf")
         }
         if (options.readings && measurements.isNotEmpty()) {
