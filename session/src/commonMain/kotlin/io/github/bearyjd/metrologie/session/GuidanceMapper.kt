@@ -6,7 +6,6 @@ import io.github.bearyjd.metrologie.core.model.PlanItemId
 import io.github.bearyjd.metrologie.core.model.PlanStatus
 import io.github.bearyjd.metrologie.core.model.PlannedMeasurement
 import io.github.bearyjd.metrologie.core.model.ValueClass
-import io.github.bearyjd.metrologie.engine.constraints.Expr
 import io.github.bearyjd.metrologie.engine.planner.ConflictKind
 
 /** `PlanResult` + session state to [GuidanceState]. Pure; the UI never recomputes any of it. */
@@ -70,17 +69,17 @@ internal object GuidanceMapper {
         val parameters = sized.ir.parameters.map { p ->
             ParameterView(p.name, specs[p.name]?.label ?: p.name, p.posterior.mean, p.posterior.sigma, p.valueClass, p.isDetermined())
         }
-        val held = sized.ir.parameters.filter { it.name in sized.held }.associate { it.name to it.posterior.mean }
+        val values = sized.ir.parameters.associate { it.name to it.posterior.mean }
         val outputs = plan.inferred.map { o ->
-            // An output that is a held diameter shows the table value too, so that it is nowhere shown as measured.
+            // An output worked out from a held diameter is worked out from the table value, and holds the same assumption.
             val expr = tmpl.outputs.firstOrNull { it.name == o.name }?.let { doc.model.resolve(it.expr) }
-            val size = (expr as? Expr.Param)?.let { held[it.name] }
+            val size = expr?.takeIf { e -> e.params().any { it in sized.held } }?.eval { values.getValue(it) }
             OutputView(
                 o.name, o.label, size ?: o.valueMm, o.uncertainty.standard, if (size != null) ValueClass.ASSUMED else o.valueClass,
                 o.determined, o.key, o.uncertainty.basis, o.uncertainty.isPlaceholder,
             )
         }
-        val status = if (held.isEmpty()) c.status else sized.ir.status
+        val status = if (sized.held.isEmpty()) c.status else sized.ir.status
         val placeholder = items.any { it.expectedUncertainty.isPlaceholder } || doc.accepted().any { it.uncertainty.isPlaceholder }
 
         return GuidanceState(
@@ -95,6 +94,7 @@ internal object GuidanceMapper {
             active = active, settling = settling, queue = queue, completed = completed,
             modeStrip = plan.modeStrip.map { ModeGroupView(it.jaw, it.count) }, conflicts = conflicts, assumptions = assumptions,
             parameters = parameters, outputs = outputs, banner = if (placeholder) PLACEHOLDER_BANNER else null, verifiedBlockers = c.verifiedBlockers,
+            sizesNotApplied = sized.notApplied,
         )
     }
 

@@ -16,6 +16,7 @@ import io.github.bearyjd.metrologie.core.model.UncertaintyBasis
 import io.github.bearyjd.metrologie.core.model.isSimulated
 import io.github.bearyjd.metrologie.core.model.ValueClass
 import io.github.bearyjd.metrologie.core.model.EvidenceKind
+import kotlin.math.abs
 
 /** What to do with output derived from PLACEHOLDER uncertainty (MVP claims policy, DATA_MODEL I-6). */
 public enum class PlaceholderPolicy {
@@ -94,6 +95,8 @@ public class ExportModel private constructor(
     /** True when any cited reading was simulated: the numbers were invented, not measured. */
     public val synthetic: Boolean,
     public val standardSizes: List<AcceptedSize>,
+    /** One sentence for each accepted standard size that this model does not use, with the reason. */
+    public val sizesNotApplied: List<String>,
 ) {
     public fun param(name: String): ExportParam = params.firstOrNull { it.name == name }
         ?: throw ExportRefused(listOf("template '$templateId' needs parameter '$name' which the model does not contain"))
@@ -140,6 +143,7 @@ public class ExportModel private constructor(
         } else add("Uncertainty budgets of all parameters are non-placeholder; this is still not an accuracy claim.")
         if (assumptions.isNotEmpty()) add("Assumptions: " + assumptions.joinToString("; "))
         standardSizes.forEach { add(it.statement()) }
+        sizesNotApplied.forEach { add("Not used: $it") }
         geometryAssumption?.let { add(it) }
         add("Estimator " + estimatorVersion + ", generated " + generatedAtWall + ", geometry program " + geometryProgramHash)
     }
@@ -161,6 +165,7 @@ public class ExportModel private constructor(
             instance: TemplateInstance? = null,
             measurements: List<Measurement> = emptyList(),
             policy: PlaceholderPolicy = PlaceholderPolicy.LABEL,
+            sizesNotApplied: List<String> = emptyList(),
         ): ExportModel {
             val byId = measurements.associateBy { it.id.v }
             val reasons = ArrayList<String>()
@@ -169,10 +174,12 @@ public class ExportModel private constructor(
             // Names become identifiers in generated source, and a model can arrive in an imported package.
             for (p in ir.parameters) if (!IDENTIFIER.matches(p.name)) reasons += "parameter name is not a plain identifier"
             for ((name, same) in ir.parameters.groupBy { it.name }) if (same.size > 1) reasons += "parameter '$name' appears ${same.size} times"
+            // Each becomes one comment line in generated source.
+            if (sizesNotApplied.any { s -> s.any { it !in ' '..'~' } }) reasons += "a note about a standard size is not plain text"
             val params = ir.parameters.map { p -> resolve(p, byId, reasons) }
             val discrete = instance?.discrete?.mapValues { (_, c) -> c.value + " (" + c.decision.name + ")" }?.let { m -> m.entries.sortedBy { e -> e.key }.associate { e -> e.key to e.value } } ?: emptyMap()
             val standardSizes = ir.assumptions.filter { it.active && it.kind == AssumptionKind.STANDARD_SIZE }
-                .mapNotNull { acceptedSize(it, ir, reasons) }
+                .mapNotNull { acceptedSize(it, ir, byId, reasons) }
             val model = ExportModel(
                 modelId = ir.id, templateId = ir.templateId, templateHash = ir.templateHash, status = ir.status,
                 accuracyClass = ir.accuracyClass, params = params,
@@ -180,7 +187,7 @@ public class ExportModel private constructor(
                 discrete = discrete, ledgerHeads = ir.ledgerHeads.entries.sortedBy { it.key }.associate { it.key to it.value }, estimatorVersion = ir.estimatorVersion,
                 geometryProgramHash = ir.geometryProgramHash, generatedAtWall = ir.generatedAt.wall.toString(), policy = policy,
                 synthetic = ir.parameters.flatMap { it.evidence }.any { byId[it.id]?.isSimulated == true },
-                standardSizes = standardSizes,
+                standardSizes = standardSizes, sizesNotApplied = sizesNotApplied,
             )
             if (policy == PlaceholderPolicy.REFUSE && model.hasPlaceholder)
                 reasons += "parameters " + model.placeholderParams.joinToString(", ") { it.name } + " rest on PLACEHOLDER uncertainty (policy REFUSE)"
@@ -188,17 +195,24 @@ public class ExportModel private constructor(
             return model
         }
 
+        /** Room for the rounding of a subtraction, nothing more. */
+        private const val DIFFERENCE_TOLERANCE_MM = 1e-9
+
         /**
-         * A record can arrive in an imported package, so every word written about it comes from the table, and the model
-         * must hold the table's value as ASSUMED. Anything else refuses the export.
+         * A record can arrive in an imported package, so every word written about it comes from the table, the model must
+         * hold the table's value as ASSUMED, and the reading must be one of the supplied measurements with the value the
+         * record gives. Anything else refuses the export.
          */
-        private fun acceptedSize(a: Assumption, ir: ModelIR, reasons: MutableList<String>): AcceptedSize? {
+        private fun acceptedSize(a: Assumption, ir: ModelIR, byId: Map<String, Measurement>, reasons: MutableList<String>): AcceptedSize? {
             val choice = a.standardSize
             val size = choice?.let { StandardHardware.byId(it.sizeId) }
             val holding = ir.parameters.filter { p -> p.evidence.any { it.kind == EvidenceKind.ASSUMPTION && it.id == a.id.v } }
+            val reading = choice?.let { byId[it.measurementId.v] }
             val agrees = size != null && a.nominal == size.nominal && a.decision.isAccepted && holding.isNotEmpty() &&
                 holding.all { it.valueClass == ValueClass.ASSUMED && it.posterior.mean == size.nominalMm } &&
-                choice.readingMm.isFinite() && choice.differenceMm.isFinite() && IDENTIFIER_OR_ID.matches(choice.measurementId.v)
+                reading != null && choice.readingMm == reading.value.magnitude.asDouble &&
+                abs(choice.differenceMm - (choice.readingMm - size.nominalMm)) <= DIFFERENCE_TOLERANCE_MM &&
+                IDENTIFIER_OR_ID.matches(choice.measurementId.v)
             if (!agrees) {
                 reasons += "a standard size record does not agree with the table and the model"
                 return null

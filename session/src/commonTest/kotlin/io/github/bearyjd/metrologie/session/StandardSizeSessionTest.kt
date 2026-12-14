@@ -61,6 +61,10 @@ class StandardSizeSessionTest {
         assertEquals(ValueClass.ASSUMED, part.rig.parameter("Di").valueClass)
         val output = part.rig.guidance.outputs.single { it.name == "Di" }
         assertEquals(16.0 to ValueClass.ASSUMED, output.valueMm to output.valueClass)
+        // The wall is worked out from the bore, so it holds the assumption too.
+        val wall = part.rig.guidance.outputs.single { it.name == "wall" }
+        assertTrue(abs(wall.valueMm - 0.5 * (part.rig.parameter("D").valueMm - 16.0)) < 1e-9, "$wall")
+        assertEquals(ValueClass.ASSUMED, wall.valueClass)
         assertTrue(abs(part.bore.valueMm - 16.04) < 0.005)
 
         val id = (part.rig.ok(UserEvent.Export()) as CommandResult.Done).message!!
@@ -146,6 +150,34 @@ class StandardSizeSessionTest {
         val header = part.rig.exportedText(part.pid, "export.json")
         assertFalse("standardSizes" in header)
         assertTrue("was not applied" in part.rig.state.export.last!!.statement, part.rig.state.export.last!!.statement)
+    }
+
+    @Test fun undoingARetakeOrACorrectionBringsTheSizeBack() = runTest {
+        val part = measured()
+        part.rig.ok(UserEvent.AcceptStandardSize(part.bore.id, size))
+        val bore = part.bore.id
+        for (event in listOf(UserEvent.RetakeCapture(bore), UserEvent.CorrectCapture(bore, "16.20"))) {
+            part.rig.ok(event)
+            assertFalse(part.rig.parameter("Di").valueClass == ValueClass.ASSUMED, "$event")
+            part.rig.ok(UserEvent.Undo)
+            assertEquals(16.0 to ValueClass.ASSUMED, part.rig.parameter("Di").valueMm to part.rig.parameter("Di").valueClass, "$event")
+            assertEquals(emptyList(), part.rig.guidance.sizesNotApplied, "$event")
+        }
+        val header = part.rig.exportedText(part.pid, "export.json")
+        assertTrue("\"standardSizes\"" in header && "sizesNotApplied" !in header, header)
+    }
+
+    @Test fun aSizeThatStopsApplyingIsSaidInTheViewAndInTheFiles() = runTest {
+        val part = measured()
+        part.rig.ok(UserEvent.AcceptStandardSize(part.bore.id, size))
+        assertEquals(emptyList(), part.rig.guidance.sizesNotApplied)
+        part.rig.ok(UserEvent.RetakeCapture(part.bore.id))
+        val reason = part.rig.guidance.sizesNotApplied.single()
+        assertTrue("for Di was not applied" in reason, reason)
+        for (suffix in listOf("export.json", "_build123d.py")) {
+            val text = part.rig.exportedText(part.pid, suffix)
+            assertTrue(reason in text, text)
+        }
     }
 }
 

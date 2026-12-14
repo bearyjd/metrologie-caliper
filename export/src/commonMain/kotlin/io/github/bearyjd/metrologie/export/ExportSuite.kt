@@ -355,10 +355,11 @@ public object ExportHeader {
         return JsonOut.write(header)
     }
 
-    /** Present only when the model holds an accepted standard size. */
+    /** Present only when a standard size was accepted: the ones the model holds, and why any other is not used. */
     private fun standardSizes(model: ExportModel): Map<String, Any?> {
-        if (model.standardSizes.isEmpty()) return emptyMap()
-        return mapOf("standardSizes" to model.standardSizes.map { s ->
+        val dropped = if (model.sizesNotApplied.isEmpty()) emptyMap() else mapOf("sizesNotApplied" to model.sizesNotApplied)
+        if (model.standardSizes.isEmpty()) return dropped
+        return dropped + mapOf("standardSizes" to model.standardSizes.map { s ->
             linkedMapOf<String, Any?>(
                 "parameters" to s.parameters, "valueClass" to ValueClass.ASSUMED, "sizeId" to s.size.id, "label" to s.size.label,
                 "nominalMm" to JsonOut.Raw(Fmt.num(s.size.nominalMm, 9)), "readingId" to s.readingId,

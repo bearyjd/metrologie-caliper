@@ -116,6 +116,28 @@ class StandardSizesTest {
         assertEquals("d_0_0", plate.withAssumption("equal_diameter", false).diameterTarget("dia_0_0"))
     }
 
+    /** A later revision of the same capture, as Undo writes it, keeps the size only while it reads the same. */
+    @Test fun aRecordFollowsItsCaptureWhileTheValueIsUnchanged() {
+        val analysis = hollow.analyse(readings)
+        val value = analysis.readings.single { it.id.v == "m-dia_i_a" }.valueMm
+        val earlier = choice(reading = "m-earlier").let { it.copy(standardSize = it.standardSize!!.copy(readingMm = value)) }
+        val oneCapture = { id: MeasurementId -> if (id.v == "m-earlier") "m-dia_i_a" else id.v }
+
+        val result = analysis.applyStandardSizes(analysis.ir(), listOf(earlier), oneCapture)
+        assertEquals(setOf("Di"), result.held)
+        assertEquals(MeasurementId("m-dia_i_a"), result.ir.assumptions.single().standardSize!!.measurementId)
+
+        val otherValue = earlier.copy(standardSize = earlier.standardSize!!.copy(readingMm = value + 0.01))
+        assertEquals(emptySet(), analysis.applyStandardSizes(analysis.ir(), listOf(otherValue), oneCapture).held)
+        assertEquals(emptySet(), analysis.applyStandardSizes(analysis.ir(), listOf(earlier)).held)
+    }
+
+    /** The reasons reach the view and the exported files, so no text of a record may be in them. */
+    @Test fun aReasonNamesOnlyParametersOfTheModel() {
+        val result = applied(choice(param = "Dx\nimport os"))
+        assertEquals(listOf("the accepted standard size for an unknown parameter was not applied: the reading it was accepted for no longer gives this diameter"), result.notApplied)
+    }
+
     @Test fun onlyDiameterTechniquesHaveATarget() {
         assertEquals("Di", hollow.diameterTarget("dia_i_a"))
         assertEquals("D", hollow.diameterTarget("dia_a"))

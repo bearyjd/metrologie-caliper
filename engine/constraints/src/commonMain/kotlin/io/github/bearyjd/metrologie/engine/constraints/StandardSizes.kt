@@ -5,6 +5,7 @@ import io.github.bearyjd.metrologie.core.model.AssumptionKind
 import io.github.bearyjd.metrologie.core.model.Estimate
 import io.github.bearyjd.metrologie.core.model.EvidenceKind
 import io.github.bearyjd.metrologie.core.model.EvidenceRef
+import io.github.bearyjd.metrologie.core.model.MeasurementId
 import io.github.bearyjd.metrologie.core.model.ModelIR
 import io.github.bearyjd.metrologie.core.model.ModelStatus
 import io.github.bearyjd.metrologie.core.model.StandardHardware
@@ -28,8 +29,16 @@ public data class StandardSizeResult(val ir: ModelIR, val held: Set<String>, val
  * A record holds only while the size is still in the table with that nominal, the reading it was accepted for still enters
  * the fit of that diameter, and both the reading and the fitted value are still within the window that offered the size
  * ([StandardHardware.propose]). Otherwise the fitted value stays and [StandardSizeResult.notApplied] says why.
+ *
+ * "The reading it was accepted for" is the one the record names, or another revision of the same capture ([captureOf] gives
+ * both the same key) with the same value: Undo writes a reading back under a new id. The record in the result names the
+ * reading that was used; the ledger record stays as it was written.
  */
-public fun Analysis.applyStandardSizes(ir: ModelIR, records: Collection<Assumption>): StandardSizeResult {
+public fun Analysis.applyStandardSizes(
+    ir: ModelIR,
+    records: Collection<Assumption>,
+    captureOf: (MeasurementId) -> String = { it.v },
+): StandardSizeResult {
     var parameters = ir.parameters
     val held = LinkedHashSet<String>()
     val applied = ArrayList<Assumption>()
@@ -39,12 +48,18 @@ public fun Analysis.applyStandardSizes(ir: ModelIR, records: Collection<Assumpti
         val target = record.targets.singleOrNull()?.name
         val choice = record.standardSize
         fun refuse(why: String) {
-            notApplied += "the accepted standard size for ${target ?: record.id.v} was not applied: $why"
+            // The record can come from an imported project, and these words reach the exported files.
+            val name = target?.takeIf { model.indexOf(it) >= 0 || it in model.eliminatedBy } ?: "an unknown parameter"
+            notApplied += "the accepted standard size for $name was not applied: $why"
         }
         if (target == null || choice == null) { refuse("its record is incomplete"); continue }
         val size = StandardHardware.byId(choice.sizeId)
         if (size == null || record.nominal != size.nominal) { refuse("the table has no such size"); continue }
-        val reading = readings.firstOrNull { it.id == choice.measurementId && model.diameterTarget(it.techniqueId) == target }
+        val capture = captureOf(choice.measurementId)
+        val reading = readings.firstOrNull {
+            model.diameterTarget(it.techniqueId) == target &&
+                (it.id == choice.measurementId || (captureOf(it.id) == capture && it.valueMm == choice.readingMm))
+        }
         if (reading == null) { refuse("the reading it was accepted for no longer gives this diameter"); continue }
         val jaw = model.template.technique(reading.techniqueId)!!.jaw
         val fitted = thetaHat[model.indexOf(target)]
@@ -62,7 +77,9 @@ public fun Analysis.applyStandardSizes(ir: ModelIR, records: Collection<Assumpti
             )
         }
         held += names
-        applied += record.copy(standardSize = choice.copy(readingMm = reading.valueMm, differenceMm = reading.valueMm - size.nominalMm))
+        applied += record.copy(
+            standardSize = choice.copy(measurementId = reading.id, readingMm = reading.valueMm, differenceMm = reading.valueMm - size.nominalMm),
+        )
     }
     if (applied.isEmpty()) return StandardSizeResult(ir, held, notApplied)
     // An assumed value is not checked by its readings, so the model is no longer VERIFIED with it.

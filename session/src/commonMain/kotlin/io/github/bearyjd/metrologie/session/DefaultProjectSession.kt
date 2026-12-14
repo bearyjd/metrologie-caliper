@@ -624,11 +624,12 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         if (persist) {
             d.nextSnapshot = n + 1
             d.store.putPlanSnapshot(res.snapshot)
-            val ir = res.analysis.applyStandardSizes(res.analysis.toModelIR("ir-${pad(n)}", d.evidenceHeads(), now), d.assumptions.values).ir
+            val fitted = res.analysis.toModelIR("ir-${pad(n)}", d.evidenceHeads(), now)
+            val ir = res.analysis.applyStandardSizes(fitted, d.assumptions.values, d::captureKey).ir
             d.store.putModelIr(ir)
             d.lastIr = ir
         }
-        d.sized = res.analysis.applyStandardSizes(res.analysis.toModelIR("ir-view", d.evidenceHeads(), now), d.assumptions.values)
+        d.sized = res.analysis.applyStandardSizes(res.analysis.toModelIR("ir-view", d.evidenceHeads(), now), d.assumptions.values, d::captureKey)
         dirty = true
         exportView = exportView.copy(readiness = readiness(d, d.sized.ir))
     }
@@ -1099,7 +1100,9 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             standardSize = StandardSizeChoice(proposal.id, m.id, reading.valueMm, proposal.differenceMm),
         )
         // Other readings of the same diameter can hold the fit away from a size that this one reading looks like.
-        val trial = d.plan.analysis.applyStandardSizes(d.plan.analysis.toModelIR("ir-view", d.evidenceHeads(), cfg.clock.now()), listOf(record))
+        val trial = d.plan.analysis.applyStandardSizes(
+            d.plan.analysis.toModelIR("ir-view", d.evidenceHeads(), cfg.clock.now()), listOf(record), d::captureKey,
+        )
         if (trial.held.isEmpty()) return CommandResult.Rejected(trial.notApplied)
         d.putAssumption(record, actor, "standard size accepted")
         undo += UndoStep("standard size for $target") {
@@ -1142,7 +1145,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val ir = currentIr(d)
         val evidence = d.accepted()
         val policy = if (req.refusePlaceholder) PlaceholderPolicy.REFUSE else PlaceholderPolicy.LABEL
-        val model = ExportBridge.model(ir, d.instance, evidence, policy).getOrElse { e ->
+        val model = ExportBridge.model(ir, d.instance, evidence, policy, d.sized.notApplied).getOrElse { e ->
             val reasons = (e as? io.github.bearyjd.metrologie.export.ExportRefused)?.reasons ?: listOf(e.message ?: "export refused")
             exportView = exportView.copy(refusal = reasons)
             return CommandResult.Rejected(reasons)

@@ -110,6 +110,9 @@ internal class ProjectDoc(
         while (true) cur = cur.supersedes?.let { byId[it] } ?: return CaptureId(cur.id.v)
     }
 
+    /** The same for every revision of one capture; [id] itself when the ledger does not have it. */
+    fun captureKey(id: MeasurementId): String = byId[id]?.let { captureIdOf(it).v } ?: id.v
+
     fun liveOf(id: CaptureId): Measurement? = live().firstOrNull { captureIdOf(it) == id }
 
     /** Items with an unconfirmed capture bound to them. */

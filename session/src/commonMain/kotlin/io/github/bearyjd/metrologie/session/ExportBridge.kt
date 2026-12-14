@@ -56,10 +56,13 @@ internal object ExportBridge {
         mappingOf(ir.templateId, ir.parameters.mapTo(HashSet()) { it.name })?.renames?.entries?.associate { (engine, exported) -> exported to engine }.orEmpty()
 
     /** Resolves the export model, or the reasons it would be refused. [policy] LABEL never refuses on placeholders. */
-    fun model(ir: ModelIR, instance: TemplateInstance, evidence: List<Measurement>, policy: PlaceholderPolicy): Result<ExportModel> {
+    fun model(
+        ir: ModelIR, instance: TemplateInstance, evidence: List<Measurement>, policy: PlaceholderPolicy,
+        sizesNotApplied: List<String> = emptyList(),
+    ): Result<ExportModel> {
         val (air, ainst) = adapt(ir, instance)
         return try {
-            Result.success(ExportModel.from(air, ainst, evidence, policy))
+            Result.success(ExportModel.from(air, ainst, evidence, policy, sizesNotApplied))
         } catch (e: ExportRefused) {
             Result.failure(e)
         }

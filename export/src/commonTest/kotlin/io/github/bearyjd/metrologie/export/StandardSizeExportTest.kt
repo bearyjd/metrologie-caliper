@@ -14,6 +14,7 @@ import io.github.bearyjd.metrologie.core.model.Quantity
 import io.github.bearyjd.metrologie.core.model.StandardSizeChoice
 import io.github.bearyjd.metrologie.core.model.ValueClass
 import io.github.bearyjd.metrologie.core.model.ValueSource
+import io.github.bearyjd.metrologie.testing.fixtures.GoldenProjects
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -31,6 +32,9 @@ class StandardSizeExportTest {
         standardSize = StandardSizeChoice("bearing:M8-16-4:D", MeasurementId("m-3"), 16.04, 0.04),
     )
 
+    private val cited = GoldenProjects.block().state.measurements.first()
+    private val evidence = listOf(cited, cited.copy(id = MeasurementId("m-3"), value = Quantity.mm("16.04")))
+
     private fun ir(assumption: Assumption = record, valueClass: ValueClass = ValueClass.ASSUMED): ModelIR {
         val base = syntheticIr("cylinder_hollow", sizes)
         return base.copy(
@@ -42,7 +46,7 @@ class StandardSizeExportTest {
     }
 
     @Test fun theExportSaysAssumedWithNominalReadingDifferenceAndSource() {
-        val bundle = ExportSuite.generate(ExportModel.from(ir()), context)
+        val bundle = ExportSuite.generate(ExportModel.from(ir(), measurements = evidence), context)
         val header = bundle.file("export.json").bytes.decodeToString()
         for (part in listOf(
             "\"standardSizes\"", "\"nominalMm\": 16,", "\"readingMm\": 16.04,", "\"differenceMm\": 0.04,", "\"readingId\": \"m-3\"",
@@ -74,8 +78,24 @@ class StandardSizeExportTest {
             ir(record.copy(id = AssumptionId("standard-size:other"))),
         )
         for (model in bad) {
-            val reasons = assertFailsWith<ExportRefused> { ExportModel.from(model) }.reasons.joinToString()
+            val reasons = assertFailsWith<ExportRefused> { ExportModel.from(model, measurements = evidence) }.reasons.joinToString()
             assertTrue("standard size" in reasons && "import os" !in reasons, reasons)
+        }
+    }
+
+    /** What a record says about its reading is written into the files, so it must be what the reading says. */
+    @Test fun aRecordThatDoesNotAgreeWithItsReadingRefusesTheExport() {
+        val choice = record.standardSize!!
+        val bad = listOf(
+            choice.copy(measurementId = MeasurementId("m-999")),
+            choice.copy(readingMm = 16.03, differenceMm = 0.03),
+            choice.copy(differenceMm = 9.0),
+        )
+        for (lie in bad) {
+            val reasons = assertFailsWith<ExportRefused> {
+                ExportModel.from(ir(record.copy(standardSize = lie)), measurements = evidence)
+            }.reasons.joinToString()
+            assertTrue("standard size" in reasons, reasons)
         }
     }
 

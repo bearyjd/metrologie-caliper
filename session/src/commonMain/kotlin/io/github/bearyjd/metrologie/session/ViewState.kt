@@ -124,6 +124,8 @@ public data class GuidanceState(
     val banner: String?,
     /** Why the model cannot be VERIFIED yet, in words. */
     val verifiedBlockers: List<String>,
+    /** One sentence for each accepted standard size that the model does not use at the moment, with the reason. */
+    val sizesNotApplied: List<String> = emptyList(),
 )
 
 public data class ModeGroupView(val jaw: ContactMode, val count: Int)
