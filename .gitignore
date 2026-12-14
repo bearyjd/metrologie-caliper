@@ -8,4 +8,6 @@ local.properties
 *.iml
 .idea/
 .kotlin/
+__pycache__/
+.pytest_cache/
 .claude/worktrees/

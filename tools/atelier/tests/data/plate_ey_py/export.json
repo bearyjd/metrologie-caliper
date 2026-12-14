@@ -1,0 +1,186 @@
+{
+  "format": "metrologie-export",
+  "formatVersion": 1,
+  "exportId": "ex-056d47780624",
+  "profile": "FULL",
+  "createdWall": "2026-12-06T14:00:00Z",
+  "source": {
+    "manifestSha256": null,
+    "ledgerHeads": {
+      "measurements": "800920a80c1b5ac512005d731f6c8dd73a45bd9cf22cd037a81cd3f217f730a4"
+    }
+  },
+  "app": {
+    "version": "0.0.0-test",
+    "estimatorVersion": "estimator-0.0.0-fixture",
+    "plannerVersion": null
+  },
+  "model": {
+    "id": "ir-0001",
+    "templateId": "rect_plate_4_holes",
+    "templateHash": "020197b9c9be393a440a012bd961bab4d4d232100ed9973748549cbd5508ad03",
+    "geometryProgramHash": "gp-plate",
+    "status": "DETERMINED_UNVERIFIED",
+    "accuracyClass": "ROUGH",
+    "statement": "model status: determined, unverified (not an accuracy claim)",
+    "assumptions": [
+      "EQUAL_DIAMETER on d (UNTESTED)"
+    ],
+    "discrete": {
+      "nx": "2 (CONFIRMED_BY_USER)"
+    },
+    "parameters": [
+      {
+        "name": "L",
+        "valueMm": 60.12,
+        "sigmaMm": 0.0231,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L"
+        ]
+      },
+      {
+        "name": "W",
+        "valueMm": 40.05,
+        "sigmaMm": 0.0231,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-W"
+        ]
+      },
+      {
+        "name": "T",
+        "valueMm": 6,
+        "sigmaMm": 0.0231,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-T"
+        ]
+      },
+      {
+        "name": "d",
+        "valueMm": 8.01,
+        "sigmaMm": 0.0231,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-d",
+          "as-equal-d"
+        ]
+      },
+      {
+        "name": "ex",
+        "valueMm": 10.985,
+        "sigmaMm": 0.0327,
+        "valueClass": "INFERRED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-ex",
+          "m-d"
+        ]
+      },
+      {
+        "name": "px",
+        "valueMm": 20.03,
+        "sigmaMm": 0.0327,
+        "valueClass": "INFERRED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-px",
+          "m-d"
+        ]
+      },
+      {
+        "name": "ey",
+        "valueMm": 9.5,
+        "sigmaMm": 0.0327,
+        "valueClass": "INFERRED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-ex",
+          "m-d"
+        ]
+      },
+      {
+        "name": "py",
+        "valueMm": 19.25,
+        "sigmaMm": 0.0327,
+        "valueClass": "INFERRED",
+        "uncertaintyBasis": "PLACEHOLDER",
+        "placeholder": true,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-ex",
+          "m-d"
+        ]
+      }
+    ]
+  },
+  "placeholderUncertainty": true,
+  "placeholderParameters": [
+    "L",
+    "W",
+    "T",
+    "d",
+    "ex",
+    "px",
+    "ey",
+    "py"
+  ],
+  "placeholderStatement": "This export contains values whose uncertainty is a PLACEHOLDER; they are unverified and make no accuracy claim.",
+  "instruments": [
+    "Simulated fixture caliper 0.01 mm (FIXTURE-0001)"
+  ],
+  "redactions": [],
+  "files": [
+    {
+      "path": "ir-0001_build123d.py",
+      "size": 2341,
+      "sha256": "cc58eaf149f2ec50c5fabbe2908622c7d6d8afce9abed48ff5b6f9f7819d9cd3",
+      "role": "export",
+      "level": "PARAMETRIC_SCRIPT",
+      "mediaType": "text/x-python"
+    },
+    {
+      "path": "ir-0001.stl",
+      "size": 52684,
+      "sha256": "cf4a3793999dda2345f6ad9b9c96df841335a48baecee7ee6cbbd79609b87802",
+      "role": "export",
+      "level": "MESH",
+      "mediaType": "model/stl"
+    },
+    {
+      "path": "ir-0001.3mf",
+      "size": 80053,
+      "sha256": "33f1a541a4327b524f2579fd89676ed46ccf3b2f942c3979f1e2fbb5b29a7890",
+      "role": "export",
+      "level": "MESH",
+      "mediaType": "model/3mf"
+    },
+    {
+      "path": "readings.json",
+      "size": 10788,
+      "sha256": "ae739fe0a19cd817bfc0dc19e45ed9ab04717939f2c7985c784778e12aff601d",
+      "role": "export",
+      "level": "DATA",
+      "mediaType": "application/json"
+    }
+  ]
+}

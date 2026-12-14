@@ -1,0 +1,98 @@
+{
+  "format": "metrologie-export",
+  "formatVersion": 1,
+  "exportId": "ex-128d8358edaa",
+  "profile": "FULL",
+  "createdWall": "2026-12-06T14:00:00Z",
+  "source": {
+    "manifestSha256": null,
+    "ledgerHeads": {
+      "measurements": "080117e917d49be14b10e957a263173ebfccdc23394ac84180a297eb7b1ca2a2"
+    }
+  },
+  "app": {
+    "version": "0.0.0-test",
+    "estimatorVersion": "estimator-0.0.0-fixture",
+    "plannerVersion": null
+  },
+  "model": {
+    "id": "ir-0001",
+    "templateId": "cylinder",
+    "templateHash": "d88276216391ac73e4fe9983962675f3a92696081cf3f656480a40892864a60e",
+    "geometryProgramHash": "gp-cylinder",
+    "status": "VERIFIED",
+    "accuracyClass": "HOBBY_CAD",
+    "statement": "model status VERIFIED (accuracy class HOBBY_CAD)",
+    "assumptions": [],
+    "discrete": {},
+    "parameters": [
+      {
+        "name": "D",
+        "valueMm": 30.01,
+        "sigmaMm": 0.0098,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "GAUGE_BLOCK_CHECK",
+        "placeholder": false,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-D1",
+          "m-D2",
+          "m-D3"
+        ]
+      },
+      {
+        "name": "L",
+        "valueMm": 100.03,
+        "sigmaMm": 0.012,
+        "valueClass": "MEASURED",
+        "uncertaintyBasis": "GAUGE_BLOCK_CHECK",
+        "placeholder": false,
+        "instrument": "Simulated fixture caliper 0.01 mm (FIXTURE-0001)",
+        "evidence": [
+          "m-L"
+        ]
+      }
+    ]
+  },
+  "placeholderUncertainty": true,
+  "placeholderParameters": [],
+  "placeholderStatement": "This export contains values whose uncertainty is a PLACEHOLDER; they are unverified and make no accuracy claim.",
+  "instruments": [
+    "Simulated fixture caliper 0.01 mm (FIXTURE-0001)"
+  ],
+  "redactions": [],
+  "files": [
+    {
+      "path": "ir-0001_build123d.py",
+      "size": 1039,
+      "sha256": "742bdc6bca90c7c2cd085ef020bd8e6054a2b552648c95b49da85ee85f0426ca",
+      "role": "export",
+      "level": "PARAMETRIC_SCRIPT",
+      "mediaType": "text/x-python"
+    },
+    {
+      "path": "ir-0001.stl",
+      "size": 24684,
+      "sha256": "a88c33000454b48d5f590aa2c6f2893b9564c2161a7a93ab5154f7ad0ac440a0",
+      "role": "export",
+      "level": "MESH",
+      "mediaType": "model/stl"
+    },
+    {
+      "path": "ir-0001.3mf",
+      "size": 39042,
+      "sha256": "4d1fd271840e72bfc7385ee7af4387cf0c467b7a6c0d87b64f3d5eef8128c96d",
+      "role": "export",
+      "level": "MESH",
+      "mediaType": "model/3mf"
+    },
+    {
+      "path": "readings.json",
+      "size": 8236,
+      "sha256": "d3b8b0ab7c563de5bba8a18c798c22ea4d8803285f712eb18ca5d8265729de27",
+      "role": "export",
+      "level": "DATA",
+      "mediaType": "application/json"
+    }
+  ]
+}
