@@ -83,12 +83,15 @@ public fun ProjectsScreen(
     shareDestination: () -> Path? = { null },
     pickImportArchive: ((onPicked: (Path) -> Unit) -> Unit)? = null,
     phoneAssist: PhoneAssist? = null,
+    openPhoneCase: Boolean = false,
+    onPhoneCaseOpened: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var showNew by remember { mutableStateOf(false) }
     var showPhone by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(openPhoneCase) { if (openPhoneCase) { showPhone = true; onPhoneCaseOpened() } }
     var showShare by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<ProjectListItem?>(null) }
     var deleting by remember { mutableStateOf<ProjectListItem?>(null) }

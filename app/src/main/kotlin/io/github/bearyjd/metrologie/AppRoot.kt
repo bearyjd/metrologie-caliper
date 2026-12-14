@@ -55,13 +55,20 @@ import io.github.bearyjd.metrologie.ui.design.GlyphIcon
 import io.github.bearyjd.metrologie.ui.design.MetrologieTheme
 
 /** Top-level destinations. Simple saved state is enough: four screens, no deep links yet. */
-private enum class Dest(val label: Int, val glyph: Glyph) {
-    PROJECTS(R.string.nav_projects, Glyph.EMPTY_CIRCLE),
+internal enum class Dest(val label: Int, val glyph: Glyph) {
+    HOME(R.string.nav_home, Glyph.PLAY),
+    PROJECTS(R.string.nav_library, Glyph.EMPTY_CIRCLE),
+    SETTINGS(R.string.nav_settings, Glyph.FX),
     GUIDED(R.string.nav_guided, Glyph.PLAY),
     CAMERA(R.string.nav_camera, Glyph.HALF_CIRCLE),
     INSTRUMENTS(R.string.nav_instruments, Glyph.FX),
-    EXPORT(R.string.nav_export, Glyph.SHIELD_CHECK),
+    EXPORT(R.string.nav_export, Glyph.SHIELD_CHECK);
+
+    /** The tab that is highlighted while this destination is shown: tools belong to Settings. */
+    val tab: Dest get() = when (this) { HOME, PROJECTS, SETTINGS -> this; GUIDED -> PROJECTS; else -> SETTINGS }
 }
+
+internal val Tabs = listOf(Dest.HOME, Dest.PROJECTS, Dest.SETTINGS)
 
 /** Width at which navigation moves from a bottom bar to a rail (unfolded foldable, tablet). */
 private val RailWidth = 600.dp
@@ -70,8 +77,9 @@ private val RailWidth = 600.dp
 fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
     MetrologieTheme(highContrast = highContrast, dynamicColor = false) {
         val state by vm.state.collectAsStateWithLifecycle()
-        var dest by rememberSaveable { mutableStateOf(Dest.PROJECTS) }
-        BackHandler(enabled = dest != Dest.PROJECTS) { dest = Dest.PROJECTS }
+        var dest by rememberSaveable { mutableStateOf(Dest.HOME) }
+        var launchPhoneCase by rememberSaveable { mutableStateOf(false) }
+        BackHandler(enabled = dest != Dest.HOME) { dest = if (dest == Dest.GUIDED) Dest.PROJECTS else Dest.HOME }
         val send: suspend (io.github.bearyjd.metrologie.session.UserEvent) -> io.github.bearyjd.metrologie.session.CommandResult = vm::send
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
@@ -149,9 +157,9 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
             Scaffold(
                 bottomBar = {
                     if (!rail) NavigationBar {
-                        Dest.entries.forEach { d ->
+                        Tabs.forEach { d ->
                             NavigationBarItem(
-                                selected = dest == d, onClick = { dest = d },
+                                selected = dest.tab == d, onClick = { dest = d },
                                 icon = { GlyphIcon(d.glyph, androidx.compose.material3.LocalContentColor.current) },
                                 label = { Text(stringResource(d.label), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                             )
@@ -161,9 +169,9 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
             ) { inner ->
                 Row(Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner)) { // consume, so imePadding below does not add the nav bar height again
                     if (rail) NavigationRail {
-                        Dest.entries.forEach { d ->
+                        Tabs.forEach { d ->
                             NavigationRailItem(
-                                selected = dest == d, onClick = { dest = d },
+                                selected = dest.tab == d, onClick = { dest = d },
                                 icon = { GlyphIcon(d.glyph, androidx.compose.material3.LocalContentColor.current) },
                                 label = { Text(stringResource(d.label)) },
                             )
@@ -175,7 +183,9 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                         vm.demo?.let { DemoBar(it, state, send, onStarted = { dest = Dest.GUIDED }) }
                         val body = Modifier.weight(1f).fillMaxSize()
                         when (dest) {
-                            Dest.PROJECTS -> ProjectsScreen(state, send, onOpenGuided = { dest = Dest.GUIDED }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive, phoneAssist = remember { phoneAssistFor(context) })
+                            Dest.HOME -> HomeScreen(state, onStart = { launchPhoneCase = true; dest = Dest.PROJECTS }, onOpenLibrary = { dest = Dest.PROJECTS }, modifier = body)
+                            Dest.SETTINGS -> SettingsScreen(onOpen = { dest = it }, modifier = body)
+                            Dest.PROJECTS -> ProjectsScreen(state, send, openPhoneCase = launchPhoneCase, onPhoneCaseOpened = { launchPhoneCase = false }, onOpenGuided = { dest = Dest.GUIDED }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive, phoneAssist = remember { phoneAssistFor(context) })
                             Dest.GUIDED -> GuidedScreen(state, send, modifier = body)
                             Dest.CAMERA -> CameraDestination(state, body, shareBoard)
                             Dest.INSTRUMENTS -> InstrumentsScreen(state, send, modifier = body, rawLog = vm.rawLog.lines, onClearRawLog = vm.rawLog::clear)
