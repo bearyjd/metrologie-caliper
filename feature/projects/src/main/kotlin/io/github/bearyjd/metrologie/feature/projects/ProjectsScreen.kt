@@ -181,7 +181,7 @@ public fun ProjectsScreen(
         )
     }
     if (showPhone) {
-        PhoneCaseDialog(
+        PhoneWizard(
             assist = phoneAssist,
             onDismiss = { showPhone = false },
             onCreate = { request ->
@@ -601,48 +601,4 @@ private fun friendlyPrior(key: String): String = when {
     else -> key
 }
 
-/** Phone case start (ADR-0014): optionally type the published size as a rough guess; the caliper readings replace it. */
-@Composable
-private fun PhoneCaseDialog(assist: PhoneAssist?, onDismiss: () -> Unit, onCreate: (io.github.bearyjd.metrologie.session.NewProjectRequest) -> Unit) {
-    var name by remember { mutableStateOf("") }
-    var l by remember { mutableStateOf("") }
-    var w by remember { mutableStateOf("") }
-    var t by remember { mutableStateOf("") }
-    var sketching by remember { mutableStateOf(false) }
-    val request = phoneCaseRequest(name, l, w, t)
-    val problem = phoneCaseProblem(name, l, w, t)
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.phone_case_title)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.phone_case_intro), style = MaterialTheme.typography.bodyMedium)
-                AskMyApp { spec ->
-                    name = spec.name
-                    l = fmtMm(spec.lengthMm); w = fmtMm(spec.widthMm); t = fmtMm(spec.thicknessMm)
-                }
-                if (assist != null) {
-                    PhoneLookup(assist) { spec ->
-                        name = spec.name
-                        l = fmtMm(spec.lengthMm); w = fmtMm(spec.widthMm); t = fmtMm(spec.thicknessMm)
-                    }
-                }
-                Text(stringResource(R.string.phone_lookup_check), style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(name, { name = it.take(MAX_NAME_LENGTH) }, label = { Text(stringResource(R.string.phone_case_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(l, { l = it.take(7) }, label = { Text(stringResource(R.string.phone_case_length)) }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(w, { w = it.take(7) }, label = { Text(stringResource(R.string.phone_case_width)) }, singleLine = true, modifier = Modifier.weight(1f))
-                    OutlinedTextField(t, { t = it.take(7) }, label = { Text(stringResource(R.string.phone_case_thickness)) }, singleLine = true, modifier = Modifier.weight(1f))
-                }
-                if (problem != null) Text(problem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                val sl = l.trim().replace(',', '.').toDoubleOrNull(); val sw = w.trim().replace(',', '.').toDoubleOrNull()
-                if (sl != null && sw != null && sl > 0 && sw > 0) TextButton(onClick = { sketching = true }) { Text(stringResource(R.string.sketch_open)) }
-                if (sketching && sl != null && sw != null) SketchOnPhoto(sl, sw) { sketching = false }
-            }
-        },
-        confirmButton = { TextButton(onClick = { request?.let(onCreate) }, enabled = request != null) { Text(stringResource(R.string.phone_case_start)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.projects_cancel)) } },
-    )
-}
-
-private fun fmtMm(v: Double): String = (kotlin.math.round(v * 100) / 100.0).toString().removeSuffix(".0")
+internal fun fmtMm(v: Double): String = (kotlin.math.round(v * 100) / 100.0).toString().removeSuffix(".0")
