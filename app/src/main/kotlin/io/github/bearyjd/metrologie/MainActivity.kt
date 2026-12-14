@@ -26,6 +26,11 @@ class MainActivity : ComponentActivity() {
     @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean = vm.onKeyEvent(event) || super.dispatchKeyEvent(event)
 
+    override fun onTopResumedActivityChanged(isTopResumedActivity: Boolean) {
+        super.onTopResumedActivityChanged(isTopResumedActivity)
+        vm.setTopResumed(isTopResumedActivity)
+    }
+
     override fun onStart() { super.onStart(); vm.setForeground(true) }
     override fun onStop() { vm.setForeground(false); super.onStop() }
 }
