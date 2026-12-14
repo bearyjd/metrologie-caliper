@@ -38,6 +38,26 @@ private fun piece(k: Int, fit: String, holes: List<Pair<String, String>>): Strin
     }
 }
 
+/** Ray along +z from the point; odd number of crossings means inside. */
+internal fun inside(mesh: io.github.bearyjd.metrologie.geometry.Mesh, x: Double, y: Double, z: Double): Boolean {
+    val px = x + 1.234567e-6
+    val py = y + 2.345678e-6
+    var hits = 0
+    for (t in 0 until mesh.triangleCount) {
+        val (i, j, k) = mesh.triangle(t)
+        val a = mesh.vertex(i)
+        val b = mesh.vertex(j)
+        val c = mesh.vertex(k)
+        val ux = b.x - a.x; val uy = b.y - a.y; val vx = c.x - a.x; val vy = c.y - a.y
+        val area = ux * vy - uy * vx
+        if (abs(area) < 1e-12) continue
+        val s = ((px - a.x) * vy - (py - a.y) * vx) / area
+        val r = (ux * (py - a.y) - uy * (px - a.x)) / area
+        if (s >= 0 && r >= 0 && s + r <= 1 && a.z + s * (b.z - a.z) + r * (c.z - a.z) > z) hits++
+    }
+    return hits % 2 == 1
+}
+
 class FitCouponTest {
     private val golden = GoldenProjects.block()
     private val block: ExportModel = hardwareModel(golden)
@@ -80,26 +100,6 @@ class FitCouponTest {
         val six = s.substring(s.indexOf("# piece 6"))
         for ((dx, dy) in listOf("2" to "0", "5.5" to "0", "9" to "0", "2" to "3.5", "5.5" to "3.5", "9" to "3.5"))
             assertTrue("x_6 + s_6 - $dx, w_6 / 2 + $dy, -1" in six, "$dx $dy")
-    }
-
-    /** Ray along +z from the point; odd number of crossings means inside. */
-    private fun inside(mesh: io.github.bearyjd.metrologie.geometry.Mesh, x: Double, y: Double, z: Double): Boolean {
-        val px = x + 1.234567e-6
-        val py = y + 2.345678e-6
-        var hits = 0
-        for (t in 0 until mesh.triangleCount) {
-            val (i, j, k) = mesh.triangle(t)
-            val a = mesh.vertex(i)
-            val b = mesh.vertex(j)
-            val c = mesh.vertex(k)
-            val ux = b.x - a.x; val uy = b.y - a.y; val vx = c.x - a.x; val vy = c.y - a.y
-            val area = ux * vy - uy * vx
-            if (abs(area) < 1e-12) continue
-            val s = ((px - a.x) * vy - (py - a.y) * vx) / area
-            val r = (ux * (py - a.y) - uy * (px - a.x)) / area
-            if (s >= 0 && r >= 0 && s + r <= 1 && a.z + s * (b.z - a.z) + r * (c.z - a.z) > z) hits++
-        }
-        return hits % 2 == 1
     }
 
     @Test fun theMeshHasOnePiecePerClearanceEachWithItsSizeAndHoleCount() {
@@ -201,6 +201,23 @@ class FitCouponTest {
         val b = ExportSuite.generate(hardwareModel(cylinder), couponContext, options = ExportOptions(fitCouponMm = listOf(0.1, 0.3)))
         assertEquals(emptyList(), b.coupon())
         assertTrue("no fit coupon" in b.omissions.single())
+    }
+
+    @Test fun aMeshThatAtelierCouldNotReadIsSaidToBeTooLarge() {
+        val mesh = FitCoupon.mesh(50.02, 8.0, listOf(0.1, 0.3))
+        assertEquals(null, ExportSuite.meshBudgetProblem(mesh, "fit coupon"))
+        val reason = ExportSuite.meshBudgetProblem(mesh, "fit coupon", maxTriangles = mesh.triangleCount - 1)!!
+        assertTrue("fit coupon mesh has ${mesh.triangleCount} triangles" in reason && "left out" in reason, reason)
+        assertEquals(null, ExportSuite.meshBudgetProblem(mesh, "fit coupon", maxTriangles = mesh.triangleCount))
+        assertEquals(2_000_000, ExportSuite.MAX_MESH_TRIANGLES)
+    }
+
+    @Test fun aPocketTooShallowToMeshGetsNeitherCaseNorCoupon() {
+        for (fit in listOf(0.0, 0.3)) {
+            val b = bundle(listOf(fit, fit + 0.01), sized(80.12, 50.02, 0.03), ExportOptions(fitProfile = FitProfile("p", "m", fit)))
+            assertTrue(b.files.none { "_phone_case" in it.path || "_fit_coupon" in it.path }, b.files.map { it.path }.toString())
+            assertTrue(b.omissions.any { "no usable pocket" in it }, b.omissions.toString())
+        }
     }
 
     @Test fun aCouponWithNoFileIsSaidToBeOmitted() {

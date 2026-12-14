@@ -64,7 +64,15 @@ def named_probes(values: dict, cuts: list) -> tuple[tuple, list[tuple[str, tuple
         return any(all(lo - STEP_MM <= p <= lo + size + STEP_MM for p, lo, size in zip(point, low, sizes))
                    for low, sizes in cuts)
 
-    return outer, [probe for probe in probes if not cut_away(probe[1])]
+    probes = [probe for probe in probes if not cut_away(probe[1])]
+    # A side notch leaves no bridge of the lip behind: empty up to the inner edge of the lip, from where the notch starts.
+    for low, sizes in cuts:
+        for axis in (0, 1):
+            if lip > 0 and low[2] >= 0 and (low[axis] == -1 or low[axis] + sizes[axis] > outer[axis]):
+                point = [low[0] + sizes[0] / 2, low[1] + sizes[1] / 2, rim]
+                point[axis] = wall + lip - 0.05 if low[axis] == -1 else outer[axis] - wall - lip + 0.05
+                probes.append(("open rim over a side notch", tuple(point), False))
+    return outer, probes
 
 
 def ray_parity(mesh: Mesh):

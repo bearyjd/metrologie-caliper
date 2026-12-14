@@ -308,7 +308,7 @@ public object Scripts {
         val xa = "cx - ${Fmt.num(c.x1)} - cut_margin"; val xb = "cx - ${Fmt.num(c.x0)} + cut_margin"
         val ya = "cy - ${Fmt.num(c.y1)} - cut_margin"; val yb = "cy - ${Fmt.num(c.y0)} + cut_margin"
         val sx = "($xb) - ($xa)"; val sy = "($yb) - ($ya)"
-        val depth = "wall + fit + 1"
+        val depth = "wall + max(fit + 1, lip + 0.5)"
         val through = "($depth) + 1"
         val (at, size) = when (c.side(b.l, b.w)) {
             CutSide.BACK -> "$xa, $ya, -1" to "$sx, $sy, wall + 2"

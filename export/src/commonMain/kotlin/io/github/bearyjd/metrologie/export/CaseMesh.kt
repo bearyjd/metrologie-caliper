@@ -50,7 +50,8 @@ public object CaseMesh {
         val cuts = ArrayList<Box>()
         sketch?.cutouts?.forEach { c ->
             val xa = cx - c.x1 - m; val xb = cx - c.x0 + m; val ya = cy - c.y1 - m; val yb = cy - c.y0 + m
-            val depth = wall + fit + 1
+            // A side notch goes through the wall and through the lip, whichever reaches further.
+            val depth = wall + max(fit + 1, lip + 0.5)
             cuts += when (c.side(lengthMm, widthMm)) {
                 CutSide.BACK -> Box(xa, xb, ya, yb, -1.0, wall + 1)
                 CutSide.HIGH_X -> Box(outL - depth, outL + 1, ya, yb, wall, wall + totalH)

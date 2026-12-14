@@ -445,7 +445,7 @@ with BuildPart() as part:
 _XA, _XB = "cx - X1 - cut_margin", "cx - X0 + cut_margin"
 _YA, _YB = "cy - Y1 - cut_margin", "cy - Y0 + cut_margin"
 _SX, _SY = f"({_XB}) - ({_XA})", f"({_YB}) - ({_YA})"
-_DEPTH = "wall + fit + 1"
+_DEPTH = "wall + max(fit + 1, lip + 0.5)"
 _THROUGH = f"({_DEPTH}) + 1"
 
 
@@ -521,7 +521,7 @@ def _cut_box(node: ast.stmt, values: dict[str, float]) -> Box:
     wall, fit, margin = values["wall"], values["fit"], values["cut_margin"]
     total = wall + values["H"] + 2 * fit + values["lip_t"]
     out = [values["L"] + 2 * fit + 2 * wall, values["W"] + 2 * fit + 2 * wall]
-    depth = wall + fit + 1
+    depth = wall + max(fit + 1, values["lip"] + 0.5)
     position = pattern.items[0].context_expr.args[0].elts
     low, size = [], []
     for axis, name in enumerate("XY"):

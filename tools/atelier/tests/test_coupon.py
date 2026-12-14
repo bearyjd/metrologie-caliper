@@ -11,12 +11,14 @@ import pytest
 from build123d import Mesher
 
 from atelier.allowlist import ScriptRefused, validate, validate_case, validate_coupon
+from atelier.case import named_probes
 from atelier.coupon import coupon_probes
 from atelier.meshes import MeshError, read_3mf
 from conftest import DATA
 from test_case import ASSUMED, PLAIN, _device, _stl
 
 COUPON = (DATA / "case" / "coupon.py").read_text()
+SKETCHED = (DATA / "case" / "sketched.py").read_text()
 FITS = [-0.2, 0.1, 0.3]
 
 
@@ -234,6 +236,19 @@ def test_every_probe_agrees_with_the_script_at_the_limits(numbers):
     _, probes = coupon_probes(values, fits)
     wrong = [f"{name} at {point}" for name, point, solid in probes if any(s.is_inside(point) for s in solids) != solid]
     assert not wrong
+
+
+@pytest.mark.parametrize("fit, lip", [(-0.5, 0.8), (0.3, 3), (-0.5, 5)])
+def test_a_side_notch_reaches_past_the_lip(fit, lip):
+    script = SKETCHED.replace("fit = 0.3 ", f"fit = {fit:g} ").replace("lip = 0.8 ", f"lip = {lip:g} ")
+    _, values, cuts = validate_case(script)
+    namespace = {}
+    exec(script, namespace)
+    solid = namespace["result"].solids()[0]
+    _, probes = named_probes(values, cuts)
+    rim_probes = [point for name, point, _ in probes if name == "open rim over a side notch"]
+    assert len(rim_probes) == 4
+    assert not [point for point in rim_probes if solid.is_inside(point)]
 
 
 def test_a_record_that_disagrees_with_the_script_fails(coupon_bundle, build):

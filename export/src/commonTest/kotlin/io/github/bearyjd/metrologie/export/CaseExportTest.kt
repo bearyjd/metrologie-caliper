@@ -49,14 +49,14 @@ private fun cut(role: String, at: String, size: String): String = "    # $role\n
 private val SKETCH_CUTS: String = cut(
     "CAMERA", "cx - -15 - cut_margin, cy - -5 - cut_margin, -1",
     "(cx - -35 + cut_margin) - (cx - -15 - cut_margin), (cy - -20 + cut_margin) - (cy - -5 - cut_margin), wall + 2",
-) + cut("BUTTON", "-1, cy - 0 - cut_margin, wall", "(wall + fit + 1) + 1, (cy - -12 + cut_margin) - (cy - 0 - cut_margin), total_h") +
+) + cut("BUTTON", "-1, cy - 0 - cut_margin, wall", "(wall + max(fit + 1, lip + 0.5)) + 1, (cy - -12 + cut_margin) - (cy - 0 - cut_margin), total_h") +
     cut(
-        "BUTTON", "cav_l + 2 * wall - (wall + fit + 1), cy - 6 - cut_margin, wall",
-        "(wall + fit + 1) + 1, (cy - -6 + cut_margin) - (cy - 6 - cut_margin), total_h",
-    ) + cut("PORT", "cx - 5 - cut_margin, -1, wall", "(cx - -5 + cut_margin) - (cx - 5 - cut_margin), (wall + fit + 1) + 1, total_h") +
+        "BUTTON", "cav_l + 2 * wall - (wall + max(fit + 1, lip + 0.5)), cy - 6 - cut_margin, wall",
+        "(wall + max(fit + 1, lip + 0.5)) + 1, (cy - -6 + cut_margin) - (cy - 6 - cut_margin), total_h",
+    ) + cut("PORT", "cx - 5 - cut_margin, -1, wall", "(cx - -5 + cut_margin) - (cx - 5 - cut_margin), (wall + max(fit + 1, lip + 0.5)) + 1, total_h") +
     cut(
-        "SPEAKER", "cx - 20 - cut_margin, cav_w + 2 * wall - (wall + fit + 1), wall",
-        "(cx - 10 + cut_margin) - (cx - 20 - cut_margin), (wall + fit + 1) + 1, total_h",
+        "SPEAKER", "cx - 20 - cut_margin, cav_w + 2 * wall - (wall + max(fit + 1, lip + 0.5)), wall",
+        "(cx - 10 + cut_margin) - (cx - 20 - cut_margin), (wall + max(fit + 1, lip + 0.5)) + 1, total_h",
     )
 
 private val ctx = ExportContext("foss", null, "test", createdWall = "2026-12-14T00:00:00Z")

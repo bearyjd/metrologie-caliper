@@ -140,6 +140,7 @@ public object ExportSuite {
         if (!report.valid) {
             return CaseMeshes(emptyList(), "the phone case mesh failed validation and was left out: " + report.problems.joinToString("; "))
         }
+        meshBudgetProblem(mesh, "phone case")?.let { return CaseMeshes(emptyList(), it) }
         val files = mutableListOf(ExportFile("${model.stem}_phone_case.stl", Stl.binary(mesh, caseStlHeader(model, sketch)), ExportLevel.MESH, "model/stl"))
         if (withThreeMf) {
             val constants = CaseDesign.assumed(sketch, profile).joinToString { "${it.name} = ${Fmt.num(it.value)} ${it.unit}" }
@@ -171,6 +172,14 @@ public object ExportSuite {
         }
     }
 
+    /** The most triangles of an STL that tools/atelier reads. */
+    internal const val MAX_MESH_TRIANGLES: Int = 2_000_000
+
+    /** Why a case or coupon mesh is too large to be checked, and so is left out; null when it is not. */
+    internal fun meshBudgetProblem(mesh: Mesh, what: String, maxTriangles: Int = MAX_MESH_TRIANGLES): String? =
+        "the $what mesh has ${mesh.triangleCount} triangles, more than the $maxTriangles that the computer check reads, and was left out"
+            .takeIf { mesh.triangleCount > maxTriangles }
+
     /** The coupon files and what export.json says about them. */
     private class Coupon(val files: List<ExportFile>, val record: CouponRecord)
 
@@ -192,8 +201,9 @@ public object ExportSuite {
             val report = mesh.validate()
             val header = (if (model.synthetic) "SYNTHETIC " else "") + (if (model.hasPlaceholder) "PLACEHOLDER " else "") +
                 "fit coupon mm ASSUMED, not verified on a print"
-            if (report.valid) files += ExportFile("${model.stem}_fit_coupon.stl", Stl.binary(mesh, header), ExportLevel.MESH, "model/stl")
-            else meshOmitted = "the fit coupon mesh failed validation and was left out: " + report.problems.joinToString("; ")
+            meshOmitted = if (!report.valid) "the fit coupon mesh failed validation and was left out: " + report.problems.joinToString("; ")
+            else meshBudgetProblem(mesh, "fit coupon")
+            if (meshOmitted == null) files += ExportFile("${model.stem}_fit_coupon.stl", Stl.binary(mesh, header), ExportLevel.MESH, "model/stl")
         }
         return Coupon(files, CouponRecord(clearances, meshOmitted = meshOmitted))
     }

@@ -64,7 +64,7 @@ public object CaseDesign {
     internal fun unbuildable(lengthMm: Double, widthMm: Double, thicknessMm: Double, sizes: Sizes): String? = when {
         minOf(lengthMm, widthMm) + 2 * sizes.fit - 2 * sizes.lip <= MIN_OPENING + 1e-9 ->
             "no phone case: the lip leaves no usable screen opening in a block ${Fmt.num(minOf(lengthMm, widthMm))} mm across"
-        sizes.fit < 0 && thicknessMm + 2 * sizes.fit <= MIN_OPENING ->
+        thicknessMm + 2 * sizes.fit <= MIN_OPENING ->
             "no phone case: a clearance of ${Fmt.num(sizes.fit)} mm leaves no usable pocket in a block ${Fmt.num(thicknessMm)} mm thick"
         else -> null
     }

@@ -120,6 +120,19 @@ class FitProfileExportTest {
         assertTrue(one.exportId != other.exportId, one.exportId)
     }
 
+    @Test fun aSideNotchReachesPastTheLipAtAnyClearanceAndLip() {
+        for ((fit, lip) in listOf(-0.5 to 0.8, 0.3 to 3.0, -0.5 to 5.0)) {
+            val profile = FitProfile("p", "m", fitMm = fit, lipMm = lip)
+            val mesh = CaseMesh.build(80.12, 50.02, 25.4, FIVE_WAYS, profile = profile)
+            val outL = 80.12 + 2 * fit + 2 * 1.6
+            val cy = (50.02 + 2 * fit + 2 * 1.6) / 2
+            val rim = 1.6 + 25.4 + 2 * fit + 0.6
+            // The two button notches: at low x around y = cy + 6, at high x around y = cy.
+            assertFalse(inside(mesh, 1.6 + lip - 0.05, cy + 6.0, rim), "a bridge at low x, fit $fit lip $lip")
+            assertFalse(inside(mesh, outL - 1.6 - lip + 0.05, cy, rim), "a bridge at high x, fit $fit lip $lip")
+        }
+    }
+
     @Test fun theExportIdDependsOnTheProfile() {
         assertTrue(bundle(PROFILE).exportId != bundle(PROFILE.copy(fitMm = 0.4)).exportId)
     }
