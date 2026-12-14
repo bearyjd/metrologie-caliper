@@ -111,7 +111,7 @@ private class Run(
         val guidance = checkNotNull(state.guidance)
         if (guidance.status == ModelStatus.UNDER_CONSTRAINED || guidance.status == ModelStatus.INCONSISTENT)
             fail("after the last step: ${guidance.statusText}")
-        send(UserEvent.Export(ExportRequest(caseThreeMf = true)))
+        send(UserEvent.Export(ExportRequest(caseThreeMf = true, fitProfile = job.fitProfile, fitCouponMm = job.fitCouponMm)))
         val export = checkNotNull(state.export.last)
         send(UserEvent.CloseProject)
 

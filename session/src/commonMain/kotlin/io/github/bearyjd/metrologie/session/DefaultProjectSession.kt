@@ -1088,6 +1088,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val bundle = try {
             val formats = ExportFormats(
                 scripts = req.scripts, drawings = req.drawings, meshes = req.meshes, caseThreeMf = req.caseThreeMf, readings = req.readings, policy = policy,
+                fitProfile = req.fitProfile, fitCouponMm = req.fitCouponMm,
             )
             ExportSuite.generate(model, ctx, evidence, frames, formats)
         } catch (e: io.github.bearyjd.metrologie.export.ExportRefused) {

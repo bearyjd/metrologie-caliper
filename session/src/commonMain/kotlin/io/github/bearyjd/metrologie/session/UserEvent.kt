@@ -4,6 +4,7 @@ import io.github.bearyjd.metrologie.core.model.ValueSource
 import io.github.bearyjd.metrologie.core.model.AccuracyClass
 import io.github.bearyjd.metrologie.core.model.ContactMode
 import io.github.bearyjd.metrologie.core.model.ExportProfile
+import io.github.bearyjd.metrologie.core.model.FitProfile
 import io.github.bearyjd.metrologie.core.model.InstrumentId
 import io.github.bearyjd.metrologie.core.model.PlanItemId
 import okio.Path
@@ -35,6 +36,10 @@ public data class ExportRequest(
     val refusePlaceholder: Boolean = false,
     /** Also write the phone case as 3MF. Off unless a caller asks: it is large and untried on a device; the app does not ask. */
     val caseThreeMf: Boolean = false,
+    /** Clearance, wall and lip for the phone case, chosen by a person; readings are not touched. The app does not set it yet. */
+    val fitProfile: FitProfile? = null,
+    /** Also write a fit coupon with these clearances (mm per side). The app does not ask for it yet. */
+    val fitCouponMm: List<Double>? = null,
 )
 
 /**
