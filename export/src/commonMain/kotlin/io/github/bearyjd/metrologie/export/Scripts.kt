@@ -72,7 +72,7 @@ public object Scripts {
      * A printable phone case from a block-shaped model: L = phone length, W = phone width, H = phone thickness
      * (caliper readings). The design constants of [CaseDesign] are ASSUMED; the phone's own corner radius, camera bump,
      * buttons and ports are not measured, so without a [sketch] there are no cut-outs. Null for non-block models and for a
-     * block too narrow for a screen opening.
+     * block too narrow for a usable screen opening.
      */
     public fun phoneCaseOpenScad(m: ExportModel, sketch: CaseSketch? = null): String? {
         val block = caseBlock(m, sketch) ?: return null
@@ -184,7 +184,7 @@ public object Scripts {
     }
 
     private fun caseNotes(sketch: CaseSketch?): List<String> = buildList {
-        add("PHONE CASE: L = phone length, W = phone width, H = phone thickness (from the caliper).")
+        add("PHONE CASE: L = phone length, W = phone width, H = phone thickness (sources are named at each parameter).")
         if (sketch != null) add("Corner radius and cut-outs below were sketched on a photo and scaled by the caliper L and W: ESTIMATED, not measured.")
         if (sketch?.cutouts.isNullOrEmpty()) add("This case has ${CaseDesign.NO_OPENINGS}: cut-outs are NOT included (they were not measured).")
         add("Fit is untested until a print has been tried on the phone; adjust fit and print again.")

@@ -214,8 +214,8 @@ class CaseExportTest {
     }
 
     @Test fun aBlockTooNarrowForTheScreenOpeningGetsNoCaseFiles() {
-        // open = size + 2 * fit - 2 * lip = size - 1 mm: nothing is left at 1 mm.
-        for ((l, w) in listOf(60.0 to 0.8, 60.0 to 1.0, 60.0 to 1.01, 0.9 to 8.0)) {
+        // open = size + 2 * fit - 2 * lip = size - 1 mm, and the 0.3 mm mesh grid cannot resolve an opening under three steps.
+        for ((l, w) in listOf(60.0 to 0.8, 60.0 to 1.0, 60.0 to 1.2, 60.0 to 1.9, 0.9 to 8.0)) {
             val model = sized(l, w, 8.0)
             assertEquals(null, Scripts.phoneCaseOpenScad(model))
             assertEquals(null, Scripts.phoneCaseBuild123d(model))
@@ -226,7 +226,25 @@ class CaseExportTest {
             val header = b.text("export.json")
             assertTrue("\"assumed\": []" in header && "\"omitted\": \"${b.omissions.single()}\"" in header, header)
         }
-        assertTrue(Scripts.phoneCaseBuild123d(sized(60.0, 1.1, 8.0)) != null)
+        assertTrue(Scripts.phoneCaseBuild123d(sized(60.0, 2.0, 8.0)) != null)
+    }
+
+    @Test fun theCaseNotesDoNotSayWhereTheSizesCameFrom() {
+        // A typed value is not a caliper reading; each parameter line already names its own source.
+        for (s in listOf(Scripts.phoneCaseOpenScad(block)!!, Scripts.phoneCaseBuild123d(block)!!)) assertFalse("from the caliper)" in s, s)
+    }
+
+    @Test fun anExportWithoutScriptsOrMeshesBuildsNoGeometry() {
+        // Holes wider than their pitch: the part cannot be built, the readings can still be written.
+        val plate = GoldenProjects.fourHolePlate()
+        val ir = plate.state.modelIRs.single()
+        val overlapping = ExportModel.from(
+            ir.copy(parameters = ir.parameters.map { p -> if (p.name == "d") p.copy(posterior = p.posterior.copy(mean = 25.0)) else p }),
+            plate.state.templateInstances.firstOrNull(), plate.state.measurements,
+        )
+        assertFailsWith<ExportRefused> { PartGeometry.from(overlapping) }
+        val b = ExportSuite.generate(overlapping, ctx, plate.state.measurements, options = ExportOptions(scripts = false, meshes = false, drawings = false))
+        assertTrue(b.files.any { it.path == "readings.csv" })
     }
 
     @Test fun theCaseStlHeaderSaysPlaceholder() {

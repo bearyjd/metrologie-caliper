@@ -18,11 +18,16 @@ public object CaseDesign {
     /** What every case output says when it has no cut-out. */
     public const val NO_OPENINGS: String = "no camera, button or port openings"
 
+    /**
+     * Narrowest screen opening a case is made with: three steps of the 0.3 mm mesh grid. A narrower one can vanish from the
+     * on-device mesh, which then differs from the scripts.
+     */
+    private const val MIN_OPENING: Double = 0.9
+
     /** Why no case can be made for a phone of [lengthMm] x [widthMm]; null when one can. */
     internal fun unbuildable(lengthMm: Double, widthMm: Double): String? =
-        // The scripts round the opening's corners with a radius of at least 0.01 mm, so it has to be wider than two of those.
-        if (minOf(lengthMm, widthMm) + 2 * FIT - 2 * LIP > 0.02) null
-        else "no phone case: the lip would close the screen opening of a block ${Fmt.num(minOf(lengthMm, widthMm))} mm across"
+        if (minOf(lengthMm, widthMm) + 2 * FIT - 2 * LIP > MIN_OPENING + 1e-9) null
+        else "no phone case: the lip leaves no usable screen opening in a block ${Fmt.num(minOf(lengthMm, widthMm))} mm across"
 
     /**
      * The constants that are ASSUMED in a case made with [sketch], in script order. A sketch replaces the assumed corner radius

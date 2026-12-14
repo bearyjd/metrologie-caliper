@@ -153,8 +153,9 @@ public object ExportSuite {
             throw ExportRefused(listOf("parameters " + model.placeholderParams.joinToString(", ") { it.name } + " rest on PLACEHOLDER uncertainty (policy REFUSE)"))
         val files = ArrayList<ExportFile>()
         val stem = model.stem
-        val block = PartGeometry.from(model) as? PartGeometry.Block
-        val wantsCase = block != null && (options.scripts || options.meshes)
+        // Geometry is built only for outputs that need it: a model it refuses can still export its readings.
+        val block = if (options.scripts || options.meshes) PartGeometry.from(model) as? PartGeometry.Block else null
+        val wantsCase = block != null
         val noCase = if (wantsCase) CaseDesign.unbuildable(block!!.l, block.w) else null
         var caseMeshes: CaseMeshes? = null
         if (options.scripts) {

@@ -5,7 +5,7 @@
 # Estimator estimator-0.0.0-fixture, generated 2026-12-06T14:00:20.100Z, geometry program gp-block
 # Level: parametric script (editable source). Not verified in the target tool.
 
-# PHONE CASE: L = phone length, W = phone width, H = phone thickness (from the caliper).
+# PHONE CASE: L = phone length, W = phone width, H = phone thickness (sources are named at each parameter).
 # Corner radius and cut-outs below were sketched on a photo and scaled by the caliper L and W: ESTIMATED, not measured.
 # Fit is untested until a print has been tried on the phone; adjust fit and print again.
 
