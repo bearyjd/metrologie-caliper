@@ -12,6 +12,8 @@ import io.github.bearyjd.metrologie.engine.constraints.TemplateDef
 import io.github.bearyjd.metrologie.engine.constraints.Templates
 import io.github.bearyjd.metrologie.engine.planner.PlannerOptions
 import io.github.bearyjd.metrologie.project.ArchiveCodec
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import okio.FileSystem
 import okio.Path
@@ -122,7 +124,7 @@ public class TemplateCatalogue(private val options: List<TemplateOption>) {
     }
 
     public companion object {
-        /** All built-in templates. `exportable` mirrors what `:export` can build today (every family but the L-bracket). */
+        /** All built-in templates. `exportable` mirrors what `:export` can build today (every family). */
         public fun default(): TemplateCatalogue = TemplateCatalogue(
             listOf(
                 TemplateOption(
@@ -134,7 +136,7 @@ public class TemplateCatalogue(private val options: List<TemplateOption>) {
                 TemplateOption("cylinder_hollow", "Hollow cylinder", exportable = true),
                 TemplateOption("cylinder_hollow_blind", "Cylinder with blind bore", exportable = true),
                 TemplateOption("stepped_shaft", "Stepped shaft", listOf(DiscreteOption("steps", "Number of steps", 2, 8, 3)), exportable = true),
-                TemplateOption("l_bracket", "L-bracket", exportable = false),
+                TemplateOption("l_bracket", "L-bracket", exportable = true),
                 TemplateOption("slot_plate", "Plate with a through slot", exportable = true),
             ),
         )
@@ -158,4 +160,9 @@ public class SessionConfig(
     public val ids: SessionIds = ClockSessionIds(clock),
     public val options: SessionOptions = SessionOptions(),
     public val templates: TemplateCatalogue = TemplateCatalogue.default(),
+    /**
+     * Where export, share and import run: they take seconds. An app that calls [ProjectSession.send] from its UI thread must
+     * set this; empty, they run on the caller, which a tool that steps its own dispatcher needs.
+     */
+    public val worker: CoroutineContext = EmptyCoroutineContext,
 )

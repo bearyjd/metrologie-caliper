@@ -12,6 +12,7 @@ import io.github.bearyjd.metrologie.core.model.PlanStatus
 import io.github.bearyjd.metrologie.core.model.TransportKind
 import io.github.bearyjd.metrologie.core.model.UncertaintyBasis
 import io.github.bearyjd.metrologie.core.model.ValueClass
+import io.github.bearyjd.metrologie.core.model.ValueSource
 import io.github.bearyjd.metrologie.core.model.AssumptionTestStatus
 import io.github.bearyjd.metrologie.core.model.Confirmation
 import io.github.bearyjd.metrologie.core.model.TimingQuality
@@ -124,6 +125,8 @@ public data class GuidanceState(
     val banner: String?,
     /** Why the model cannot be VERIFIED yet, in words. */
     val verifiedBlockers: List<String>,
+    /** One sentence for each accepted standard size that the model does not use at the moment, with the reason. */
+    val sizesNotApplied: List<String> = emptyList(),
 )
 
 public data class ModeGroupView(val jaw: ContactMode, val count: Int)
@@ -189,6 +192,8 @@ public data class ItemValueView(
     val critical: Boolean,
     val flagged: Boolean,
     val placeholder: Boolean,
+    /** The reading this value is, so a screen can show that reading's own text and source. */
+    val measurementId: MeasurementId,
 )
 
 public enum class ConflictKindView { SUSPECT_READING, ASSUMPTION_MISFIT }
@@ -304,6 +309,8 @@ public data class CaptureView(
     val autoConfirmInMs: Long?,
     val note: String?,
     val atNanos: Long,
+    /** Who produced the reading. SIMULATED for every invented reading, however it was stored. */
+    val source: ValueSource,
 )
 
 // ---------------------------------------------------------------- export
@@ -339,7 +346,11 @@ public data class ExportView(
     val refusal: List<String> = emptyList(),
     val lastShare: ShareSummary? = null,
     val lastImport: ImportSummary? = null,
+    val report: ReportView? = null,
 )
+
+/** The deviation report of one export, in both formats. */
+public data class ReportView(val exportId: String, val json: String, val markdown: String)
 
 // ---------------------------------------------------------------- templates
 

@@ -3,6 +3,11 @@ package io.github.bearyjd.metrologie.session
 import io.github.bearyjd.metrologie.core.model.Actor
 import io.github.bearyjd.metrologie.core.model.ActorInfo
 import io.github.bearyjd.metrologie.core.model.Assumption
+import io.github.bearyjd.metrologie.core.model.StandardSizeChoice
+import io.github.bearyjd.metrologie.core.model.StandardHardware
+import io.github.bearyjd.metrologie.core.model.ParamRef
+import io.github.bearyjd.metrologie.core.model.AssumptionTestStatus
+import io.github.bearyjd.metrologie.core.model.AssumptionKind
 import io.github.bearyjd.metrologie.core.model.Association
 import io.github.bearyjd.metrologie.core.model.AssociationMethod
 import io.github.bearyjd.metrologie.core.model.AlignmentMethod
@@ -27,6 +32,7 @@ import io.github.bearyjd.metrologie.core.model.MeasuredQuantity
 import io.github.bearyjd.metrologie.core.model.Measurement
 import io.github.bearyjd.metrologie.core.model.ModeDeclaredBy
 import io.github.bearyjd.metrologie.core.model.ModelIR
+import io.github.bearyjd.metrologie.core.model.PrintReading
 import io.github.bearyjd.metrologie.core.model.PlanDecision
 import io.github.bearyjd.metrologie.core.model.PlanDecisionKind
 import io.github.bearyjd.metrologie.core.model.PlanItemId
@@ -44,6 +50,7 @@ import io.github.bearyjd.metrologie.core.model.Uncertainty
 import io.github.bearyjd.metrologie.core.model.ValueClass
 import io.github.bearyjd.metrologie.core.model.Estimate
 import io.github.bearyjd.metrologie.core.model.ValueSource
+import io.github.bearyjd.metrologie.core.model.isSimulated
 import io.github.bearyjd.metrologie.core.model.ExportProfile
 import io.github.bearyjd.metrologie.core.model.InstrumentId
 import io.github.bearyjd.metrologie.core.model.isAccepted
@@ -52,10 +59,14 @@ import io.github.bearyjd.metrologie.drivers.api.DecodedEvent
 import io.github.bearyjd.metrologie.drivers.api.LinkState
 import io.github.bearyjd.metrologie.drivers.api.MeasureMode
 import io.github.bearyjd.metrologie.drivers.decoders.ManualEntryDecoder
+import io.github.bearyjd.metrologie.engine.constraints.Analysis
 import io.github.bearyjd.metrologie.engine.constraints.ConstraintModel
+import io.github.bearyjd.metrologie.engine.constraints.StandardSizeResult
 import io.github.bearyjd.metrologie.engine.constraints.Reading
 import io.github.bearyjd.metrologie.engine.constraints.TemplateDef
 import io.github.bearyjd.metrologie.engine.constraints.Templates
+import io.github.bearyjd.metrologie.engine.constraints.applyStandardSizes
+import io.github.bearyjd.metrologie.engine.constraints.diameterTarget
 import io.github.bearyjd.metrologie.engine.planner.MeasurementPlanner
 import io.github.bearyjd.metrologie.engine.planner.PlanInput
 import io.github.bearyjd.metrologie.export.ExportContext
@@ -64,12 +75,17 @@ import io.github.bearyjd.metrologie.export.PlaceholderPolicy
 import io.github.bearyjd.metrologie.project.ImportOutcome
 import io.github.bearyjd.metrologie.project.Ledgers
 import io.github.bearyjd.metrologie.project.ProjectException
+import io.github.bearyjd.metrologie.core.model.LedgerOp
 import io.github.bearyjd.metrologie.project.ProjectPackager
 import io.github.bearyjd.metrologie.project.ProjectPaths
 import io.github.bearyjd.metrologie.project.ProjectStore
 import io.github.bearyjd.metrologie.project.StoreConfig
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -107,6 +123,8 @@ private class MData(
 /** Minimum spacing of state publishes caused by one repeating collector failure. */
 private const val FAILURE_PUBLISH_MS = 1_000L
 private const val FAILURE_QUIET_MS = 60_000L
+private val snapshotId = Regex("ir-[0-9]{4,9}")
+private val snapshotFile = Regex("(?:${ProjectPaths.SNAPSHOT_PLAN_DIR}/ps|${ProjectPaths.SNAPSHOT_MODEL_DIR}/ir)-([0-9]{1,9})\\.json")
 
 internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSession, PipelineHost {
     private val mutex = Mutex()
@@ -152,9 +170,17 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
                 mutex.withLock { failed(e) }
             }
         }
-        return mutex.withLock {
+        // Export, share and import leave the caller's thread only once they hold the lock, so commands keep the order in which
+        // they were given. They are not cancelled with the screen that asked: half an export is worse than a whole one.
+        return if (event is UserEvent.Export || event is UserEvent.SharePackage || event is UserEvent.ImportPackage)
+            withContext(NonCancellable) { run(event, cfg.worker) }
+        else run(event, EmptyCoroutineContext)
+    }
+
+    private suspend fun run(event: UserEvent, context: CoroutineContext): CommandResult =
+        mutex.withLock {
             val r = try {
-                dispatch(event)
+                withContext(context) { dispatch(event) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ProjectException) {
@@ -169,7 +195,6 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             publish()
             r
         }
-    }
 
     /** An unexpected failure of a command: tell the user and keep the session usable. Call under the lock. */
     private fun failed(e: Exception): CommandResult.Rejected {
@@ -279,9 +304,14 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         is UserEvent.EnterManualReading -> withDoc { manual(it, e.text, e.item) }
         is UserEvent.CaptureLive -> withDoc { captureLive(it, e.instrument) }
         is UserEvent.ToggleAssumption -> withDoc { toggleAssumption(it, e.id, e.on) }
+        is UserEvent.AcceptStandardSize -> withDoc { acceptStandardSize(it, e) }
+        is UserEvent.RemoveStandardSize -> withDoc { removeStandardSize(it, e.parameter) }
         UserEvent.Undo -> withDoc { undoLast() }
         is UserEvent.SetConfirmationPolicy -> { opts = opts.copy(confirmation = e.policy); CommandResult.Done() }
         is UserEvent.Export -> withDoc { export(it, e.request) }
+        is UserEvent.RecordPrintReading -> withDoc { recordPrint(it, e) }
+        is UserEvent.RetractPrintReading -> withDoc { retractPrint(it, e) }
+        is UserEvent.Report -> withDoc { report(it, e.exportId) }
         is UserEvent.SharePackage -> withDoc { share(it, e) }
         is UserEvent.ImportPackage -> importPackage(e)
     }
@@ -474,10 +504,13 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         for (def in tmpl.assumptions) if (def.id !in d.assumptions) d.assumptions[def.id] = ConstraintModel.defaultAssumption(instance.id, def)
         d.nextMeasurement = (s.measurements.mapNotNull { it.id.v.removePrefix("m-").toIntOrNull() }.maxOrNull() ?: 0) + 1
         d.nextAssociation = (s.associations.mapNotNull { it.id.removePrefix("a-").toIntOrNull() }.maxOrNull() ?: 0) + 1
-        d.nextSnapshot = (s.planSnapshots.mapNotNull { it.id.removePrefix("ps-").toIntOrNull() }.maxOrNull() ?: 0) + 1
+        // Model and plan snapshots share a number, and a model snapshot can be there without its plan: count the files.
+        d.nextSnapshot = (store.blobs().mapNotNull { snapshotFile.matchEntire(it.path)?.groupValues?.get(1)?.toInt() }.maxOrNull() ?: 0) + 1
         for (l in Ledgers.all) store.entries(l).lastOrNull()?.let { d.heads[l.name] = it.hash }
         d.lastIr = s.modelIRs.maxByOrNull { it.id }
         d.lastConfirmedJaw = d.accepted().maxByOrNull { it.sequence }?.contactMode?.takeIf { it != ContactMode.UNSPECIFIED }
+        // A project saved before its readings' features were all recorded gets the missing ones.
+        d.associations.mapNotNull { it.featureId }.distinct().forEach { d.declareFeature(it) }
         doc = d
         store.openNotes.forEach { notice(NoticeLevel.INFO, "Recovery: $it") }
         fold.quarantined.forEach { notice(NoticeLevel.WARN, "Unreadable record kept but not used: ${it.message}") }
@@ -608,12 +641,14 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         if (persist) {
             d.nextSnapshot = n + 1
             d.store.putPlanSnapshot(res.snapshot)
-            val ir = res.analysis.toModelIR("ir-${pad(n)}", d.evidenceHeads(), now)
+            val fitted = res.analysis.toModelIR("ir-${pad(n)}", d.evidenceHeads(), now)
+            val ir = withSizes(d, res.analysis, fitted, d.assumptions.values).ir
             d.store.putModelIr(ir)
             d.lastIr = ir
         }
+        d.sized = withSizes(d, res.analysis, res.analysis.toModelIR("ir-view", d.evidenceHeads(), now), d.assumptions.values)
         dirty = true
-        exportView = exportView.copy(readiness = readiness(d, res.analysis.toModelIR("ir-view", d.evidenceHeads(), now)))
+        exportView = exportView.copy(readiness = readiness(d, d.sized.ir))
     }
 
     private fun readiness(d: ProjectDoc, ir: ModelIR): ExportReadiness {
@@ -1062,11 +1097,93 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         return CommandResult.Done(describeChanges(d, before) ?: "assumption updated")
     }
 
+    private suspend fun acceptStandardSize(d: ProjectDoc, e: UserEvent.AcceptStandardSize): CommandResult {
+        val m = d.liveOf(e.id) ?: return CommandResult.Rejected("unknown capture ${e.id.v}")
+        if (!m.confirmation.isAccepted) return CommandResult.Rejected("confirm the reading first")
+        if (e.automated && m.instrument?.transport != TransportKind.REPLAY) return CommandResult.Rejected("only a replayed reading can take a size automatically")
+        val reading = d.plan.analysis.readings.firstOrNull { it.id == m.id } ?: return CommandResult.Rejected("the model does not use this reading")
+        val target = d.model.diameterTarget(reading.techniqueId) ?: return CommandResult.Rejected("only a diameter reading can take a standard size")
+        val jaw = d.template.technique(reading.techniqueId)!!.jaw
+        val proposal = StandardHardware.propose(reading.valueMm, reading.sigmaMm, jaw).firstOrNull { it.id == e.sizeId }
+            ?: return CommandResult.Rejected("the table offers no size '${e.sizeId}' for this reading")
+        val id = standardSizeId(target)
+        val previous = d.assumptions[id]
+        val actor = if (e.automated) appActor else userActor
+        val record = Assumption(
+            id = AssumptionId(id), revision = (previous?.revision ?: 0) + 1, kind = AssumptionKind.STANDARD_SIZE, active = true,
+            targets = listOf(ParamRef(d.instance.id, target)), nominal = proposal.nominal,
+            decision = if (e.automated) Confirmation.AUTO_ACCEPTED else Confirmation.CONFIRMED_BY_USER,
+            testStatus = AssumptionTestStatus.UNTESTED, proposedBy = ValueSource.USER_ASSUMPTION, decidedBy = actor,
+            standardSize = StandardSizeChoice(proposal.id, m.id, reading.valueMm, proposal.differenceMm),
+        )
+        // Other readings of the same diameter can hold the fit away from a size that this one reading looks like.
+        val trial = withSizes(
+            d, d.plan.analysis, d.plan.analysis.toModelIR("ir-view", d.evidenceHeads(), cfg.clock.now()),
+            d.assumptions.values.filter { it.id != record.id } + record,
+        )
+        if (target !in trial.held) return CommandResult.Rejected(trial.notApplied)
+        d.putAssumption(record, actor, "standard size accepted")
+        undo += UndoStep("standard size for $target") {
+            val current = d.assumptions.getValue(id)
+            d.putAssumption((previous ?: record.copy(active = false)).copy(revision = current.revision + 1), userActor, "undo")
+            replan(d, persist = true); refreshActive(d, afterConfirm = false); CommandResult.Done("restored")
+        }
+        replan(d, persist = true)
+        refreshActive(d, afterConfirm = false)
+        return CommandResult.Done("$target is now ASSUMED: ${proposal.label}")
+    }
+
+    /**
+     * [fitted] with the accepted sizes of [records], taken one at a time: a table value can close a wall or a web that the
+     * fitted values leave open, and one that does so is not applied. Later readings can bring that about, so it is checked
+     * each time and not only on acceptance.
+     */
+    private fun withSizes(d: ProjectDoc, analysis: Analysis, fitted: ModelIR, records: Collection<Assumption>): StandardSizeResult {
+        fun apply(some: List<Assumption>) = analysis.applyStandardSizes(fitted, some, d::captureKey)
+        fun noSolid(ir: ModelIR) = ExportBridge.geometryRefusal(ir, d.instance, d.accepted())
+        // A model with no solid as fitted has nothing for a size to spoil.
+        val buildable by lazy { noSolid(fitted).isEmpty() }
+        val kept = ArrayList<Assumption>()
+        val spoilers = ArrayList<String>()
+        for (record in records.filter { it.kind == AssumptionKind.STANDARD_SIZE }.sortedBy { it.id.v }) {
+            val trial = apply(kept + record)
+            val reasons = if (trial.held.isNotEmpty() && buildable) noSolid(trial.ir) else emptyList()
+            if (reasons.isEmpty()) kept += record
+            else spoilers += "the accepted standard size for ${record.targets.single().name} was not applied: " +
+                "with it no solid can be built (${reasons.joinToString("; ")})"
+        }
+        val result = apply(kept)
+        return result.copy(notApplied = result.notApplied + spoilers)
+    }
+
+    private suspend fun removeStandardSize(d: ProjectDoc, parameter: String): CommandResult {
+        val id = standardSizeId(parameter)
+        val record = d.assumptions[id]?.takeIf { it.active } ?: return CommandResult.Rejected("no standard size is accepted for '$parameter'")
+        d.putAssumption(record.copy(revision = record.revision + 1, active = false), userActor, "standard size removed")
+        undo += UndoStep("removal of the standard size for $parameter") {
+            d.putAssumption(record.copy(revision = d.assumptions.getValue(id).revision + 1), userActor, "undo")
+            replan(d, persist = true); refreshActive(d, afterConfirm = false); CommandResult.Done("restored")
+        }
+        replan(d, persist = true)
+        refreshActive(d, afterConfirm = false)
+        return CommandResult.Done("removed")
+    }
+
+    /** One record per parameter; the prefix keeps it apart from the template's assumption ids. */
+    private fun standardSizeId(parameter: String) = "standard-size:$parameter"
+
     // ============================================================ export, share, import
 
+    /**
+     * The model to export, always computed here from the ledgers: a snapshot on disk can come from an imported package.
+     * The stored one only lends its id and time to a computation that agrees with it in everything else.
+     */
     private suspend fun currentIr(d: ProjectDoc): ModelIR {
-        val ir = d.lastIr
-        if (ir != null && ir.ledgerHeads == d.evidenceHeads()) return ir
+        val stored = d.lastIr
+        if (stored != null && snapshotId.matches(stored.id)) {
+            val computed = d.sized.ir.copy(id = stored.id, generatedAt = stored.generatedAt)
+            if (computed == stored && computed.ledgerHeads == d.evidenceHeads()) return computed
+        }
         replan(d, persist = true)
         return d.lastIr!!
     }
@@ -1076,7 +1193,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val ir = currentIr(d)
         val evidence = d.accepted()
         val policy = if (req.refusePlaceholder) PlaceholderPolicy.REFUSE else PlaceholderPolicy.LABEL
-        val model = ExportBridge.model(ir, d.instance, evidence, policy).getOrElse { e ->
+        val model = ExportBridge.model(ir, d.instance, evidence, policy, d.sized.notApplied, d.store.manifestSnapshot.synthetic).getOrElse { e ->
             val reasons = (e as? io.github.bearyjd.metrologie.export.ExportRefused)?.reasons ?: listOf(e.message ?: "export refused")
             exportView = exportView.copy(refusal = reasons)
             return CommandResult.Rejected(reasons)
@@ -1086,6 +1203,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val bundle = try {
             val formats = ExportFormats(
                 scripts = req.scripts, drawings = req.drawings, meshes = req.meshes, caseThreeMf = req.caseThreeMf, readings = req.readings, policy = policy,
+                fitProfile = req.fitProfile, fitCouponMm = req.fitCouponMm,
             )
             ExportSuite.generate(model, ctx, evidence, frames, formats)
         } catch (e: io.github.bearyjd.metrologie.export.ExportRefused) {
@@ -1093,11 +1211,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             return CommandResult.Rejected(e.reasons)
         }
         val dir = "exports/${bundle.exportId}"
-        val listed = d.store.blobs("export").map { it.path }.toSet()
-        for (f in bundle.files) {
-            val path = "$dir/${f.path}"
-            if (path !in listed) d.store.putBlob(path, f.bytes, "export", f.mediaType)
-        }
+        d.store.replaceExport(bundle.exportId, bundle.files.map { Triple(it.path, it.bytes, it.mediaType) })
         d.store.appendEvent("exportBundle", kotlinx.serialization.json.JsonObject(mapOf(
             "exportId" to kotlinx.serialization.json.JsonPrimitive(bundle.exportId),
             "status" to kotlinx.serialization.json.JsonPrimitive(ir.status.name),
@@ -1107,10 +1221,82 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             refusal = emptyList(),
             last = ExportSummary(
                 bundle.exportId, dir, bundle.files.map { ExportFileView(it.path, it.level.name, it.bytes.size, it.sha256) },
-                model.hasPlaceholder, (listOf(model.statusLine()) + bundle.omissions).joinToString(". "),
+                model.hasPlaceholder, (listOf(model.statusLine()) + bundle.omissions + d.sized.notApplied).joinToString(". "),
             ),
         )
         return CommandResult.Done(bundle.exportId)
+    }
+
+    // ============================================================ the printed object
+
+    /**
+     * Only an export this project lists can be read, so an id cannot name another path, and only as it was written:
+     * null when its header or the model snapshot it names no longer matches the manifest, or it names another export.
+     */
+    private fun exported(d: ProjectDoc, exportId: String): ExportRecord? {
+        val path = "exports/$exportId/export.json"
+        if (d.store.blobs("export").none { it.path == path }) return null
+        return try {
+            ExportRecord.of(exportId, d.store.readBlob(path).decodeToString(), d.template, d.instance) { id ->
+                val snapshot = "${ProjectPaths.SNAPSHOT_MODEL_DIR}/$id.json"
+                if (d.store.blobs().none { it.path == snapshot }) null
+                else ModelJson.json.decodeFromString(ModelIR.serializer(), d.store.readBlob(snapshot).decodeToString())
+            }
+        } catch (_: ProjectException) {
+            null
+        }
+    }
+
+    private suspend fun recordPrint(d: ProjectDoc, e: UserEvent.RecordPrintReading): CommandResult {
+        val export = exported(d, e.exportId) ?: return CommandResult.Rejected("this project has no readable export ${e.exportId}")
+        val jaw = export.jawFor(e.item) ?: return CommandResult.Rejected("'${e.item}' is nothing that export ${e.exportId} gives a size for")
+        if (e.jawMode != jaw) return CommandResult.Rejected("'${e.item}' is measured in ${jaw.name} mode, not ${e.jawMode.name}")
+        val now = cfg.clock.now()
+        val parsed = ManualEntryDecoder.parse(e.text, now)
+        val r = parsed as? DecodedEvent.Reading ?: return CommandResult.Rejected((parsed as? DecodedEvent.Diagnostic)?.message ?: "not a number: '${e.text}'")
+        val value = r.value?.takeIf { it.dimension == Dimension.LENGTH && it.magnitude.asDouble > 0 }
+            ?: return CommandResult.Rejected("a length above zero is needed, not '${e.text}'")
+        // The same bounds as for a reading of the part: within the caliper's range and clear of its jaws-closed band.
+        val range = opts.planner.inventory.rangeMm
+        if (Plausibility.verdict(value.magnitude.asDouble, null, range, opts.stable.zeroBandMm, opts) == Verdict.IMPLAUSIBLE)
+            return CommandResult.Rejected("'${e.text}' is not a size the caliper can read (range $range mm)")
+        // Counted over every entry, so that a retracted or unreadable reading does not give its id away again.
+        val last = d.store.entries(Ledgers.PRINT_READINGS).mapNotNull { it.entityId.removePrefix("pr-").toIntOrNull() }.maxOrNull() ?: 0
+        val id = "pr-${last + 1}"
+        val reading = PrintReading(
+            id = id, exportId = e.exportId, item = e.item, source = if (e.synthetic) ValueSource.SIMULATED else ValueSource.MANUAL_ENTRY,
+            contactMode = e.jawMode, value = value, display = r.display, rawText = e.text.trim(), rawBytesHex = e.rawBytesHex, received = now,
+        )
+        if (e.synthetic && !d.store.manifestSnapshot.synthetic) d.store.markSynthetic()   // I-14, before the value is recorded
+        d.store.put(Ledgers.PRINT_READINGS, PrintReading.serializer(), id, reading, if (e.synthetic) simActor else d.userActor)
+        exportView = exportView.copy(report = null)
+        dirty = true
+        return CommandResult.Done(id)
+    }
+
+    /** The print readings that stand: the last revision of each, without the retracted ones. */
+    private fun printReadings(d: ProjectDoc): Collection<PrintReading> {
+        return d.store.fold().state.printReadings.associateBy { it.id }.values.filter { d.store.latest(Ledgers.PRINT_READINGS, it.id)?.op != LedgerOp.RETRACT.name }
+    }
+
+    private suspend fun retractPrint(d: ProjectDoc, e: UserEvent.RetractPrintReading): CommandResult {
+        if (e.reason.isBlank()) return CommandResult.Rejected("say why the reading is withdrawn")
+        if (printReadings(d).none { it.id == e.id }) return CommandResult.Rejected("there is no print reading ${e.id}")
+        d.store.retract(Ledgers.PRINT_READINGS, e.id, e.reason.trim(), d.userActor)
+        exportView = exportView.copy(report = null)
+        dirty = true
+        return CommandResult.Done(e.id)
+    }
+
+    private fun report(d: ProjectDoc, exportId: String): CommandResult {
+        val export = exported(d, exportId) ?: return CommandResult.Rejected("this project has no readable export $exportId")
+        val printed = printReadings(d).filter { it.exportId == exportId }
+        // The bindings as they stood at the export. A redacted copy has re-chained ledgers and no such hash: then all of them.
+        val last = d.store.entries(Ledgers.ASSOCIATIONS).indexOfFirst { it.hash == export.associationsHead }
+        val bindings = if (last < 0) d.associations else d.associations.take(last + 1)
+        val report = export.report(d.measurements, bindings, printed)
+        exportView = exportView.copy(report = ReportView(exportId, report.json(), report.markdown()))
+        return CommandResult.Done(exportId)
     }
 
     private suspend fun share(d: ProjectDoc, e: UserEvent.SharePackage): CommandResult {
@@ -1161,6 +1347,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             expectedMm = if (showExpected) note.expectedMm else null, confirmation = m.confirmation, timing = m.timing.quality,
             placeholderUncertainty = m.uncertainty.isPlaceholder, sigmaMm = m.uncertainty.standard,
             autoConfirmInMs = note.autoConfirmAtNanos?.let { ((it - now.bootNanos) / 1_000_000).coerceAtLeast(0) }, note = m.notes, atNanos = m.timing.received.bootNanos,
+            source = if (m.isSimulated) ValueSource.SIMULATED else m.source,
         )
     }
 

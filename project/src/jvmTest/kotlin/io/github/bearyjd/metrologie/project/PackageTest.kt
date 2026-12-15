@@ -1,6 +1,10 @@
 package io.github.bearyjd.metrologie.project
 
+import io.github.bearyjd.metrologie.core.model.ContactMode
 import io.github.bearyjd.metrologie.core.model.ExportProfile
+import io.github.bearyjd.metrologie.core.model.PrintReading
+import io.github.bearyjd.metrologie.core.model.Quantity
+import io.github.bearyjd.metrologie.core.model.ValueSource
 import io.github.bearyjd.metrologie.core.model.Measurement
 import io.github.bearyjd.metrologie.core.model.ModelJson
 import io.github.bearyjd.metrologie.testing.fixtures.GoldenProjects
@@ -190,6 +194,25 @@ class PackageTest {
         assertIs<ImportOutcome.Imported>(r, r.toString())
         // a DATA_ONLY archive that still carried raw frames would contradict its own redaction record (I-21)
         assertTrue("raw.frames" in data.redaction!!.removed)
+    }
+
+    @Test fun dataOnlyDropsTheFramePayloadsOfPrintReadings() = runTest {
+        val fs = fakeFs()
+        val store = source(fs, withPhoto = false)
+        val reading = PrintReading(
+            id = "pr-1", exportId = "ex-1", item = "len_L", source = ValueSource.MANUAL_ENTRY, contactMode = ContactMode.OUTSIDE,
+            value = Quantity.mm("61.25"), rawText = "61.25", rawBytesHex = listOf("36", "31"), received = testConfig().stamps(),
+        )
+        store.put(Ledgers.PRINT_READINGS, PrintReading.serializer(), reading.id, reading)
+        suspend fun printed(profile: ExportProfile, to: String): PrintReading {
+            val out = pk(fs).export(store, "/out/$to.metrologie".toPath(), ExportOptions(profile))
+            val r = pk(fs).import(out.archive, "/$to".toPath(), ::ids) as ImportOutcome.Imported
+            return ProjectStore.open(fs, r.dir, testConfig(), readOnly = true).fold().state.printReadings.single()
+        }
+        assertEquals(listOf("36", "31"), printed(ExportProfile.SHARE, "share").rawBytesHex)
+        val data = printed(ExportProfile.DATA_ONLY, "data")
+        assertEquals(emptyList(), data.rawBytesHex)
+        assertEquals("61.25", data.rawText)
     }
 
     @Test fun saltedAliasesDifferFromOrdinalAliases() = runTest {

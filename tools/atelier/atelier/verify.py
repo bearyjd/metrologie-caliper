@@ -2,7 +2,9 @@
 
 All native parsing (lib3mf, OpenCascade) and all geometry work happens here. Reads `job.json`, `script.py`,
 `device.stl`, `device.3mf`, `part.step` and `part.3mf` (and, for a phone case, `case.py`, `device_case.stl`,
-`device_case.3mf` when the bundle holds them, `case.step` and `case.3mf`) from the current directory; writes `checks.json`.
+`device_case.3mf` when the bundle holds them, `case.step` and `case.3mf`; for a fit coupon, `coupon.py`,
+`device_coupon.stl` when the bundle holds it, `coupon.step` and `coupon.3mf`) from the current directory; writes
+`checks.json`.
 """
 
 import json
@@ -14,19 +16,24 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np  # noqa: E402
 from build123d import import_step  # noqa: E402
 
-from atelier.allowlist import ScriptRefused, validate, validate_case  # noqa: E402
-from atelier.case import CaseVerifier  # noqa: E402
+from atelier.allowlist import ScriptRefused, validate, validate_case, validate_coupon  # noqa: E402
+from atelier.case import CaseVerifier, named_probes  # noqa: E402
 from atelier.checks import Checks, check_amount, check_expected_parameters, check_probes  # noqa: E402
+from atelier.coupon import coupon_probes  # noqa: E402
 from atelier.geometry import CHORD_TOL_MM, Part, Point, as_scripted, part_for  # noqa: E402
 from atelier.meshes import Mesh, MeshError, read_3mf, read_3mf_package, read_stl  # noqa: E402
 from atelier.surfaces import (  # noqa: E402
     bore_corners_outside,
+    bracket_corners_missing,
     step_corners_missing,
     step_corners_outside,
     triangles_across_steps,
+    triangles_into_the_notch,
+    triangles_off_the_bracket,
     triangles_off_the_part,
     triangles_off_the_slot,
     vertices_off_the_bore,
+    vertices_off_the_bracket,
     vertices_off_the_steps,
 )
 
@@ -116,6 +123,15 @@ class Verifier:
             self.checks.add(subject, "every step and shoulder", missing == 0, f"{missing} corner circles without a vertex")
             crossed = step_corners_outside(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
             self.checks.add(subject, "walls apart", crossed == 0, f"{crossed} corners of a step outside the wider wall")
+        if self.part.legs:
+            off = triangles_off_the_bracket(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
+            self.checks.add(subject, "surface within the thinnest feature", off == 0, f"{off} triangles off it")
+            off = vertices_off_the_bracket(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
+            self.checks.add(subject, "vertices on the corners", off == 0, f"{off} vertices off them")
+            missing = bracket_corners_missing(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
+            self.checks.add(subject, "every corner", missing == 0, f"{missing} corners without a vertex")
+            into = triangles_into_the_notch(self.part, mesh.vertices, mesh.triangles, MESH_BBOX_TOL_MM)
+            self.checks.add(subject, "inner corner clear", into == 0, f"{into} triangles reach between the legs")
         lower, upper = mesh.bounds()
         self.shape(subject, lower, upper, mesh.volume(), mesh.area(), mesh.contains, MESH_BBOX_TOL_MM, *self.mesh_tolerances())
 
@@ -162,7 +178,7 @@ def _check_case(checks: Checks, case: dict, expected: dict | None) -> None:
     checks.add("case_parameters", "script matches export.json", not wrong, f"differs: {wrong}" if wrong else "")
     if wrong:
         return
-    verifier = CaseVerifier(checks, values, cuts, expected, MESH_BBOX_TOL_MM)
+    verifier = CaseVerifier(checks, "case", *named_probes(values, cuts), expected, MESH_BBOX_TOL_MM)
     reference = Path("case.3mf").read_bytes()
     verifier.brep(Path("case.step"), reference)
     # Present only when the bundle holds them; `bundle.load` decides which may be absent.
@@ -171,6 +187,31 @@ def _check_case(checks: Checks, case: dict, expected: dict | None) -> None:
     if Path("device_case.3mf").exists():
         verifier.three_mf("case_device_3mf", Path("device_case.3mf").read_bytes(), device=True)
     verifier.three_mf("case_atelier_3mf", reference, device=False)
+
+
+def _check_coupon(checks: Checks, coupon: dict, expected: dict | None) -> None:
+    """The fit coupon, checked like the case: its script against export.json, then the geometries against its solids."""
+    try:
+        _, values, fits = validate_coupon(Path("coupon.py").read_text(encoding="utf-8"))
+    except ScriptRefused as error:
+        raise SystemExit(f"coupon script refused: {error}") from error
+    wanted, stated = coupon["values"], coupon["fits"]
+    wrong = sorted(
+        name
+        for name in values.keys() | wanted.keys()
+        if name not in values or name not in wanted or abs(values[name] - wanted[name]) > SCRIPT_PARAMETER_TOL_MM
+    )
+    if len(fits) != len(stated) or any(abs(a - b) > SCRIPT_PARAMETER_TOL_MM for a, b in zip(fits, stated)):
+        wrong.append(f"clearances {fits}, stated {stated}")
+    checks.add("coupon_parameters", "script matches export.json", not wrong, f"differs: {wrong}" if wrong else "")
+    if wrong:
+        return
+    verifier = CaseVerifier(checks, "coupon", *coupon_probes(values, fits), expected, MESH_BBOX_TOL_MM, len(fits))
+    reference = Path("coupon.3mf").read_bytes()
+    verifier.brep(Path("coupon.step"), reference)
+    if Path("device_coupon.stl").exists():
+        verifier.stl("coupon_device_stl", Path("device_coupon.stl").read_bytes())
+    verifier.three_mf("coupon_atelier_3mf", reference, device=False)
 
 
 def main() -> None:
@@ -192,6 +233,11 @@ def main() -> None:
         _check_case(checks, job["case"], expected_case)
     elif expected_case is not None:
         checks.add("case_parameters", "the bundle holds a phone case", False, "a case was expected")
+    expected_coupon = job["expected"] and job["expected"].get("coupon")
+    if job["coupon"] is not None:
+        _check_coupon(checks, job["coupon"], expected_coupon)
+    elif expected_coupon is not None:
+        checks.add("coupon_parameters", "the bundle holds a fit coupon", False, "a coupon was expected")
     Path("checks.json").write_text(json.dumps(checks.results))
 
 

@@ -10,6 +10,7 @@ import io.github.bearyjd.metrologie.core.model.ModelIR
 import io.github.bearyjd.metrologie.core.model.ModelJson
 import io.github.bearyjd.metrologie.core.model.PlanDecision
 import io.github.bearyjd.metrologie.core.model.PlanSnapshot
+import io.github.bearyjd.metrologie.core.model.PrintReading
 import io.github.bearyjd.metrologie.core.model.ProjectManifest
 import io.github.bearyjd.metrologie.core.model.ProjectState
 import io.github.bearyjd.metrologie.core.model.RawFrame
@@ -156,6 +157,7 @@ internal object Folder {
             storedTemplateHashes = templateHashes,
             calibrations = ledger(Ledgers.CALIBRATIONS, CalibrationRecord.serializer()),
             planDecisions = ledger(Ledgers.PLAN_DECISIONS, PlanDecision.serializer()),
+            printReadings = ledger(Ledgers.PRINT_READINGS, PrintReading.serializer()),
             planSnapshots = files(ProjectPaths.SNAPSHOT_PLAN_DIR, PlanSnapshot.serializer()),
             modelIRs = files(ProjectPaths.SNAPSHOT_MODEL_DIR, ModelIR.serializer()),
             manifest = manifest,

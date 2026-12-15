@@ -32,6 +32,8 @@ public data class ProjectState(
     val planDecisions: List<PlanDecision> = emptyList(),
     val planSnapshots: List<PlanSnapshot> = emptyList(),
     val modelIRs: List<ModelIR> = emptyList(),
+    /** Readings of printed objects. Not part evidence: no invariant derives a model from them. */
+    val printReadings: List<PrintReading> = emptyList(),
     val derivedArtifacts: List<DerivedArtifact> = emptyList(),
     val manifest: ProjectManifest? = null,
     /** Profile of the archive being validated; FULL for the live project. */
@@ -382,10 +384,7 @@ public object ProjectValidator {
 
     // ---------------------------------------------------------------- I-14
     public fun i14(s: ProjectState): List<Violation> {
-        val simulated = s.measurements.filter {
-            it.source == ValueSource.SIMULATED || it.captureMethod == CaptureMethod.SIMULATED ||
-                it.instrument?.transport == TransportKind.SIMULATED || it.confirmedBy?.kind == Actor.SIMULATOR
-        }.map { it.id.v } + s.assumptions.filter { it.proposedBy == ValueSource.SIMULATED }.map { it.id.v.toString() }
+        val simulated = s.measurements.filter { it.isSimulated }.map { it.id.v } + s.assumptions.filter { it.proposedBy == ValueSource.SIMULATED }.map { it.id.v.toString() }
         val flagged = s.synthetic && (s.manifest?.synthetic ?: true)
         return if (simulated.isNotEmpty() && !flagged)
             listOf(v(Invariant.I14_SIMULATED_LABELLED, simulated.first(), "simulated data present (${simulated.size} entries) but project/manifest is not marked synthetic"))

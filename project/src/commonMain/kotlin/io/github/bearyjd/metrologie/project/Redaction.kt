@@ -134,6 +134,11 @@ internal class RedactionRewrite(private val o: ExportOptions, private val now: I
     private val removed = linkedSetOf<String>()
     private val dataOnly = o.profile == ExportProfile.DATA_ONLY
 
+    private companion object {
+        /** Bluetooth SIG Device Information, Serial Number String (0x2A25). */
+        const val SERIAL_CHARACTERISTIC = "00002a25-"
+    }
+
     init {
         when (o.profile) {
             ExportProfile.SHARE -> removed += listOf("photo.exif", "instrument.serial", "ble.mac")
@@ -145,25 +150,48 @@ internal class RedactionRewrite(private val o: ExportOptions, private val now: I
         if (!o.includePhotos) removed += "photos"
         if (o.profile != ExportProfile.FULL) removed += "inspector.logs"
         if (dataOnly) removed += "scans"
+        // Export files write identifiers into free text, where nothing here can find them; they can be made again.
+        if (o.profile != ExportProfile.FULL) removed += "exports"
     }
 
-    override fun entry(ledger: String, e: JsonObject): JsonObject = scrub.obj(e)
+    override fun entry(ledger: String, e: JsonObject): JsonObject {
+        val kept = scrub.obj(e)
+        // A print reading carries its frame payloads in the ledger itself; DATA_ONLY keeps what was read, not the frames.
+        val payload = kept["payload"] as? JsonObject
+        return if (!dataOnly || ledger != Ledgers.PRINT_READINGS.name || payload == null) kept
+        else JsonObject(kept + ("payload" to JsonObject(payload - "rawBytesHex")))
+    }
     override fun mapPath(p: String): String = scrub.text(p)
 
-    override fun file(f: ManifestFile, bytes: ByteArray): ByteArray? = when (f.role) {
+    override fun file(f: ManifestFile, bytes: ByteArray): ByteArray? = if (isExport(f)) null else when (f.role) {
         "photo" -> if (!o.includePhotos) null else JpegStripper.strip(bytes)?.also {
-            originals[f.path] = JsonObject(mapOf("originalSha256" to JsonPrimitive(f.sha256), "sha256" to JsonPrimitive(Sha256.hex(it))))
+            originals[scrub.text(f.path)] = JsonObject(mapOf("originalSha256" to JsonPrimitive(f.sha256), "sha256" to JsonPrimitive(Sha256.hex(it))))
         } ?: run { removed += "photo.unstrippable"; null }
         "depth", "depth-confidence" -> if (o.includePhotos) bytes else null
         "pointcloud", "mesh" -> if (dataOnly) null else bytes
         "raw-log" -> if (dataOnly) null else bytes.decodeToString().lineSequence().filter { it.isNotEmpty() }.joinToString("") { line ->
-            (Jsons.parseObject(line)?.let { Jsons.compact(scrub.obj(it)) } ?: line) + "\n"
+            (Jsons.parseObject(line)?.let { Jsons.compact(scrub.obj(withoutSerial(it))) } ?: line) + "\n"
         }.encodeToByteArray()
         "inspector-log" -> null
         "template" -> bytes   // content-addressed; the name is the hash of these exact bytes
         "photo-meta", "snapshot-plan", "snapshot-model", "snapshot-analysis", "calibration-observations", "export", "document" ->
             Jsons.parseObject(bytes.decodeToString())?.let { Jsons.compact(scrub.obj(it)).encodeToByteArray() } ?: bytes
         else -> bytes
+    }
+
+    /**
+     * By role or by place: an imported package chooses both. That takes an earlier redaction's sidecar with it, so that its
+     * content is never trusted; this pass writes its own.
+     */
+    private fun isExport(f: ManifestFile): Boolean =
+        o.profile != ExportProfile.FULL && (f.role == "export" || f.path.startsWith("exports/", ignoreCase = true))
+
+    /** A frame of the serial-number characteristic holds the serial as bytes, which no text scrubbing sees: emptied, kept. */
+    private fun withoutSerial(frame: JsonObject): JsonObject {
+        val channel = (frame["channel"] as? JsonPrimitive)?.content.orEmpty()
+        if (o.profile == ExportProfile.FULL || !channel.startsWith(SERIAL_CHARACTERISTIC, ignoreCase = true)) return frame
+        removed += "instrument.serial"
+        return JsonObject(frame + ("bytesHex" to JsonPrimitive("")))
     }
 
     override fun extraFiles(): List<Triple<String, String, ByteArray>> =

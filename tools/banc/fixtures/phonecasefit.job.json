@@ -1,0 +1,32 @@
+{
+  "name": "Synthetic phone case with a fit profile and coupon",
+  "template": "block",
+  "discrete": {},
+  "units": "mm",
+  "fitProfile": {
+    "printer": "synthetic printer (fixture)",
+    "material": "synthetic material (fixture)",
+    "fitMm": 0.5,
+    "wallMm": 2.0,
+    "lipMm": 1.0
+  },
+  "fitCouponMm": [-0.2, 0.0, 0.2, 0.4],
+  "steps": [
+    {
+      "item": "len_L",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "len_W",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "len_T",
+      "jawMode": "OUTSIDE"
+    },
+    {
+      "item": "len_L_2",
+      "jawMode": "OUTSIDE"
+    }
+  ]
+}

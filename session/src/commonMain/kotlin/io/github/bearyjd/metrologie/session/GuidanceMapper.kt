@@ -5,6 +5,7 @@ import io.github.bearyjd.metrologie.core.model.PlanDecisionKind
 import io.github.bearyjd.metrologie.core.model.PlanItemId
 import io.github.bearyjd.metrologie.core.model.PlanStatus
 import io.github.bearyjd.metrologie.core.model.PlannedMeasurement
+import io.github.bearyjd.metrologie.core.model.ValueClass
 import io.github.bearyjd.metrologie.engine.planner.ConflictKind
 
 /** `PlanResult` + session state to [GuidanceState]. Pure; the UI never recomputes any of it. */
@@ -35,7 +36,7 @@ internal object GuidanceMapper {
                 detectionLimitMm = plan.detectionLimitMm[pm.id],
                 dependsOn = pm.dependencies.map { DependencyView(it.planItemId, it.kind == io.github.bearyjd.metrologie.core.model.DependencyKind.HARD) },
                 alternatives = pm.alternatives.map { it.label }, measurementIds = pm.measurementIds,
-                value = d?.let { ItemValueView(it.valueMm, it.predictedMm, it.residualMm, it.sigmaMm, it.standardisedResidual, it.redundancyNumber, it.critical, it.flagged, it.placeholder) },
+                value = d?.let { ItemValueView(it.valueMm, it.predictedMm, it.residualMm, it.sigmaMm, it.standardisedResidual, it.redundancyNumber, it.critical, it.flagged, it.placeholder, it.id) },
                 pinned = pm.id == pinned,
             )
         }
@@ -64,16 +65,25 @@ internal object GuidanceMapper {
             )
         }
         val specs = doc.model.parameters.associateBy { it.name }
-        val parameters = plan.analysis.parameters.map { p ->
+        val sized = doc.sized
+        val parameters = sized.ir.parameters.map { p ->
             ParameterView(p.name, specs[p.name]?.label ?: p.name, p.posterior.mean, p.posterior.sigma, p.valueClass, p.isDetermined())
         }
+        val values = sized.ir.parameters.associate { it.name to it.posterior.mean }
         val outputs = plan.inferred.map { o ->
-            OutputView(o.name, o.label, o.valueMm, o.uncertainty.standard, o.valueClass, o.determined, o.key, o.uncertainty.basis, o.uncertainty.isPlaceholder)
+            // An output worked out from a held diameter is worked out from the table value, and holds the same assumption.
+            val expr = tmpl.outputs.firstOrNull { it.name == o.name }?.let { doc.model.resolve(it.expr) }
+            val size = expr?.takeIf { e -> e.params().any { it in sized.held } }?.eval { values.getValue(it) }
+            OutputView(
+                o.name, o.label, size ?: o.valueMm, o.uncertainty.standard, if (size != null) ValueClass.ASSUMED else o.valueClass,
+                o.determined, o.key, o.uncertainty.basis, o.uncertainty.isPlaceholder,
+            )
         }
+        val status = if (sized.held.isEmpty()) c.status else sized.ir.status
         val placeholder = items.any { it.expectedUncertainty.isPlaceholder } || doc.accepted().any { it.uncertainty.isPlaceholder }
 
         return GuidanceState(
-            revision = revision, status = c.status, statusText = statusText(c.status, c.determinedParameters, c.parameters, c.redundancy, c.verifiedBlockers),
+            revision = revision, status = status, statusText = statusText(status, c.determinedParameters, c.parameters, c.redundancy, c.verifiedBlockers),
             completeness = CompletenessView(
                 summary = "determined ${c.determinedParameters}/${c.parameters} · verified ${c.checksPassed}/${c.checksPlanned}",
                 parameters = c.parameters, determinedParameters = c.determinedParameters, dof = c.dof, redundancy = c.redundancy,
@@ -84,6 +94,7 @@ internal object GuidanceMapper {
             active = active, settling = settling, queue = queue, completed = completed,
             modeStrip = plan.modeStrip.map { ModeGroupView(it.jaw, it.count) }, conflicts = conflicts, assumptions = assumptions,
             parameters = parameters, outputs = outputs, banner = if (placeholder) PLACEHOLDER_BANNER else null, verifiedBlockers = c.verifiedBlockers,
+            sizesNotApplied = sized.notApplied,
         )
     }
 

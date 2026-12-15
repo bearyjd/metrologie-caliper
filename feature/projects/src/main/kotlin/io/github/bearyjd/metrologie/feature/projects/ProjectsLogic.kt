@@ -75,9 +75,9 @@ internal fun resultText(r: CommandResult): String? = when (r) {
 /** Keys of what each profile strips, as the `Redaction` record names them (project module). */
 internal fun strippedBy(profile: ExportProfile): List<String> = when (profile) {
     ExportProfile.FULL -> emptyList()
-    ExportProfile.SHARE -> listOf("photo.exif", "instrument.serial", "ble.mac", "inspector.logs")
-    ExportProfile.DATA_ONLY -> listOf("photo.exif", "raw.frames", "instrument.serial", "ble.mac", "inspector.logs")
-    ExportProfile.COMPANION_JOB -> listOf("instrument.serial", "ble.mac", "inspector.logs")
+    ExportProfile.SHARE -> listOf("photo.exif", "instrument.serial", "ble.mac", "inspector.logs", "exports")
+    ExportProfile.DATA_ONLY -> listOf("photo.exif", "raw.frames", "instrument.serial", "ble.mac", "inspector.logs", "exports")
+    ExportProfile.COMPANION_JOB -> listOf("instrument.serial", "ble.mac", "inspector.logs", "exports")
 }
 
 private fun mm(text: String): Double? = text.trim().replace(',', '.').toDoubleOrNull()

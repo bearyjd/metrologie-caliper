@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 from atelier import sandbox
-from atelier.bundle import CASE_SCRIPT_SUFFIX, SCRIPT_SUFFIX, Bundle, BundleRefused, load, read_json
+from atelier.bundle import CASE_SCRIPT_SUFFIX, COUPON_SCRIPT_SUFFIX, SCRIPT_SUFFIX, Bundle, BundleRefused, load, read_json
 from atelier.files import UnsafeFile, open_directory, read_regular, remove, replace_file
 from atelier.geometry import CHORD_TOL_MM
 
@@ -32,12 +32,14 @@ def read_expected(path: Path) -> dict:
     try:
         parameters = {name: _finite(value) for name, value in data["parameters"].items()}
         solid, empty = _probes(data)
-        case = dict(zip(("solid", "empty"), _probes(data["case"]))) if "case" in data else None
+        case, coupon = (
+            dict(zip(("solid", "empty"), _probes(data[key]))) if key in data else None for key in ("case", "coupon")
+        )
         if not parameters:
             raise ValueError
     except (KeyError, TypeError, ValueError, AttributeError) as error:
         raise BundleRefused('expected file: need {"parameters": {name: mm}, "solid": [[x,y,z]], "empty": [...]}') from error
-    return {"parameters": parameters, "solid": solid, "empty": empty, "case": case}
+    return {"parameters": parameters, "solid": solid, "empty": empty, "case": case, "coupon": coupon}
 
 
 def _probes(data) -> tuple[list, list]:
@@ -75,18 +77,44 @@ def _title(bundle: Bundle) -> str:
     return ("SYNTHETIC " if bundle.synthetic else "") + GEOMETRY_TITLE
 
 
+def _with_constants(bundle: Bundle, constants: dict[str, float]) -> dict:
+    """The bundle's provenance with the design constants of a case or coupon added to what is assumed."""
+    described = [
+        f"{name} = {value:g} mm ({'ESTIMATED from a photo' if name in bundle.case.estimated else 'ASSUMED'})"
+        for name, value in constants.items()
+    ]
+    provenance = _provenance(bundle)
+    label, assumed = provenance["assumed"]
+    provenance["assumed"] = (label, "; ".join([*([assumed] if bundle.assumed else []), *described]))
+    return provenance
+
+
+def _coupon_job(bundle: Bundle) -> dict | None:
+    coupon = bundle.coupon
+    if coupon is None:
+        return None
+    constants = {name: value for name, value in bundle.case.constants.items() if name not in ("fit", "cut_margin")}
+    constants |= {"straight": coupon.straight, "gap": coupon.gap, "hole": coupon.hole}
+    provenance = _with_constants(bundle, constants)
+    provenance["fitCoupon"] = ("fit coupon", "; ".join(
+        f"{number} hole(s): {fit:g} mm per side" for number, fit in enumerate(coupon.fits, start=1)
+    ) + " (choices, not recommendations)")
+    return {
+        "values": {name: bundle.parameters[name] for name in ("W", "H")} | constants,
+        "fits": coupon.fits,
+        "title": _title(bundle) + " (fit coupon)",
+        "provenance": provenance,
+    }
+
+
 def _case_job(bundle: Bundle) -> dict | None:
     case = bundle.case
     if case is None:
         return None
-    constants = [
-        f"{name} = {value:g} mm ({'ESTIMATED from a photo' if name in case.estimated else 'ASSUMED'})"
-        for name, value in case.constants.items()
-    ]
-    provenance = _provenance(bundle)
-    label, assumed = provenance["assumed"]
-    provenance["assumed"] = (label, "; ".join([*([assumed] if bundle.assumed else []), *constants]))
+    provenance = _with_constants(bundle, case.constants)
     provenance["openings"] = ("openings", case.openings)
+    if case.profile is not None:
+        provenance["fitProfile"] = ("fit profile", "printer {printer}, material {material}".format(**case.profile))
     return {
         "parameters": {name: bundle.parameters[name] for name in ("L", "W", "H")},
         "constants": case.constants,
@@ -103,6 +131,11 @@ def _case_not_checked(bundle: Bundle) -> list[str]:
     if bundle.case.mesh_omitted is not None:
         return [f"on-device case mesh: {bundle.case.mesh_omitted}"]
     return [] if f"{bundle.stem}_phone_case.3mf" in bundle.files else ["on-device case 3MF: not in the bundle"]
+
+
+def _coupon_not_checked(bundle: Bundle) -> list[str]:
+    omitted = bundle.coupon and bundle.coupon.mesh_omitted
+    return [f"on-device fit coupon mesh: {omitted}"] if omitted else []
 
 
 def _job(bundle: Bundle, expected: dict | None) -> dict:
@@ -126,6 +159,7 @@ def _job(bundle: Bundle, expected: dict | None) -> dict:
         "grid": bundle.grid,
         "expected": expected,
         "case": _case_job(bundle),
+        "coupon": _coupon_job(bundle),
         "title": _title(bundle),
         "timestamp": bundle.created_wall,
         "provenance": _provenance(bundle),
@@ -202,6 +236,12 @@ def _build(bundle: Bundle, out: int, expected_path: Path | None, timeout: float,
             if bundle.stem + suffix in bundle.files:
                 device[internal] = bundle.files[bundle.stem + suffix]
         names |= {"case.step": f"{bundle.stem}_phone_case.step", "case.3mf": f"{bundle.stem}_phone_case.3mf"}
+    if bundle.coupon is not None:
+        inputs["coupon.py"] = bundle.files[bundle.stem + COUPON_SCRIPT_SUFFIX]
+        geometry |= {"coupon.step": _GEOMETRY_LIMIT_BYTES, "coupon.3mf": _GEOMETRY_LIMIT_BYTES}
+        if bundle.coupon.mesh_omitted is None:
+            device["device_coupon.stl"] = bundle.files[f"{bundle.stem}_fit_coupon.stl"]
+        names |= {"coupon.step": f"{bundle.stem}_fit_coupon.step", "coupon.3mf": f"{bundle.stem}_fit_coupon.3mf"}
     used, produced = _worker("runner", inputs, geometry, timeout, allow_unsandboxed)
     inputs |= produced | device
     _, verified = _worker("verify", inputs, {"checks.json": _REPORT_LIMIT_BYTES}, timeout, allow_unsandboxed)
@@ -220,10 +260,13 @@ def _build(bundle: Bundle, out: int, expected_path: Path | None, timeout: float,
         "assumed": bundle.assumed,
         **({"phoneCase": {"assumedConstants": {n: v for n, v in bundle.case.constants.items() if n not in bundle.case.estimated},
                           "openings": bundle.case.openings}} if bundle.case else {}),
+        **({"fitProfile": bundle.case.profile} if bundle.case and bundle.case.profile else {}),
+        **({"fitCoupon": {"pieces": [{"holes": n, "fitMm": fit} for n, fit in enumerate(bundle.coupon.fits, start=1)]}}
+           if bundle.coupon else {}),
         "dataOrigin": {"readingSources": bundle.reading_sources, "instruments": bundle.instruments},
         "sandbox": used,
         "outputs": list(published),
-        "notChecked": ["the physical part", "behaviour in any slicer", *_case_not_checked(bundle)],
+        "notChecked": ["the physical part", "behaviour in any slicer", *_case_not_checked(bundle), *_coupon_not_checked(bundle)],
         "checks": checks,
     }
     for name, data in published.items():

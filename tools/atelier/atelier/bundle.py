@@ -25,6 +25,8 @@ MAX_SCRIPT_BYTES = 16 * 1024
 MAX_GRID_SCRIPT_BYTES = 64 * 1024
 SCRIPT_SUFFIX = "_build123d.py"
 CASE_SCRIPT_SUFFIX = "_phone_case" + SCRIPT_SUFFIX
+COUPON_SCRIPT_SUFFIX = "_fit_coupon" + SCRIPT_SUFFIX
+MAX_COUPON_SCRIPT_BYTES = 32 * 1024
 CASE_CONSTANTS = frozenset({"fit", "wall", "lip", "lip_t", "corner", "cut_margin"})
 
 
@@ -42,6 +44,18 @@ class Case:
     opening_count: int
     mesh_omitted: str | None
     """Why the export holds no on-device case mesh, when it says it left it out."""
+    profile: dict | None = None
+    """The fit profile that set fit, wall and lip: printer, material, fitMm, wallMm, lipMm."""
+
+
+@dataclass(frozen=True)
+class Coupon:
+    fits: list[float]
+    """Clearance of each piece in millimetres per side, in the order of the pieces."""
+    straight: float
+    gap: float
+    hole: float
+    mesh_omitted: str | None
 
 
 @dataclass(frozen=True)
@@ -61,6 +75,7 @@ class Bundle:
     instruments: list[str]
     reading_sources: list[str]
     case: Case | None
+    coupon: Coupon | None
     synthetic: bool
     """The readings are simulated (I-14); every file made from the bundle says so."""
 
@@ -137,7 +152,8 @@ def _case(header: dict) -> Case:
         value = entry.get("value")
         if name not in CASE_CONSTANTS or name in constants or _field(entry, "unit", str) != "mm":
             raise BundleRefused(f"export.json: unexpected assumed constant {name!r}")
-        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+        # Only the clearance may be negative: an interference.
+        if type(value) not in (int, float) or not math.isfinite(value) or (value < 0 and name != "fit"):
             raise BundleRefused(f"export.json: assumed constant {name} must be a number of millimetres")
         constants[name] = float(value)
     case = _field(header, "phoneCase", dict)
@@ -151,7 +167,47 @@ def _case(header: dict) -> Case:
     if not {"fit", "wall", "lip", "lip_t"} <= constants.keys():
         raise BundleRefused("export.json: assumed lacks a constant of the phone case")
     omitted = _field(case, "meshOmitted", str) if "meshOmitted" in case else None
-    return Case(constants, estimated, _field(case, "openings", str), _field(case, "openingCount", int), omitted)
+    profile = _profile(header, constants) if "fitProfile" in header else None
+    return Case(constants, estimated, _field(case, "openings", str), _field(case, "openingCount", int), omitted, profile)
+
+
+def _number(container: object, name: str, where: str) -> float:
+    value = container.get(name) if isinstance(container, dict) else None
+    if type(value) not in (int, float) or not math.isfinite(value):
+        raise BundleRefused(f"export.json: {where} {name} must be a number")
+    return float(value)
+
+
+def _profile(header: dict, constants: dict) -> dict:
+    record = _field(header, "fitProfile", dict)
+    profile: dict = {name: _field(record, name, str) for name in ("printer", "material")}
+    for name, constant in (("fitMm", "fit"), ("wallMm", "wall"), ("lipMm", "lip")):
+        profile[name] = _number(record, name, "fitProfile")
+        if profile[name] != constants[constant]:
+            raise BundleRefused(f"export.json: fitProfile {name} differs from the assumed constant {constant}")
+    return profile
+
+
+def _coupon(header: dict, files: dict, stem: str, case: Case | None) -> Coupon | None:
+    """What export.json says about the fit coupon, which must agree with the files it lists."""
+    script, mesh = stem + COUPON_SCRIPT_SUFFIX, stem + "_fit_coupon.stl"
+    record = _field(header, "fitCoupon", dict) if "fitCoupon" in header else None
+    if record is None or "omitted" in record:
+        if {script, mesh} & files.keys():
+            raise BundleRefused("export.json: fit coupon files are listed but no coupon is described")
+        return None
+    if case is None or script not in files:
+        raise BundleRefused("export.json: a fit coupon needs its script and the phone case")
+    fits = []
+    for piece in _field(record, "pieces", list):
+        if _number(piece, "holes", "fitCoupon piece") != len(fits) + 1:
+            raise BundleRefused("export.json: the pieces of the fit coupon are not numbered in order")
+        fits.append(_number(piece, "fitMm", "fitCoupon piece"))
+    omitted = _field(record, "meshOmitted", str) if "meshOmitted" in record else None
+    if (mesh in files) is (omitted is not None):
+        raise BundleRefused(f"export.json: {mesh} must be listed, or stated as left out, and not both")
+    sizes = (_number(record, name, "fitCoupon") for name in ("straightMm", "gapMm", "holeDiameterMm"))
+    return Coupon(fits, *sizes, omitted)
 
 
 def _files(root: int, header: dict, max_script_bytes: int) -> dict[str, bytes]:
@@ -163,7 +219,9 @@ def _files(root: int, header: dict, max_script_bytes: int) -> dict[str, bytes]:
     for entry in entries:
         path = entry.get("path") if isinstance(entry, dict) else None
         script = isinstance(path, str) and path.endswith(SCRIPT_SUFFIX)
-        data = read_regular(root, path, min(remaining, max_script_bytes if script else MAX_FILE_BYTES))
+        coupon = script and path.endswith(COUPON_SCRIPT_SUFFIX)
+        limit = MAX_COUPON_SCRIPT_BYTES if coupon else max_script_bytes if script else MAX_FILE_BYTES
+        data = read_regular(root, path, min(remaining, limit))
         remaining -= len(data)
         if path in files:
             raise BundleRefused(f"export.json: {path} listed twice")
@@ -213,7 +271,8 @@ def _load(root: int) -> Bundle:
 
     files = _files(root, header, MAX_GRID_SCRIPT_BYTES if grid else MAX_SCRIPT_BYTES)
     scripts = [path for path in files
-               if path.endswith(SCRIPT_SUFFIX) and not path.endswith(CASE_SCRIPT_SUFFIX) and "/" not in path]
+               if path.endswith(SCRIPT_SUFFIX) and "/" not in path
+               and not path.endswith((CASE_SCRIPT_SUFFIX, COUPON_SCRIPT_SUFFIX))]
     if len(scripts) != 1:
         raise BundleRefused(f"the bundle must list exactly one *{SCRIPT_SUFFIX}")
     stem = scripts[0].removesuffix(SCRIPT_SUFFIX)
@@ -232,6 +291,8 @@ def _load(root: int) -> Bundle:
         if needed not in files:
             raise BundleRefused(f"the bundle does not list {needed}")
 
+    coupon = _coupon(header, files, stem, case)
+
     return Bundle(
         export_id=export_id,
         created_wall=_field(header, "createdWall", str),
@@ -247,5 +308,6 @@ def _load(root: int) -> Bundle:
         instruments=_strings(header, "instruments"),
         reading_sources=(sources := _reading_sources(files)),
         case=case,
+        coupon=coupon,
         synthetic=("synthetic" in header and _field(header, "synthetic", bool)) or "SIMULATED" in sources,
     )

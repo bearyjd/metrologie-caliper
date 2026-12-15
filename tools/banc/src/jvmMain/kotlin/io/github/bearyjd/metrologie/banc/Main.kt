@@ -3,15 +3,17 @@ package io.github.bearyjd.metrologie.banc
 import java.io.File
 import kotlin.system.exitProcess
 
-private const val USAGE = "usage: --job <job.json> --trace <trace.jsonl> --out <dir>  |  --fixtures <dir> --out <dir>"
+private const val USAGE =
+    "usage: --job <job.json> --trace <trace.jsonl> --out <dir> [--report <dir>]  |  --fixtures <dir> --out <dir>"
 
-/** `--job`/`--trace` replays one run; `--fixtures` replays every `<name>.job.json` of a directory into `<out>/<name>/`. */
+/** `--job`/`--trace` replays one run, and `--report` writes its deviation report; `--fixtures` replays every `<name>.job.json` of a directory into `<out>/<name>/`. */
 fun main(args: Array<String>) {
     val options = args.toList().chunked(2).associate { it.first() to it.getOrNull(1) }
     try {
         fun option(name: String) = File(options[name] ?: fail(USAGE))
         when (options.keys) {
             setOf("--job", "--trace", "--out") -> run(option("--job"), option("--trace"), option("--out"))
+            setOf("--job", "--trace", "--out", "--report") -> run(option("--job"), option("--trace"), option("--out"), option("--report"))
             setOf("--fixtures", "--out") -> {
                 val jobs = option("--fixtures").listFiles { f -> f.name.endsWith(".job.json") }.orEmpty().sorted()
                 if (jobs.isEmpty()) fail("no *.job.json in ${option("--fixtures").path}")
@@ -31,7 +33,7 @@ fun main(args: Array<String>) {
     }
 }
 
-private fun run(job: File, trace: File, out: File) {
-    replay(job, trace, out)
-    println("banc: ${job.name} -> ${out.path}")
+private fun run(job: File, trace: File, out: File, report: File? = null) {
+    replay(job, trace, out, report)
+    println("banc: ${job.name} -> ${out.path}" + report?.let { ", report ${it.path}" }.orEmpty())
 }

@@ -4,6 +4,7 @@ import io.github.bearyjd.metrologie.core.model.ValueSource
 import io.github.bearyjd.metrologie.core.model.AccuracyClass
 import io.github.bearyjd.metrologie.core.model.ContactMode
 import io.github.bearyjd.metrologie.core.model.ExportProfile
+import io.github.bearyjd.metrologie.core.model.FitProfile
 import io.github.bearyjd.metrologie.core.model.InstrumentId
 import io.github.bearyjd.metrologie.core.model.PlanItemId
 import okio.Path
@@ -35,6 +36,10 @@ public data class ExportRequest(
     val refusePlaceholder: Boolean = false,
     /** Also write the phone case as 3MF. Off unless a caller asks: it is large and untried on a device; the app does not ask. */
     val caseThreeMf: Boolean = false,
+    /** Clearance, wall and lip for the phone case, chosen by a person; readings are not touched. The app does not set it yet. */
+    val fitProfile: FitProfile? = null,
+    /** Also write a fit coupon with these clearances (mm per side). The app does not ask for it yet. */
+    val fitCouponMm: List<Double>? = null,
 )
 
 /**
@@ -96,6 +101,17 @@ public sealed interface UserEvent {
     // ---- model
     public data class ToggleAssumption(val id: String, val on: Boolean) : UserEvent
 
+    /**
+     * Accepts the standard size [sizeId] (a [io.github.bearyjd.metrologie.core.model.StandardHardware] id, one that
+     * `propose` offers for this reading) for the diameter that the confirmed capture [id] reads. The diameter is then
+     * ASSUMED at the table value in the model and its exports; the reading is not changed. [automated] is for headless
+     * replays, as for [ConfirmCapture]. The app does not send this yet.
+     */
+    public data class AcceptStandardSize(val id: CaptureId, val sizeId: String, val automated: Boolean = false) : UserEvent
+
+    /** Takes the accepted standard size off [parameter], which goes back to what its readings give. */
+    public data class RemoveStandardSize(val parameter: String) : UserEvent
+
     /** Steps back the last undoable action by writing new revisions (history is never edited). */
     public data object Undo : UserEvent
 
@@ -104,6 +120,29 @@ public sealed interface UserEvent {
 
     // ---- export and sharing
     public data class Export(val request: ExportRequest = ExportRequest()) : UserEvent
+
+    // ---- the printed object
+
+    /**
+     * Stores a reading of an object printed from [exportId], apart from the part's readings: the estimator never sees it.
+     * [item] is a technique id of the template, or a case dimension of an export that holds a phone case. [synthetic] marks
+     * a replayed or invented value; otherwise it is typed. [jawMode] must be the one the item is measured with. The app
+     * does not send this yet.
+     */
+    public data class RecordPrintReading(
+        val exportId: String,
+        val item: String,
+        val text: String,
+        val jawMode: ContactMode,
+        val synthetic: Boolean = false,
+        val rawBytesHex: List<String> = emptyList(),
+    ) : UserEvent
+
+    /** Withdraws the print reading [id] from reports, for a [reason]. The ledger keeps it. The app does not send this yet. */
+    public data class RetractPrintReading(val id: String, val reason: String) : UserEvent
+
+    /** Puts the deviation report of [exportId] into the export view. Nothing is written. The app does not ask for it yet. */
+    public data class Report(val exportId: String) : UserEvent
 
     /** Writes a `.metrologie` package of the open project with the given redaction profile to [destination]. */
     public data class SharePackage(val profile: ExportProfile, val destination: Path, val salt: String? = null) : UserEvent

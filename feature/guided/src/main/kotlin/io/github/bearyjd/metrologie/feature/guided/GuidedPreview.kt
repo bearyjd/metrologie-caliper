@@ -14,6 +14,7 @@ import io.github.bearyjd.metrologie.core.model.PlanRole
 import io.github.bearyjd.metrologie.core.model.PlanStatus
 import io.github.bearyjd.metrologie.core.model.TimingQuality
 import io.github.bearyjd.metrologie.core.model.TransportKind
+import io.github.bearyjd.metrologie.core.model.ValueSource
 import io.github.bearyjd.metrologie.session.Attention
 import io.github.bearyjd.metrologie.session.CaptureId
 import io.github.bearyjd.metrologie.session.CaptureStatus
@@ -58,7 +59,7 @@ internal fun previewState(): SessionViewState {
     val cap = CaptureView(
         CaptureId("c1"), MeasurementId("m1"), 1, CaptureStatus.AWAITING_CONFIRMATION, Attention.MODE_MISMATCH, VerdictView.PLAUSIBLE, "8.02", 8.02,
         CaptureMethod.BUTTON_ON_INSTRUMENT, InstrumentId("sim"), PlanItemId("pi-1"), "datum edge B to hole 1", emptyList(), null,
-        Confirmation.PROPOSED, TimingQuality.FINE, true, 0.5, null, null, 0L,
+        Confirmation.PROPOSED, TimingQuality.FINE, true, 0.5, null, null, 0L, ValueSource.SIMULATED,
     )
     return SessionViewState.EMPTY.copy(
         revision = 7, project = ProjectListItem("p1", "Demo plate", "plate_rect_holes_2x2", "", true), instruments = listOf(sim),

@@ -1,6 +1,7 @@
 package io.github.bearyjd.metrologie.banc
 
 import io.github.bearyjd.metrologie.core.model.ContactMode
+import io.github.bearyjd.metrologie.core.model.FitProfile
 import io.github.bearyjd.metrologie.core.model.RawFrame
 import io.github.bearyjd.metrologie.drivers.api.RawFrameJsonl
 import io.github.bearyjd.metrologie.drivers.decoders.KeyInput
@@ -18,6 +19,10 @@ internal fun fail(message: String): Nothing = throw ReplayFailure(message)
 @Serializable
 internal data class Step(val item: String, val jawMode: ContactMode)
 
+/** A standard size the part's maker names for the diameter that step [item] reads. */
+@Serializable
+internal data class Size(val item: String, val size: String)
+
 /** What the trace cannot say: the part's template and which item each burst of keys measures, in trace order. */
 @Serializable
 internal data class Job(
@@ -28,7 +33,18 @@ internal data class Job(
     val units: String,
     /** Template assumptions the part does not satisfy, turned off before the first reading as the user would. */
     val relax: List<String> = emptyList(),
+    /** Clearance, wall and lip for the phone case outputs; the readings are not changed by it. */
+    val fitProfile: FitProfile? = null,
+    /** Clearances (mm per side) of a fit coupon to write; none without it. */
+    val fitCouponMm: List<Double>? = null,
     val steps: List<Step>,
+    /** Standard sizes accepted after the readings, recorded as automated like the confirmations; none without them. */
+    val sizes: List<Size> = emptyList(),
+    /**
+     * Readings of an object printed from this export, in the trace after those of [steps]: a technique id of the template
+     * or a case dimension (`case_inner_L`, `case_inner_W`, `case_wall`). They go to the report only, never to the model.
+     */
+    val print: List<Step> = emptyList(),
 )
 
 /** A trace cut after each Enter or Tab: one chunk per reading, plus the key releases and noise after the last one. */

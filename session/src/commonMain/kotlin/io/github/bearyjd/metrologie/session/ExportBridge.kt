@@ -9,6 +9,7 @@ import io.github.bearyjd.metrologie.core.model.TemplateInstance
 import io.github.bearyjd.metrologie.core.model.ValueSource
 import io.github.bearyjd.metrologie.export.ExportModel
 import io.github.bearyjd.metrologie.export.ExportRefused
+import io.github.bearyjd.metrologie.export.PartGeometry
 import io.github.bearyjd.metrologie.export.PlaceholderPolicy
 
 /**
@@ -18,8 +19,8 @@ import io.github.bearyjd.metrologie.export.PlaceholderPolicy
  * `rect_block` (L W H), `cylinder` (D L), `cylinder_hollow` (D L Di) and `cylinder_hollow_blind` (D L Di Hb); the engine's
  * templates are `plate_rect_holes_<nx>x<ny>`, `block` (L W T), `cylinder` (D H) and the two bored cylinders under the same
  * ids (D H Di, and Hb). A 2x2 plate with a shared diameter and a regular grid is the four-hole plate; every other plate
- * keeps its names and is the hole grid. `slot_plate` (L W T sw sl ex ey) and `stepped_shaft_<n>` (D_k l_k) are the same in
- * both, so they need no mapping.
+ * keeps its names and is the hole grid. `slot_plate` (L W T sw sl ex ey), `stepped_shaft_<n>` (D_k l_k) and `l_bracket`
+ * (A B Wd t1 t2) are the same in both, so they need no mapping.
  * This mapping lives here, in the only module that sees both, rather than in either of them. Templates without a mapping
  * pass through unchanged, and `:export` refuses those it does not know with its own "unsupported template" reason.
  */
@@ -51,11 +52,18 @@ internal object ExportBridge {
         return ir.copy(templateId = m.templateId, parameters = params) to instance.copy(discrete = discrete)
     }
 
+    /** The engine's name of each parameter of [ir] that an export writes under another one, by the exported name. */
+    fun engineNames(ir: ModelIR): Map<String, String> =
+        mappingOf(ir.templateId, ir.parameters.mapTo(HashSet()) { it.name })?.renames?.entries?.associate { (engine, exported) -> exported to engine }.orEmpty()
+
     /** Resolves the export model, or the reasons it would be refused. [policy] LABEL never refuses on placeholders. */
-    fun model(ir: ModelIR, instance: TemplateInstance, evidence: List<Measurement>, policy: PlaceholderPolicy): Result<ExportModel> {
+    fun model(
+        ir: ModelIR, instance: TemplateInstance, evidence: List<Measurement>, policy: PlaceholderPolicy,
+        sizesNotApplied: List<String> = emptyList(), synthetic: Boolean = false,
+    ): Result<ExportModel> {
         val (air, ainst) = adapt(ir, instance)
         return try {
-            Result.success(ExportModel.from(air, ainst, evidence, policy))
+            Result.success(ExportModel.from(air, ainst, evidence, policy, sizesNotApplied, synthetic))
         } catch (e: ExportRefused) {
             Result.failure(e)
         }
@@ -64,6 +72,14 @@ internal object ExportBridge {
     /** Reasons an export of [ir] would be refused now; empty when it would be produced (possibly labelled). */
     fun blockers(ir: ModelIR, instance: TemplateInstance, evidence: List<Measurement>): List<String> =
         (model(ir, instance, evidence, PlaceholderPolicy.LABEL).exceptionOrNull() as? ExportRefused)?.reasons.orEmpty()
+
+    /** Why no solid can be built from [ir]; empty when one can. */
+    fun geometryRefusal(ir: ModelIR, instance: TemplateInstance, evidence: List<Measurement>): List<String> = try {
+        PartGeometry.from(model(ir, instance, evidence, PlaceholderPolicy.LABEL).getOrThrow())
+        emptyList()
+    } catch (e: ExportRefused) {
+        e.reasons
+    }
 
     fun statusStatement(status: ModelStatus, placeholder: Boolean): String = when {
         status == ModelStatus.VERIFIED && !placeholder -> "Model status VERIFIED: self-consistent within the stated uncertainty. Not an accuracy claim."
