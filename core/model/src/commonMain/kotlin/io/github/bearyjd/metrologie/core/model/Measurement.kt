@@ -116,6 +116,8 @@ public data class Measurement(
     val spatial: SpatialContext? = null,
     val conditions: MeasurementConditions? = null,
     val notes: String? = null,
+    /** What the decoder had to assume because the instrument did not say it (for example the unit). Empty on rows stored before this field. */
+    val assumptions: List<String> = emptyList(),
 )
 
 /**

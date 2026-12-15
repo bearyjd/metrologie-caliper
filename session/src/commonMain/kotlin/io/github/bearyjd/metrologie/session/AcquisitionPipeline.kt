@@ -221,6 +221,8 @@ internal class LiveSample(
     val at: ClockStamp, val frames: List<RawFrameRef>, val kind: ReadingKind, val valid: Boolean,
     /** Dimension of [value] (null when the instrument reported no value). Only LENGTH may become a capture. */
     val dimension: Dimension? = null,
+    /** What the decoder had to assume to produce [value] (unit assumed, simulated); carried into a tap capture. */
+    val assumptions: List<String> = emptyList(),
 )
 
 /** What the pipeline needs from the session (all calls happen under the session lock). */
@@ -271,7 +273,7 @@ internal class AcquisitionPipeline(private val host: PipelineHost) {
 
     private suspend fun onReading(rt: InstrumentRuntime, r: DecodedEvent.Reading) {
         val exact = (r.value?.magnitude as? Magnitude.Exact)?.d
-        val sample = LiveSample(exact, r.display, r.resolution, r.mode, r.at, r.frames, r.kind, r.valid, r.value?.dimension)
+        val sample = LiveSample(exact, r.display, r.resolution, r.mode, r.at, r.frames, r.kind, r.valid, r.value?.dimension, r.assumptions)
         if (r.kind == ReadingKind.LIVE) {
             rt.live = sample
             val dim = r.value?.dimension

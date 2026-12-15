@@ -3,6 +3,7 @@ package io.github.bearyjd.metrologie.session
 import io.github.bearyjd.metrologie.core.model.Actor
 import io.github.bearyjd.metrologie.core.model.ActorInfo
 import io.github.bearyjd.metrologie.core.model.Assumption
+import io.github.bearyjd.metrologie.core.model.Units
 import io.github.bearyjd.metrologie.core.model.StandardSizeChoice
 import io.github.bearyjd.metrologie.core.model.StandardHardware
 import io.github.bearyjd.metrologie.core.model.ParamRef
@@ -118,6 +119,7 @@ private class MData(
     val note: String?,
     val declaredJaw: ContactMode?,
     val simulated: Boolean,
+    val assumptions: List<String> = emptyList(),
 )
 
 /** Minimum spacing of state publishes caused by one repeating collector failure. */
@@ -349,6 +351,13 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         d.store.manifestSnapshot.synthetic, d.plan.analysis.status,
     )
 
+    /** The unit of a live value follows its dimension: the value is canonical (mm, degrees), whatever the instrument's display shows. */
+    private fun liveUnit(d: Dimension?): String = when (d) {
+        Dimension.ANGLE -> Units().angle
+        Dimension.RATIO -> ""
+        else -> Units().length
+    }
+
     private fun instrumentViews(): List<InstrumentView> {
         val known = offers.associateBy { it.id } + runtimes.mapValues { it.value.offer }
         return known.values.map { o ->
@@ -357,7 +366,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             InstrumentView(
                 id = o.id, label = o.label, driverId = o.driverId, transport = o.transport, connected = rt != null,
                 link = linkView(link), linkText = linkText(link), battery = rt?.battery, capabilities = rt?.instrument?.capabilities.orEmpty(),
-                live = rt?.live?.takeIf { it.valid && it.value != null }?.let { LiveReading(it.value.toString(), it.display?.unit ?: "mm", it.at.bootNanos, it.kind.name) },
+                live = rt?.live?.takeIf { it.valid && it.value != null }?.let { LiveReading(it.value.toString(), liveUnit(it.dimension), it.at.bootNanos, it.kind.name) },
                 declaredJaw = rt?.declaredJaw, simulated = o.synthetic || o.transport == TransportKind.SIMULATED || o.driverId == "sim",
             )
         }
@@ -732,7 +741,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val quality = if (inc.method == CaptureMethod.HID_WEDGE) TimingQuality.COARSE else TimingQuality.FINE
         return MData(
             if (rt.simulated) ValueSource.SIMULATED else ValueSource.INSTRUMENT, instrumentRef(rt), inc.value, inc.display, inc.resolution, instrumentMode(inc.mode), inc.method, inc.receivedAt, quality,
-            RawRef(inc.frames, drv.protocolId, drv.decoderVersion, inc.rawText), inc.note, rt.declaredJaw, rt.simulated,
+            RawRef(inc.frames, drv.protocolId, drv.decoderVersion, inc.rawText), inc.note, rt.declaredJaw, rt.simulated, inc.assumptions,
         )
     }
 
@@ -749,7 +758,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             display = md.display ?: DisplayFormat("mm", md.value.scale.coerceIn(0, 9)), resolution = md.resolution,
             uncertainty = uncertaintyFor(d, item),
             timing = Timing(md.receivedAt, null, md.quality, null, AlignmentMethod.NONE), captureMethod = md.method, confirmation = confirmation,
-            confirmedAt = if (accepted) now else null, confirmedBy = if (accepted) by else null, raw = md.raw, notes = md.note,
+            confirmedAt = if (accepted) now else null, confirmedBy = if (accepted) by else null, raw = md.raw, notes = md.note, assumptions = md.assumptions,
         )
     }
 
@@ -944,6 +953,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
                 confirmation = if (confirmNow) Confirmation.CONFIRMED_BY_USER else Confirmation.PROPOSED,
                 confirmedAt = if (confirmNow) now else null, confirmedBy = if (confirmNow) userActor else null,
                 raw = RawRef(emptyList(), "manual.entry/1", "0.1.0", text.trim()),
+                assumptions = r.assumptions + "corrected by typing",
                 notes = "corrected by typing from ${m.value.magnitude.asDouble} (${m.captureMethod}, ${m.id.v})" + (m.notes?.let { n -> "; earlier: $n" } ?: ""),
             )
         }
@@ -1000,7 +1010,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         d.pendingFor(target.id)?.let { rejectCapture(d, it, "retake: replaced by a typed reading") }
         val md = MData(
             ValueSource.MANUAL_ENTRY, null, value, r.display, r.resolution, InstrumentMode.NORMAL, CaptureMethod.MANUAL_ENTRY, now, TimingQuality.UNKNOWN,
-            RawRef(emptyList(), "manual.entry/1", "0.1.0", text.trim()), null, null, simulated = false,
+            RawRef(emptyList(), "manual.entry/1", "0.1.0", text.trim()), null, null, simulated = false, assumptions = r.assumptions,
         )
         capture(d, md, target, Attention.NONE, emptyList(), AssociationMethod.USER_ASSIGNED, value)
         d.lastCapture = LastCapture(value, CaptureMethod.MANUAL_ENTRY, now)
@@ -1013,7 +1023,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             ?: return CommandResult.Rejected("no live value from ${rt.offer.label}")
         if (s.dimension != io.github.bearyjd.metrologie.core.model.Dimension.LENGTH) return CommandResult.Rejected("the live value of ${rt.offer.label} is not a length; only lengths can be captured")
         if (!rt.recorder.ensurePersisted(s.frames)) return CommandResult.Rejected("the raw frame of that value was not recorded")
-        ingest(IncomingReading(rt, s.value!!, CaptureMethod.STREAM_USER_TAP, s.at, s.frames, null, s.display, s.resolution, s.mode, listOf("user tap on a live value"), null))
+        ingest(IncomingReading(rt, s.value!!, CaptureMethod.STREAM_USER_TAP, s.at, s.frames, null, s.display, s.resolution, s.mode, s.assumptions + "user tap on a live value", null))
         return CommandResult.Done()
     }
 
@@ -1206,7 +1216,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
                 scripts = req.scripts, drawings = req.drawings, meshes = req.meshes, caseThreeMf = req.caseThreeMf, readings = req.readings, policy = policy,
                 fitProfile = req.fitProfile, fitCouponMm = req.fitCouponMm,
             )
-            ExportSuite.generate(model, ctx, evidence, frames, formats)
+            ExportSuite.generate(model, ctx, evidence, frames, formats, d.measurements.toList())
         } catch (e: io.github.bearyjd.metrologie.export.ExportRefused) {
             exportView = exportView.copy(refusal = e.reasons)
             return CommandResult.Rejected(e.reasons)

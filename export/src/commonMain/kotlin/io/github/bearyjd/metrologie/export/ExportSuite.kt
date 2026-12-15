@@ -227,7 +227,14 @@ public object ExportSuite {
         measurements: List<Measurement> = emptyList(),
         rawFrames: List<RawFrame> = emptyList(),
         options: ExportOptions = ExportOptions(),
+        /**
+         * Every reading the project holds, rejected, superseded and retaken ones included. They are listed in readings.json
+         * and readings.csv for the record and never reach the model: [measurements] stays the evidence. Empty means
+         * the files list [measurements] only.
+         */
+        history: List<Measurement> = emptyList(),
     ): ExportBundle {
+        val listed = history.ifEmpty { measurements }
         if (options.policy == PlaceholderPolicy.REFUSE && model.hasPlaceholder)
             throw ExportRefused(listOf("parameters " + model.placeholderParams.joinToString(", ") { it.name } + " rest on PLACEHOLDER uncertainty (policy REFUSE)"))
         // Refused before anything is built, whether or not the model has a phone case to apply them to.
@@ -276,9 +283,11 @@ public object ExportSuite {
         }
         val coupon = options.fitCouponMm?.let { coupon(model, block, noCase, options, it) }
         coupon?.let { files += it.files }
-        if (options.readings && measurements.isNotEmpty()) {
-            files += text("readings.json", MeasurementExport.json(measurements, rawFrames, options.policy, model.synthetic), ExportLevel.DATA, "application/json")
-            files += text("readings.csv", MeasurementExport.csv(measurements, rawFrames, options.policy, model.synthetic), ExportLevel.DATA, "text/csv")
+        if (options.readings && listed.isNotEmpty()) {
+            // REFUSE judges the evidence. Rejected and superseded rows are history: they stay labelled placeholder=true and never block.
+            MeasurementExport.requireNoPlaceholder(measurements, options.policy)
+            files += text("readings.json", MeasurementExport.json(listed, rawFrames, PlaceholderPolicy.LABEL, model.synthetic), ExportLevel.DATA, "application/json")
+            files += text("readings.csv", MeasurementExport.csv(listed, rawFrames, PlaceholderPolicy.LABEL, model.synthetic), ExportLevel.DATA, "text/csv")
         }
         val id = exportId(model, options)
         val meshOmitted = caseMeshes?.omitted
@@ -286,7 +295,7 @@ public object ExportSuite {
         // The coupon takes wall and lip from the profile even when the bundle holds no case file.
         val applied = options.fitProfile.takeIf { hasCase || !coupon?.files.isNullOrEmpty() }
         val header = ExportHeader.build(
-            id, model, context, files, measurements, hasCase, options.caseSketch, noCase, meshOmitted, applied, coupon?.record,
+            id, model, context, files, listed, hasCase, options.caseSketch, noCase, meshOmitted, applied, coupon?.record,
         )
         files += ExportFile("export.json", header.encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
         val unapplied = "the fit profile was not applied: this export has no phone case".takeIf { options.fitProfile != null && applied == null }
