@@ -7,6 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 private val couponContext: ExportContext = ExportContext("foss", null, "test", createdWall = "2026-12-14T00:00:00Z")
@@ -82,6 +83,16 @@ class FitCouponTest {
         assertEquals(emptyList(), bundle(null).coupon())
         assertFalse("fitCoupon" in bundle(null).text("export.json"))
         assertEquals(listOf("${stem}_fit_coupon.stl", "${stem}_fit_coupon_build123d.py"), bundle(listOf(0.1, 0.3)).coupon())
+    }
+
+    @Test fun theBundleNamesTheCouponFileToPrint() {
+        val b = bundle(listOf(0.1, 0.3))
+        assertEquals("${stem}_fit_coupon.stl", b.coupon?.printFile)
+        assertTrue("\"printFile\": \"${stem}_fit_coupon.stl\"" in b.text("export.json"), b.text("export.json"))
+        val scriptOnly = bundle(listOf(0.1, 0.3), options = ExportOptions(meshes = false))
+        assertNull(scriptOnly.coupon?.printFile)
+        assertFalse("printFile" in scriptOnly.text("export.json"))
+        assertNull(bundle(null).coupon)
     }
 
     @Test fun goldenCouponScript() {
