@@ -53,4 +53,11 @@ class SketchReviewTest {
         assertEquals(8.0, agree.mm, 1e-9); assertEquals(RadiusBasis.FITTED, agree.basis)
         assertEquals(RadiusBasis.FITTED_UNSURE, radiusOf(fit(20.0, false, false), 2.5).basis)
     }
+
+    @Test fun anAssumedDefaultRadiusIsNotConfirmedAsEstimatedFromThePhoto() {
+        val fitted = reviewStringsFor(RadiusBasis.FITTED)
+        assertEquals(fitted, reviewStringsFor(RadiusBasis.FITTED_UNSURE))
+        val default = reviewStringsFor(RadiusBasis.DEFAULT)
+        assertTrue(default.first != fitted.first && default.second != fitted.second)
+    }
 }

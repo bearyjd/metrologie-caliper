@@ -247,7 +247,8 @@ public fun CaseSketchEditor(phone: CaseSize, onConfirmed: (CaseSketch) -> Unit, 
                     }
                     val review = reviewSketch(a.radiusMm, cuts.map { cutoutOf(it.role, it.r, f) }, phone, a.basis != RadiusBasis.DEFAULT)
                     Text(stringResource(R.string.sketch_review_title), style = MaterialTheme.typography.titleSmall)
-                    Text(stringResource(R.string.sketch_review_basis), style = MaterialTheme.typography.bodySmall)
+                    val (basisText, confirmText) = reviewStringsFor(a.basis)
+                    Text(stringResource(basisText), style = MaterialTheme.typography.bodySmall)
                     if (cuts.isEmpty()) Text(stringResource(R.string.sketch_review_none), style = MaterialTheme.typography.bodySmall)
                     review.problems.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                     val agreed = ticked == review.sketch && review.problems.isEmpty()
@@ -256,7 +257,7 @@ public fun CaseSketchEditor(phone: CaseSize, onConfirmed: (CaseSketch) -> Unit, 
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Checkbox(checked = agreed, onCheckedChange = null, enabled = review.problems.isEmpty())
-                        Text(stringResource(R.string.sketch_confirm), style = MaterialTheme.typography.bodyMedium)
+                        Text(stringResource(confirmText), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }

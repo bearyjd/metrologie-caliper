@@ -27,6 +27,11 @@ internal class SketchReview(val sketch: CaseSketch, val problems: List<String>)
 /** Where a corner radius came from: only a fitted one is ESTIMATED from the photo; the default is ASSUMED. */
 internal enum class RadiusBasis { FITTED, FITTED_UNSURE, DEFAULT }
 
+/** The review text and the tick-box wording for a radius of this [basis]: the default radius is assumed, so it must not be confirmed as estimated from the photo. */
+internal fun reviewStringsFor(basis: RadiusBasis): Pair<Int, Int> =
+    if (basis == RadiusBasis.DEFAULT) R.string.sketch_review_basis_default to R.string.sketch_confirm_default
+    else R.string.sketch_review_basis to R.string.sketch_confirm
+
 internal class SketchRadius(val mm: Double, val basis: RadiusBasis)
 
 /** The radius for [fit] at [pxPerMm]; the export's default, marked [RadiusBasis.DEFAULT], when no outline was found or it touches the picture's border. */

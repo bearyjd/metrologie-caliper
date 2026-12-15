@@ -73,8 +73,10 @@
     <string name="sketch_delete">Delete</string>
     <string name="sketch_review_title">Check before use</string>
     <string name="sketch_review_basis">The corner radius and every box above come from the photo, scaled by your measured length and width. They are estimated, not measured.</string>
+    <string name="sketch_review_basis_default">The corner radius is a default, assumed and not measured. The boxes above come from the photo, scaled by your measured length and width, and are estimated, not measured.</string>
     <string name="sketch_review_none">No cut-outs drawn: only the corner radius would be used.</string>
     <string name="sketch_confirm">I checked the corner radius and each cut-out above against the phone. I know they are estimated from a photo, not measured.</string>
+    <string name="sketch_confirm_default">I checked the corner radius and each cut-out above against the phone. I know the corner radius is an assumed default and the boxes are estimated from a photo, not measured.</string>
     <string name="sketch_use">Use in export</string>
     <string name="sketch_close_without">Close, no cut-outs</string>
     <string name="projects_new">New project</string>
