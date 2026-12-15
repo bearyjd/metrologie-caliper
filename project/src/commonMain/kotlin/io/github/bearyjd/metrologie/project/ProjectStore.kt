@@ -374,6 +374,36 @@ public class ProjectStore private constructor(
         BlobRef(path, hash, bytes.size.toLong())
     }
 
+    /**
+     * Makes `exports/<exportId>/` hold exactly [outputs] (file name, bytes, media type). Exports are derived and can be made
+     * again, and a listed one can come from an imported package, so unlike other blobs they are overwritten and anything
+     * else listed in the folder is removed.
+     */
+    public suspend fun replaceExport(exportId: String, outputs: List<Triple<String, ByteArray, String>>): Unit = mutex.withLock {
+        writable()
+        if (!Regex("[A-Za-z0-9_-]+").matches(exportId)) throw ProjectException("invalid export id '$exportId'")
+        val dir = "exports/$exportId/"
+        val wanted = outputs.map { dir + it.first }.toSet()
+        wanted.forEach { path -> ProjectPaths.problem(path)?.let { throw ProjectException("invalid blob path '$path': $it") } }
+        val listed = files.keys.filter { it.startsWith(dir, ignoreCase = true) && it !in wanted }
+        if (listed.isNotEmpty()) {
+            listed.forEach { files.remove(it) }
+            checkpointLocked()
+        }
+        // What is on disk without being listed goes too: a package can carry such files, and a crash can leave them.
+        val unlisted = fs.allFiles(root).filter { it.startsWith(dir, ignoreCase = true) && it !in wanted }
+        (listed + unlisted).forEach { fs.delete(root / it, mustExist = false) }
+        wanted.filter { fs.metadataOrNull(root / it)?.isDirectory == true }.forEach { fs.deleteRecursively(root / it) }
+        for ((name, bytes, mediaType) in outputs) {
+            val path = dir + name
+            val hash = Sha256.hex(bytes)
+            if (files[path]?.sha256 == hash && fs.exists(root / path) && Sha256.hex(fs.readBytes(root / path)) == hash) continue
+            fs.durableWrite(root / path, bytes)
+            files[path] = describe(path, "export", mediaType, emptyList(), bytes)
+            checkpointLocked()
+        }
+    }
+
     /** Reads a listed blob, verifying size and hash against the manifest. Throws [ProjectException] on mismatch. */
     public fun readBlob(path: String, verify: Boolean = true): ByteArray {
         val bytes = fs.readBytes(root / path)

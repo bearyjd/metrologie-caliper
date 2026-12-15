@@ -12,6 +12,8 @@ import io.github.bearyjd.metrologie.engine.constraints.TemplateDef
 import io.github.bearyjd.metrologie.engine.constraints.Templates
 import io.github.bearyjd.metrologie.engine.planner.PlannerOptions
 import io.github.bearyjd.metrologie.project.ArchiveCodec
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlinx.coroutines.CoroutineScope
 import okio.FileSystem
 import okio.Path
@@ -158,4 +160,9 @@ public class SessionConfig(
     public val ids: SessionIds = ClockSessionIds(clock),
     public val options: SessionOptions = SessionOptions(),
     public val templates: TemplateCatalogue = TemplateCatalogue.default(),
+    /**
+     * Where export, share and import run: they take seconds. An app that calls [ProjectSession.send] from its UI thread must
+     * set this; empty, they run on the caller, which a tool that steps its own dispatcher needs.
+     */
+    public val worker: CoroutineContext = EmptyCoroutineContext,
 )

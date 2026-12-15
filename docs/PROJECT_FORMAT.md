@@ -209,13 +209,13 @@ Originals are stored exactly as the camera produced them (including EXIF) becaus
 | Profile | Contents | EXIF / identifiers | Typical use |
 |---|---|---|---|
 | **FULL** (private archive) | Everything | Kept | Move between your own devices, backup you control |
-| **SHARE** | Ledgers (with redactions), templates, snapshots, exports, optionally photos | Photos re-encoded without EXIF/XMP/maker notes/thumbnails as new blobs; a sidecar keeps `focalLength`, sensor size, and `intrinsics` so recipients can still reconstruct; instrument serials and BLE MAC addresses replaced by salted hashes (`instrument-1`); device model optional | Send to a forum, a colleague, an issue tracker |
+| **SHARE** | Ledgers (with redactions), templates, snapshots, optionally photos; no export files | Photos re-encoded without EXIF/XMP/maker notes/thumbnails as new blobs; a sidecar keeps `focalLength`, sensor size, and `intrinsics` so recipients can still reconstruct; instrument serials and BLE MAC addresses replaced by salted hashes (`instrument-1`); device model optional | Send to a forum, a colleague, an issue tracker |
 | **DATA_ONLY** | CSV and JSON of readings, parameters, features; no photos or raw frames | n/a | Spreadsheet or CAD import |
 | **COMPANION_JOB** | Declarative model, readings, features, calibration; images only for jobs that need them (SfM) | As FULL for what is included | LINUX_COMPANION jobs (send features not images for CAD jobs) |
 
 ### 9.3 Honest redaction
 
-A SHARE or DATA_ONLY archive writes a `redaction` object in its manifest: `{profile, at, removed: ["photo.exif","instrument.serial","ble.mac","raw.frames"], salted: true}`. Redaction never edits the source project; it produces a new archive with its own manifest and hashes. Where redaction changes bytes (photos), a new blob is created and the sidecar records the original hash so a holder of the original can prove the relationship.
+A SHARE or DATA_ONLY archive writes a `redaction` object in its manifest: `{profile, at, removed: ["photo.exif","instrument.serial","ble.mac","raw.frames","exports"], salted: true}`. No profile but FULL carries `exports/` (except the redaction sidecar): export files write identifiers into free text, and they can be made again from the ledgers. Redaction never edits the source project; it produces a new archive with its own manifest and hashes. Where redaction changes bytes (photos), a new blob is created and the sidecar records the original hash so a holder of the original can prove the relationship.
 
 ### 9.4 Encryption (FUTURE)
 
@@ -272,6 +272,8 @@ The structured parts are negligible; photos dominate. Quality tiers for companio
 ### 11.2 Export
 
 Exports are produced from a ledger head and are themselves recorded as artefacts. Each `exports/<exportId>/export.json` is a provenance header: source `manifestSha256` and `ledgerHeads`, profile, redactions, app, estimator and planner versions, and per-file hashes. An export that contains placeholder-uncertainty values states so in its header and in a visible line in human-readable files (DATA_MODEL I-6).
+
+Export files are derived, so they are the one exception to write-once blobs: making an export again overwrites the files of `exports/<exportId>/` and removes anything else listed there, because a listed file can come from an imported package. For the same reason the model that is exported is computed again from the ledgers; a stored ModelIR snapshot is never exported as it was read.
 
 | Export | Format | Notes |
 |---|---|---|

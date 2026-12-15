@@ -21,7 +21,7 @@
     <string name="export_format_drawings">SVG and DXF drawings</string>
     <string name="export_format_drawings_body">Flat 2D outlines for viewing, printing or laser cutting. Dimensions are the measured values. L-brackets, stepped shafts, slotted plates, hollow cylinders, and plates with holes other than a regular 2 by 2 grid of equal holes, get no drawing yet.</string>
     <string name="export_format_meshes">STL and 3MF meshes</string>
-    <string name="export_format_meshes_body">3D shapes for a slicer. Meshes are approximations of curves, so only the parameters in the scripts are exact.</string>
+    <string name="export_format_meshes_body">3D shapes for a slicer. For a phone case, print the file whose name ends in _phone_case.stl. The .3mf file and the other .stl of a block are a solid block the size of the phone, not a case. Meshes are approximations of curves, so only the parameters in the scripts are exact.</string>
     <string name="export_format_readings">JSON and CSV readings</string>
     <string name="export_format_readings_body">Every reading with its value, instrument, uncertainty and how it was captured, for your own spreadsheets or tools.</string>
     <string name="export_format_selected">%1$s, included</string>

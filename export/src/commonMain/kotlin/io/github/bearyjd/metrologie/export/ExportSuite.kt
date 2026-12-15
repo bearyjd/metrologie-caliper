@@ -67,7 +67,7 @@ public object ExportSuite {
      * Raise this whenever a writer changes its output. It is part of the export id, so a corrected writer produces a new
      * export folder; without it the session keeps the files already written under the old id.
      */
-    private const val WRITER_REVISION: Int = 6
+    private const val WRITER_REVISION: Int = 7
 
     /** A deterministic function of what is exported: `ex-` + 12 hex of SHA-256(model id, template, ledger heads, options, writer revision). */
     public fun exportId(model: ExportModel, options: ExportOptions = ExportOptions()): String {
@@ -136,7 +136,9 @@ public object ExportSuite {
     private fun caseMeshes(
         model: ExportModel, block: PartGeometry.Block, sketch: CaseSketch?, withThreeMf: Boolean, profile: FitProfile?,
     ): CaseMeshes {
-        val mesh = CaseMesh.build(block.l, block.w, block.h, sketch, profile = profile)
+        val mesh = try { CaseMesh.build(block.l, block.w, block.h, sketch, profile = profile) } catch (e: MeshTooLarge) {
+            return CaseMeshes(emptyList(), e.reason("phone case"))
+        }
         val report = mesh.validate()
         if (!report.valid) {
             return CaseMeshes(emptyList(), "the phone case mesh failed validation and was left out: " + report.problems.joinToString("; "))
@@ -197,8 +199,11 @@ public object ExportSuite {
         if (options.scripts) Scripts.fitCouponBuild123d(model, clearances, options.caseSketch, options.fitProfile)?.let {
             files += text("${model.stem}_fit_coupon_build123d.py", it, ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
         }
-        if (options.meshes) {
-            val mesh = FitCoupon.mesh(block.w, block.h, clearances, corner, options.fitProfile)
+        val mesh = if (!options.meshes) null else try { FitCoupon.mesh(block.w, block.h, clearances, corner, options.fitProfile) } catch (e: MeshTooLarge) {
+            meshOmitted = e.reason("fit coupon")
+            null
+        }
+        if (mesh != null) {
             val report = mesh.validate()
             val header = (if (model.synthetic) "SYNTHETIC " else "") + (if (model.hasPlaceholder) "PLACEHOLDER " else "") +
                 "fit coupon mm ASSUMED, not verified on a print"
@@ -265,8 +270,8 @@ public object ExportSuite {
         val coupon = options.fitCouponMm?.let { coupon(model, block, noCase, options, it) }
         coupon?.let { files += it.files }
         if (options.readings && measurements.isNotEmpty()) {
-            files += text("readings.json", MeasurementExport.json(measurements, rawFrames, options.policy), ExportLevel.DATA, "application/json")
-            files += text("readings.csv", MeasurementExport.csv(measurements, rawFrames, options.policy), ExportLevel.DATA, "text/csv")
+            files += text("readings.json", MeasurementExport.json(measurements, rawFrames, options.policy, model.synthetic), ExportLevel.DATA, "application/json")
+            files += text("readings.csv", MeasurementExport.csv(measurements, rawFrames, options.policy, model.synthetic), ExportLevel.DATA, "text/csv")
         }
         val id = exportId(model, options)
         val meshOmitted = caseMeshes?.omitted
@@ -278,7 +283,8 @@ public object ExportSuite {
         )
         files += ExportFile("export.json", header.encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
         val unapplied = "the fit profile was not applied: this export has no phone case".takeIf { options.fitProfile != null && applied == null }
-        val noCoupon = coupon?.record?.run { omitted ?: meshOmitted }
+        // Named by the record: a bare meshOmitted here would be the case's, the local above.
+        val noCoupon = coupon?.record?.let { it.omitted ?: it.meshOmitted }
         return ExportBundle(id, files, listOfNotNull(noCase, meshOmitted, unapplied, noCoupon) + leftOut)
     }
 }
