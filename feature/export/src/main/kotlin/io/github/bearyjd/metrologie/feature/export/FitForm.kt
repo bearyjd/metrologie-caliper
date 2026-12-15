@@ -21,8 +21,11 @@ internal data class FitForm(
 /** What [FitForm] asks for. With any [problems], nothing is asked for and each one says why. */
 internal data class FitChoice(val profile: FitProfile?, val couponMm: List<Double>?, val problems: List<String>)
 
-/** A plain decimal with a point or a comma: no exponent, suffix, NaN or infinity, all of which `toDouble` would take. */
-private val DECIMAL = Regex("[+-]?(\\d+([.,]\\d+)?|[.,]\\d+)")
+/**
+ * A plain decimal with a point or a comma: no exponent, suffix, NaN or infinity, all of which `toDouble` would take.
+ * `[0-9]`, not `\d`: on Android `\d` also matches the digits of other scripts, which `toDouble` throws on.
+ */
+internal val DECIMAL = Regex("[+-]?([0-9]+([.,][0-9]+)?|[.,][0-9]+)")
 private val SEPARATORS = Regex("[\\s;]+")
 
 /**

@@ -9,6 +9,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.regex.Pattern
 
 class FitFormTest {
     private val all = ExportGroup.entries.toSet()
@@ -35,6 +36,22 @@ class FitFormTest {
 
     @Test fun blankWallAndLipStayUnset() {
         assertEquals(FitProfile("P", "M", 0.2, null, null), readFit(profile, all).profile)
+    }
+
+    /**
+     * Android's `\\d` is any Unicode decimal digit, which `toDouble` rejects with an exception. The desktop's is ASCII
+     * only, so the pattern is also run here as Android reads it.
+     */
+    @Test fun digitsOfOtherScriptsAreNotNumbers() {
+        val android = Pattern.compile(DECIMAL.pattern, Pattern.UNICODE_CHARACTER_CLASS)
+        // Extended Arabic-Indic, Arabic-Indic and full-width digits, as their keyboards type them.
+        for (typed in listOf("\u06F0.\u06F2", "\u0660,\u0662", "\uFF10.\uFF12", "\uFF10\uFF0E\uFF12", "0.\uFF12")) {
+            assertFalse(typed, android.matcher(typed).matches())
+            said(profile.copy(fit = typed), "case clearance: '$typed' is not a number")
+            said(profile.copy(wall = typed), "wall: '$typed' is not a number")
+            said(profile.copy(lip = typed), "lip: '$typed' is not a number")
+            said(FitForm(coupon = "0.1 $typed"), "coupon clearance: '$typed' is not a number")
+        }
     }
 
     @Test fun aCouponNeedsNoProfile() {
