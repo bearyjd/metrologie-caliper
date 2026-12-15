@@ -428,6 +428,9 @@ public class ProjectStore private constructor(
 
     public fun blobs(role: String? = null): List<ManifestFile> = files.values.filter { role == null || it.role == role }
 
+    /** Paths under [dir] that are on disk but not listed in the manifest (what a crash between a blob rename and its checkpoint leaves). */
+    public fun unlistedPaths(dir: String): List<String> = fs.allFiles(root).filter { it.startsWith("$dir/") && it !in files }
+
     /** Stores an exact template definition content-addressed (`templates/<sha256>.json`, I-20); returns the hash. */
     public suspend fun putTemplate(json: String): String {
         val hash = Sha256.hex(json)

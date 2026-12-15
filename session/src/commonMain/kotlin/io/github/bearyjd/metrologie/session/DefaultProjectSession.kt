@@ -513,8 +513,10 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         for (def in tmpl.assumptions) if (def.id !in d.assumptions) d.assumptions[def.id] = ConstraintModel.defaultAssumption(instance.id, def)
         d.nextMeasurement = (s.measurements.mapNotNull { it.id.v.removePrefix("m-").toIntOrNull() }.maxOrNull() ?: 0) + 1
         d.nextAssociation = (s.associations.mapNotNull { it.id.removePrefix("a-").toIntOrNull() }.maxOrNull() ?: 0) + 1
-        // Model and plan snapshots share a number, and a model snapshot can be there without its plan: count the files.
-        d.nextSnapshot = (store.blobs().mapNotNull { snapshotFile.matchEntire(it.path)?.groupValues?.get(1)?.toInt() }.maxOrNull() ?: 0) + 1
+        // Model and plan snapshots share a number, and a model snapshot can be there without its plan: count the files, listed or
+        // not (a crash can leave an unlisted one, and its number must not be reused with other bytes).
+        val snapshotPaths = store.blobs().map { it.path } + store.unlistedPaths(ProjectPaths.SNAPSHOT_PLAN_DIR) + store.unlistedPaths(ProjectPaths.SNAPSHOT_MODEL_DIR)
+        d.nextSnapshot = (snapshotPaths.mapNotNull { snapshotFile.matchEntire(it)?.groupValues?.get(1)?.toInt() }.maxOrNull() ?: 0) + 1
         for (l in Ledgers.all) store.entries(l).lastOrNull()?.let { d.heads[l.name] = it.hash }
         d.lastIr = s.modelIRs.maxByOrNull { it.id }
         d.lastConfirmedJaw = d.accepted().maxByOrNull { it.sequence }?.contactMode?.takeIf { it != ContactMode.UNSPECIFIED }
