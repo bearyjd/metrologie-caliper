@@ -372,7 +372,7 @@ public object ExportHeader {
             case["openings"] = CaseDesign.openings(caseSketch)
             case["openingCount"] = caseSketch?.openingCount ?: 0
             case["cornerRadiusMm"] = JsonOut.Raw(Fmt.num(caseSketch?.cornerRadiusMm ?: CaseDesign.DEFAULT_CORNER))
-            case["cornerRadiusClass"] = if (caseSketch == null) "ASSUMED" else "ESTIMATED"
+            case["cornerRadiusClass"] = if (caseSketch == null || !caseSketch.cornerRadiusFitted) "ASSUMED" else "ESTIMATED"
             if (caseSketch != null && caseSketch.cutouts.isNotEmpty()) case["cutouts"] = caseSketch.cutouts.map { c ->
                 linkedMapOf<String, Any?>(
                     "role" to c.role.name, "x0Mm" to JsonOut.Raw(Fmt.num(c.x0)), "y0Mm" to JsonOut.Raw(Fmt.num(c.y0)),

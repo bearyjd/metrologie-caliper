@@ -1226,7 +1226,8 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val sketchNote = when {
             sketch == null -> null
             usedSketch == null -> "The cut-outs from the photo sketch were not used because they were not confirmed. The case has no camera, button or port openings"
-            else -> "${usedSketch.cutouts.size} cut-out${if (usedSketch.cutouts.size == 1) "" else "s"} from your photo sketch, confirmed by you: ESTIMATED from a photo, not measured"
+            else -> "${usedSketch.cutouts.size} cut-out${if (usedSketch.cutouts.size == 1) "" else "s"} from your photo sketch, confirmed by you: ESTIMATED from a photo, not measured" +
+                if (usedSketch.cornerRadiusFitted) "" else "; no corner radius was found in the photo, so ${usedSketch.cornerRadiusMm} mm is a default, ASSUMED"
         }
         val frames = if (req.readings) d.store.fold().state.rawFrames else emptyList()
         val ctx = ExportContext("FULL", d.store.manifestSha256(), cfg.tool.appVersion ?: "dev", MeasurementPlanner.VERSION, emptyList(), ir.generatedAt.wall.toString())

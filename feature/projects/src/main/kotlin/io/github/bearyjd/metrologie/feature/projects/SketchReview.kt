@@ -1,10 +1,12 @@
 package io.github.bearyjd.metrologie.feature.projects
 
 import io.github.bearyjd.metrologie.export.CaseCutout
+import io.github.bearyjd.metrologie.export.CaseDesign
 import io.github.bearyjd.metrologie.export.CaseSketch
 import io.github.bearyjd.metrologie.export.CutoutRole
 import io.github.bearyjd.metrologie.perception.shape.EdgeSnap
 import io.github.bearyjd.metrologie.perception.shape.PhoneFrame
+import io.github.bearyjd.metrologie.perception.shape.PhoneOutlineFit
 import io.github.bearyjd.metrologie.session.CaseSize
 
 /** The kinds of cut-out the sketch screen offers, with the export's name for each. */
@@ -22,7 +24,17 @@ internal fun cutoutOf(role: CutRole, r: EdgeSnap.Rect, f: PhoneFrame): CaseCutou
 /** What the person is asked to confirm: the sketch as it would be exported, and why it could not be. Empty [problems] means it can be. */
 internal class SketchReview(val sketch: CaseSketch, val problems: List<String>)
 
-internal fun reviewSketch(radiusMm: Double, cutouts: List<CaseCutout>, size: CaseSize): SketchReview {
-    val sketch = CaseSketch(radiusMm, cutouts)
+/** Where a corner radius came from: only a fitted one is ESTIMATED from the photo; the default is ASSUMED. */
+internal enum class RadiusBasis { FITTED, FITTED_UNSURE, DEFAULT }
+
+internal class SketchRadius(val mm: Double, val basis: RadiusBasis)
+
+/** The radius for [fit] at [pxPerMm]; the export's default, marked [RadiusBasis.DEFAULT], when no outline was found or it touches the picture's border. */
+internal fun radiusOf(fit: PhoneOutlineFit?, pxPerMm: Double): SketchRadius =
+    if (fit != null && !fit.touchesBorder) SketchRadius(fit.cornerRadiusPx / pxPerMm, if (fit.radiusEstimatesAgree) RadiusBasis.FITTED else RadiusBasis.FITTED_UNSURE)
+    else SketchRadius(CaseDesign.DEFAULT_CORNER, RadiusBasis.DEFAULT)
+
+internal fun reviewSketch(radiusMm: Double, cutouts: List<CaseCutout>, size: CaseSize, radiusFitted: Boolean = true): SketchReview {
+    val sketch = CaseSketch(radiusMm, cutouts, radiusFitted)
     return SketchReview(sketch, sketch.problems(size.lengthMm, size.widthMm))
 }

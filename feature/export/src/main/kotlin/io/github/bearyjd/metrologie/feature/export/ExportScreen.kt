@@ -171,7 +171,7 @@ private fun CutoutsCard(offer: SketchOffer, sketch: CaseSketch?, editorAvailable
                     if (editorAvailable) OutlinedButton(onClick = onAdd) { Text(stringResource(R.string.export_cutouts_add)) }
                 }
                 SketchOffer.CONFIRMED -> if (sketch != null) {
-                    Text(stringResource(R.string.export_cutouts_confirmed, sketch.cutouts.size, fmtMm(sketch.cornerRadiusMm)), style = MaterialTheme.typography.bodySmall)
+                    Text(stringResource(if (sketch.cornerRadiusFitted) R.string.export_cutouts_confirmed else R.string.export_cutouts_confirmed_assumed_radius, sketch.cutouts.size, fmtMm(sketch.cornerRadiusMm)), style = MaterialTheme.typography.bodySmall)
                     sketch.cutouts.forEach { c ->
                         Text("• " + stringResource(R.string.export_cutouts_row, c.role.name, fmtMm(c.x1 - c.x0), fmtMm(c.y1 - c.y0), fmtMm((c.x0 + c.x1) / 2), fmtMm((c.y0 + c.y1) / 2)), style = MaterialTheme.typography.bodySmall)
                     }

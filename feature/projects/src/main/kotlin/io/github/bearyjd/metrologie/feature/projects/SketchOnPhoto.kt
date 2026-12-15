@@ -62,7 +62,7 @@ import java.io.File
 import java.util.Locale
 
 private class Cut(val role: CutRole, val r: EdgeSnap.Rect)
-private class Analysed(val frame: PhoneFrame, val radiusMm: Double, val radiusUnsure: Boolean)
+private class Analysed(val frame: PhoneFrame, val radiusMm: Double, val basis: RadiusBasis)
 
 /** Decodes [file] to grey, longest side at most [maxSide]. */
 private fun decodeGray(file: File, maxSide: Int): Triple<ByteArray, Int, Int> {
@@ -82,8 +82,8 @@ private class Raw(val gray: ByteArray, val w: Int, val h: Int)
 private fun straighten(raw: Raw, corners: List<Offset>, lengthMm: Double, widthMm: Double): Analysed? {
     val frame = PhoneFrame.fromCorners(raw.gray, raw.w, raw.h, corners.map { it.x.toDouble() to it.y.toDouble() }, lengthMm, widthMm) ?: return null
     val fit = PhoneOutline.fit(frame.gray, frame.width, frame.height)
-    return if (fit != null && !fit.touchesBorder) Analysed(frame, fit.cornerRadiusPx / frame.pxPerMm, !fit.radiusEstimatesAgree)
-    else Analysed(frame, 8.0, true)
+    val radius = radiusOf(fit, frame.pxPerMm)
+    return Analysed(frame, radius.mm, radius.basis)
 }
 
 private fun toBitmap(g: ByteArray, w: Int, h: Int): Bitmap {
@@ -96,7 +96,7 @@ private fun fmt(v: Double) = String.format(Locale.US, "%.1f", v)
 /**
  * Photo sketch of the corner radius and cut-outs (docs/PHOTO_SKETCH_PLAN.md, ADR-0015, docs/prp/m10-slice1-sketch-to-case.md): photo,
  * found outline, drag boxes that snap to edges, sizes in mm. Scale comes only from the measured length and width in [phone].
- * Everything shown is ESTIMATED from pixels. [onConfirmed] is called only after the person has seen every cut-out with its values
+ * Everything shown is ESTIMATED from pixels, except a corner radius that could not be found: that is the default, shown and exported as ASSUMED. [onConfirmed] is called only after the person has seen every cut-out with its values
  * and ticked the confirmation; closing any other way hands nothing on. UNVERIFIED-ON-HARDWARE: not run on a phone.
  */
 @Composable
@@ -193,7 +193,14 @@ public fun CaseSketchEditor(phone: CaseSize, onConfirmed: (CaseSketch) -> Unit, 
                     TextButton(onClick = { analysed = null; bitmap = null; corners.clear(); cuts.clear() }) { Text(stringResource(R.string.sketch_redo_corners)) }
                     val f = a.frame
                     Text(
-                        stringResource(if (a.radiusUnsure) R.string.sketch_radius_unsure else R.string.sketch_radius, fmt(a.radiusMm)),
+                        stringResource(
+                            when (a.basis) {
+                                RadiusBasis.FITTED -> R.string.sketch_radius
+                                RadiusBasis.FITTED_UNSURE -> R.string.sketch_radius_unsure
+                                RadiusBasis.DEFAULT -> R.string.sketch_radius_default
+                            },
+                            fmt(a.radiusMm),
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -238,7 +245,7 @@ public fun CaseSketchEditor(phone: CaseSize, onConfirmed: (CaseSketch) -> Unit, 
                             TextButton(onClick = { cuts.removeAt(i) }) { Text(stringResource(R.string.sketch_delete)) }
                         }
                     }
-                    val review = reviewSketch(a.radiusMm, cuts.map { cutoutOf(it.role, it.r, f) }, phone)
+                    val review = reviewSketch(a.radiusMm, cuts.map { cutoutOf(it.role, it.r, f) }, phone, a.basis != RadiusBasis.DEFAULT)
                     Text(stringResource(R.string.sketch_review_title), style = MaterialTheme.typography.titleSmall)
                     Text(stringResource(R.string.sketch_review_basis), style = MaterialTheme.typography.bodySmall)
                     if (cuts.isEmpty()) Text(stringResource(R.string.sketch_review_none), style = MaterialTheme.typography.bodySmall)
@@ -264,4 +271,4 @@ public fun CaseSketchEditor(phone: CaseSize, onConfirmed: (CaseSketch) -> Unit, 
 
 /** The sketch as it stands now, for comparing with the one that was confirmed; null before the corners are placed. */
 private fun currentSketch(a: Analysed?, cuts: List<Cut>, size: CaseSize): CaseSketch? =
-    a?.let { reviewSketch(it.radiusMm, cuts.map { c -> cutoutOf(c.role, c.r, it.frame) }, size).sketch }
+    a?.let { reviewSketch(it.radiusMm, cuts.map { c -> cutoutOf(c.role, c.r, it.frame) }, size, it.basis != RadiusBasis.DEFAULT).sketch }

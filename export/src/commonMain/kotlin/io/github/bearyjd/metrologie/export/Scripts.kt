@@ -123,7 +123,7 @@ public object Scripts {
         sb.append(paramBlock(m, "//") { n, v -> "$n = $v;" }).append("\n\n")
         sb.append("// ---- design constants: ASSUMED, not measured; edit freely ----\n")
         for (c in CaseDesign.assumed(sketch, profile)) {
-            if (c.name == "cut_margin") sb.append(sketchedCorner(sketch!!, ";", "    //"))
+            if (c.name == "cut_margin" && sketch!!.cornerRadiusFitted) sb.append(sketchedCorner(sketch, ";", "    //"))
             val statement = "${c.name} = ${CaseDesign.literal(c)};"
             sb.append(statement.padEnd(maxOf(15, statement.length + 2))).append("// ASSUMED: ").append(c.meaning).append('\n')
         }
@@ -169,7 +169,7 @@ public object Scripts {
         sb.append(paramBlock(m, "#") { n, v -> "$n = $v" }).append("\n\n")
         sb.append("# ---- design constants: ASSUMED, not measured; edit freely ----\n")
         for (c in CaseDesign.assumed(sketch, profile)) {
-            if (c.name == "cut_margin") sb.append(sketchedCorner(sketch!!, "", "  #"))
+            if (c.name == "cut_margin" && sketch!!.cornerRadiusFitted) sb.append(sketchedCorner(sketch, "", "  #"))
             sb.append("${c.name} = ${CaseDesign.literal(c)}  # ASSUMED: ${c.meaning}\n")
         }
         sb.append(
@@ -240,7 +240,7 @@ public object Scripts {
         sb.append("# ---- design constants: ASSUMED, not measured; edit freely ----\n")
         for (c in CaseDesign.assumed(sketch, profile)) when (c.name) {
             "fit" -> Unit // the coupon varies it
-            "cut_margin" -> sb.append(sketchedCorner(sketch!!, "", "  #"))
+            "cut_margin" -> if (sketch!!.cornerRadiusFitted) sb.append(sketchedCorner(sketch, "", "  #"))
             else -> sb.append("${c.name} = ${CaseDesign.literal(c)}  # ASSUMED: ${c.meaning}\n")
         }
         for (c in FitCoupon.constants) sb.append("${c.name} = ${Fmt.num(c.value)}  # ASSUMED: ${c.meaning}\n")
@@ -294,7 +294,8 @@ public object Scripts {
 
     private fun caseNotes(sketch: CaseSketch?, profile: FitProfile?): List<String> = buildList {
         add("PHONE CASE: L = phone length, W = phone width, H = phone thickness (sources are named at each parameter).")
-        if (sketch != null) add("Corner radius and cut-outs below were sketched on a photo and scaled by the caliper L and W: ESTIMATED, not measured.")
+        if (sketch != null && sketch.cornerRadiusFitted) add("Corner radius and cut-outs below were sketched on a photo and scaled by the caliper L and W: ESTIMATED, not measured.")
+        if (sketch != null && !sketch.cornerRadiusFitted) add("Cut-outs below were sketched on a photo and scaled by the caliper L and W: ESTIMATED, not measured. No corner radius was found in the photo: corner is a default, ASSUMED.")
         if (sketch?.cutouts.isNullOrEmpty()) add("This case has ${CaseDesign.NO_OPENINGS}: cut-outs are NOT included (they were not measured).")
         if (profile != null) add("fit, wall and lip are those of a fit profile (export.json): a choice, not a measurement.")
         add("Fit is untested until a print has been tried on the phone; adjust fit and print again.")

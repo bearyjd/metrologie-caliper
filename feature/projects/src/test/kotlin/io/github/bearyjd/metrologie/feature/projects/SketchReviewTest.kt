@@ -33,4 +33,24 @@ class SketchReviewTest {
         assertTrue(reviewSketch(8.0, listOf(outside), size).problems.isNotEmpty())
         assertTrue(reviewSketch(30.0, emptyList(), size).problems.isNotEmpty())
     }
+
+    @Test fun theReviewedSketchRemembersWhetherTheRadiusCameFromThePhoto() {
+        assertTrue(reviewSketch(8.0, emptyList(), size, radiusFitted = true).sketch.cornerRadiusFitted)
+        assertTrue(!reviewSketch(8.0, emptyList(), size, radiusFitted = false).sketch.cornerRadiusFitted)
+    }
+
+    private fun fit(radiusPx: Double, agree: Boolean, border: Boolean) = io.github.bearyjd.metrologie.perception.shape.PhoneOutlineFit(0.0, 0.0, 0.0, 100.0, 50.0, 1000, radiusPx, agree, touchesBorder = border)
+
+    @Test fun aFailedOrBorderTouchingOutlineGivesTheDefaultRadiusMarkedNotFitted() {
+        val none = radiusOf(null, 2.0)
+        assertEquals(io.github.bearyjd.metrologie.export.CaseDesign.DEFAULT_CORNER, none.mm, 0.0)
+        assertEquals(RadiusBasis.DEFAULT, none.basis)
+        assertEquals(RadiusBasis.DEFAULT, radiusOf(fit(20.0, true, true), 2.0).basis)
+    }
+
+    @Test fun aFittedRadiusIsInMillimetresAndUnsureOnlyWhenTheTwoEstimatesDisagree() {
+        val agree = radiusOf(fit(20.0, true, false), 2.5)
+        assertEquals(8.0, agree.mm, 1e-9); assertEquals(RadiusBasis.FITTED, agree.basis)
+        assertEquals(RadiusBasis.FITTED_UNSURE, radiusOf(fit(20.0, false, false), 2.5).basis)
+    }
 }

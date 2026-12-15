@@ -175,6 +175,27 @@ class CaseExportTest {
         assertTrue("${stem}_phone_case.3mf" in header)
     }
 
+    @Test fun aRadiusThatWasNotFittedFromThePhotoIsExportedAsAssumedNotEstimated() {
+        val unfitted = CaseSketch(8.0, FIVE_WAYS.cutouts, cornerRadiusFitted = false)
+        val b = bundle(unfitted)
+        val header = b.text("export.json")
+        assertTrue("\"cornerRadiusClass\": \"ASSUMED\"" in header && "\"cornerRadiusClass\": \"ESTIMATED\"" !in header, header)
+        assertTrue("\"name\": \"corner\"" in header, "listed among the assumed constants")
+        assertTrue("\"cut_margin\"" in header)
+        for (ext in listOf("scad", "_build123d.py")) {
+            val script = b.files.single { it.path.endsWith("_phone_case.$ext") || it.path.endsWith("_phone_case$ext") }.bytes.decodeToString()
+            assertTrue(script.lines().single { it.startsWith("corner = ") }.contains("ASSUMED"), script)
+            assertFalse("ESTIMATED from a photo (not measured)" in script.lines().single { it.startsWith("corner = ") })
+        }
+        assertEquals(FIVE_WAYS.cutouts.size, Regex("\"valueClass\": \"ESTIMATED\",\\s*\"confirmedByUser\": true").findAll(header).count(), "cut-outs stay ESTIMATED")
+    }
+
+    @Test fun aFittedSketchStaysEstimatedByDefault() {
+        assertTrue(FIVE_WAYS.cornerRadiusFitted)
+        assertTrue(CaseDesign.assumed(FIVE_WAYS).none { it.name == "corner" })
+        assertEquals(1, CaseDesign.assumed(CaseSketch(8.0, emptyList(), cornerRadiusFitted = false)).count { it.name == "corner" })
+    }
+
     @Test fun byDefaultAnExportHasNoCaseThreeMf() {
         val stem = block.stem
         val b = ExportSuite.generate(block, ctx, fromHardware(golden))
