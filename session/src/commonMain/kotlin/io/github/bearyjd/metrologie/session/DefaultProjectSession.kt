@@ -82,6 +82,10 @@ import io.github.bearyjd.metrologie.project.ProjectStore
 import io.github.bearyjd.metrologie.project.StoreConfig
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -119,6 +123,8 @@ private class MData(
 /** Minimum spacing of state publishes caused by one repeating collector failure. */
 private const val FAILURE_PUBLISH_MS = 1_000L
 private const val FAILURE_QUIET_MS = 60_000L
+private val snapshotId = Regex("ir-[0-9]{4,9}")
+private val snapshotFile = Regex("(?:${ProjectPaths.SNAPSHOT_PLAN_DIR}/ps|${ProjectPaths.SNAPSHOT_MODEL_DIR}/ir)-([0-9]{1,9})\\.json")
 
 internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSession, PipelineHost {
     private val mutex = Mutex()
@@ -164,9 +170,17 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
                 mutex.withLock { failed(e) }
             }
         }
-        return mutex.withLock {
+        // Export, share and import leave the caller's thread only once they hold the lock, so commands keep the order in which
+        // they were given. They are not cancelled with the screen that asked: half an export is worse than a whole one.
+        return if (event is UserEvent.Export || event is UserEvent.SharePackage || event is UserEvent.ImportPackage)
+            withContext(NonCancellable) { run(event, cfg.worker) }
+        else run(event, EmptyCoroutineContext)
+    }
+
+    private suspend fun run(event: UserEvent, context: CoroutineContext): CommandResult =
+        mutex.withLock {
             val r = try {
-                dispatch(event)
+                withContext(context) { dispatch(event) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ProjectException) {
@@ -181,7 +195,6 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             publish()
             r
         }
-    }
 
     /** An unexpected failure of a command: tell the user and keep the session usable. Call under the lock. */
     private fun failed(e: Exception): CommandResult.Rejected {
@@ -491,7 +504,8 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         for (def in tmpl.assumptions) if (def.id !in d.assumptions) d.assumptions[def.id] = ConstraintModel.defaultAssumption(instance.id, def)
         d.nextMeasurement = (s.measurements.mapNotNull { it.id.v.removePrefix("m-").toIntOrNull() }.maxOrNull() ?: 0) + 1
         d.nextAssociation = (s.associations.mapNotNull { it.id.removePrefix("a-").toIntOrNull() }.maxOrNull() ?: 0) + 1
-        d.nextSnapshot = (s.planSnapshots.mapNotNull { it.id.removePrefix("ps-").toIntOrNull() }.maxOrNull() ?: 0) + 1
+        // Model and plan snapshots share a number, and a model snapshot can be there without its plan: count the files.
+        d.nextSnapshot = (store.blobs().mapNotNull { snapshotFile.matchEntire(it.path)?.groupValues?.get(1)?.toInt() }.maxOrNull() ?: 0) + 1
         for (l in Ledgers.all) store.entries(l).lastOrNull()?.let { d.heads[l.name] = it.hash }
         d.lastIr = s.modelIRs.maxByOrNull { it.id }
         d.lastConfirmedJaw = d.accepted().maxByOrNull { it.sequence }?.contactMode?.takeIf { it != ContactMode.UNSPECIFIED }
@@ -1160,9 +1174,16 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
 
     // ============================================================ export, share, import
 
+    /**
+     * The model to export, always computed here from the ledgers: a snapshot on disk can come from an imported package.
+     * The stored one only lends its id and time to a computation that agrees with it in everything else.
+     */
     private suspend fun currentIr(d: ProjectDoc): ModelIR {
-        val ir = d.lastIr
-        if (ir != null && ir.ledgerHeads == d.evidenceHeads()) return ir
+        val stored = d.lastIr
+        if (stored != null && snapshotId.matches(stored.id)) {
+            val computed = d.sized.ir.copy(id = stored.id, generatedAt = stored.generatedAt)
+            if (computed == stored && computed.ledgerHeads == d.evidenceHeads()) return computed
+        }
         replan(d, persist = true)
         return d.lastIr!!
     }
@@ -1172,7 +1193,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val ir = currentIr(d)
         val evidence = d.accepted()
         val policy = if (req.refusePlaceholder) PlaceholderPolicy.REFUSE else PlaceholderPolicy.LABEL
-        val model = ExportBridge.model(ir, d.instance, evidence, policy, d.sized.notApplied).getOrElse { e ->
+        val model = ExportBridge.model(ir, d.instance, evidence, policy, d.sized.notApplied, d.store.manifestSnapshot.synthetic).getOrElse { e ->
             val reasons = (e as? io.github.bearyjd.metrologie.export.ExportRefused)?.reasons ?: listOf(e.message ?: "export refused")
             exportView = exportView.copy(refusal = reasons)
             return CommandResult.Rejected(reasons)
@@ -1190,11 +1211,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             return CommandResult.Rejected(e.reasons)
         }
         val dir = "exports/${bundle.exportId}"
-        val listed = d.store.blobs("export").map { it.path }.toSet()
-        for (f in bundle.files) {
-            val path = "$dir/${f.path}"
-            if (path !in listed) d.store.putBlob(path, f.bytes, "export", f.mediaType)
-        }
+        d.store.replaceExport(bundle.exportId, bundle.files.map { Triple(it.path, it.bytes, it.mediaType) })
         d.store.appendEvent("exportBundle", kotlinx.serialization.json.JsonObject(mapOf(
             "exportId" to kotlinx.serialization.json.JsonPrimitive(bundle.exportId),
             "status" to kotlinx.serialization.json.JsonPrimitive(ir.status.name),

@@ -40,6 +40,8 @@ public object MeasurementExport {
 
     public fun json(
         measurements: List<Measurement>, rawFrames: List<RawFrame> = emptyList(), policy: PlaceholderPolicy = PlaceholderPolicy.LABEL,
+        /** The export is SYNTHETIC even if no row here says SIMULATED: a typed correction replaces the row that did. */
+        synthetic: Boolean = false,
     ): String {
         check(measurements, policy)
         val raw = rawFrames.associateBy { it.session to it.seq }
@@ -74,6 +76,7 @@ public object MeasurementExport {
             "warning" to if (hasPlaceholder(measurements)) PLACEHOLDER_LINE else null,
             "count" to measurements.size,
         )
+        if (synthetic) header["synthetic"] = true
         return JsonOut.write(linkedMapOf("export" to header, "measurements" to rows))
     }
 
@@ -91,11 +94,13 @@ public object MeasurementExport {
     /** RFC 4180-style CSV with CRLF-free LF rows; a leading `# ` comment line states the placeholder warning (strip lines starting with `#` to parse). */
     public fun csv(
         measurements: List<Measurement>, rawFrames: List<RawFrame> = emptyList(), policy: PlaceholderPolicy = PlaceholderPolicy.LABEL,
+        synthetic: Boolean = false,
     ): String {
         check(measurements, policy)
         val raw = rawFrames.associateBy { it.session to it.seq }
         val sb = StringBuilder()
         sb.append("# Metrologie readings, units mm, uncertainty sigma k=1\n")
+        if (synthetic) sb.append("# SYNTHETIC DATA: readings of this project were simulated or replayed, or typed over such readings.\n")
         if (hasPlaceholder(measurements)) sb.append("# ").append(PLACEHOLDER_LINE).append('\n')
         sb.append(columns.joinToString(",")).append('\n')
         for (m in measurements) {

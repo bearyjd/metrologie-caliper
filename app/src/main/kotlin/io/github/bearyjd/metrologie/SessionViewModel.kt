@@ -149,6 +149,8 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                 scope = scope,
                 instrumentFactories = factories,
                 archiveCodec = ZipArchiveCodec,
+                // Not the UI thread, which is where the screens call send from.
+                worker = Dispatchers.Default,
             ),
         )
     }

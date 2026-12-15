@@ -15,7 +15,7 @@
     <string name="wiz_size_title">Do you know its size?</string>
     <string name="wiz_size_body">A rough guess is fine. Your caliper readings replace it in the next part.</string>
     <string name="wiz_photo_title">Add a photo?</string>
-    <string name="wiz_photo_body">Optional. A photo from the back lets you sketch camera and button cut-outs.</string>
+    <string name="wiz_photo_body">Optional. A photo from the back lets you try sketching camera and button cut-outs. The sketch is not added to the case file yet.</string>
     <string name="wiz_photo_needs_size">Enter length and width on the previous step to use a photo.</string>
     <string name="wiz_go_title">Ready to measure</string>
     <string name="wiz_go_body">Next you measure the phone with your caliper.</string>
@@ -129,7 +129,7 @@
     <string name="projects_share_full">Full (private archive)</string>
     <string name="projects_share_full_body">Keeps everything: photos with their EXIF data, instrument serial numbers and Bluetooth addresses, and the inspector logs. Use it for your own backup or moving to another device of yours. Do not send it to other people.</string>
     <string name="projects_share_share">Share</string>
-    <string name="projects_share_share_body">Removes photo EXIF and maker notes, instrument serial numbers, Bluetooth addresses and inspector logs. The package records what was removed, so the provenance of the readings stays honest. Readings and their uncertainty are kept.</string>
+    <string name="projects_share_share_body">Removes photo EXIF and maker notes, instrument serial numbers, Bluetooth addresses, inspector logs and earlier export files (they can be made again). The package records what was removed, so the provenance of the readings stays honest. Readings and their uncertainty are kept.</string>
     <string name="projects_share_go">Write package</string>
     <string name="projects_share_no_destination">No place to write the package was provided by the app.</string>
     <string name="projects_share_done">Package written with profile %1$s: %2$s</string>

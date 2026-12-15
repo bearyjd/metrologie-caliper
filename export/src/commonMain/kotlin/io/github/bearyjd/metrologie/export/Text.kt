@@ -27,7 +27,7 @@ internal object Fmt {
     }
 
     /** Replace characters that break a one-line comment or a DXF/CSV field. */
-    fun oneLine(s: String): String = s.replace('\r', ' ').replace('\n', ' ')
+    fun oneLine(s: String): String = buildString { for (c in s) append(if (c.isISOControl() || c == '\u2028' || c == '\u2029') ' ' else c) }
 }
 
 /** Growable little-endian byte buffer. */
