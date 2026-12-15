@@ -437,7 +437,8 @@ The first raw frame comes from a Sylvac-style notification. The characteristic U
       "tagPose": null, "jawContactsMm": null, "worldEpoch": null
     },
     "conditions": { "temperatureC": null, "material": "6061 aluminium (stated by user)", "softPart": false, "note": null },
-    "notes": null
+    "notes": null,
+    "assumptions": []
   }
 }
 ```

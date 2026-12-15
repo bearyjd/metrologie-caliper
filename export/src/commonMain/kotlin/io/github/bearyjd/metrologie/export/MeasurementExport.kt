@@ -67,7 +67,7 @@ public object MeasurementExport {
                     "frameBytesHex" to hex, "rawResolved" to resolved, "rawText" to m.raw?.rawText,
                     "decoder" to m.raw?.let { "${it.decoderId} ${it.decoderVersion}" },
                 ),
-                "notes" to m.notes,
+                "notes" to m.notes, "assumptions" to m.assumptions,
             )
         }
         val header = linkedMapOf<String, Any?>(
@@ -83,7 +83,7 @@ public object MeasurementExport {
     private val columns = listOf(
         "id", "revision", "supersedes", "sequence", "source", "quantity", "value_mm", "resolution_mm", "contact_mode", "instrument_mode",
         "instrument", "uncertainty_standard_mm", "uncertainty_basis", "placeholder", "confirmation", "capture_method", "received_wall",
-        "raw_frames_hex", "raw_resolved", "raw_text", "notes",
+        "raw_frames_hex", "raw_resolved", "raw_text", "notes", "assumptions",
     )
 
     private fun csvField(s: String?): String {
@@ -110,7 +110,7 @@ public object MeasurementExport {
                     m.id.v, m.revision.toString(), m.supersedes?.v, m.sequence.toString(), m.source.name, m.quantity.name, valueText(m),
                     m.resolution?.let { Fmt.num(it.magnitude.asDouble, 9) }, m.contactMode.name, m.instrumentMode.name, instrumentText(m),
                     Fmt.num(m.uncertainty.standard, 9), m.uncertainty.basis.name, m.uncertainty.isPlaceholder.toString(), m.confirmation.name,
-                    m.captureMethod.name, m.timing.received.wall.toString(), hex.joinToString(";"), resolved.toString(), m.raw?.rawText, m.notes,
+                    m.captureMethod.name, m.timing.received.wall.toString(), hex.joinToString(";"), resolved.toString(), m.raw?.rawText, m.notes, m.assumptions.joinToString("; "),
                 ).joinToString(",") { csvField(it) },
             ).append('\n')
         }

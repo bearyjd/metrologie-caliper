@@ -40,6 +40,8 @@ data class FakeConfig(
     val initialMm: Double = 0.0,
     val battery: Int = 87,
     val session: String = "sim-session",
+    /** The unit the simulated display claims. Values are always mm; this only lets tests check that no screen mistakes one for the other. */
+    val displayUnit: String = "mm",
 )
 
 /**
@@ -146,7 +148,7 @@ class FakeInstrument(
         bus.tryEmit(AcquisitionEvent.Frame(frame))
         val reading = DecodedEvent.Reading(
             kind = kind, value = Quantity(Magnitude.Exact(value), Dimension.LENGTH), valid = true,
-            display = DisplayFormat("mm", res.scale), resolution = Quantity(Magnitude.Exact(res), Dimension.LENGTH),
+            display = DisplayFormat(config.displayUnit, res.scale), resolution = Quantity(Magnitude.Exact(res), Dimension.LENGTH),
             mode = MeasureMode.UNDEFINED, rawText = null, at = stamp, frames = listOf(frame.ref),
             assumptions = listOf("simulated"),
         )
