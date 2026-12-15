@@ -238,7 +238,7 @@ def _build(bundle: Bundle, out: int, expected_path: Path | None, timeout: float,
         names |= {"case.step": f"{bundle.stem}_phone_case.step", "case.3mf": f"{bundle.stem}_phone_case.3mf"}
     if bundle.coupon is not None:
         inputs["coupon.py"] = bundle.files[bundle.stem + COUPON_SCRIPT_SUFFIX]
-        geometry |= {"coupon.step": _GEOMETRY_LIMIT_BYTES, "coupon.3mf": _GEOMETRY_LIMIT_BYTES}
+        geometry |= {"coupon.step": GEOMETRY_LIMIT_BYTES, "coupon.3mf": GEOMETRY_LIMIT_BYTES}
         if bundle.coupon.mesh_omitted is None:
             device["device_coupon.stl"] = bundle.files[f"{bundle.stem}_fit_coupon.stl"]
         names |= {"coupon.step": f"{bundle.stem}_fit_coupon.step", "coupon.3mf": f"{bundle.stem}_fit_coupon.3mf"}
