@@ -106,6 +106,37 @@ class GoldenRoundTripTest {
         assertFailsWith<ProjectException> { store.readBlob("photos/a.jpg") }
     }
 
+    @Test fun blobWrittenBeforeACrashIsAdoptedByTheSameBytesAndNeverByOthers() = runTest {
+        val fs = fakeFs()
+        ProjectStore.create(fs, root, "p-crash", "crash", testConfig())
+        // The app died after the blob was renamed into place and before the manifest was checkpointed.
+        fs.createDirectories(root / "photos")
+        fs.write(root / "photos/a.jpg") { write(byteArrayOf(1, 2, 3)) }
+        val reopened = ProjectStore.open(fs, root, testConfig())
+        assertEquals(emptyList(), reopened.verify(includeInvariants = false).errors, "an unlisted file is a warning, not an error")
+        assertFailsWith<ProjectException> { reopened.putBlob("photos/a.jpg", byteArrayOf(9)) }
+        val ref = reopened.putBlob("photos/a.jpg", byteArrayOf(1, 2, 3))
+        assertEquals(3L, ref.size)
+        assertEquals(listOf("photos/a.jpg"), reopened.blobs("photo").map { it.path })
+        assertEquals(emptyList(), reopened.verify(includeInvariants = false).filter { it is Problem.UnlistedFile })
+        assertContentEquals(byteArrayOf(1, 2, 3), ProjectStore.open(fs, root, testConfig()).readBlob("photos/a.jpg"))
+    }
+
+    @Test fun anExportReplacesEarlierOnesAndNothingElseIsTouched() = runTest {
+        val fs = fakeFs()
+        val store = ProjectStore.create(fs, root, "p-exp", "exp", testConfig())
+        store.putBlob("photos/a.jpg", byteArrayOf(1))
+        store.replaceExport("e1", listOf(Triple("a.stl", byteArrayOf(1, 1), "model/stl")))
+        store.replaceExport("e2", listOf(Triple("b.stl", byteArrayOf(2, 2), "model/stl")))
+        fs.createDirectories(root / "exports/e0")
+        fs.write(root / "exports/e0/leftover.stl") { write(byteArrayOf(9)) }
+        store.replaceExport("e3", listOf(Triple("c.stl", byteArrayOf(3), "model/stl")))
+        assertEquals(listOf("exports/e3/c.stl"), store.blobs("export").map { it.path })
+        assertEquals(listOf("exports/e3/c.stl"), fs.allFiles(root).filter { it.startsWith("exports/") })
+        assertEquals(listOf("photos/a.jpg"), store.blobs("photo").map { it.path })
+        assertEquals(emptyList(), store.verify(includeInvariants = false).filter { it is Problem.UnlistedFile })
+    }
+
     @Test fun revisionHistoryUndoAndNamedCheckpoints() = runTest {
         val fs = fakeFs()
         val store = ProjectStore.create(fs, root, "p-hist", "hist", testConfig())

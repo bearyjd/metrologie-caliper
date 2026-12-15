@@ -88,7 +88,7 @@ public object CaseDesign {
         Fmt.num(c.value).let { if (c.name == "cut_margin" && '.' !in it) "$it.0" else it }
 
     internal fun openings(sketch: CaseSketch?): String {
-        val count = sketch?.cutouts?.size ?: 0
+        val count = sketch?.openingCount ?: 0
         return if (count == 0) NO_OPENINGS else "$count openings placed from a photo sketch (ESTIMATED, not measured)"
     }
 }

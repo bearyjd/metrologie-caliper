@@ -12,6 +12,10 @@ public enum class CutoutRole { CAMERA, BUTTON, PORT, SPEAKER }
  */
 public data class CaseCutout(val role: CutoutRole, val x0: Double, val y0: Double, val x1: Double, val y1: Double)
 
+private fun CaseCutout.overlaps(o: CaseCutout): Boolean =
+    maxOf(minOf(x0, x1), minOf(o.x0, o.x1)) < minOf(maxOf(x0, x1), maxOf(o.x0, o.x1)) &&
+        maxOf(minOf(y0, y1), minOf(o.y0, o.y1)) < minOf(maxOf(y0, y1), maxOf(o.y0, o.y1))
+
 /** Corner radius and cut-outs read from a photo (docs/adr/0015). Both are ESTIMATED; the script labels them so. */
 public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseCutout>) {
     /** Reasons this sketch cannot be exported for a phone of [lengthMm] x [widthMm]; empty when fine. */
@@ -29,6 +33,17 @@ public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseC
                     add("cut-out ${i + 1} (${c.role}) sticks out of the phone by more than $EDGE_SLACK mm")
             }
         }
+    }
+
+    /**
+     * How many openings the case has: cut-outs whose rectangles overlap (directly or through a third) are one opening, because
+     * the case has one hole where they cut the same material. Rectangles that only touch stay separate.
+     */
+    public val openingCount: Int by lazy(LazyThreadSafetyMode.NONE) {
+        val group = IntArray(cutouts.size) { it }
+        fun root(i: Int): Int { var r = i; while (group[r] != r) r = group[r]; return r }
+        for (i in cutouts.indices) for (j in i + 1 until cutouts.size) if (cutouts[i].overlaps(cutouts[j])) group[root(i)] = root(j)
+        cutouts.indices.map(::root).toSet().size
     }
 
     public companion object {

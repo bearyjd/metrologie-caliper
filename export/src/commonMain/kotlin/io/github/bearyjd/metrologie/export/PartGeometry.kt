@@ -52,6 +52,7 @@ public sealed class PartGeometry {
         override fun mesh(chordTol: Double): Mesh = Parts.plate(l, w, t, holeCentres().map { HoleSpec(it.first, it.second, d) }, chordTol = chordTol)
         init {
             require(listOf(l, w, t, d, ex, px, ey, secondRowY).all { it.isFinite() && it > 0 }) { "plate parameters must be positive" }
+            require(t >= MIN_WEB - ROUNDING) { "the thickness is below the design limit of $MIN_WEB mm" }
             val r = d / 2
             require(listOf(ex - r, l - ex - px - r, ey - r, w - secondRowY - r).all { it >= MIN_WEB }) { "holes must lie inside the plate" }
             require(px - d >= MIN_WEB && secondRowY - ey - d >= MIN_WEB) { "holes overlap" }
@@ -79,6 +80,7 @@ public sealed class PartGeometry {
             require(listOf(l, w, t).plus(holes.flatMap { listOf(it.cx, it.cy, it.diameter) }).all { it.isFinite() && it > 0 }) {
                 "plate parameters must be positive"
             }
+            require(t >= MIN_WEB - ROUNDING) { "the thickness is below the design limit of $MIN_WEB mm" }
             for ((k, h) in holes.withIndex()) {
                 val r = h.diameter / 2
                 require(listOf(h.cx - r, l - h.cx - r, h.cy - r, w - h.cy - r).all { it >= MIN_WEB }) { "holes must lie inside the plate" }

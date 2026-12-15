@@ -14,7 +14,7 @@ public enum class ExportLevel { PARAMETRIC_SCRIPT, DIMENSIONED_SKETCH, MESH, DAT
 
 /** One produced file. [path] is relative to `exports/<exportId>/`. */
 public class ExportFile(public val path: String, public val bytes: ByteArray, public val level: ExportLevel, public val mediaType: String) {
-    public val sha256: String get() = Sha256.hex(bytes)
+    public val sha256: String by lazy(LazyThreadSafetyMode.NONE) { Sha256.hex(bytes) }
 }
 
 /** The set of files for one export plus its provenance header (`export.json`, already included in [files]). */
@@ -370,7 +370,7 @@ public object ExportHeader {
         val case = linkedMapOf<String, Any?>()
         if (phoneCase) {
             case["openings"] = CaseDesign.openings(caseSketch)
-            case["openingCount"] = caseSketch?.cutouts?.size ?: 0
+            case["openingCount"] = caseSketch?.openingCount ?: 0
             case["cornerRadiusMm"] = JsonOut.Raw(Fmt.num(caseSketch?.cornerRadiusMm ?: CaseDesign.DEFAULT_CORNER))
             case["cornerRadiusClass"] = if (caseSketch == null) "ASSUMED" else "ESTIMATED"
         }

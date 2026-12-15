@@ -418,6 +418,15 @@ class DataExportTest {
         assertEquals(data[0].split(",").size, cols.size)
     }
 
+    @Test fun csvNeutralisesFormulaCellsButNotNumbers() {
+        for (f in listOf("=1+1", "+cmd", "-cmd", "@SUM(A1)", "\t=1", "-1+2")) assertTrue(MeasurementExport.csvField(f).startsWith("'") || MeasurementExport.csvField(f).startsWith("\"'"), f)
+        for (n in listOf("-12.50", "+3", "0.01", "-1e-3", "60.12")) assertEquals(n, MeasurementExport.csvField(n))
+        assertEquals("\"'=a,b\"", MeasurementExport.csvField("=a,b"))
+        val noted = p.state.measurements.map { it.copy(notes = "=HYPERLINK(\"x\")") }
+        val s = MeasurementExport.csv(noted, p.state.rawFrames)
+        assertTrue(s.contains("\"'=HYPERLINK(\"\"x\"\")\""), "notes cell is neutralised")
+    }
+
     @Test fun unresolvedRawIsFlaggedNotDropped() {
         val s = MeasurementExport.json(p.state.measurements, emptyList())
         assertTrue(s.contains("\"rawResolved\": false"))
@@ -516,6 +525,27 @@ class ExportGuardTest {
 
     @Test fun holesThatTouchAfterRoundingAreRefused() {
         assertFailsWith<IllegalArgumentException> { PartGeometry.Plate(12.0, 6.0, 1.0, 2.0, 4.0, 4.0, 1.0000002, 2.0000002) }
+    }
+
+    @Test fun aPlateThinnerThanTheDesignLimitIsRefused() {
+        assertFailsWith<ExportRefused> { PartGeometry.from(plateWith { if (it.name == "T") it.copy(posterior = it.posterior.copy(mean = 0.0005)) else it }) }
+        assertFailsWith<IllegalArgumentException> { PartGeometry.Plate(40.0, 30.0, 0.0005, 3.0, 6.0, 20.0) }
+        assertFailsWith<IllegalArgumentException> { PartGeometry.PlateGrid(40.0, 30.0, 0.0005, 1, 1, listOf(io.github.bearyjd.metrologie.geometry.HoleSpec(20.0, 15.0, 3.0))) }
+        PartGeometry.Plate(40.0, 30.0, 0.001, 3.0, 6.0, 20.0)
+    }
+
+    @Test fun overlappingSketchRectanglesAreOneOpening() {
+        fun cut(x0: Double, y0: Double, x1: Double, y1: Double) = CaseCutout(CutoutRole.CAMERA, x0, y0, x1, y1)
+        val a = cut(-20.0, -10.0, -10.0, 0.0)
+        val overlapsA = cut(-12.0, -4.0, -2.0, 6.0)
+        val overlapsBoth = cut(-3.0, 4.0, 5.0, 12.0)
+        val apart = CaseCutout(CutoutRole.PORT, 10.0, 20.0, 15.0, 22.0)
+        val touchesApart = CaseCutout(CutoutRole.PORT, 15.0, 20.0, 18.0, 22.0)
+        assertEquals(2, CaseSketch(8.0, listOf(a, overlapsA, apart)).openingCount)
+        assertEquals(2, CaseSketch(8.0, listOf(a, overlapsA, overlapsBoth, apart)).openingCount, "chains merge")
+        assertEquals(3, CaseSketch(8.0, listOf(apart, touchesApart, a)).openingCount, "touching edges do not merge")
+        assertEquals(0, CaseSketch(8.0, emptyList()).openingCount)
+        assertTrue("2 openings" in CaseDesign.openings(CaseSketch(8.0, listOf(a, overlapsA, apart))))
     }
 
     @Test fun measuredPitchWithoutMeasuredEyIsDrawnAndNotCalledSymmetric() {

@@ -89,8 +89,15 @@ public object MeasurementExport {
         "raw_frames_hex", "raw_resolved", "raw_text", "notes", "assumptions",
     )
 
-    private fun csvField(s: String?): String {
-        val v = s ?: ""
+    private val plainNumber = Regex("[+-]?[0-9]+(\\.[0-9]+)?([eE][+-]?[0-9]+)?")
+
+    /**
+     * A field a spreadsheet would read as a formula (it starts with `=`, `+`, `-`, `@`, a tab or a carriage return) gets a leading
+     * `'`, which spreadsheets show as text. A plain number such as `-12.50` is left alone: it is a value, not a formula.
+     */
+    internal fun csvField(s: String?): String {
+        var v = s ?: ""
+        if (v.isNotEmpty() && v[0] in "=+-@\t\r" && !plainNumber.matches(v)) v = "'$v"
         return if (v.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + v.replace("\"", "\"\"") + "\"" else v
     }
 

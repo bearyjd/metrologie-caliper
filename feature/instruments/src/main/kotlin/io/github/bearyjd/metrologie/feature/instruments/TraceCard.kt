@@ -50,6 +50,8 @@ public data class TraceUi(
     val onRecord: () -> Unit,
     val onStop: () -> Unit,
     val onShare: () -> Unit,
+    /** Presses of the keyboard that is the instrument that were not taken as readings while another keyboard was recorded. */
+    val suppressedKeys: Int = 0,
 )
 
 /** Shown above the scrolling list so that a running recording is always visible; keeps the screen on meanwhile. */
@@ -105,6 +107,7 @@ internal fun TraceCard(trace: TraceUi) {
                 OutlinedButton(onClick = trace.onShare, enabled = canShare(trace)) { Text(stringResource(R.string.trace_share)) }
             }
             if (trace.full) Text(stringResource(R.string.trace_full), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            if (trace.suppressedKeys > 0) Text(stringResource(R.string.trace_suppressed, trace.suppressedKeys), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
             if (trace.leftOut > 0) Text(stringResource(R.string.trace_left_out, trace.leftOut), style = MaterialTheme.typography.bodySmall)
             if (trace.preview.isNotEmpty()) TracePreviewText(trace.preview)
         }
