@@ -28,6 +28,20 @@
     <string name="export_format_not_selected">%1$s, not included</string>
     <string name="export_none_selected">Choose at least one kind of file.</string>
 
+    <string name="export_fit_title">Phone case fit (optional)</string>
+    <string name="export_fit_body">A fit coupon is one end of the case at several clearances, to try before printing a whole case. It tries the width, not the length, and takes no cut-outs. No coupon or case has been printed, and no value is suggested. Leave a field empty to leave it out.</string>
+    <string name="export_fit_coupon">Coupon clearances, mm per side</string>
+    <string name="export_fit_profile_body">Coupon: type 2 to 6 clearances in increasing order, with spaces or semicolons between them. Positive is looser, negative is interference. To change the case, or the wall and lip of the case and coupon, fill in printer, material and case clearance. Fields you leave empty keep the case\'s ASSUMED constants, listed in export.json.</string>
+    <string name="export_fit_assumed">Without a profile the case is made with ASSUMED constants that nobody has tried on a print: clearance %1$s mm per side, wall %2$s mm, lip %3$s mm.</string>
+    <string name="export_fit_printer">Printer</string>
+    <string name="export_fit_material">Material</string>
+    <string name="export_fit_clearance">Case clearance, mm per side</string>
+    <string name="export_fit_wall">Wall and back thickness, mm (optional)</string>
+    <string name="export_fit_lip">Lip over the screen edge, mm (optional)</string>
+    <string name="export_coupon_print">Fit coupon: print %1$s</string>
+    <string name="export_coupon_piece">Piece with %1$d hole(s): clearance %2$s mm per side</string>
+    <string name="export_coupon_no_stl">Fit coupon: this export has no coupon STL to print.</string>
+
     <string name="export_claims_title">What this export does and does not claim</string>
     <string name="export_claims_body">Each dimension is a reading from your instrument, with the uncertainty and conditions it was taken under. How much the app itself changes a value has not been measured yet, so no figure is claimed for it. A 0.01 mm display step is not 0.01 mm accuracy. The status "determined" means the readings fix every dimension; it does not mean checked. The export makes no claim of calibration, traceability, certification, fit tolerances or compliance with a standard.</string>
 

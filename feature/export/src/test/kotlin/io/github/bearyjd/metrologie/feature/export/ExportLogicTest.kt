@@ -18,19 +18,19 @@ class ExportLogicTest {
     private val ready = ExportReadiness(true, emptyList(), false, "")
 
     @Test fun defaultSelectionRequestsEverythingAndLabelsPlaceholder() {
-        val r = toRequest(ExportSelection())
+        val r = toRequest(ExportSelection(), phoneCase = true)
         assertTrue(r.scripts && r.drawings && r.meshes && r.readings)
         assertFalse(r.refusePlaceholder)
     }
 
     @Test fun togglingMapsToRequestFlags() {
         val s = ExportSelection(refusePlaceholder = true).toggled(ExportGroup.MESHES).toggled(ExportGroup.SCRIPTS)
-        val r = toRequest(s)
+        val r = toRequest(s, phoneCase = false)
         assertFalse(r.meshes)
         assertFalse(r.scripts)
         assertTrue(r.drawings && r.readings)
         assertTrue(r.refusePlaceholder)
-        assertTrue(toRequest(s.toggled(ExportGroup.MESHES)).meshes)
+        assertTrue(toRequest(s.toggled(ExportGroup.MESHES), phoneCase = false).meshes)
     }
 
     @Test fun triggerNeedsReadinessAndAChoice() {
@@ -79,6 +79,6 @@ class ExportLogicTest {
     }
 
     @Test fun theAppDoesNotAskForTheCaseThreeMf() {
-        assertFalse(toRequest(ExportSelection()).caseThreeMf)
+        assertFalse(toRequest(ExportSelection(), phoneCase = true).caseThreeMf)
     }
 }

@@ -36,9 +36,9 @@ public data class ExportRequest(
     val refusePlaceholder: Boolean = false,
     /** Also write the phone case as 3MF. Off unless a caller asks: it is large and untried on a device; the app does not ask. */
     val caseThreeMf: Boolean = false,
-    /** Clearance, wall and lip for the phone case, chosen by a person; readings are not touched. The app does not set it yet. */
+    /** Clearance, wall and lip for the phone case, chosen by a person; readings are not touched. */
     val fitProfile: FitProfile? = null,
-    /** Also write a fit coupon with these clearances (mm per side). The app does not ask for it yet. */
+    /** Also write a fit coupon with these clearances (mm per side). */
     val fitCouponMm: List<Double>? = null,
 )
 

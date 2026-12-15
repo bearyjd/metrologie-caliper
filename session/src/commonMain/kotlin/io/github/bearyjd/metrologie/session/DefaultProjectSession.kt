@@ -654,7 +654,8 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     private fun readiness(d: ProjectDoc, ir: ModelIR): ExportReadiness {
         val blockers = ExportBridge.blockers(ir, d.instance, d.accepted())
         val placeholder = d.accepted().any { it.uncertainty.isPlaceholder } || d.plan.snapshot.items.any { it.expectedUncertainty.isPlaceholder }
-        return ExportReadiness(blockers.isEmpty(), blockers, placeholder, ExportBridge.statusStatement(ir.status, placeholder))
+        val phoneCase = ExportBridge.hasPhoneCase(d.instance.templateId)
+        return ExportReadiness(blockers.isEmpty(), blockers, placeholder, ExportBridge.statusStatement(ir.status, placeholder), phoneCase)
     }
 
     /** Keeps the active item while it still awaits a reading; otherwise takes the planner's next (rule 3: settle after a confirmation). */
@@ -1222,6 +1223,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             last = ExportSummary(
                 bundle.exportId, dir, bundle.files.map { ExportFileView(it.path, it.level.name, it.bytes.size, it.sha256) },
                 model.hasPlaceholder, (listOf(model.statusLine()) + bundle.omissions + d.sized.notApplied).joinToString(". "),
+                bundle.coupon?.takeIf { it.omitted == null }?.let { CouponSummary(it.printFile, it.clearancesMm) },
             ),
         )
         return CommandResult.Done(bundle.exportId)

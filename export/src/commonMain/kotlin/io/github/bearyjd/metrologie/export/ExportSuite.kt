@@ -23,6 +23,8 @@ public class ExportBundle(
     public val files: List<ExportFile>,
     /** What was asked for and is not in [files], one sentence each with the reason. */
     public val omissions: List<String> = emptyList(),
+    /** What the fit coupon that was asked for became; null when none was asked for. */
+    public val coupon: CouponRecord? = null,
 ) {
     public fun file(path: String): ExportFile = files.first { it.path == path }
 }
@@ -67,7 +69,7 @@ public object ExportSuite {
      * Raise this whenever a writer changes its output. It is part of the export id, so a corrected writer produces a new
      * export folder; without it the session keeps the files already written under the old id.
      */
-    private const val WRITER_REVISION: Int = 7
+    private const val WRITER_REVISION: Int = 8
 
     /** A deterministic function of what is exported: `ex-` + 12 hex of SHA-256(model id, template, ledger heads, options, writer revision). */
     public fun exportId(model: ExportModel, options: ExportOptions = ExportOptions()): String {
@@ -196,6 +198,7 @@ public object ExportSuite {
         FitCoupon.unbuildable(block.l, block.w, block.h, sizes, corner, clearances)?.let { return none(it) }
         val files = ArrayList<ExportFile>()
         var meshOmitted: String? = null
+        var printFile: String? = null
         if (options.scripts) Scripts.fitCouponBuild123d(model, clearances, options.caseSketch, options.fitProfile)?.let {
             files += text("${model.stem}_fit_coupon_build123d.py", it, ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
         }
@@ -209,9 +212,13 @@ public object ExportSuite {
                 "fit coupon mm ASSUMED, not verified on a print"
             meshOmitted = if (!report.valid) "the fit coupon mesh failed validation and was left out: " + report.problems.joinToString("; ")
             else meshBudgetProblem(mesh, "fit coupon")
-            if (meshOmitted == null) files += ExportFile("${model.stem}_fit_coupon.stl", Stl.binary(mesh, header), ExportLevel.MESH, "model/stl")
+            if (meshOmitted == null) {
+                val stl = ExportFile("${model.stem}_fit_coupon.stl", Stl.binary(mesh, header), ExportLevel.MESH, "model/stl")
+                files += stl
+                printFile = stl.path
+            }
         }
-        return Coupon(files, CouponRecord(clearances, meshOmitted = meshOmitted))
+        return Coupon(files, CouponRecord(clearances, meshOmitted = meshOmitted, printFile = printFile))
     }
 
     public fun generate(
@@ -285,12 +292,17 @@ public object ExportSuite {
         val unapplied = "the fit profile was not applied: this export has no phone case".takeIf { options.fitProfile != null && applied == null }
         // Named by the record: a bare meshOmitted here would be the case's, the local above.
         val noCoupon = coupon?.record?.let { it.omitted ?: it.meshOmitted }
-        return ExportBundle(id, files, listOfNotNull(noCase, meshOmitted, unapplied, noCoupon) + leftOut)
+        return ExportBundle(id, files, listOfNotNull(noCase, meshOmitted, unapplied, noCoupon) + leftOut, coupon?.record)
     }
 }
 
-/** What export.json records about a requested fit coupon: its pieces, or why it or its mesh is missing. */
-public data class CouponRecord(val clearancesMm: List<Double>, val omitted: String? = null, val meshOmitted: String? = null)
+/**
+ * What export.json records about a requested fit coupon: its pieces and the file to print, or why it or its mesh is missing.
+ * [printFile] is the coupon STL, null when the bundle holds none.
+ */
+public data class CouponRecord(
+    val clearancesMm: List<Double>, val omitted: String? = null, val meshOmitted: String? = null, val printFile: String? = null,
+)
 
 /** Builder for `exports/<exportId>/export.json` (PROJECT_FORMAT section 11.2). */
 public object ExportHeader {
@@ -403,6 +415,7 @@ public object ExportHeader {
             "statement" to "The clearances are choices, not recommendations. A piece tries the width of one end of the phone, " +
                 "not the length. No coupon has been printed.",
         )
+        coupon.printFile?.let { record["printFile"] = it }
         coupon.meshOmitted?.let { record["meshOmitted"] = it }
         return record
     }

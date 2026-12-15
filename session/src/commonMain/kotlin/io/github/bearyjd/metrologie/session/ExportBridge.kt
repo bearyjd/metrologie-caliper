@@ -52,6 +52,9 @@ internal object ExportBridge {
         return ir.copy(templateId = m.templateId, parameters = params) to instance.copy(discrete = discrete)
     }
 
+    /** Whether a model of this engine template is exported as a block, the only part that gets a phone case. */
+    fun hasPhoneCase(templateId: String): Boolean = mappingOf(templateId, emptySet())?.templateId == PartGeometry.BLOCK
+
     /** The engine's name of each parameter of [ir] that an export writes under another one, by the exported name. */
     fun engineNames(ir: ModelIR): Map<String, String> =
         mappingOf(ir.templateId, ir.parameters.mapTo(HashSet()) { it.name })?.renames?.entries?.associate { (engine, exported) -> exported to engine }.orEmpty()
