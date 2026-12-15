@@ -7,12 +7,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,6 +22,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,9 +31,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import io.github.bearyjd.metrologie.export.CaseDesign
 import io.github.bearyjd.metrologie.session.CommandResult
+import io.github.bearyjd.metrologie.session.CouponSummary
 import io.github.bearyjd.metrologie.session.ExportFileView
 import io.github.bearyjd.metrologie.session.ExportReadiness
 import io.github.bearyjd.metrologie.session.ExportSummary
@@ -51,7 +58,10 @@ public fun ExportScreen(
     onShare: (ExportFileView) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
-    var selection by remember { mutableStateOf(ExportSelection()) }
+    var chosen by remember { mutableStateOf(ExportSelection()) }
+    // Keyed on the project: what was typed for one part is not carried over to another.
+    var fit by rememberSaveable(state.project?.id, stateSaver = FitFormSaver) { mutableStateOf(FitForm()) }
+    val selection = chosen.copy(fit = fit)
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val fallback = stringResource(R.string.export_failed_generic)
@@ -92,18 +102,21 @@ public fun ExportScreen(
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.export_formats_title), style = MaterialTheme.typography.titleSmall)
-                    GroupRow(ExportGroup.SCRIPTS, R.string.export_format_scripts, R.string.export_format_scripts_body, selection) { selection = selection.toggled(it) }
+                    GroupRow(ExportGroup.SCRIPTS, R.string.export_format_scripts, R.string.export_format_scripts_body, selection) { chosen = chosen.toggled(it) }
                     Text(stringResource(R.string.export_format_freecad) + ": " + stringResource(R.string.export_format_freecad_body), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 48.dp))
-                    GroupRow(ExportGroup.DRAWINGS, R.string.export_format_drawings, R.string.export_format_drawings_body, selection) { selection = selection.toggled(it) }
-                    GroupRow(ExportGroup.MESHES, R.string.export_format_meshes, R.string.export_format_meshes_body, selection) { selection = selection.toggled(it) }
-                    GroupRow(ExportGroup.READINGS, R.string.export_format_readings, R.string.export_format_readings_body, selection) { selection = selection.toggled(it) }
+                    GroupRow(ExportGroup.DRAWINGS, R.string.export_format_drawings, R.string.export_format_drawings_body, selection) { chosen = chosen.toggled(it) }
+                    GroupRow(ExportGroup.MESHES, R.string.export_format_meshes, R.string.export_format_meshes_body, selection) { chosen = chosen.toggled(it) }
+                    GroupRow(ExportGroup.READINGS, R.string.export_format_readings, R.string.export_format_readings_body, selection) { chosen = chosen.toggled(it) }
                     if (selection.groups.isEmpty()) Text(stringResource(R.string.export_none_selected), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Switch(checked = selection.refusePlaceholder, onCheckedChange = { selection = selection.copy(refusePlaceholder = it) })
+                        Switch(checked = selection.refusePlaceholder, onCheckedChange = { chosen = chosen.copy(refusePlaceholder = it) })
                         Text(stringResource(R.string.export_refuse_switch), Modifier.weight(1f))
                     }
                 }
             }
+        }
+        if (readiness.phoneCase) {
+            item { FitCard(fit, readFit(fit, selection.groups).problems) { fit = it } }
         }
         item {
             Card(Modifier.fillMaxWidth()) {
@@ -118,7 +131,7 @@ public fun ExportScreen(
                 onClick = {
                     scope.launch {
                         busy = true
-                        val r = send(UserEvent.Export(toRequest(selection)))
+                        val r = send(UserEvent.Export(toRequest(selection, readiness.phoneCase)))
                         busy = false
                         message = when (r) {
                             is CommandResult.Rejected -> r.reasons.filter { it.isNotBlank() }.joinToString("; ").ifEmpty { fallback }
@@ -151,6 +164,56 @@ private fun GroupRow(group: ExportGroup, @StringRes title: Int, @StringRes body:
     }
 }
 
+private val FitFormSaver = listSaver<FitForm, String>(
+    save = { listOf(it.printer, it.material, it.fit, it.wall, it.lip, it.coupon) },
+    restore = { FitForm(it[0], it[1], it[2], it[3], it[4], it[5]) },
+)
+
+@Composable
+private fun FitCard(form: FitForm, problems: List<String>, onChange: (FitForm) -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.export_fit_title), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.export_fit_body), style = MaterialTheme.typography.bodySmall)
+            // What goes into the files when nothing is typed, so that it does not go in unseen. Not filled into any field.
+            Text(
+                stringResource(R.string.export_fit_assumed, CaseDesign.FIT.toString(), CaseDesign.WALL.toString(), CaseDesign.LIP.toString()),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            FitField(form.coupon, R.string.export_fit_coupon, KeyboardType.Text) { onChange(form.copy(coupon = it)) }
+            Text(stringResource(R.string.export_fit_profile_body), style = MaterialTheme.typography.bodySmall)
+            FitField(form.printer, R.string.export_fit_printer, KeyboardType.Text) { onChange(form.copy(printer = it)) }
+            FitField(form.material, R.string.export_fit_material, KeyboardType.Text) { onChange(form.copy(material = it)) }
+            // A text keyboard: a clearance can be negative, and a number pad may have no minus sign.
+            FitField(form.fit, R.string.export_fit_clearance, KeyboardType.Text) { onChange(form.copy(fit = it)) }
+            FitField(form.wall, R.string.export_fit_wall, KeyboardType.Decimal) { onChange(form.copy(wall = it)) }
+            FitField(form.lip, R.string.export_fit_lip, KeyboardType.Decimal) { onChange(form.copy(lip = it)) }
+            problems.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        }
+    }
+}
+
+@Composable
+private fun FitField(value: String, @StringRes label: Int, keyboard: KeyboardType, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value, onValueChange = onChange, label = { Text(stringResource(label)) }, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = keyboard), modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun CouponResult(coupon: CouponSummary) {
+    val file = coupon.printFile
+    if (file == null) {
+        Text(stringResource(R.string.export_coupon_no_stl), style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    Text(stringResource(R.string.export_coupon_print, fileName(file)), style = MaterialTheme.typography.labelMedium)
+    couponPieces(coupon.piecesMm).forEach { (holes, mm) ->
+        Text(stringResource(R.string.export_coupon_piece, holes, mm), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
 @StringRes
 internal fun levelRes(k: LevelKind): Int = when (k) {
     LevelKind.PARAMETRIC_SCRIPT -> R.string.export_level_parametric_script
@@ -168,6 +231,7 @@ private fun BundleCard(last: ExportSummary, onShare: (ExportFileView) -> Unit) {
             Text(stringResource(R.string.export_result_dir, last.directory), style = MaterialTheme.typography.bodySmall)
             if (last.placeholderLabelled) Text(stringResource(R.string.export_result_placeholder), style = MaterialTheme.typography.labelMedium)
             if (last.statement.isNotBlank()) Text(last.statement, style = MaterialTheme.typography.bodySmall)
+            last.coupon?.let { CouponResult(it) }
             sortedFiles(last.files).forEach { f ->
                 val name = fileName(f.path)
                 val level = levelKind(f.level)?.let { stringResource(levelRes(it)) } ?: f.level
@@ -207,6 +271,20 @@ private fun PreviewReadyPlaceholder() {
             SessionViewState.EMPTY.copy(
                 project = previewProject,
                 export = ExportView(ExportReadiness(true, emptyList(), true, "Determined, unverified; labelled PLACEHOLDER")),
+            ),
+            { CommandResult.Done() },
+        )
+    }
+}
+
+@Preview(showBackground = true, name = "Export of a phone case, fit fields")
+@Composable
+private fun PreviewPhoneCase() {
+    MaterialTheme {
+        ExportScreen(
+            SessionViewState.EMPTY.copy(
+                project = previewProject,
+                export = ExportView(ExportReadiness(true, emptyList(), false, "", phoneCase = true)),
             ),
             { CommandResult.Done() },
         )

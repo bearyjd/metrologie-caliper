@@ -13,20 +13,32 @@ internal data class ExportSelection(
     val groups: Set<ExportGroup> = ExportGroup.entries.toSet(),
     /** Refuse (instead of label) an export that would contain PLACEHOLDER uncertainty. */
     val refusePlaceholder: Boolean = false,
+    /** What was typed for the phone case's fit; used only when the part gets a phone case. */
+    val fit: FitForm = FitForm(),
 ) {
     fun toggled(g: ExportGroup): ExportSelection = copy(groups = if (g in groups) groups - g else groups + g)
 }
 
-internal fun toRequest(s: ExportSelection): ExportRequest = ExportRequest(
-    scripts = ExportGroup.SCRIPTS in s.groups,
-    drawings = ExportGroup.DRAWINGS in s.groups,
-    meshes = ExportGroup.MESHES in s.groups,
-    readings = ExportGroup.READINGS in s.groups,
-    refusePlaceholder = s.refusePlaceholder,
-)
+internal fun toRequest(s: ExportSelection, phoneCase: Boolean): ExportRequest {
+    val fit = if (phoneCase) readFit(s.fit, s.groups) else null
+    return ExportRequest(
+        scripts = ExportGroup.SCRIPTS in s.groups,
+        drawings = ExportGroup.DRAWINGS in s.groups,
+        meshes = ExportGroup.MESHES in s.groups,
+        readings = ExportGroup.READINGS in s.groups,
+        refusePlaceholder = s.refusePlaceholder,
+        fitProfile = fit?.profile,
+        fitCouponMm = fit?.couponMm,
+    )
+}
 
-/** The export button needs readiness from the session and at least one group chosen. The session decides; we only gate. */
-internal fun canTrigger(state: SessionViewState, s: ExportSelection): Boolean = state.export.readiness.canExport && s.groups.isNotEmpty()
+/**
+ * The export button needs readiness from the session, at least one group chosen and, for a phone case, fit fields that can be
+ * used. The session decides; we only gate.
+ */
+internal fun canTrigger(state: SessionViewState, s: ExportSelection): Boolean =
+    state.export.readiness.canExport && s.groups.isNotEmpty() &&
+        (!state.export.readiness.phoneCase || readFit(s.fit, s.groups).problems.isEmpty())
 
 /**
  * The PLACEHOLDER warning is mandatory whenever an export would be, or was, labelled placeholder, or any uncertainty in
