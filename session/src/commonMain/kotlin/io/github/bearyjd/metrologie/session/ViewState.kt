@@ -322,6 +322,8 @@ public data class ExportReadiness(
     /** True when an export would carry the PLACEHOLDER label. */
     val labelledPlaceholder: Boolean,
     val statement: String,
+    /** True when the open project's part gets a phone case, so a fit profile and a fit coupon apply to its export. */
+    val phoneCase: Boolean = false,
 )
 
 public data class ExportFileView(val path: String, val level: String, val sizeBytes: Int, val sha256: String)
@@ -333,7 +335,12 @@ public data class ExportSummary(
     val files: List<ExportFileView>,
     val placeholderLabelled: Boolean,
     val statement: String,
+    /** The fit coupon of this bundle; null when none was asked for or none could be made ([statement] says why). */
+    val coupon: CouponSummary? = null,
 )
+
+/** [printFile] is the coupon STL, null when the bundle holds none. Piece k (from 1) has k holes and clearance `piecesMm[k - 1]`. */
+public data class CouponSummary(val printFile: String?, val piecesMm: List<Double>)
 
 public data class ShareSummary(val profile: String, val archive: String, val redactions: List<String>)
 
