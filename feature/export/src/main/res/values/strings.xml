@@ -28,6 +28,13 @@
     <string name="export_format_not_selected">%1$s, not included</string>
     <string name="export_none_selected">Choose at least one kind of file.</string>
 
+    <string name="export_cutouts_title">Camera, button and port cut-outs (optional)</string>
+    <string name="export_cutouts_measure_first">Measure the phone\'s length and width first: the photo sketch is scaled by them. Without cut-outs the case has no camera, button or port openings.</string>
+    <string name="export_cutouts_none">No cut-outs: the case has no camera, button or port openings and a corner radius assumed at %1$s mm. You can sketch them on a photo; they are estimated from the photo, not measured, and you confirm each one before it is used.</string>
+    <string name="export_cutouts_add">Sketch cut-outs on a photo</string>
+    <string name="export_cutouts_confirmed">Confirmed by you, ESTIMATED from a photo, not measured: corner radius about %2$s mm and %1$d cut-outs. The scripts and export.json say so.</string>
+    <string name="export_cutouts_row">%1$s: %2$s x %3$s mm at (%4$s, %5$s) from the centre</string>
+    <string name="export_cutouts_remove">Remove, export without cut-outs</string>
     <string name="export_fit_title">Phone case fit (optional)</string>
     <string name="export_fit_body">A fit coupon is one end of the case at several clearances, to try before printing a whole case. It tries the width, not the length, and takes no cut-outs. No coupon or case has been printed, and no value is suggested. Leave a field empty to leave it out.</string>
     <string name="export_fit_coupon">Coupon clearances, mm per side</string>

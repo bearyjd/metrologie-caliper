@@ -1,6 +1,8 @@
 package io.github.bearyjd.metrologie.feature.export
 
+import io.github.bearyjd.metrologie.export.CaseSketch
 import io.github.bearyjd.metrologie.session.ExportFileView
+import io.github.bearyjd.metrologie.session.ExportReadiness
 import io.github.bearyjd.metrologie.session.ExportRequest
 import io.github.bearyjd.metrologie.session.SessionViewState
 
@@ -15,6 +17,8 @@ internal data class ExportSelection(
     val refusePlaceholder: Boolean = false,
     /** What was typed for the phone case's fit; used only when the part gets a phone case. */
     val fit: FitForm = FitForm(),
+    /** Corner radius and cut-outs the person confirmed on the photo sketch (ESTIMATED); null when none were. */
+    val caseSketch: CaseSketch? = null,
 ) {
     fun toggled(g: ExportGroup): ExportSelection = copy(groups = if (g in groups) groups - g else groups + g)
 }
@@ -29,7 +33,19 @@ internal fun toRequest(s: ExportSelection, phoneCase: Boolean): ExportRequest {
         refusePlaceholder = s.refusePlaceholder,
         fitProfile = fit?.profile,
         fitCouponMm = fit?.couponMm,
+        caseSketch = s.caseSketch.takeIf { phoneCase },
+        caseSketchConfirmed = phoneCase && s.caseSketch != null,
     )
+}
+
+/** What the phone case card can offer for cut-outs. */
+internal enum class SketchOffer { MEASURE_FIRST, AVAILABLE, CONFIRMED }
+
+/** The photo sketch scales only by a measured length and width; without both it is not offered. */
+internal fun sketchOffer(readiness: ExportReadiness, s: ExportSelection): SketchOffer = when {
+    s.caseSketch != null -> SketchOffer.CONFIRMED
+    readiness.caseSize == null -> SketchOffer.MEASURE_FIRST
+    else -> SketchOffer.AVAILABLE
 }
 
 /**

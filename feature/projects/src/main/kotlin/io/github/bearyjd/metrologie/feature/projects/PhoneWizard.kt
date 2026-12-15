@@ -21,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,7 +35,7 @@ import io.github.bearyjd.metrologie.ui.design.SecondaryButton
 import io.github.bearyjd.metrologie.ui.design.Space
 import io.github.bearyjd.metrologie.ui.design.StepDots
 
-private const val STEPS = 4
+private const val STEPS = 3
 
 /**
  * Phone case wizard (UI plan, PR 4): one question per screen, one primary button. Typed sizes are only a starting guess
@@ -49,7 +48,6 @@ internal fun PhoneWizard(assist: PhoneAssist?, onDismiss: () -> Unit, onCreate: 
     var l by rememberSaveable { mutableStateOf("") }
     var w by rememberSaveable { mutableStateOf("") }
     var t by rememberSaveable { mutableStateOf("") }
-    var sketching by remember { mutableStateOf(false) }
     val problem = phoneCaseProblem(name, l, w, t)
     val request = phoneCaseRequest(name, l, w, t)
     val sl = l.trim().replace(',', '.').toDoubleOrNull(); val sw = w.trim().replace(',', '.').toDoubleOrNull()
@@ -80,12 +78,6 @@ internal fun PhoneWizard(assist: PhoneAssist?, onDismiss: () -> Unit, onCreate: 
                             }
                             Text(stringResource(R.string.phone_lookup_check), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (problem != null) Text(problem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-                        }
-                        2 -> {
-                            LargeTitle(stringResource(R.string.wiz_photo_title), subtitle = stringResource(R.string.wiz_photo_body))
-                            if (sl != null && sw != null && sl > 0 && sw > 0) SecondaryButton(stringResource(R.string.sketch_open), onClick = { sketching = true })
-                            else Text(stringResource(R.string.wiz_photo_needs_size), style = MaterialTheme.typography.bodyMedium)
-                            if (sketching && sl != null && sw != null) SketchOnPhoto(sl, sw) { sketching = false }
                         }
                         else -> {
                             LargeTitle(stringResource(R.string.wiz_go_title), subtitle = stringResource(R.string.wiz_go_body))

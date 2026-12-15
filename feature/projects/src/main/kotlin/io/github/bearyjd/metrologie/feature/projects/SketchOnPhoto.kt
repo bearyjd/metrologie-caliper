@@ -2,9 +2,6 @@ package io.github.bearyjd.metrologie.feature.projects
 
 import android.Manifest
 import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.ImageDecoder
@@ -16,11 +13,15 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -49,16 +50,17 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import io.github.bearyjd.metrologie.export.CaseSketch
 import io.github.bearyjd.metrologie.perception.shape.EdgeSnap
 import io.github.bearyjd.metrologie.perception.shape.PhoneFrame
 import io.github.bearyjd.metrologie.perception.shape.PhoneOutline
+import io.github.bearyjd.metrologie.session.CaseSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
-private enum class CutRole(val label: Int) { CAMERA(R.string.sketch_camera), BUTTON(R.string.sketch_button), PORT(R.string.sketch_port), SPEAKER(R.string.sketch_speaker) }
 private class Cut(val role: CutRole, val r: EdgeSnap.Rect)
 private class Analysed(val frame: PhoneFrame, val radiusMm: Double, val radiusUnsure: Boolean)
 
@@ -92,12 +94,14 @@ private fun toBitmap(g: ByteArray, w: Int, h: Int): Bitmap {
 private fun fmt(v: Double) = String.format(Locale.US, "%.1f", v)
 
 /**
- * First on-phone version of the photo sketch (docs/PHOTO_SKETCH_PLAN.md, ADR-0015): photo, found outline, drag boxes that snap to
- * edges, sizes in mm. Scale comes only from the typed length and width (the caliper readings). Nothing is saved or exported yet;
- * "Copy values" puts the numbers on the clipboard so detection quality can be judged. Everything shown is ESTIMATED from pixels.
+ * Photo sketch of the corner radius and cut-outs (docs/PHOTO_SKETCH_PLAN.md, ADR-0015, docs/prp/m10-slice1-sketch-to-case.md): photo,
+ * found outline, drag boxes that snap to edges, sizes in mm. Scale comes only from the measured length and width in [phone].
+ * Everything shown is ESTIMATED from pixels. [onConfirmed] is called only after the person has seen every cut-out with its values
+ * and ticked the confirmation; closing any other way hands nothing on. UNVERIFIED-ON-HARDWARE: not run on a phone.
  */
 @Composable
-internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onClose: () -> Unit) {
+public fun CaseSketchEditor(phone: CaseSize, onConfirmed: (CaseSketch) -> Unit, onClose: () -> Unit) {
+    val lengthMm = phone.lengthMm; val widthMm = phone.widthMm
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val file = remember { File(context.cacheDir, "photo/sketch.jpg") }
@@ -115,6 +119,7 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onClose: () -> Uni
     var dragFrom by remember { mutableStateOf<Offset?>(null) }
     var dragTo by remember { mutableStateOf<Offset?>(null) }
     var box by remember { mutableStateOf(IntSize.Zero) }
+    var ticked by remember { mutableStateOf<CaseSketch?>(null) }
     val badCorners = stringResource(R.string.sketch_bad_corners)
     val badPhoto = stringResource(R.string.phone_lookup_bad_photo)
     val noCamera = stringResource(R.string.phone_lookup_no_camera)
@@ -233,23 +238,30 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onClose: () -> Uni
                             TextButton(onClick = { cuts.removeAt(i) }) { Text(stringResource(R.string.sketch_delete)) }
                         }
                     }
+                    val review = reviewSketch(a.radiusMm, cuts.map { cutoutOf(it.role, it.r, f) }, phone)
+                    Text(stringResource(R.string.sketch_review_title), style = MaterialTheme.typography.titleSmall)
+                    Text(stringResource(R.string.sketch_review_basis), style = MaterialTheme.typography.bodySmall)
+                    if (cuts.isEmpty()) Text(stringResource(R.string.sketch_review_none), style = MaterialTheme.typography.bodySmall)
+                    review.problems.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                    val agreed = ticked == review.sketch && review.problems.isEmpty()
+                    Row(
+                        Modifier.fillMaxWidth().toggleable(agreed, enabled = review.problems.isEmpty(), role = Role.Checkbox) { ticked = if (it) review.sketch else null },
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Checkbox(checked = agreed, onCheckedChange = null, enabled = review.problems.isEmpty())
+                        Text(stringResource(R.string.sketch_confirm), style = MaterialTheme.typography.bodyMedium)
+                    }
                 }
             }
         },
         confirmButton = {
-            val a = analysed
-            TextButton(onClick = {
-                if (a != null) {
-                    val f = a.frame
-                    val text = buildString {
-                        append("phone ${fmt(lengthMm)} x ${fmt(widthMm)} mm (caliper), scale ${String.format(Locale.US, "%.3f", f.pxPerMm)} px/mm, skew ${fmt(f.skewPercent)} %\n")
-                        append("corner radius ${fmt(a.radiusMm)} mm ESTIMATED${if (a.radiusUnsure) " (estimators disagree)" else ""}\n")
-                        cuts.forEach { c -> append("${c.role} x ${fmt(f.xMm(c.r.x0))}..${fmt(f.xMm(c.r.x1))} y ${fmt(f.yMm(c.r.y0))}..${fmt(f.yMm(c.r.y1))} mm (centre origin, picture axes)\n") }
-                    }
-                    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("sketch", text))
-                }
-                onClose()
-            }) { Text(stringResource(if (analysed != null) R.string.sketch_copy else R.string.projects_cancel)) }
+            val agreed = ticked
+            TextButton(onClick = { agreed?.let(onConfirmed) }, enabled = agreed != null && analysed != null && agreed == currentSketch(analysed, cuts, phone)) { Text(stringResource(R.string.sketch_use)) }
         },
+        dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.sketch_close_without)) } },
     )
 }
+
+/** The sketch as it stands now, for comparing with the one that was confirmed; null before the corners are placed. */
+private fun currentSketch(a: Analysed?, cuts: List<Cut>, size: CaseSize): CaseSketch? =
+    a?.let { reviewSketch(it.radiusMm, cuts.map { c -> cutoutOf(c.role, c.r, it.frame) }, size).sketch }
