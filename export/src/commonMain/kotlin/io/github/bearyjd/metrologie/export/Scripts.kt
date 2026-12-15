@@ -8,8 +8,10 @@ import io.github.bearyjd.metrologie.core.model.FitProfile
  * A [PartGeometry.PlateGrid], a [PartGeometry.BoredCylinder], a [PartGeometry.SlotPlate], a [PartGeometry.SteppedShaft]
  * and a [PartGeometry.LBracket] have a build123d script only; the other writers refuse them.
  *
- * VERIFICATION STATUS: none of these scripts has been run in the real tool (no OpenSCAD, CadQuery, build123d or
- * FreeCAD available when written). They are checked by golden comparison and review only (Experiment 12).
+ * VERIFICATION STATUS: CI runs the OpenSCAD and CadQuery scripts of the banc fixture bundles (`atelier.scripts`) and
+ * the build123d scripts (`atelier build`), and checks geometry consistency with the parameters. No fixture has a phone
+ * case with cut-outs, so CI runs no OpenSCAD text of one. The FreeCAD macro has never been run; it is checked by golden
+ * comparison and review only (Experiment 12).
  */
 public object Scripts {
     private fun layoutNote(m: ExportModel): List<String> {

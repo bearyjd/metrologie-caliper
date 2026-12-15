@@ -19,7 +19,7 @@ from atelier.geometry import CHORD_TOL_MM
 TITLE = "geometry consistency, not verification of the part"
 GEOMETRY_TITLE = "Metrologie geometry: " + TITLE
 REPORT = "consistency.json"
-_GEOMETRY_LIMIT_BYTES = 64 * 1024**2
+GEOMETRY_LIMIT_BYTES = 64 * 1024**2
 _REPORT_LIMIT_BYTES = 1024**2
 
 
@@ -226,19 +226,19 @@ def _build(bundle: Bundle, out: int, expected_path: Path | None, timeout: float,
     expected = read_expected(expected_path) if expected_path else None
     job = _job(bundle, expected)
     inputs = {"job.json": json.dumps(job).encode(), "script.py": bundle.files[bundle.stem + SCRIPT_SUFFIX]}
-    geometry = {"part.step": _GEOMETRY_LIMIT_BYTES, "part.3mf": _GEOMETRY_LIMIT_BYTES}
+    geometry = {"part.step": GEOMETRY_LIMIT_BYTES, "part.3mf": GEOMETRY_LIMIT_BYTES}
     device = {"device.stl": bundle.files[f"{bundle.stem}.stl"], "device.3mf": bundle.files[f"{bundle.stem}.3mf"]}
     names = {"part.step": f"{bundle.stem}.step", "part.3mf": f"{bundle.stem}.3mf"}
     if bundle.case is not None:
         inputs["case.py"] = bundle.files[bundle.stem + CASE_SCRIPT_SUFFIX]
-        geometry |= {"case.step": _GEOMETRY_LIMIT_BYTES, "case.3mf": _GEOMETRY_LIMIT_BYTES}
+        geometry |= {"case.step": GEOMETRY_LIMIT_BYTES, "case.3mf": GEOMETRY_LIMIT_BYTES}
         for internal, suffix in (("device_case.stl", "_phone_case.stl"), ("device_case.3mf", "_phone_case.3mf")):
             if bundle.stem + suffix in bundle.files:
                 device[internal] = bundle.files[bundle.stem + suffix]
         names |= {"case.step": f"{bundle.stem}_phone_case.step", "case.3mf": f"{bundle.stem}_phone_case.3mf"}
     if bundle.coupon is not None:
         inputs["coupon.py"] = bundle.files[bundle.stem + COUPON_SCRIPT_SUFFIX]
-        geometry |= {"coupon.step": _GEOMETRY_LIMIT_BYTES, "coupon.3mf": _GEOMETRY_LIMIT_BYTES}
+        geometry |= {"coupon.step": GEOMETRY_LIMIT_BYTES, "coupon.3mf": GEOMETRY_LIMIT_BYTES}
         if bundle.coupon.mesh_omitted is None:
             device["device_coupon.stl"] = bundle.files[f"{bundle.stem}_fit_coupon.stl"]
         names |= {"coupon.step": f"{bundle.stem}_fit_coupon.step", "coupon.3mf": f"{bundle.stem}_fit_coupon.3mf"}

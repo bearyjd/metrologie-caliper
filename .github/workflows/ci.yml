@@ -114,3 +114,53 @@ jobs:
           name: atelier
           path: atelier-out/
           retention-days: 7
+
+  scripts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0"
+
+      # OpenSCAD is the distro package, run as a separate process; bubblewrap as in the atelier job.
+      - name: Install OpenSCAD and bubblewrap
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends openscad bubblewrap
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --unshare-all --ro-bind / / true
+          openscad --version
+
+      - name: Install CadQuery in its own environment
+        run: |
+          python -m venv "$RUNNER_TEMP/cadquery"
+          "$RUNNER_TEMP/cadquery/bin/pip" install -r tools/atelier/requirements-cadquery.txt
+          "$RUNNER_TEMP/cadquery/bin/python" -c 'import cadquery'
+
+      - name: Script check tests
+        run: '"$RUNNER_TEMP/cadquery/bin/python" -m pytest -c tools/atelier/pytest.ini tools/atelier/tests/test_scripts.py'
+
+      - name: Build the bench bundles
+        run: ./gradlew --no-daemon :banc:fixtures
+
+      # Only bundles just generated from this repository's fixtures are run here (see atelier/scripts.py).
+      - name: Run every OpenSCAD and CadQuery script of the bench bundles
+        env:
+          PYTHONPATH: tools/atelier
+        run: |
+          "$RUNNER_TEMP/cadquery/bin/python" -m atelier.scripts tools/banc/build/bundles/*/ --expected-dir tools/banc/fixtures
