@@ -169,6 +169,13 @@ class PackageTest {
         assertTrue(!photo.contains("GPS-LATLON-SECRET") && !photo.contains("secret comment"))
         val sidecar = fs.read(r.dir / "exports/redaction/photo-originals.json") { readUtf8() }
         assertTrue(sidecar.contains(io.github.bearyjd.metrologie.core.model.Sha256.hex(syntheticJpeg())))
+        // a later export on the recipient's copy must not delete the sidecar (it cannot be regenerated there)
+        val writable = ProjectStore.open(fs, r.dir, testConfig())
+        writable.replaceExport("e1", listOf(Triple("a.stl", byteArrayOf(1), "model/stl")))
+        writable.replaceExport("e2", listOf(Triple("b.stl", byteArrayOf(2), "model/stl")))
+        assertEquals(sidecar, fs.read(r.dir / "exports/redaction/photo-originals.json") { readUtf8() })
+        assertTrue(writable.blobs().any { it.path == "exports/redaction/photo-originals.json" })
+        assertEquals(listOf("exports/e2/b.stl"), writable.blobs("export").map { it.path })
         // the source project still has its original photo
         assertTrue(fs.read(src / "photos/ph-0001.jpg") { readByteArray() }.decodeToString().contains("GPS-LATLON-SECRET"))
         // serials aliased consistently, device model removed, chain and I-21 valid

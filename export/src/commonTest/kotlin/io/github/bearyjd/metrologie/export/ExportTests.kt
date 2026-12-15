@@ -421,6 +421,11 @@ class DataExportTest {
     @Test fun csvNeutralisesFormulaCellsButNotNumbers() {
         for (f in listOf("=1+1", "+cmd", "-cmd", "@SUM(A1)", "\t=1", "-1+2")) assertTrue(MeasurementExport.csvField(f).startsWith("'") || MeasurementExport.csvField(f).startsWith("\"'"), f)
         for (n in listOf("-12.50", "+3", "0.01", "-1e-3", "60.12")) assertEquals(n, MeasurementExport.csvField(n))
+        // Instrument text that NumericText accepts is provenance and must not change: decimal comma, leading dot, a unit, grouping.
+        for (n in listOf("-12,50", "+.5", "-.5", "-12.50 mm", "+12,5mm", "-0.5 in", "-1,234.5", "-1.234,5", "-12.5 deg", "-12.5\"", "-12.5''"))
+            assertEquals(if (n.any { it == ',' || it == '"' }) "\"" + n.replace("\"", "\"\"") + "\"" else n, MeasurementExport.csvField(n), n)
+        // Still neutralised: formulas that merely begin like a number.
+        for (f in listOf("-1+1", "+1;cmd", "-12.50 mm+A1", "-cmd mm", "+.", "-", "-1,2,3,4 mm=x", "-12 \"x\"")) assertTrue(MeasurementExport.csvField(f).trimStart('"').startsWith("'"), f)
         assertEquals("\"'=a,b\"", MeasurementExport.csvField("=a,b"))
         val noted = p.state.measurements.map { it.copy(notes = "=HYPERLINK(\"x\")") }
         val s = MeasurementExport.csv(noted, p.state.rawFrames)

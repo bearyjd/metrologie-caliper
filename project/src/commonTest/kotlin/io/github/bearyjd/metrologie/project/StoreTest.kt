@@ -137,6 +137,14 @@ class GoldenRoundTripTest {
         assertEquals(emptyList(), store.verify(includeInvariants = false).filter { it is Problem.UnlistedFile })
     }
 
+    @Test fun anExportRefusesToOverwriteANonExportFile() = runTest {
+        val fs = fakeFs()
+        val store = ProjectStore.create(fs, root, "p-exp2", "exp2", testConfig())
+        store.putBlob("exports/redaction/photo-originals.json", byteArrayOf(7), "document", "application/json")
+        assertFailsWith<ProjectException> { store.replaceExport("redaction", listOf(Triple("photo-originals.json", byteArrayOf(1), "application/json"))) }
+        assertContentEquals(byteArrayOf(7), store.readBlob("exports/redaction/photo-originals.json"))
+    }
+
     @Test fun revisionHistoryUndoAndNamedCheckpoints() = runTest {
         val fs = fakeFs()
         val store = ProjectStore.create(fs, root, "p-hist", "hist", testConfig())

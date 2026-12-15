@@ -378,10 +378,12 @@ public class ProjectStore private constructor(
     }
 
     /**
-     * Makes `exports/` hold exactly `exports/<exportId>/` with [outputs] (file name, bytes, media type). Exports are derived and
-     * can be made again, and a listed one can come from an imported package, so unlike other blobs they are overwritten, and every
-     * other file under `exports/` (earlier exports, leftovers of a crash, files of a package) is removed. Nothing outside `exports/`
-     * is touched. This keeps the folder from growing without bound and keeps old meshes out of a shared project.
+     * Makes the regenerable output under `exports/` hold exactly `exports/<exportId>/` with [outputs] (file name, bytes, media
+     * type). Exports are derived and can be made again, so earlier ones (role `export`) are removed, as are files of `exports/` that
+     * no manifest lists (leftovers of a crash). A listed file of another role, such as the redaction sidecar
+     * `exports/redaction/photo-originals.json` of an imported SHARE package, cannot be regenerated and stays; an output that would
+     * overwrite one is refused. Nothing outside `exports/` is touched. This keeps the folder from growing without bound and keeps
+     * old meshes out of a shared project.
      */
     public suspend fun replaceExport(exportId: String, outputs: List<Triple<String, ByteArray, String>>): Unit = mutex.withLock {
         writable()
@@ -389,13 +391,18 @@ public class ProjectStore private constructor(
         val dir = "exports/$exportId/"
         val wanted = outputs.map { dir + it.first }.toSet()
         wanted.forEach { path -> ProjectPaths.problem(path)?.let { throw ProjectException("invalid blob path '$path': $it") } }
-        val listed = files.keys.filter { it.startsWith("exports/", ignoreCase = true) && it !in wanted }
+        wanted.forEach { path ->
+            val clash = files.values.firstOrNull { it.path.equals(path, ignoreCase = true) && it.role != "export" }
+            if (clash != null) throw ProjectException("'${clash.path}' is not a regenerable export file (role ${clash.role}); it is not overwritten")
+        }
+        fun isExportPath(p: String) = p.startsWith("exports/", ignoreCase = true) && p !in wanted
+        val listed = files.values.filter { isExportPath(it.path) && it.role == "export" }.map { it.path }
         if (listed.isNotEmpty()) {
             listed.forEach { files.remove(it) }
             checkpointLocked()
         }
-        // What is on disk without being listed goes too: a package can carry such files, and a crash can leave them.
-        val unlisted = fs.allFiles(root).filter { it.startsWith("exports/", ignoreCase = true) && it !in wanted }
+        // What is on disk without being listed goes too: a crash can leave such files.
+        val unlisted = fs.allFiles(root).filter { isExportPath(it) && it !in files }
         (listed + unlisted).forEach { fs.delete(root / it, mustExist = false) }
         if (fs.exists(root / "exports")) fs.list(root / "exports").filter { it.name != exportId && fs.metadataOrNull(it)?.isDirectory == true && fs.list(it).isEmpty() }
             .forEach { fs.delete(it, mustExist = false) }
