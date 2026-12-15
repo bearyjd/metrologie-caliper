@@ -84,6 +84,7 @@
     <string name="trace_share">Share</string>
     <string name="trace_recording">Recording: %1$d frames</string>
     <string name="trace_full">The recording reached its size limit and stopped.</string>
+    <string name="trace_suppressed">%1$d key presses from your caliper keyboard were not taken as readings while another keyboard was being recorded. Stop recording to take readings.</string>
     <string name="trace_left_out">Frames left out (not reading data, or containing a device identifier): %1$d</string>
     <string name="trace_preview_title">What the file contains</string>
     <string name="trace_preview_note">Read it before sharing. It holds everything typed on the chosen device while recording. Recording again replaces it.</string>

@@ -115,8 +115,12 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         traceChoice.value = key
     }
 
+    /** Presses of an instrument keyboard that were not taken as readings while another keyboard was recorded. */
+    val suppressedKeys: StateFlow<Int> get() = hidSink.suppressedDuringTrace
+
     fun startTrace() {
         if (!topResumed) return
+        hidSink.resetSuppressed()
         traceChoice.value?.let { trace.start(InstrumentId(it), clock.now().bootNanos) }
     }
 

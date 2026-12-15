@@ -49,6 +49,7 @@ internal fun InstrumentsDestination(vm: SessionViewModel, state: SessionViewStat
 
     val recorded by vm.trace.state.collectAsStateWithLifecycle()
     val selected by vm.traceSource.collectAsStateWithLifecycle()
+    val suppressed by vm.suppressedKeys.collectAsStateWithLifecycle()
     val export = remember(recorded) { if (recorded.recording) null else vm.trace.export() }
     val preview = remember(export) { export?.let { TracePreview.lines(it.frames) }.orEmpty() }
     val chooser = stringResource(R.string.share_chooser_file)
@@ -67,6 +68,7 @@ internal fun InstrumentsDestination(vm: SessionViewModel, state: SessionViewStat
                     context.startActivity(ShareFiles.sendIntent(context, file, ShareFiles.mimeFor(file.name), chooser))
                 }
             },
+            suppressedKeys = suppressed,
         ),
     )
 }

@@ -167,6 +167,22 @@ class FactoriesTest {
         assertEquals(listOf(KeyKind.CHAR, KeyKind.ENTER), live.map { it.kind })
     }
 
+    @Test fun keysOfTheInstrumentKeyboardKeptFromReadingsDuringATraceAreCounted() {
+        val (sink, trace) = tracingSink()
+        sink.captureAnyEligible = true
+        sink.digit(true, twinSrc)
+        assertEquals(0, sink.suppressedDuringTrace.value, "not recording: the keys feed the readings")
+        trace.start(source, 0)
+        sink.digit(true, twinSrc)
+        sink.digit(true, twinSrc, repeat = 1)
+        sink.digit(false, twinSrc)
+        assertEquals(1, sink.suppressedDuringTrace.value, "one press, not its repeat or release")
+        sink.digit(true)
+        assertEquals(1, sink.suppressedDuringTrace.value, "the recorded keyboard is not suppressed")
+        sink.resetSuppressed()
+        assertEquals(0, sink.suppressedDuringTrace.value)
+    }
+
     @Test fun logRecordsIgnoredAndMatchedKeysWithReason() {
         val clock = ManualStampClock()
         val log = RawInputLog(clock)

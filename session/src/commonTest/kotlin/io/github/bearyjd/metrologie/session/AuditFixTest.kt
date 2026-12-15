@@ -157,4 +157,25 @@ class AuditFixTest {
         assertTrue("# SYNTHETIC" in rig.text(dir / "readings.csv"))
         for (f in ex.files.filter { it.path.endsWith(".py") || it.path.endsWith(".scad") }) assertTrue("SYNTHETIC" in rig.text(dir / f.path), f.path)
     }
+
+    @Test
+    fun snapshotsAreNumberedPastFilesACrashLeftUnlisted() = runTest {
+        val rig = Rig(this)
+        val pid = rig.createPlate()
+        rig.connect()
+        rig.measureAndConfirm()
+        rig.ok(UserEvent.CloseProject)
+
+        val listed = rig.reopen(pid).blobs().mapNotNull { Regex("snapshots/(?:plan/ps|model/ir)-([0-9]+)\\.json").matchEntire(it.path)?.groupValues?.get(1)?.toInt() }
+        assertTrue(listed.isNotEmpty())
+        val n = listed.max() + 1
+        // The app died after the snapshot files were renamed into place and before the manifest was checkpointed.
+        rig.fs.write(rig.root / pid / "snapshots/plan/ps-${n.toString().padStart(4, '0')}.json") { writeUtf8("{\"crashed\":true}") }
+        rig.fs.write(rig.root / pid / "snapshots/model/ir-${n.toString().padStart(4, '0')}.json") { writeUtf8("{\"crashed\":true}") }
+
+        rig.ok(UserEvent.OpenProject(pid))
+        rig.connect()
+        rig.measureAndConfirm()
+        assertEquals(emptyList(), rig.problems(pid).map { it.message })
+    }
 }

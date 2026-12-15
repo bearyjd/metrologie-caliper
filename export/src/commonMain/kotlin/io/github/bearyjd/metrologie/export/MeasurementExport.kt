@@ -89,8 +89,17 @@ public object MeasurementExport {
         "raw_frames_hex", "raw_resolved", "raw_text", "notes", "assumptions",
     )
 
-    private fun csvField(s: String?): String {
-        val v = s ?: ""
+    // A signed number as instruments and manual entry write it: '.' or ',' as separators (also leading, as in "+.5"), an optional
+    // exponent, an optional unit word. It mirrors what NumericText accepts; nothing else may follow the digits.
+    private val plainNumber = Regex("[+-]?[0-9.,]+([eE][+-]?[0-9]+)?( ?(mm|in|inch|inches|\"|”|''|deg|°|degree|degrees))?", RegexOption.IGNORE_CASE)
+
+    /**
+     * A field a spreadsheet would read as a formula (it starts with `=`, `+`, `-`, `@`, a tab or a carriage return) gets a leading
+     * `'`, which spreadsheets show as text. A number as an instrument writes it (`-12.50`, `-12,50`, `+.5`, `-12.50 mm`) is left alone: it is a recorded reading, not a formula.
+     */
+    internal fun csvField(s: String?): String {
+        var v = s ?: ""
+        if (v.isNotEmpty() && v[0] in "=+-@\t\r" && !(v.any { it in '0'..'9' } && plainNumber.matches(v))) v = "'$v"
         return if (v.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + v.replace("\"", "\"\"") + "\"" else v
     }
 

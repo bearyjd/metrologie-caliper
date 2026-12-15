@@ -9,6 +9,10 @@ import io.github.bearyjd.metrologie.drivers.api.TraceRecorder
 import io.github.bearyjd.metrologie.drivers.decoders.KeyInput
 import io.github.bearyjd.metrologie.drivers.decoders.KeyKind
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 
@@ -153,6 +157,16 @@ class HidKeySink(
     /** Presses the trace consumed, so that their repeats and release go the same way. Main thread only. */
     private val held = HashSet<Pair<Int, Int>>()
 
+    private val suppressed = MutableStateFlow(0)
+
+    /**
+     * Presses of a keyboard that counts as the instrument, kept from the live readings because another keyboard is being
+     * recorded for a trace. Counted since [resetSuppressed]; the screen says so, so that readings are not lost silently.
+     */
+    val suppressedDuringTrace: StateFlow<Int> = suppressed.asStateFlow()
+
+    fun resetSuppressed() { suppressed.value = 0 }
+
     private val bus = MutableSharedFlow<KeyInput>(extraBufferCapacity = 1024)
     val keys: SharedFlow<KeyInput> = bus.asSharedFlow()
 
@@ -191,6 +205,7 @@ class HidKeySink(
         }
         if (!matched) return claimed
         if (first && (!keyboardRecording || chosen)) bus.tryEmit(key)
+        else if (first && down) suppressed.update { it + 1 }
         return true
     }
 

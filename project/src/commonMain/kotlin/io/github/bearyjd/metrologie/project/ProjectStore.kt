@@ -366,7 +366,10 @@ public class ProjectStore private constructor(
         }
         val lower = path.lowercase()
         if (files.keys.any { it.lowercase() == lower }) throw ProjectException("blob '$path' collides case-insensitively with an existing path")
-        if (fs.exists(root / path)) throw ProjectException("'$path' exists on disk but is not listed in the manifest")
+        // A crash between the rename of a blob and the manifest checkpoint leaves the file unlisted. The same bytes are adopted;
+        // other bytes are somebody else's file and stay refused.
+        if (fs.exists(root / path) && !(fs.metadataOrNull(root / path)?.isRegularFile == true && Sha256.hex(fs.readBytes(root / path)) == hash))
+            throw ProjectException("'$path' exists on disk but is not listed in the manifest")
         val (r, m) = inferRole(path)
         fs.durableWrite(root / path, bytes)
         files[path] = describe(path, role ?: r, mediaType ?: m, refs, bytes)
@@ -375,9 +378,12 @@ public class ProjectStore private constructor(
     }
 
     /**
-     * Makes `exports/<exportId>/` hold exactly [outputs] (file name, bytes, media type). Exports are derived and can be made
-     * again, and a listed one can come from an imported package, so unlike other blobs they are overwritten and anything
-     * else listed in the folder is removed.
+     * Makes the regenerable output under `exports/` hold exactly `exports/<exportId>/` with [outputs] (file name, bytes, media
+     * type). Exports are derived and can be made again, so earlier ones (role `export`) are removed, as are files of `exports/` that
+     * no manifest lists (leftovers of a crash). A listed file of another role, such as the redaction sidecar
+     * `exports/redaction/photo-originals.json` of an imported SHARE package, cannot be regenerated and stays; an output that would
+     * overwrite one is refused. Nothing outside `exports/` is touched. This keeps the folder from growing without bound and keeps
+     * old meshes out of a shared project.
      */
     public suspend fun replaceExport(exportId: String, outputs: List<Triple<String, ByteArray, String>>): Unit = mutex.withLock {
         writable()
@@ -385,14 +391,21 @@ public class ProjectStore private constructor(
         val dir = "exports/$exportId/"
         val wanted = outputs.map { dir + it.first }.toSet()
         wanted.forEach { path -> ProjectPaths.problem(path)?.let { throw ProjectException("invalid blob path '$path': $it") } }
-        val listed = files.keys.filter { it.startsWith(dir, ignoreCase = true) && it !in wanted }
+        wanted.forEach { path ->
+            val clash = files.values.firstOrNull { it.path.equals(path, ignoreCase = true) && it.role != "export" }
+            if (clash != null) throw ProjectException("'${clash.path}' is not a regenerable export file (role ${clash.role}); it is not overwritten")
+        }
+        fun isExportPath(p: String) = p.startsWith("exports/", ignoreCase = true) && p !in wanted
+        val listed = files.values.filter { isExportPath(it.path) && it.role == "export" }.map { it.path }
         if (listed.isNotEmpty()) {
             listed.forEach { files.remove(it) }
             checkpointLocked()
         }
-        // What is on disk without being listed goes too: a package can carry such files, and a crash can leave them.
-        val unlisted = fs.allFiles(root).filter { it.startsWith(dir, ignoreCase = true) && it !in wanted }
+        // What is on disk without being listed goes too: a crash can leave such files.
+        val unlisted = fs.allFiles(root).filter { isExportPath(it) && it !in files }
         (listed + unlisted).forEach { fs.delete(root / it, mustExist = false) }
+        if (fs.exists(root / "exports")) fs.list(root / "exports").filter { it.name != exportId && fs.metadataOrNull(it)?.isDirectory == true && fs.list(it).isEmpty() }
+            .forEach { fs.delete(it, mustExist = false) }
         wanted.filter { fs.metadataOrNull(root / it)?.isDirectory == true }.forEach { fs.deleteRecursively(root / it) }
         for ((name, bytes, mediaType) in outputs) {
             val path = dir + name
@@ -414,6 +427,9 @@ public class ProjectStore private constructor(
     }
 
     public fun blobs(role: String? = null): List<ManifestFile> = files.values.filter { role == null || it.role == role }
+
+    /** Paths under [dir] that are on disk but not listed in the manifest (what a crash between a blob rename and its checkpoint leaves). */
+    public fun unlistedPaths(dir: String): List<String> = fs.allFiles(root).filter { it.startsWith("$dir/") && it !in files }
 
     /** Stores an exact template definition content-addressed (`templates/<sha256>.json`, I-20); returns the hash. */
     public suspend fun putTemplate(json: String): String {
