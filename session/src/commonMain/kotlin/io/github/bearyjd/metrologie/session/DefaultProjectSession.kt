@@ -3,6 +3,7 @@ package io.github.bearyjd.metrologie.session
 import io.github.bearyjd.metrologie.core.model.Actor
 import io.github.bearyjd.metrologie.core.model.ActorInfo
 import io.github.bearyjd.metrologie.core.model.Assumption
+import io.github.bearyjd.metrologie.core.model.Units
 import io.github.bearyjd.metrologie.core.model.StandardSizeChoice
 import io.github.bearyjd.metrologie.core.model.StandardHardware
 import io.github.bearyjd.metrologie.core.model.ParamRef
@@ -350,6 +351,13 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         d.store.manifestSnapshot.synthetic, d.plan.analysis.status,
     )
 
+    /** The unit of a live value follows its dimension: the value is canonical (mm, degrees), whatever the instrument's display shows. */
+    private fun liveUnit(d: Dimension?): String = when (d) {
+        Dimension.ANGLE -> Units().angle
+        Dimension.RATIO -> ""
+        else -> Units().length
+    }
+
     private fun instrumentViews(): List<InstrumentView> {
         val known = offers.associateBy { it.id } + runtimes.mapValues { it.value.offer }
         return known.values.map { o ->
@@ -358,7 +366,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             InstrumentView(
                 id = o.id, label = o.label, driverId = o.driverId, transport = o.transport, connected = rt != null,
                 link = linkView(link), linkText = linkText(link), battery = rt?.battery, capabilities = rt?.instrument?.capabilities.orEmpty(),
-                live = rt?.live?.takeIf { it.valid && it.value != null }?.let { LiveReading(it.value.toString(), "mm", it.at.bootNanos, it.kind.name) },
+                live = rt?.live?.takeIf { it.valid && it.value != null }?.let { LiveReading(it.value.toString(), liveUnit(it.dimension), it.at.bootNanos, it.kind.name) },
                 declaredJaw = rt?.declaredJaw, simulated = o.synthetic || o.transport == TransportKind.SIMULATED || o.driverId == "sim",
             )
         }
@@ -945,6 +953,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
                 confirmation = if (confirmNow) Confirmation.CONFIRMED_BY_USER else Confirmation.PROPOSED,
                 confirmedAt = if (confirmNow) now else null, confirmedBy = if (confirmNow) userActor else null,
                 raw = RawRef(emptyList(), "manual.entry/1", "0.1.0", text.trim()),
+                assumptions = r.assumptions + "corrected by typing",
                 notes = "corrected by typing from ${m.value.magnitude.asDouble} (${m.captureMethod}, ${m.id.v})" + (m.notes?.let { n -> "; earlier: $n" } ?: ""),
             )
         }
@@ -1001,7 +1010,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         d.pendingFor(target.id)?.let { rejectCapture(d, it, "retake: replaced by a typed reading") }
         val md = MData(
             ValueSource.MANUAL_ENTRY, null, value, r.display, r.resolution, InstrumentMode.NORMAL, CaptureMethod.MANUAL_ENTRY, now, TimingQuality.UNKNOWN,
-            RawRef(emptyList(), "manual.entry/1", "0.1.0", text.trim()), null, null, simulated = false,
+            RawRef(emptyList(), "manual.entry/1", "0.1.0", text.trim()), null, null, simulated = false, assumptions = r.assumptions,
         )
         capture(d, md, target, Attention.NONE, emptyList(), AssociationMethod.USER_ASSIGNED, value)
         d.lastCapture = LastCapture(value, CaptureMethod.MANUAL_ENTRY, now)
@@ -1014,7 +1023,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             ?: return CommandResult.Rejected("no live value from ${rt.offer.label}")
         if (s.dimension != io.github.bearyjd.metrologie.core.model.Dimension.LENGTH) return CommandResult.Rejected("the live value of ${rt.offer.label} is not a length; only lengths can be captured")
         if (!rt.recorder.ensurePersisted(s.frames)) return CommandResult.Rejected("the raw frame of that value was not recorded")
-        ingest(IncomingReading(rt, s.value!!, CaptureMethod.STREAM_USER_TAP, s.at, s.frames, null, s.display, s.resolution, s.mode, listOf("user tap on a live value"), null))
+        ingest(IncomingReading(rt, s.value!!, CaptureMethod.STREAM_USER_TAP, s.at, s.frames, null, s.display, s.resolution, s.mode, s.assumptions + "user tap on a live value", null))
         return CommandResult.Done()
     }
 

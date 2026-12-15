@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
 
 /** A streaming instrument whose decoded readings are angles (as a Sylvac angle gauge reports degrees). */
-private class AngleLookalike(val inner: FakeInstrument) : Instrument by inner {
+internal class AngleLookalike(val inner: FakeInstrument) : Instrument by inner {
     override val transportKind: TransportKind = TransportKind.BLE_GATT
     override val events: Flow<AcquisitionEvent> = inner.events.map { e ->
         if (e is AcquisitionEvent.Decoded && e.event is DecodedEvent.Reading) {
@@ -29,7 +29,7 @@ private class AngleLookalike(val inner: FakeInstrument) : Instrument by inner {
     }
 }
 
-private class AngleFactory(val fake: FakeInstrument) : InstrumentFactory {
+internal class AngleFactory(val fake: FakeInstrument) : InstrumentFactory {
     private val angle = AngleLookalike(fake)
     override fun offers() = listOf(InstrumentOffer(fake.id, "Angle gauge", fake.driver.driverId, TransportKind.BLE_GATT))
     override fun create(id: InstrumentId, recorder: RawFrameRecorder, scope: CoroutineScope): Instrument? = if (id == fake.id) angle else null

@@ -16,6 +16,9 @@ public object MeasurementExport {
 
     private fun hasPlaceholder(ms: List<Measurement>) = ms.any { it.uncertainty.isPlaceholder }
 
+    /** Throws [ExportRefused] under REFUSE when any of [ms] rests on PLACEHOLDER uncertainty. */
+    public fun requireNoPlaceholder(ms: List<Measurement>, policy: PlaceholderPolicy) = check(ms, policy)
+
     private fun check(ms: List<Measurement>, policy: PlaceholderPolicy) {
         if (policy == PlaceholderPolicy.REFUSE && hasPlaceholder(ms)) {
             val ids = ms.filter { it.uncertainty.isPlaceholder }.map { it.id.v }

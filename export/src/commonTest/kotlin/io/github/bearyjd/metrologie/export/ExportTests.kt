@@ -62,6 +62,25 @@ class ModelAndPolicyTest {
         assertFailsWith<ExportRefused> { MeasurementExport.csv(p.state.measurements, p.state.rawFrames, PlaceholderPolicy.REFUSE) }
     }
 
+    @Test fun refuseLooksAtTheEvidenceNotAtRejectedHistory() {
+        val cyl = GoldenProjects.cylinder()
+        val evidence = cyl.state.measurements.map {
+            it.copy(uncertainty = it.uncertainty.copy(terms = emptyList(), basis = io.github.bearyjd.metrologie.core.model.UncertaintyBasis.GAUGE_BLOCK_CHECK))
+        }
+        assertTrue(evidence.none { it.uncertainty.isPlaceholder }, "the cylinder evidence is not placeholder")
+        val rejected = GoldenProjects.fourHolePlate().state.measurements.first()
+            .copy(confirmation = io.github.bearyjd.metrologie.core.model.Confirmation.REJECTED)
+        assertTrue(rejected.uncertainty.isPlaceholder)
+        val ctx = ExportContext("FULL", null, "0.0.0", createdWall = "2026-12-06T14:00:00Z")
+        val opts = ExportOptions(policy = PlaceholderPolicy.REFUSE)
+        val bundle = ExportSuite.generate(modelOf(cyl), ctx, evidence, cyl.state.rawFrames, opts, history = evidence + rejected)
+        val json = bundle.files.single { it.path.endsWith("readings.json") }.bytes.decodeToString()
+        assertTrue(Regex("\"placeholder\":\\s*true").containsMatchIn(json), "the rejected row stays labelled placeholder")
+        // evidence that is placeholder still refuses
+        val plate = GoldenProjects.fourHolePlate()
+        assertFailsWith<ExportRefused> { ExportSuite.generate(modelOf(cyl), ctx, plate.state.measurements, emptyList(), opts, history = plate.state.measurements) }
+    }
+
     @Test fun missingEvidenceMeasurementCountsAsPlaceholder() {
         val p = GoldenProjects.cylinder()
         val m = ExportModel.from(p.state.modelIRs.single(), null, emptyList())

@@ -33,6 +33,58 @@ class ReadingHonestyTest {
         assertEquals("mm", live.unit)
     }
 
+    @Test fun anAngleLiveValueIsNotLabelledMillimetres() = runTest {
+        val clock = io.github.bearyjd.metrologie.drivers.api.ManualStampClock()
+        val id = io.github.bearyjd.metrologie.core.model.InstrumentId("angle-1")
+        val fake = FakeInstrument(id, clock = clock, config = FakeConfig(session = "ang-1"))
+        val rig = Rig(this, extraFactories = listOf(AngleFactory(fake)), clock = clock)
+        rig.createPlate()
+        rig.ok(UserEvent.ConnectInstrument(id))
+        fake.setTrueValueMm(90.0)
+        fake.sample()
+        rig.run()
+        assertEquals("deg", rig.state.instruments.single { it.id == id }.live!!.unit)
+    }
+
+    private suspend fun storedAfterShutdown(rig: Rig, pid: String) = run { rig.session.shutdown(); rig.reopen(pid).fold().state.measurements }
+
+    @Test fun aTapOnALiveValueKeepsTheDecoderAssumptions() = runTest {
+        val rig = Rig(this)
+        val pid = rig.createPlate()
+        rig.connect()
+        rig.ok(UserEvent.DeclareJawMode(SIM, rig.guidance.active!!.jaw))
+        rig.caliper.setTrueValueMm(rig.truthFor(rig.guidance.active!!.techniqueId))
+        rig.caliper.sample()
+        rig.run()
+        rig.ok(UserEvent.CaptureLive(SIM))
+        rig.ok(UserEvent.ConfirmCapture(rig.pending.single().id))
+        val m = storedAfterShutdown(rig, pid).single { it.confirmation == Confirmation.CONFIRMED_BY_USER }
+        assertEquals(listOf("simulated", "user tap on a live value"), m.assumptions)
+    }
+
+    @Test fun aTypedCorrectionReplacesTheAssumptionsOfTheReadingItReplaces() = runTest {
+        val rig = Rig(this)
+        val pid = rig.createPlate()
+        rig.connect()
+        val item = rig.guidance.active!!
+        rig.ok(UserEvent.DeclareJawMode(SIM, item.jaw))
+        rig.press(rig.truthFor(item.techniqueId))
+        rig.ok(UserEvent.CorrectCapture(rig.pending.single().id, rig.truthFor(item.techniqueId).toString()))
+        val typed = storedAfterShutdown(rig, pid).filter { it.captureMethod == io.github.bearyjd.metrologie.core.model.CaptureMethod.MANUAL_ENTRY }.maxBy { it.revision }
+        assertTrue("simulated" !in typed.assumptions, "the typed value is not simulated: ${typed.assumptions}")
+        assertTrue(typed.assumptions.any { it.startsWith("unit assumed") }, "the assumed unit of unitless typing is kept: ${typed.assumptions}")
+        assertTrue("corrected by typing" in typed.assumptions)
+    }
+
+    @Test fun aTypedReadingKeepsTheAssumedUnit() = runTest {
+        val rig = Rig(this)
+        val pid = rig.createPlate()
+        rig.connect()
+        rig.ok(UserEvent.EnterManualReading(rig.truthFor(rig.guidance.active!!.techniqueId).toString()))
+        val typed = storedAfterShutdown(rig, pid).single { it.captureMethod == io.github.bearyjd.metrologie.core.model.CaptureMethod.MANUAL_ENTRY }
+        assertTrue(typed.assumptions.any { it.startsWith("unit assumed") }, "${typed.assumptions}")
+    }
+
     @Test fun decoderAssumptionsAreStoredAndExported() = runTest {
         val rig = Rig(this)
         val pid = rig.createPlate()
