@@ -5,6 +5,7 @@ import io.github.bearyjd.metrologie.core.model.AccuracyClass
 import io.github.bearyjd.metrologie.core.model.ContactMode
 import io.github.bearyjd.metrologie.core.model.ExportProfile
 import io.github.bearyjd.metrologie.core.model.FitProfile
+import io.github.bearyjd.metrologie.export.CaseSketch
 import io.github.bearyjd.metrologie.core.model.InstrumentId
 import io.github.bearyjd.metrologie.core.model.PlanItemId
 import okio.Path
@@ -40,6 +41,13 @@ public data class ExportRequest(
     val fitProfile: FitProfile? = null,
     /** Also write a fit coupon with these clearances (mm per side). */
     val fitCouponMm: List<Double>? = null,
+    /**
+     * Corner radius and cut-outs sketched on a photo of the phone: ESTIMATED, never measured. Used only when
+     * [caseSketchConfirmed] is true, which the caller sets only after the person saw every cut-out with its values and confirmed.
+     * Otherwise the case is exported without cut-outs and the export says so.
+     */
+    val caseSketch: CaseSketch? = null,
+    val caseSketchConfirmed: Boolean = false,
 )
 
 /**

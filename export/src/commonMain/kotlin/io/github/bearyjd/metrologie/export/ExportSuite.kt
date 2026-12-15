@@ -69,7 +69,7 @@ public object ExportSuite {
      * Raise this whenever a writer changes its output. It is part of the export id, so a corrected writer produces a new
      * export folder; without it the session keeps the files already written under the old id.
      */
-    private const val WRITER_REVISION: Int = 8
+    private const val WRITER_REVISION: Int = 9
 
     /** A deterministic function of what is exported: `ex-` + 12 hex of SHA-256(model id, template, ledger heads, options, writer revision). */
     public fun exportId(model: ExportModel, options: ExportOptions = ExportOptions()): String {
@@ -373,6 +373,14 @@ public object ExportHeader {
             case["openingCount"] = caseSketch?.openingCount ?: 0
             case["cornerRadiusMm"] = JsonOut.Raw(Fmt.num(caseSketch?.cornerRadiusMm ?: CaseDesign.DEFAULT_CORNER))
             case["cornerRadiusClass"] = if (caseSketch == null) "ASSUMED" else "ESTIMATED"
+            if (caseSketch != null && caseSketch.cutouts.isNotEmpty()) case["cutouts"] = caseSketch.cutouts.map { c ->
+                linkedMapOf<String, Any?>(
+                    "role" to c.role.name, "x0Mm" to JsonOut.Raw(Fmt.num(c.x0)), "y0Mm" to JsonOut.Raw(Fmt.num(c.y0)),
+                    "x1Mm" to JsonOut.Raw(Fmt.num(c.x1)), "y1Mm" to JsonOut.Raw(Fmt.num(c.y1)),
+                    "valueClass" to ValueClass.ESTIMATED, "confirmedByUser" to true,
+                    "basis" to "sketched on a photo, scaled by the measured length and width; not measured",
+                )
+            }
         }
         caseOmitted?.let { case["omitted"] = it }
         caseMeshOmitted?.let { case["meshOmitted"] = it }

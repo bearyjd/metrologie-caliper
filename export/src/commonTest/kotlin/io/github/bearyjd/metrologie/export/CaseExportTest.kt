@@ -157,6 +157,13 @@ class CaseExportTest {
         assertTrue("SYNTHETIC" in stl && NONE in stl, stl)
     }
 
+    @Test fun exportJsonListsEveryCutOutWithItsValuesAsEstimatedAndConfirmed() {
+        val header = bundle(FIVE_WAYS).text("export.json")
+        assertEquals(FIVE_WAYS.cutouts.size, Regex("\"valueClass\": \"ESTIMATED\",\\s*\"confirmedByUser\": true").findAll(header).count())
+        assertTrue(Regex("\"role\": \"CAMERA\",\\s*\"x0Mm\": -35,\\s*\"y0Mm\": -20,\\s*\"x1Mm\": -15,\\s*\"y1Mm\": -5").containsMatchIn(header), header)
+        assertTrue("\"cutouts\"" !in bundle(null).text("export.json") && "\"cutouts\"" !in bundle(CaseSketch(9.0, emptyList())).text("export.json"))
+    }
+
     @Test fun withCutOutsNoOutputClaimsThereAreNone() {
         val stem = block.stem
         val b = bundle(FIVE_WAYS)
