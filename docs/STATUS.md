@@ -14,7 +14,7 @@ Labels per AGENTS.md. DEMONSTRATED = ran in this repo's tests or on the owner's 
 | ARCore scale experiment | Done, **dropped**: no stable plane, mixed hit kinds; caliper scale is used instead | `docs/results/2026-12-13-arcore-scale-spike.md` |
 | UI design system v2 (indigo, type scale, shapes, tokens, buttons, cards, step dots, readout) with contrast tests | Merged (#61) | contrast tests DEMONSTRATED |
 | Three-tab shell: Home (Make a phone case card, recent), Library, Settings (tools as rows) | Merged (#62) | built and installed on the owner's Pixel 10 Pro Fold; owner feedback pending |
-| Phone case wizard (4 steps: phone, size guess, optional photo, start measuring), replaces the dialog | Merged (#63) | same |
+| Phone case wizard (3 steps: phone, size guess, start measuring; the photo sketch moved to the Export screen, n5), replaces the dialog | Merged (#63) | same |
 | Measure screen: typed entry always visible, jaw help and "why" behind Details | Merged (#64) | same |
 
 ## Not done yet

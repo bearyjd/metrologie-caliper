@@ -6,6 +6,7 @@ dependencies {
     implementation(project(":ui:design"))
     implementation(project(":session"))
     implementation(project(":core:model"))
+    implementation(project(":export"))
     implementation(project(":perception:shape"))
     implementation(project(":perception:fiducial"))
     implementation(libs.androidx.activity.compose)

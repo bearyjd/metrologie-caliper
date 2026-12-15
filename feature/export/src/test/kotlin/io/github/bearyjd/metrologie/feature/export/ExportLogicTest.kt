@@ -1,5 +1,9 @@
 package io.github.bearyjd.metrologie.feature.export
 
+import io.github.bearyjd.metrologie.export.CaseCutout
+import io.github.bearyjd.metrologie.export.CaseSketch
+import io.github.bearyjd.metrologie.export.CutoutRole
+import io.github.bearyjd.metrologie.session.CaseSize
 import io.github.bearyjd.metrologie.session.ExportFileView
 import io.github.bearyjd.metrologie.session.ExportReadiness
 import io.github.bearyjd.metrologie.session.ExportSummary
@@ -80,5 +84,29 @@ class ExportLogicTest {
 
     @Test fun theAppDoesNotAskForTheCaseThreeMf() {
         assertFalse(toRequest(ExportSelection(), phoneCase = true).caseThreeMf)
+    }
+
+    private val sketch = CaseSketch(9.0, listOf(CaseCutout(CutoutRole.CAMERA, -30.0, -20.0, -10.0, -5.0)))
+
+    @Test fun aSketchGoesIntoThePhoneCaseRequestAsConfirmed() {
+        val r = toRequest(ExportSelection(caseSketch = sketch), phoneCase = true)
+        assertEquals(sketch, r.caseSketch)
+        assertTrue(r.caseSketchConfirmed)
+    }
+
+    @Test fun noSketchOrNoPhoneCaseSendsNoSketchAndNoConfirmation() {
+        val none = toRequest(ExportSelection(), phoneCase = true)
+        assertNull(none.caseSketch)
+        assertFalse(none.caseSketchConfirmed)
+        val plate = toRequest(ExportSelection(caseSketch = sketch), phoneCase = false)
+        assertNull(plate.caseSketch)
+        assertFalse(plate.caseSketchConfirmed)
+    }
+
+    @Test fun theSketchOfferFollowsTheMeasuredSizeAndTheConfirmation() {
+        val withSize = ready.copy(phoneCase = true, caseSize = CaseSize(80.0, 50.0))
+        assertEquals(SketchOffer.MEASURE_FIRST, sketchOffer(ready.copy(phoneCase = true), ExportSelection()))
+        assertEquals(SketchOffer.AVAILABLE, sketchOffer(withSize, ExportSelection()))
+        assertEquals(SketchOffer.CONFIRMED, sketchOffer(withSize, ExportSelection(caseSketch = sketch)))
     }
 }

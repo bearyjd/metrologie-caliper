@@ -324,7 +324,12 @@ public data class ExportReadiness(
     val statement: String,
     /** True when the open project's part gets a phone case, so a fit profile and a fit coupon apply to its export. */
     val phoneCase: Boolean = false,
+    /** Length and width of the phone when both are MEASURED and the length is the longer; the only scale a photo sketch may use. Null otherwise. */
+    val caseSize: CaseSize? = null,
 )
+
+/** Measured phone length and width, in millimetres. */
+public data class CaseSize(val lengthMm: Double, val widthMm: Double)
 
 public data class ExportFileView(val path: String, val level: String, val sizeBytes: Int, val sha256: String)
 

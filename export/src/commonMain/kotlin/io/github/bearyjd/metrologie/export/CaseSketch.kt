@@ -16,8 +16,13 @@ private fun CaseCutout.overlaps(o: CaseCutout): Boolean =
     maxOf(minOf(x0, x1), minOf(o.x0, o.x1)) < minOf(maxOf(x0, x1), maxOf(o.x0, o.x1)) &&
         maxOf(minOf(y0, y1), minOf(o.y0, o.y1)) < minOf(maxOf(y0, y1), maxOf(o.y0, o.y1))
 
-/** Corner radius and cut-outs read from a photo (docs/adr/0015). Both are ESTIMATED; the script labels them so. */
-public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseCutout>) {
+/**
+ * Corner radius and cut-outs read from a photo (docs/adr/0015). The cut-outs are ESTIMATED; so is the radius when
+ * [cornerRadiusFitted] is true. When it is false no radius could be fitted to the photo and [cornerRadiusMm] is the default the
+ * person saw and accepted: ASSUMED, not estimated. A sketch exists only once the user has confirmed every cut-out (export.json
+ * says so), so build one from nothing else.
+ */
+public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseCutout>, val cornerRadiusFitted: Boolean = true) {
     /** Reasons this sketch cannot be exported for a phone of [lengthMm] x [widthMm]; empty when fine. */
     public fun problems(lengthMm: Double, widthMm: Double): List<String> = buildList {
         val halfShort = min(lengthMm, widthMm) / 2

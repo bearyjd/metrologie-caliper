@@ -666,7 +666,11 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val blockers = ExportBridge.blockers(ir, d.instance, d.accepted())
         val placeholder = d.accepted().any { it.uncertainty.isPlaceholder } || d.plan.snapshot.items.any { it.expectedUncertainty.isPlaceholder }
         val phoneCase = ExportBridge.hasPhoneCase(d.instance.templateId)
-        return ExportReadiness(blockers.isEmpty(), blockers, placeholder, ExportBridge.statusStatement(ir.status, placeholder), phoneCase)
+        val size = if (!phoneCase || blockers.isNotEmpty()) null else ExportBridge.model(ir, d.instance, d.accepted(), PlaceholderPolicy.LABEL).getOrNull()?.let { m ->
+            val l = m.params.firstOrNull { it.name == "L" }; val w = m.params.firstOrNull { it.name == "W" }
+            if (l != null && w != null && l.valueClass == ValueClass.MEASURED && w.valueClass == ValueClass.MEASURED && l.valueMm >= w.valueMm) CaseSize(l.valueMm, w.valueMm) else null
+        }
+        return ExportReadiness(blockers.isEmpty(), blockers, placeholder, ExportBridge.statusStatement(ir.status, placeholder), phoneCase, size)
     }
 
     /** Keeps the active item while it still awaits a reading; otherwise takes the planner's next (rule 3: settle after a confirmation). */
@@ -1211,12 +1215,26 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             exportView = exportView.copy(refusal = reasons)
             return CommandResult.Rejected(reasons)
         }
+        val sketch = req.caseSketch
+        val size = readiness(d, ir).caseSize
+        if (sketch != null && req.caseSketchConfirmed) {
+            val reasons = if (size == null) listOf("cut-outs from a photo need the phone's measured length and width, and this project has not both")
+            else sketch.problems(size.lengthMm, size.widthMm)
+            if (reasons.isNotEmpty()) return CommandResult.Rejected(reasons)
+        }
+        val usedSketch = sketch?.takeIf { req.caseSketchConfirmed }
+        val sketchNote = when {
+            sketch == null -> null
+            usedSketch == null -> "The cut-outs from the photo sketch were not used because they were not confirmed. The case has no camera, button or port openings"
+            else -> "${usedSketch.cutouts.size} cut-out${if (usedSketch.cutouts.size == 1) "" else "s"} from your photo sketch, confirmed by you: ESTIMATED from a photo, not measured" +
+                if (usedSketch.cornerRadiusFitted) "" else "; no corner radius was found in the photo, so ${usedSketch.cornerRadiusMm} mm is a default, ASSUMED"
+        }
         val frames = if (req.readings) d.store.fold().state.rawFrames else emptyList()
         val ctx = ExportContext("FULL", d.store.manifestSha256(), cfg.tool.appVersion ?: "dev", MeasurementPlanner.VERSION, emptyList(), ir.generatedAt.wall.toString())
         val bundle = try {
             val formats = ExportFormats(
                 scripts = req.scripts, drawings = req.drawings, meshes = req.meshes, caseThreeMf = req.caseThreeMf, readings = req.readings, policy = policy,
-                fitProfile = req.fitProfile, fitCouponMm = req.fitCouponMm,
+                fitProfile = req.fitProfile, fitCouponMm = req.fitCouponMm, caseSketch = usedSketch,
             )
             ExportSuite.generate(model, ctx, evidence, frames, formats, d.measurements.toList())
         } catch (e: io.github.bearyjd.metrologie.export.ExportRefused) {
@@ -1234,7 +1252,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             refusal = emptyList(),
             last = ExportSummary(
                 bundle.exportId, dir, bundle.files.map { ExportFileView(it.path, it.level.name, it.bytes.size, it.sha256) },
-                model.hasPlaceholder, (listOf(model.statusLine()) + bundle.omissions + d.sized.notApplied).joinToString(". "),
+                model.hasPlaceholder, (listOf(model.statusLine()) + listOfNotNull(sketchNote) + bundle.omissions + d.sized.notApplied).joinToString(". "),
                 bundle.coupon?.takeIf { it.omitted == null }?.let { CouponSummary(it.printFile, it.clearancesMm) },
             ),
         )

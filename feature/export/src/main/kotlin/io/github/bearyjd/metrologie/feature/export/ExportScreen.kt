@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,6 +36,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import io.github.bearyjd.metrologie.export.CaseDesign
+import io.github.bearyjd.metrologie.export.CaseSketch
+import io.github.bearyjd.metrologie.session.CaseSize
 import io.github.bearyjd.metrologie.session.CommandResult
 import io.github.bearyjd.metrologie.session.CouponSummary
 import io.github.bearyjd.metrologie.session.ExportFileView
@@ -49,6 +52,8 @@ import kotlinx.coroutines.launch
 /**
  * Export readiness, formats, mandatory placeholder wording, accuracy-claims policy, trigger and result bundle.
  * [onShare] is called with a produced file; the platform share sheet is wired by the app (default: no-op).
+ * [caseSketchEditor] is the photo sketch screen of the app: it is given the measured size and calls its second argument only after
+ * the person confirmed every cut-out. Without it the screen offers no cut-outs.
  */
 @Composable
 public fun ExportScreen(
@@ -56,12 +61,16 @@ public fun ExportScreen(
     send: suspend (UserEvent) -> CommandResult,
     modifier: Modifier = Modifier,
     onShare: (ExportFileView) -> Unit = {},
+    caseSketchEditor: (@Composable (CaseSize, (CaseSketch) -> Unit, () -> Unit) -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     var chosen by remember { mutableStateOf(ExportSelection()) }
     // Keyed on the project: what was typed for one part is not carried over to another.
     var fit by rememberSaveable(state.project?.id, stateSaver = FitFormSaver) { mutableStateOf(FitForm()) }
-    val selection = chosen.copy(fit = fit)
+    // A sketch is scaled by one length and width: a new reading of either, or another project, discards it.
+    var caseSketch by remember(state.project?.id, state.export.readiness.caseSize) { mutableStateOf<CaseSketch?>(null) }
+    var sketching by remember { mutableStateOf(false) }
+    val selection = chosen.copy(fit = fit, caseSketch = caseSketch)
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     val fallback = stringResource(R.string.export_failed_generic)
@@ -117,6 +126,7 @@ public fun ExportScreen(
         }
         if (readiness.phoneCase) {
             item { FitCard(fit, readFit(fit, selection.groups).problems) { fit = it } }
+            item { CutoutsCard(sketchOffer(readiness, selection), caseSketch, caseSketchEditor != null, onAdd = { sketching = true }, onRemove = { caseSketch = null }) }
         }
         item {
             Card(Modifier.fillMaxWidth()) {
@@ -144,6 +154,31 @@ public fun ExportScreen(
         }
         message?.let { m -> item { Text(m, color = MaterialTheme.colorScheme.error) } }
         state.export.last?.let { last -> item { BundleCard(last, onShare) } }
+    }
+    val size = readiness.caseSize
+    if (sketching && size != null && caseSketchEditor != null) caseSketchEditor(size, { caseSketch = it; sketching = false }, { sketching = false })
+}
+
+@Composable
+private fun CutoutsCard(offer: SketchOffer, sketch: CaseSketch?, editorAvailable: Boolean, onAdd: () -> Unit, onRemove: () -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.export_cutouts_title), style = MaterialTheme.typography.titleSmall)
+            when (offer) {
+                SketchOffer.MEASURE_FIRST -> Text(stringResource(R.string.export_cutouts_measure_first), style = MaterialTheme.typography.bodySmall)
+                SketchOffer.AVAILABLE -> {
+                    Text(stringResource(R.string.export_cutouts_none, CaseDesign.DEFAULT_CORNER.toString()), style = MaterialTheme.typography.bodySmall)
+                    if (editorAvailable) OutlinedButton(onClick = onAdd) { Text(stringResource(R.string.export_cutouts_add)) }
+                }
+                SketchOffer.CONFIRMED -> if (sketch != null) {
+                    Text(stringResource(if (sketch.cornerRadiusFitted) R.string.export_cutouts_confirmed else R.string.export_cutouts_confirmed_assumed_radius, sketch.cutouts.size, fmtMm(sketch.cornerRadiusMm)), style = MaterialTheme.typography.bodySmall)
+                    sketch.cutouts.forEach { c ->
+                        Text("• " + stringResource(R.string.export_cutouts_row, c.role.name, fmtMm(c.x1 - c.x0), fmtMm(c.y1 - c.y0), fmtMm((c.x0 + c.x1) / 2), fmtMm((c.y0 + c.y1) / 2)), style = MaterialTheme.typography.bodySmall)
+                    }
+                    TextButton(onClick = onRemove) { Text(stringResource(R.string.export_cutouts_remove)) }
+                }
+            }
+        }
     }
 }
 
@@ -324,3 +359,5 @@ private fun PreviewBundle() {
         )
     }
 }
+
+private fun fmtMm(v: Double): String = java.lang.String.format(java.util.Locale.US, "%.1f", v)

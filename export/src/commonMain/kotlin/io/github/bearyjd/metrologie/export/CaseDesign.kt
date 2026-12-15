@@ -70,8 +70,8 @@ public object CaseDesign {
     }
 
     /**
-     * The constants that are ASSUMED in a case made with [sketch] and [profile], in script order. A sketch replaces the assumed
-     * corner radius by an ESTIMATED one and brings the margin around its cut-outs; a profile sets fit, wall and lip.
+     * The constants that are ASSUMED in a case made with [sketch] and [profile], in script order. A sketch whose radius was fitted to the photo replaces the assumed
+     * corner radius by an ESTIMATED one (one that was not fitted stays ASSUMED, with the value the person confirmed) and brings the margin around its cut-outs; a profile sets fit, wall and lip.
      */
     public fun assumed(sketch: CaseSketch?, profile: FitProfile? = null): List<DesignConstant> = buildList {
         val sizes = sizes(profile)
@@ -80,7 +80,8 @@ public object CaseDesign {
         add(DesignConstant("lip", sizes.lip, "mm", "how far the rim folds over the screen edge (0 = no lip)"))
         add(DesignConstant("lip_t", LIP_T, "mm", "thickness of that rim"))
         if (sketch == null) add(DesignConstant("corner", DEFAULT_CORNER, "mm", "phone corner radius (not measured; check against the phone)"))
-        else add(DesignConstant("cut_margin", CUT_MARGIN, "mm", "extra room around every cut-out"))
+        else if (!sketch.cornerRadiusFitted) add(DesignConstant("corner", sketch.cornerRadiusMm, "mm", "phone corner radius (no radius was found in the photo: default, not measured; check against the phone)"))
+        if (sketch != null) add(DesignConstant("cut_margin", CUT_MARGIN, "mm", "extra room around every cut-out"))
     }
 
     /** The constant as the scripts write it. */
