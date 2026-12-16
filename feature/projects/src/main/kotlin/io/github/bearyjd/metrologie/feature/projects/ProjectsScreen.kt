@@ -28,7 +28,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -118,32 +120,25 @@ public fun ProjectsScreen(
     val rows = projectRows(state.projects, state.project, state.templates)
     LazyColumn(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Text(stringResource(R.string.projects_title), style = MaterialTheme.typography.headlineSmall)
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { showPhone = true }, enabled = !busy) { Text(stringResource(R.string.phone_case_button)) }
-                OutlinedButton(onClick = { showNew = true }, enabled = !busy) { Text(stringResource(R.string.projects_new)) }
-                OutlinedButton(
-                    onClick = {
-                        if (pickImportArchive == null) message = importUnavailable
-                        else pickImportArchive { path -> run(UserEvent.ImportPackage(path)) }
-                    },
-                    enabled = !busy,
-                ) { Text(stringResource(R.string.projects_import)) }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(stringResource(R.string.projects_title), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                var topMenu by remember { mutableStateOf(false) }
+                val topLabel = stringResource(R.string.projects_top_menu)
+                Box {
+                    TextButton(onClick = { topMenu = true }, enabled = !busy, modifier = Modifier.semantics { contentDescription = topLabel }) { Text("\u22EE") }
+                    DropdownMenu(expanded = topMenu, onDismissRequest = { topMenu = false }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.phone_case_button)) }, onClick = { topMenu = false; showPhone = true })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.projects_new_other)) }, onClick = { topMenu = false; showNew = true })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.projects_import)) }, onClick = {
+                            topMenu = false
+                            if (pickImportArchive == null) message = importUnavailable
+                            else pickImportArchive { path -> run(UserEvent.ImportPackage(path)) }
+                        })
+                    }
+                }
             }
         }
         message?.let { m -> item { Text(m, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) } }
-        state.project?.let { open ->
-            item {
-                OpenProjectCard(
-                    open, busy,
-                    onGuided = onOpenGuided,
-                    onClose = { run(UserEvent.CloseProject) },
-                    onShare = { showShare = true },
-                )
-            }
-        }
         state.export.lastShare?.let { s ->
             item {
                 val removed = if (s.redactions.isEmpty()) stringResource(R.string.projects_share_removed_none)
@@ -161,12 +156,16 @@ public fun ProjectsScreen(
             }
         }
         if (rows.isEmpty()) {
-            item { EmptyState() }
+            item { EmptyState(onPhone = { showPhone = true }) }
         } else {
             items(rows, key = { it.project.id }) { row ->
                 ProjectRowCard(
                     row, busy,
                     onOpen = { run(UserEvent.OpenProject(row.project.id)) { if (it.ok) onOpenGuided() } },
+                    onContinue = onOpenGuided,
+                    onShare = { showShare = true },
+                    onClose = { run(UserEvent.CloseProject) },
+                    status = state.project?.takeIf { it.id == row.project.id }?.status,
                     onRename = { renaming = row.project },
                     onDelete = { deleting = row.project },
                 )
@@ -246,28 +245,12 @@ public fun ProjectsScreen(
 }
 
 @Composable
-private fun EmptyState() {
+private fun EmptyState(onPhone: () -> Unit) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.projects_empty_title), style = MaterialTheme.typography.titleMedium)
             Text(stringResource(R.string.projects_empty_body), style = MaterialTheme.typography.bodyMedium)
-        }
-    }
-}
-
-@Composable
-private fun OpenProjectCard(project: ProjectListItem, busy: Boolean, onGuided: () -> Unit, onClose: () -> Unit, onShare: () -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.projects_open_badge), style = MaterialTheme.typography.labelMedium)
-            Text(project.title, style = MaterialTheme.typography.titleMedium)
-            project.status?.let { Text(stringResource(R.string.projects_status_label, statusWords(it)), style = MaterialTheme.typography.bodySmall) }
-            if (project.synthetic) Text(stringResource(R.string.projects_synthetic_badge), style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onGuided) { Text(stringResource(R.string.projects_continue_guided)) }
-                OutlinedButton(onClick = onShare, enabled = !busy) { Text(stringResource(R.string.projects_share)) }
-                TextButton(onClick = onClose, enabled = !busy) { Text(stringResource(R.string.projects_close)) }
-            }
+            Button(onClick = onPhone) { Text(stringResource(R.string.phone_case_button)) }
         }
     }
 }
@@ -277,39 +260,42 @@ private fun statusWords(s: ModelStatus): String = s.name.lowercase().replace('_'
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ProjectRowCard(row: ProjectRow, busy: Boolean, onOpen: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit) {
+private fun ProjectRowCard(
+    row: ProjectRow, busy: Boolean, status: ModelStatus?,
+    onOpen: () -> Unit, onContinue: () -> Unit, onShare: () -> Unit, onClose: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit,
+) {
     val p = row.project
     var menu by remember { mutableStateOf(false) }
     val menuLabel = stringResource(R.string.projects_menu_label)
     val template = row.templateLabel ?: stringResource(R.string.projects_template_unknown)
-    val desc = stringResource(R.string.projects_row_description, p.title, template)
-    Box {
     Card(
-        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = desc }
-            .combinedClickable(onLongClickLabel = menuLabel, onLongClick = { if (!busy) menu = true }, onClick = { if (!row.isOpen && !busy) onOpen() }),
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { customActions = listOf(CustomAccessibilityAction(menuLabel) { if (!busy) { menu = true; true } else false }) }
+            .combinedClickable(onLongClickLabel = menuLabel, onLongClick = { if (!busy) menu = true }, onClick = { if (!busy) { if (row.isOpen) onContinue() else onOpen() } }),
     ) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(p.title, style = MaterialTheme.typography.titleSmall)
-                Text(template, style = MaterialTheme.typography.bodySmall)
-                Text(stringResource(R.string.projects_created, p.createdWall), style = MaterialTheme.typography.bodySmall)
+                Text(template + " \u00B7 " + WallTimeFormat.format(p.createdWall), style = MaterialTheme.typography.bodySmall)
+                if (row.isOpen) {
+                    val st = status?.let { stringResource(R.string.projects_status_label, statusWords(it)) }
+                    Text(listOfNotNull(stringResource(R.string.projects_open_badge), st).joinToString(" \u00B7 "), style = MaterialTheme.typography.labelSmall)
+                }
                 if (p.synthetic) Text(stringResource(R.string.projects_synthetic_short), style = MaterialTheme.typography.labelSmall)
-                if (row.isOpen) Text(stringResource(R.string.projects_open_badge), style = MaterialTheme.typography.labelSmall)
             }
-            if (!row.isOpen) {
-                val openDesc = stringResource(R.string.projects_row_open_description, p.title)
-                OutlinedButton(
-                    onClick = onOpen,
-                    enabled = !busy,
-                    modifier = Modifier.semantics { contentDescription = openDesc },
-                ) { Text(stringResource(R.string.projects_open)) }
+            Box {
+                TextButton(onClick = { menu = true }, enabled = !busy, modifier = Modifier.semantics { contentDescription = menuLabel }) { Text("\u22EE") }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    if (row.isOpen) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.projects_continue_guided)) }, onClick = { menu = false; onContinue() })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.projects_share)) }, onClick = { menu = false; onShare() })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.projects_close)) }, onClick = { menu = false; onClose() })
+                    } else {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.projects_open)) }, onClick = { menu = false; onOpen() })
+                    }
+                    DropdownMenuItem(text = { Text(stringResource(R.string.projects_rename)) }, onClick = { menu = false; onRename() })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.projects_delete)) }, onClick = { menu = false; onDelete() })
+                }
             }
-        }
-    }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            if (!row.isOpen) DropdownMenuItem(text = { Text(stringResource(R.string.projects_open)) }, onClick = { menu = false; onOpen() })
-            DropdownMenuItem(text = { Text(stringResource(R.string.projects_rename)) }, onClick = { menu = false; onRename() })
-            DropdownMenuItem(text = { Text(stringResource(R.string.projects_delete)) }, onClick = { menu = false; onDelete() })
         }
     }
 }
