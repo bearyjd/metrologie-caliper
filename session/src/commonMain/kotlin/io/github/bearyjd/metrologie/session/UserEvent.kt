@@ -100,8 +100,10 @@ public sealed interface UserEvent {
     // ---- photo sketch
     /**
      * Saves the photo sketch (corner radius and cut-outs, ADR-0015) into the open project as ESTIMATED features the
-     * template does not own. A second save replaces the first as new revisions; nothing is deleted. Refused when the
-     * sketch does not fit the project's phone block (see `CaseSketch.problems`).
+     * template does not own, decision PROPOSED, no uncertainty recorded. A second save replaces the first as new
+     * revisions; nothing is deleted. Refused only when the sketch is unusable regardless of phone size (non-finite
+     * numbers, too many or tiny cut-outs; `CaseSketch.problems` against a 1 m block). Whether it fits the measured
+     * phone block is NOT checked here; the case export checks that and refuses.
      */
     public data class SaveSketch(val sketch: CaseSketch) : UserEvent
 

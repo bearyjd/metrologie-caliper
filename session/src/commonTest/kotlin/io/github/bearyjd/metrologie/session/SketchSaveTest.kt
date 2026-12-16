@@ -30,6 +30,7 @@ class SketchSaveTest {
         val saved = store.fold().state.features.filter { it.origin == FeatureOrigin.USER_DRAWN }
         assertEquals(3, saved.size)
         assertTrue(saved.all { it.valueClass == ValueClass.ESTIMATED && it.basis.contains("not measured") })
+        assertTrue(saved.all { it.decision == FeatureDecision.PROPOSED && it.geometryUncertainty == null })
         rig.ok(UserEvent.OpenProject(id))
         assertEquals(sk, rig.state.sketch)
     }
@@ -59,5 +60,13 @@ class SketchSaveTest {
         assertFalse(rig.send(UserEvent.SaveSketch(CaseSketch(8.0, listOf(CaseCutout(CutoutRole.PORT, 0.0, 0.0, 0.1, 0.1))))).ok)
         assertNull(rig.state.sketch)
         assertFalse(Rig(this).send(UserEvent.SaveSketch(CaseSketch(8.0, emptyList()))).ok)   // no project open
+    }
+
+    @Test fun fitToTheProjectBlockIsNotCheckedAtSaveTime() = runTest {
+        val rig = Rig(this)
+        rig.createPlate()
+        val far = CaseSketch(400.0, listOf(CaseCutout(CutoutRole.PORT, 390.0, 0.0, 410.0, 10.0)))
+        rig.ok(UserEvent.SaveSketch(far))
+        assertEquals(far, rig.state.sketch)
     }
 }

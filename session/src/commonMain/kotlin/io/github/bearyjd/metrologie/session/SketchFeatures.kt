@@ -16,6 +16,8 @@ import io.github.bearyjd.metrologie.export.CutoutRole
 /**
  * How a photo sketch (ADR-0015) is stored in the `features` ledger: features the template does not own, all
  * origin USER_DRAWN, value class ESTIMATED (read from pixels, never measured), frame = the template instance.
+ * Decision is PROPOSED: saving the sketch is not a confirmation of its values, and no geometry uncertainty is
+ * recorded (none has been measured; the basis text says so). Removal is recorded as a REJECTED revision.
  *
  * - `sketch-corner`: kind FILLET, no geometry; the radius (mm) is in the role text.
  * - `sketch-cutout-N`: kind OTHER, role `cutout:ROLE`, geometry Outline2D = the four corners (mm from the phone centre).
@@ -28,7 +30,7 @@ internal object SketchFeatures {
     const val CUTOUT_PREFIX = "sketch-cutout-"
     private const val CORNER_ROLE_PREFIX = "corner-radius-mm:"
     private const val CUTOUT_ROLE_PREFIX = "cutout:"
-    private const val BASIS = "photo sketch; ESTIMATED from pixels, not measured"
+    private const val BASIS = "photo sketch; ESTIMATED from pixels, not measured; no uncertainty estimated; not confirmed by the user"
     private val NORMAL = Vec3(0.0, 0.0, 1.0)
 
     /** The feature revisions that make [sketch] the current sketch, given the [existing] features. */
@@ -40,7 +42,7 @@ internal object SketchFeatures {
             Feature(
                 id = FeatureId(CORNER_ID), revision = next(CORNER_ID), kind = FeatureKind.FILLET,
                 templateRole = CORNER_ROLE_PREFIX + sketch.cornerRadiusMm, origin = FeatureOrigin.USER_DRAWN,
-                decision = FeatureDecision.CONFIRMED, frame = frame, valueClass = ValueClass.ESTIMATED, basis = BASIS,
+                decision = FeatureDecision.PROPOSED, frame = frame, valueClass = ValueClass.ESTIMATED, basis = BASIS,
             )
         }
         sketch.cutouts.forEachIndexed { i, c ->
@@ -55,7 +57,7 @@ internal object SketchFeatures {
 
     private fun cutoutFeature(id: String, rev: Int, c: CaseCutout, frame: FrameRef) = Feature(
         id = FeatureId(id), revision = rev, kind = FeatureKind.OTHER, templateRole = CUTOUT_ROLE_PREFIX + c.role.name,
-        origin = FeatureOrigin.USER_DRAWN, decision = FeatureDecision.CONFIRMED, frame = frame,
+        origin = FeatureOrigin.USER_DRAWN, decision = FeatureDecision.PROPOSED, frame = frame,
         geometry = FeatureGeometry.Outline2D(
             listOf(Vec3(c.x0, c.y0, 0.0), Vec3(c.x1, c.y0, 0.0), Vec3(c.x1, c.y1, 0.0), Vec3(c.x0, c.y1, 0.0)), NORMAL,
         ),
