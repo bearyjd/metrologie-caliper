@@ -21,6 +21,16 @@
     <string name="wiz_go_body">Next you measure the phone with your caliper.</string>
     <string name="wiz_unnamed">Phone</string>
     <string name="wiz_guess">guess</string>
+    <string name="wiz_caliper_title">Connect your caliper</string>
+    <string name="wiz_caliper_body">Switch the caliper on and pick it below. Calipers that type like a keyboard pair in Android settings instead.</string>
+    <string name="wiz_caliper_none">No caliper found yet. Check that it is on and close by, then search again.</string>
+    <string name="wiz_caliper_connected">Connected</string>
+    <string name="wiz_caliper_ready">Ready to connect</string>
+    <string name="wiz_caliper_simulated">simulated</string>
+    <string name="wiz_caliper_rescan">Search again</string>
+    <string name="wiz_caliper_type">I\'ll type the numbers</string>
+    <string name="wiz_connect">Connect</string>
+    <string name="wiz_connecting">Connecting…</string>
     <string name="wiz_next">Next</string>
     <string name="wiz_skip">Skip</string>
     <string name="wiz_back">Back</string>

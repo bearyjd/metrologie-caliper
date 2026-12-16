@@ -185,7 +185,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                         when (dest) {
                             Dest.HOME -> HomeScreen(state, onStart = { launchPhoneCase = true; dest = Dest.PROJECTS }, onOpenLibrary = { dest = Dest.PROJECTS }, modifier = body)
                             Dest.SETTINGS -> SettingsScreen(onOpen = { dest = it }, modifier = body)
-                            Dest.PROJECTS -> ProjectsScreen(state, send, openPhoneCase = launchPhoneCase, onPhoneCaseOpened = { launchPhoneCase = false }, onOpenGuided = { dest = Dest.GUIDED }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive, phoneAssist = remember { phoneAssistFor(context) })
+                            Dest.PROJECTS -> ProjectsScreen(state, send, bluetoothPrompt = { BluetoothPermissionBanner() }, openPhoneCase = launchPhoneCase, onPhoneCaseOpened = { launchPhoneCase = false }, onOpenGuided = { dest = Dest.GUIDED }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive, phoneAssist = remember { phoneAssistFor(context) })
                             Dest.GUIDED -> GuidedScreen(state, send, modifier = body)
                             Dest.CAMERA -> CameraDestination(state, body, shareBoard)
                             Dest.INSTRUMENTS -> InstrumentsScreen(state, send, modifier = body, rawLog = vm.rawLog.lines, onClearRawLog = vm.rawLog::clear)
