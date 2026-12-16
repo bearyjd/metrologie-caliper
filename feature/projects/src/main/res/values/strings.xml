@@ -64,7 +64,7 @@
     <string name="ask_app_chooser">Ask which app?</string>
     <string name="ask_app_preview_body">This picture, and the question, will be handed to the chat app you choose next. The question is also copied, so you can paste it if the app does not show it. Check that only the phone is in view.</string>
     <string name="ask_app_share_send">Choose app</string>
-        <string name="sketch_intro">Photograph the phone from above on any plain surface. Then tap its four corners, going around. Your caliper sizes %1$s x %2$s mm give the scale. Nothing is saved yet.</string>
+        <string name="sketch_intro">Photograph the phone from above on any plain surface. Then tap its four corners, going around. The sizes you typed, %1$s x %2$s mm, give the scale. They are a guess until you measure. Nothing is saved yet.</string>
     <string name="sketch_take">Take photo</string>
     <string name="sketch_retake">Retake photo</string>
     <string name="sketch_no_phone">Could not find one clear phone shape. Use a plain sheet that contrasts with the phone and avoid shadows.</string>

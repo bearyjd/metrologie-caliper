@@ -91,7 +91,7 @@ private fun fmt(v: Double) = String.format(Locale.US, "%.1f", v)
 
 /**
  * First on-phone version of the photo sketch (docs/PHOTO_SKETCH_PLAN.md, ADR-0015): photo, found outline, drag boxes that snap to
- * edges, sizes in mm. Scale comes only from the typed length and width (the caliper readings). Nothing is saved or exported yet;
+ * edges, sizes in mm. Scale comes only from the typed length and width (ASSUMED/typed, not a caliper measurement). Nothing is saved or exported yet;
  * "Copy values" puts the numbers on the clipboard so detection quality can be judged. Everything shown is ESTIMATED from pixels.
  */
 @Composable
@@ -99,7 +99,7 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (B
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val file = remember { File(context.cacheDir, "photo/sketch.jpg") }
-    DisposableEffect(Unit) { file.delete(); onDispose { file.delete() } }
+    DisposableEffect(Unit) { file.delete(); onDispose { file.delete(); onSketchChange(false) } }
     var analysed by remember { mutableStateOf<Analysed?>(null) }
     var raw by remember { mutableStateOf<Raw?>(null) }
     var rawBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -237,7 +237,7 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (B
             if (done != null) TextButton(onClick = {
                 val a = done; val f = a.frame
                 val text = buildString {
-                    append("phone ${fmt(lengthMm)} x ${fmt(widthMm)} mm (caliper), scale ${String.format(Locale.US, "%.3f", f.pxPerMm)} px/mm, skew ${fmt(f.skewPercent)} %\n")
+                    append("phone ${fmt(lengthMm)} x ${fmt(widthMm)} mm (typed size, ASSUMED until measured), scale ${String.format(Locale.US, "%.3f", f.pxPerMm)} px/mm, skew ${fmt(f.skewPercent)} %\n")
                     append("corner radius ${fmt(a.radiusMm)} mm ESTIMATED${if (a.radiusUnsure) " (estimators disagree)" else ""}\n")
                     cuts.forEach { c -> append("${c.role} x ${fmt(f.xMm(c.r.x0))}..${fmt(f.xMm(c.r.x1))} y ${fmt(f.yMm(c.r.y0))}..${fmt(f.yMm(c.r.y1))} mm (centre origin, picture axes)\n") }
                 }
