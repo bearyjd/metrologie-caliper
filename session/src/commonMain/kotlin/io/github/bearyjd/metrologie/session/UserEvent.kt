@@ -6,6 +6,7 @@ import io.github.bearyjd.metrologie.core.model.ContactMode
 import io.github.bearyjd.metrologie.core.model.ExportProfile
 import io.github.bearyjd.metrologie.core.model.InstrumentId
 import io.github.bearyjd.metrologie.core.model.PlanItemId
+import io.github.bearyjd.metrologie.export.CaseSketch
 import okio.Path
 
 /** What `CreateProject` needs. [discrete] holds template parameters such as `nx`, `ny` (plate) or `steps` (shaft). */
@@ -95,6 +96,16 @@ public sealed interface UserEvent {
 
     // ---- settings
     public data class SetConfirmationPolicy(val policy: ConfirmationPolicy) : UserEvent
+
+    // ---- photo sketch
+    /**
+     * Saves the photo sketch (corner radius and cut-outs, ADR-0015) into the open project as ESTIMATED features the
+     * template does not own, decision PROPOSED, no uncertainty recorded. A second save replaces the first as new
+     * revisions; nothing is deleted. Refused only when the sketch is unusable regardless of phone size (non-finite
+     * numbers, too many or tiny cut-outs; `CaseSketch.problems` against a 1 m block). Whether it fits the measured
+     * phone block is NOT checked here; the case export checks that and refuses.
+     */
+    public data class SaveSketch(val sketch: CaseSketch) : UserEvent
 
     // ---- export and sharing
     public data class Export(val request: ExportRequest = ExportRequest()) : UserEvent
