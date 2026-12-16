@@ -35,6 +35,7 @@
     <string name="export_running">Exporting</string>
     <string name="export_failed_generic">The export was refused without a reason.</string>
 
+    <string name="export_case_preview_title">Phone case preview</string>
     <string name="export_result_title">Latest bundle</string>
     <string name="export_result_dir">Folder: %1$s</string>
     <string name="export_result_placeholder">Labelled PLACEHOLDER</string>

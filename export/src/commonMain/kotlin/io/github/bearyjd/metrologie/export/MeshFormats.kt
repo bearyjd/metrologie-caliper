@@ -65,6 +65,106 @@ public object Stl {
         return s.toByteArray()
     }
 
+    /**
+     * Reads a binary STL written by [binary] (or any binary STL) into an indexed [Mesh], welding vertices that have
+     * identical float coordinates. Returns null if the byte count does not match the triangle count in the header.
+     * Used to read the generated file back rather than recompute it.
+     */
+    public fun parseBinary(bytes: ByteArray): Mesh? {
+        if (bytes.size < 84) return null
+        fun u32(o: Int): Long = (bytes[o].toLong() and 0xff) or ((bytes[o + 1].toLong() and 0xff) shl 8) or
+            ((bytes[o + 2].toLong() and 0xff) shl 16) or ((bytes[o + 3].toLong() and 0xff) shl 24)
+        val n = u32(80)
+        if (n > Int.MAX_VALUE / 50 || bytes.size.toLong() != 84L + 50L * n) return null
+        fun f32(o: Int): Float = Float.fromBits(u32(o).toInt())
+        val index = HashMap<Triple<Int, Int, Int>, Int>()
+        val verts = ArrayList<Double>(); val tris = IntArray(3 * n.toInt())
+        for (t in 0 until n.toInt()) {
+            val base = 84 + 50 * t + 12
+            for (k in 0 until 3) {
+                val o = base + 12 * k
+                val x = f32(o); val y = f32(o + 4); val z = f32(o + 8)
+                if (!x.isFinite() || !y.isFinite() || !z.isFinite()) return null
+                val key = Triple(x.toRawBits(), y.toRawBits(), z.toRawBits())
+                tris[3 * t + k] = index.getOrPut(key) { verts.add(x.toDouble()); verts.add(y.toDouble()); verts.add(z.toDouble()); verts.size / 3 - 1 }
+            }
+        }
+        return Mesh(verts.toDoubleArray(), tris)
+    }
+
+    /**
+     * Reads a binary STL into a coarse [Mesh] of roughly [maxTriangles] triangles or fewer, without ever holding the
+     * full indexed mesh: vertex clustering on a uniform grid (cell size from the surface area), streaming over [bytes].
+     * Each cluster becomes one vertex at the mean of its corners; triangles whose corners fall into fewer than three
+     * clusters are dropped; winding is kept. The result is a shape cue for the preview, NOT the geometry of the file
+     * (volume and thin features are not preserved). Returns null on the same malformed inputs as [parseBinary]; a file
+     * already within [maxTriangles] is returned as [parseBinary] would.
+     */
+    public fun parseBinaryPreview(bytes: ByteArray, maxTriangles: Int = 12_000): Mesh? {
+        require(maxTriangles >= 4) { "maxTriangles must be at least 4" }
+        if (bytes.size < 84) return null
+        fun u32(o: Int): Long = (bytes[o].toLong() and 0xff) or ((bytes[o + 1].toLong() and 0xff) shl 8) or
+            ((bytes[o + 2].toLong() and 0xff) shl 16) or ((bytes[o + 3].toLong() and 0xff) shl 24)
+        val n = u32(80)
+        if (n > Int.MAX_VALUE / 50 || bytes.size.toLong() != 84L + 50L * n) return null
+        val count = n.toInt()
+        if (count <= maxTriangles) return parseBinary(bytes)
+        fun f32(o: Int): Float = Float.fromBits(u32(o).toInt())
+        // Pass 1: finite check, bounds and surface area.
+        var mnx = Double.MAX_VALUE; var mny = mnx; var mnz = mnx
+        var mxx = -Double.MAX_VALUE; var mxy = mxx; var mxz = mxx
+        var area = 0.0
+        val c = DoubleArray(9)
+        for (t in 0 until count) {
+            val base = 84 + 50 * t + 12
+            for (k in 0 until 9) {
+                val v = f32(base + 4 * k)
+                if (!v.isFinite()) return null
+                c[k] = v.toDouble()
+            }
+            for (k in 0 until 3) {
+                mnx = minOf(mnx, c[3 * k]); mxx = maxOf(mxx, c[3 * k])
+                mny = minOf(mny, c[3 * k + 1]); mxy = maxOf(mxy, c[3 * k + 1])
+                mnz = minOf(mnz, c[3 * k + 2]); mxz = maxOf(mxz, c[3 * k + 2])
+            }
+            val ux = c[3] - c[0]; val uy = c[4] - c[1]; val uz = c[5] - c[2]
+            val vx = c[6] - c[0]; val vy = c[7] - c[1]; val vz = c[8] - c[2]
+            val cx = uy * vz - uz * vy; val cy = uz * vx - ux * vz; val cz = ux * vy - uy * vx
+            area += kotlin.math.sqrt(cx * cx + cy * cy + cz * cz) / 2
+        }
+        val extent = maxOf(mxx - mnx, mxy - mny, mxz - mnz)
+        if (extent <= 0.0 || area <= 0.0) return null
+        // About two triangles per occupied cell face-on; keep the grid within the 21 bits per axis the key packs.
+        val cell = maxOf(kotlin.math.sqrt(2 * area / maxTriangles), extent / 2_000_000.0)
+        // Pass 2: cluster.
+        val index = HashMap<Long, Int>()
+        var sum = DoubleArray(3 * 1024); var num = IntArray(1024); var verts = 0
+        var tris = IntArray(3 * 1024); var m = 0
+        val ids = IntArray(3)
+        for (t in 0 until count) {
+            val base = 84 + 50 * t + 12
+            for (k in 0 until 3) {
+                val x = f32(base + 12 * k).toDouble(); val y = f32(base + 12 * k + 4).toDouble(); val z = f32(base + 12 * k + 8).toDouble()
+                val ix = ((x - mnx) / cell).toLong(); val iy = ((y - mny) / cell).toLong(); val iz = ((z - mnz) / cell).toLong()
+                val key = (ix shl 42) or (iy shl 21) or iz
+                var id = index[key]
+                if (id == null) {
+                    id = verts++
+                    index[key] = id
+                    if (id == num.size) { sum = sum.copyOf(sum.size * 2); num = num.copyOf(num.size * 2) }
+                }
+                sum[3 * id] += x; sum[3 * id + 1] += y; sum[3 * id + 2] += z; num[id]++
+                ids[k] = id
+            }
+            if (ids[0] == ids[1] || ids[1] == ids[2] || ids[0] == ids[2]) continue
+            if (3 * m + 3 > tris.size) tris = tris.copyOf(tris.size * 2)
+            tris[3 * m] = ids[0]; tris[3 * m + 1] = ids[1]; tris[3 * m + 2] = ids[2]; m++
+        }
+        val out = DoubleArray(3 * verts)
+        for (i in 0 until verts) { out[3 * i] = sum[3 * i] / num[i]; out[3 * i + 1] = sum[3 * i + 1] / num[i]; out[3 * i + 2] = sum[3 * i + 2] / num[i] }
+        return Mesh(out, tris.copyOf(3 * m))
+    }
+
     /** ASCII STL. The `solid` name line carries [name] (one line, ASCII). */
     public fun ascii(mesh: Mesh, name: String): String {
         val sb = StringBuilder()
