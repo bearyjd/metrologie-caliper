@@ -138,6 +138,18 @@ class VisualPriorTest {
         assertEquals(VerdictView.PLAUSIBLE, rig.state.captures.single { it.status == CaptureStatus.AWAITING_CONFIRMATION }.verdict, label)
     }
 
+    @Test fun overRangeReadingAgainstLoosePriorIsStillImplausible() = runTest {
+        val rig = Rig(this)
+        val ua = io.github.bearyjd.metrologie.core.model.ValueSource.USER_ASSUMPTION
+        rig.ok(UserEvent.CreateProject(NewProjectRequest("Phone", "block", emptyMap(), priors = mapOf("L" to VisualPrior(160.0, 100.0, ua), "W" to VisualPrior(76.0, 1.5, ua), "T" to VisualPrior(8.5, 1.5, ua)))))
+        rig.connect()
+        val label = rig.state.guidance!!.active!!.label
+        if (label.startsWith("length")) {
+            rig.press(400.0)
+            assertEquals(VerdictView.IMPLAUSIBLE, rig.state.captures.last().verdict)
+        }
+    }
+
     @Test fun priorFromAnotherSourceIsRejected() = runTest {
         val rig = Rig(this)
         assertFalse(rig.send(UserEvent.CreateProject(NewProjectRequest("x", "block", priors = mapOf("L" to VisualPrior(80.0, 3.0, io.github.bearyjd.metrologie.core.model.ValueSource.INSTRUMENT))))).ok)

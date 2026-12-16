@@ -89,6 +89,10 @@ import kotlinx.coroutines.launch
 /** Width at which the screen switches to two panes (unfolded foldable, tablet): diagram left, current step right. */
 private val TwoPaneWidth = 720.dp
 
+/** True when an export bundle holds a phone-case STL or SCAD (`<stem>_phone_case.stl|scad`). */
+internal fun hasCaseFiles(paths: List<String>): Boolean =
+    paths.any { val n = it.substringAfterLast('/'); "_phone_case." in n && (n.endsWith(".stl") || n.endsWith(".scad")) }
+
 private class Holder<T>(var v: T)
 
 /**
@@ -131,11 +135,20 @@ fun GuidedScreen(
         prev.v = s
     }
 
+    // Opens the result only if the export produced phone-case files (other templates export no case). Checked after the
+    // new state has been rendered, as the Export screen does.
+    var openAfterExport by remember { mutableStateOf(false) }
+    LaunchedEffect(openAfterExport) {
+        if (openAfterExport) {
+            openAfterExport = false
+            if (hasCaseFiles(held.v.export.last?.files?.map { it.path }.orEmpty())) onSeeCase()
+        }
+    }
     val ctx = ScreenCtx(s, g, fire, audible, { audible = it }) {
         scope.launch {
             when (val r = send(UserEvent.Export(ExportRequest()))) {
                 is CommandResult.Rejected -> rejection = r.reasons.filter { it.isNotBlank() }.ifEmpty { listOf("The case could not be made.") }
-                is CommandResult.Done -> onSeeCase()
+                is CommandResult.Done -> openAfterExport = true
             }
         }
     }

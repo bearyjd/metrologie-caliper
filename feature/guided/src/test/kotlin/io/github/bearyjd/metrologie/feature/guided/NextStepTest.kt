@@ -58,4 +58,10 @@ class NextStepTest {
         val n = NextStep.of(g(all, status = ModelStatus.INCONSISTENT), ExportReadiness(false, listOf("readings disagree"), true, ""))
         assertEquals(NextStep.Blocked(listOf("readings disagree")), n)
     }
+
+    @org.junit.Test fun caseFilesAreRecognisedOnlyForPhoneCase() {
+        org.junit.Assert.assertTrue(hasCaseFiles(listOf("exports/e1/readings.csv", "exports/e1/p_phone_case.stl")))
+        org.junit.Assert.assertFalse(hasCaseFiles(listOf("exports/e1/plate.scad", "exports/e1/plate.stl")))
+        org.junit.Assert.assertFalse(hasCaseFiles(emptyList()))
+    }
 }
