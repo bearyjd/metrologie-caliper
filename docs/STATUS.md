@@ -35,7 +35,7 @@ Labels per AGENTS.md. DEMONSTRATED = ran in this repo's tests or on the owner's 
 
 ## Unverified, important
 
-- Measure screen: the typed-reading field and Enter button stay above the soft keyboard (`imePadding` + bring-into-view; checked by hand on a Pixel 8 Pro, no automated test). Other text fields (wizard, project dialogs) not re-checked on a device.
+- Measure screen: the typed-reading field and Enter button stay above the soft keyboard (`imePadding` + bring-into-view; DEMONSTRATED once by hand on the Pixel 8 Pro on host tower, build 2f78d6c; observation only, no screenshot or log kept, no automated test). Other text fields (wizard, project dialogs) not re-checked on a device.
 - No accuracy claim is made. No printed case. No real photo test of the sketch. No live online-lookup call. The owner has so far found the app confusing; the UI overhaul is the response and has not been user-tested beyond the owner's installs.
 - There is no `airgap` build: the `foss` flavour has no `INTERNET` permission and the `arcore` flavour adds it (VERIFIED in `app/src/*/AndroidManifest.xml`). `AGENTS.md`, `MVP.md`, `ROADMAP.md` (the C0/C1 deliverable line included), `LICENSING_AND_PRIVACY.md`, `UX_WORKFLOWS.md`, `TECHNICAL_RISKS.md` and `UI_PLAN.md` now say so. Historical text in ADR-0013/0014, `BACKLOG.md`, `ARCHITECTURE.md`, `PHONE_CASE_PLAN.md`, `workstreams/WS-G-summary.md` and a few code comments still mention `airgap` (the later `net` flavour dimension at C1 is a separate, deferred idea); not yet reconciled.
 
