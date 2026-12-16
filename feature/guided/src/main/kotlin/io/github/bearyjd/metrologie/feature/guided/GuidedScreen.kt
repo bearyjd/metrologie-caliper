@@ -101,6 +101,13 @@ internal fun hasCaseFiles(paths: List<String>): Boolean =
 /** The only template whose export holds phone-case files (ExportSuite builds them from a Block geometry). */
 internal const val PHONE_CASE_TEMPLATE = "block"
 
+/**
+ * Whether the screen uses the phone-case vocabulary (Length / Width / Thickness). Projects store no phone-case marker, so this is
+ * decided by the template alone: EVERY "block" project, wizard-made or from the Library, shows "thickness" for the block's height.
+ * Display only; the stored label and template hash keep "height".
+ */
+internal fun usesPhoneCaseWords(templateId: String?): Boolean = templateId == PHONE_CASE_TEMPLATE
+
 private class Holder<T>(var v: T)
 
 /**
@@ -200,7 +207,7 @@ private class ScreenCtx(
     val offerConnect: Boolean = true,
 ) {
     /** Phone-case wording: the block template's "height" is the case's thickness (Length / Width / Thickness everywhere). */
-    val phoneCase: Boolean get() = s.project?.templateId == PHONE_CASE_TEMPLATE
+    val phoneCase: Boolean get() = usesPhoneCaseWords(s.project?.templateId)
     fun plain(label: String) = GuidedMapping.plainLabel(label, phoneCase)
 }
 
@@ -261,7 +268,7 @@ private fun FocusPane(c: ScreenCtx, pending: CaptureView?, watched: CaptureId?, 
             ReadoutDisplay(done.valueText, "mm", label, confirmed = true, description = spoken, modifier = Modifier.testTag("confirmed_readout"))
         }
     }
-    val step = NextStep.of(g, s.export.readiness, makesCase = s.project?.templateId == PHONE_CASE_TEMPLATE)
+    val step = NextStep.of(g, s.export.readiness, makesCase = usesPhoneCaseWords(s.project?.templateId))
     if (pending == null) NextStepCard(c, step)
     if (pending == null || (g.active != null && g.active?.id != pending.planItemId)) AskCard(c, step)
 

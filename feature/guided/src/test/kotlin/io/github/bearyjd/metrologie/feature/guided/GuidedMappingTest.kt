@@ -68,6 +68,13 @@ class GuidedMappingTest {
         assertEquals(null, GuidedMapping.watchTarget(listOf(typed), GuidedMapping.confirmedBaseline(listOf(typed)), null))
     }
 
+    @Test fun phoneCaseWordsAreDecidedByTheBlockTemplateAlone() {
+        assertEquals(true, usesPhoneCaseWords("block"))
+        assertEquals(false, usesPhoneCaseWords("plate"))
+        assertEquals(false, usesPhoneCaseWords("cylinder"))
+        assertEquals(false, usesPhoneCaseWords(null))
+    }
+
     @Test fun phoneCaseCallsTheBlocksHeightThickness() {
         assertEquals("thickness", GuidedMapping.plainLabel("height", phoneCase = true))
         assertEquals("thickness (again, at another spot)", GuidedMapping.plainLabel("height, second position", phoneCase = true))
