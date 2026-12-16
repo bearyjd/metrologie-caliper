@@ -45,6 +45,7 @@ import io.github.bearyjd.metrologie.feature.export.ExportScreen
 import io.github.bearyjd.metrologie.feature.guided.GuidedScreen
 import io.github.bearyjd.metrologie.feature.instruments.InstrumentsScreen
 import io.github.bearyjd.metrologie.assist.phoneAssistFor
+import io.github.bearyjd.metrologie.feature.projects.CaliperPairingSheet
 import io.github.bearyjd.metrologie.feature.projects.ProjectsScreen
 import io.github.bearyjd.metrologie.feature.viewfinder.BoardDetectionHooks
 import io.github.bearyjd.metrologie.feature.viewfinder.ViewfinderScreen
@@ -160,6 +161,15 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
             value = withContext(Dispatchers.Default) { loadCaseMesh(state, java.io.File(vm.filesDir, "projects")) }
         }
 
+        var showPairing by rememberSaveable { mutableStateOf(false) }
+        if (showPairing) CaliperPairingSheet(
+            instruments = state.instruments,
+            onScan = { scope.launch { send(UserEvent.RefreshInstruments) } },
+            onConnect = { scope.launch { send(UserEvent.ConnectInstrument(it)) } },
+            bluetoothPrompt = { BluetoothPermissionBanner() },
+            onDismiss = { showPairing = false },
+        )
+
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val rail = maxWidth >= RailWidth
             Scaffold(
@@ -191,7 +201,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                         vm.demo?.let { DemoBar(it, state, send, onStarted = { dest = Dest.GUIDED }) }
                         val body = Modifier.weight(1f).fillMaxSize()
                         when (dest) {
-                            Dest.HOME -> HomeScreen(state, onStart = { launchPhoneCase = true; dest = Dest.PROJECTS }, onOpenLibrary = { dest = Dest.PROJECTS }, modifier = body)
+                            Dest.HOME -> HomeScreen(state, onStart = { launchPhoneCase = true; dest = Dest.PROJECTS }, onOpenLibrary = { dest = Dest.PROJECTS }, onPairCaliper = { showPairing = true }, modifier = body)
                             Dest.SETTINGS -> SettingsScreen(onOpen = { dest = it }, modifier = body)
                             Dest.PROJECTS -> ProjectsScreen(state, send, bluetoothPrompt = { BluetoothPermissionBanner() }, openPhoneCase = launchPhoneCase, onPhoneCaseOpened = { launchPhoneCase = false }, onOpenGuided = { dest = Dest.GUIDED }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive, phoneAssist = remember { phoneAssistFor(context) })
                             Dest.GUIDED -> GuidedScreen(state, send, modifier = body)

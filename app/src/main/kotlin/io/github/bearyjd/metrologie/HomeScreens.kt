@@ -7,7 +7,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
+import io.github.bearyjd.metrologie.feature.projects.CaliperPill
+import io.github.bearyjd.metrologie.feature.projects.caliperPill
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import io.github.bearyjd.metrologie.session.SessionViewState
@@ -20,9 +30,10 @@ import io.github.bearyjd.metrologie.ui.design.Space
 
 /** Home: one obvious thing to do, then the most recent projects. */
 @Composable
-internal fun HomeScreen(state: SessionViewState, onStart: () -> Unit, onOpenLibrary: () -> Unit, modifier: Modifier = Modifier) {
+internal fun HomeScreen(state: SessionViewState, onStart: () -> Unit, onOpenLibrary: () -> Unit, onPairCaliper: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.verticalScroll(rememberScrollState())) {
         LargeTitle(stringResource(R.string.home_title), subtitle = stringResource(R.string.home_subtitle))
+        CaliperPillView(caliperPill(state.instruments), onClick = onPairCaliper, modifier = Modifier.padding(horizontal = Space.m, vertical = Space.s))
         HeroCard(
             title = stringResource(R.string.home_hero_title), body = stringResource(R.string.home_hero_body),
             actionLabel = stringResource(R.string.home_hero_action), onClick = onStart, modifier = Modifier.padding(horizontal = Space.m),
@@ -33,6 +44,26 @@ internal fun HomeScreen(state: SessionViewState, onStart: () -> Unit, onOpenLibr
             state.projects.take(3).forEach { p ->
                 ListCard(p.title, p.createdWall, onClick = onOpenLibrary, modifier = Modifier.padding(horizontal = Space.m, vertical = Space.xs))
             }
+        }
+    }
+}
+
+/** Caliper status pill: always text (never colour alone); tapping opens the pairing sheet. */
+@Composable
+internal fun CaliperPillView(pill: CaliperPill, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val text = when (pill) {
+        is CaliperPill.Connected -> stringResource(R.string.pill_connected, pill.label)
+        CaliperPill.Connecting -> stringResource(R.string.pill_connecting)
+        CaliperPill.NotConnected -> stringResource(R.string.pill_none)
+    }
+    val connected = pill is CaliperPill.Connected
+    Surface(
+        onClick = onClick, modifier = modifier.heightIn(min = 48.dp), shape = CircleShape,
+        color = if (connected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = if (connected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+    ) {
+        Row(Modifier.padding(horizontal = Space.m, vertical = Space.s), verticalAlignment = Alignment.CenterVertically) {
+            Text(text, style = MaterialTheme.typography.labelLarge)
         }
     }
 }

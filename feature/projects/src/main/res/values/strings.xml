@@ -30,6 +30,7 @@
     <string name="wiz_caliper_simulated">simulated</string>
     <string name="wiz_caliper_rescan">Search again</string>
     <string name="wiz_caliper_type">I\'ll type the numbers</string>
+    <string name="sheet_done">Done</string>
     <string name="wiz_connect">Connect</string>
     <string name="wiz_connecting">Connecting…</string>
     <string name="wiz_next">Next</string>

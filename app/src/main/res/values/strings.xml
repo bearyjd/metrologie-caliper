@@ -10,6 +10,9 @@
     <string name="home_hero_title">Make a phone case</string>
     <string name="home_hero_body">Type or send the length, width and thickness from your caliper. Add a photo for cut-outs. Get a file to print.</string>
     <string name="home_hero_action">Start</string>
+    <string name="pill_connected">Caliper: %1$s, connected</string>
+    <string name="pill_connecting">Caliper: connecting…</string>
+    <string name="pill_none">No caliper connected. Tap to pair</string>
     <string name="home_recent">Recent</string>
     <string name="settings_title">Settings</string>
     <string name="settings_tools">Tools</string>
