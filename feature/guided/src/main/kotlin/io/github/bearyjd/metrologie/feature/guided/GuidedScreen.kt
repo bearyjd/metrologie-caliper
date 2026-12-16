@@ -13,7 +13,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
@@ -159,7 +164,8 @@ fun GuidedScreen(
     val focusScroll = rememberScrollState()
     // A new reading or a new ask is brought into view; the user never has to scroll to find what is wanted now.
     LaunchedEffect(pending?.id, g.active?.id) { focusScroll.animateScrollTo(0) }
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    // imePadding: the app is edge-to-edge (adjustResize is ignored there), so the keyboard would cover the typed-reading field.
+    BoxWithConstraints(modifier.fillMaxSize().imePadding()) {
         val focus: @Composable () -> Unit = { FocusPane(ctx, pending, watched, rejection) { rejection = null } }
         if (maxWidth >= TwoPaneWidth) {
             Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -552,11 +558,15 @@ private fun JawMode(c: ScreenCtx, item: GuidanceItem) {
 @Composable
 private fun ManualEntry(enabled: Boolean, onTyping: () -> Unit, onEnter: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
+    val bring = remember { BringIntoViewRequester() }
+    val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(stringResource(R.string.manual_title), style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.bringIntoViewRequester(bring), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                text, { text = it; onTyping() }, Modifier.weight(1f).testTag("manual_field"), singleLine = true, enabled = enabled,
+                text, { text = it; onTyping() },
+                // Keep field and Enter button visible when the keyboard opens (field and button share the row) and while typing.
+                Modifier.weight(1f).testTag("manual_field").onFocusChanged { if (it.isFocused) scope.launch { delay(300); bring.bringIntoView() } }, singleLine = true, enabled = enabled,
                 label = { Text(stringResource(R.string.manual_hint)) },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
             )
