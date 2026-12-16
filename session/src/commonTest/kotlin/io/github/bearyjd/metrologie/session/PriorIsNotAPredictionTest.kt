@@ -130,9 +130,25 @@ class VisualPriorTest {
         rig.ok(UserEvent.CreateProject(NewProjectRequest("Phone", "block", emptyMap(), priors = mapOf("L" to VisualPrior(160.0, 3.2, ua), "W" to VisualPrior(76.0, 1.5, ua), "T" to VisualPrior(8.5, 1.5, ua)))))
         rig.connect()
         assertTrue(rig.state.guidance!!.parameters.none { it.determined })
+        // A 160 mm length is above the assumed 150 mm range but must still be asked (length, width, height).
+        val g = rig.state.guidance!!
+        assertEquals(setOf("length", "width", "height"), (listOfNotNull(g.active) + g.queue).filter { it.role == io.github.bearyjd.metrologie.core.model.PlanRole.REQUIRED }.map { it.label }.toSet())
         val label = rig.state.guidance!!.active!!.label
         rig.press(when { label.startsWith("length") -> 160.4; label.startsWith("width") -> 76.2; else -> 8.6 })
         assertEquals(VerdictView.PLAUSIBLE, rig.state.captures.single { it.status == CaptureStatus.AWAITING_CONFIRMATION }.verdict, label)
+    }
+
+    @Test fun overRangeReadingAgainstLoosePriorIsStillImplausible() = runTest {
+        val rig = Rig(this)
+        val ua = io.github.bearyjd.metrologie.core.model.ValueSource.USER_ASSUMPTION
+        rig.ok(UserEvent.CreateProject(NewProjectRequest("Phone", "block", emptyMap(), priors = mapOf("L" to VisualPrior(160.0, 100.0, ua), "W" to VisualPrior(76.0, 1.5, ua), "T" to VisualPrior(8.5, 1.5, ua)))))
+        rig.connect()
+        val g = rig.state.guidance!!
+        val length = (listOfNotNull(g.active) + g.queue).first { it.label.startsWith("length") }
+        rig.ok(UserEvent.PinItem(length.id))
+        assertTrue(rig.state.guidance!!.active!!.label.startsWith("length"))
+        rig.press(400.0)
+        assertEquals(VerdictView.IMPLAUSIBLE, rig.state.captures.last().verdict)
     }
 
     @Test fun priorFromAnotherSourceIsRejected() = runTest {

@@ -663,12 +663,18 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
      * as "expected". Without an informed prediction the verdict is UNKNOWN (a tap is needed, never auto-plausible); the
      * range and jaws-closed checks still apply.
      */
+    private val OVER_RANGE_TOLERANCE = 1.05
+
     private fun verdictFor(d: ProjectDoc, item: PlannedMeasurement, valueMm: Double, readSigma: Double): Pair<Verdict, Double?> {
         // A VISION or user-entered prior (not a template default) is a real, if rough, prediction of this part's size.
         val informed = item.targets.isNotEmpty() && item.targets.all { d.plan.analysis.isDetermined(it.name) || d.instance.priors[it.name]?.source.let { s -> s == ValueSource.VISION || s == ValueSource.USER_ASSUMPTION } }
         val expected = item.expected?.magnitude?.asDouble?.takeIf { informed }
         val z = Plausibility.z(valueMm, expected, d.plan.predictedSigmaMm[item.id], readSigma)
-        return Plausibility.verdict(valueMm, z, opts.planner.inventory.rangeMm, opts.stable.zeroBandMm, opts) to expected
+        // The 150 mm range is an assumption about the instrument (PlannerOptions), so a reading just above it is not rejected
+        // outright when it agrees with an informed prediction (a typed phone length of 158 mm). The gate is relaxed only to
+        // OVER_RANGE_TOLERANCE above the prediction, never removed: a loose prior must not accept a wildly over-range reading.
+        val range = if (expected != null) maxOf(opts.planner.inventory.rangeMm, expected * OVER_RANGE_TOLERANCE) else opts.planner.inventory.rangeMm
+        return Plausibility.verdict(valueMm, z, range, opts.stable.zeroBandMm, opts) to expected
     }
 
     override fun plausibleLive(valueMm: Double): Boolean {

@@ -62,6 +62,32 @@ private fun input(m: ConstraintModel, rs: List<Reading>, options: PlannerOptions
     PlanInput(m, rs, stamp, decisions, prev, mapOf("readings" to "h1"), options)
 
 class PlannerTest {
+    /** Regression (on-device walkthrough): a typed phone length above the 150 mm default range removed length from the plan. */
+    @Test fun blockPlanAsksLengthWidthAndThicknessEvenWhenTheTypedLengthExceedsTheCaliperRange() {
+        val priors = mapOf(
+            "L" to io.github.bearyjd.metrologie.core.model.Estimate(158.0, 3.2, io.github.bearyjd.metrologie.core.model.ValueSource.USER_ASSUMPTION, "typed"),
+            "W" to io.github.bearyjd.metrologie.core.model.Estimate(76.0, 1.5, io.github.bearyjd.metrologie.core.model.ValueSource.USER_ASSUMPTION, "typed"),
+            "T" to io.github.bearyjd.metrologie.core.model.Estimate(10.0, 1.5, io.github.bearyjd.metrologie.core.model.ValueSource.USER_ASSUMPTION, "typed"),
+        )
+        val m = ConstraintModel.of(Templates.block()).withPriors(priors)
+        val r = MeasurementPlanner.plan(input(m, emptyList()))
+        val required = r.queue.filter { it.role == PlanRole.REQUIRED }.map { it.technique.id }.toSet()
+        assertEquals(setOf("len_L", "len_W", "len_T"), required)
+        // Priors are not measurements: nothing is determined yet.
+        assertEquals(0, r.completeness.determinedParameters)
+    }
+
+    @Test fun blockPlanDropsALengthPriorFarBeyondTheCaliperRange() {
+        val ua = io.github.bearyjd.metrologie.core.model.ValueSource.USER_ASSUMPTION
+        val priors = mapOf(
+            "L" to io.github.bearyjd.metrologie.core.model.Estimate(400.0, 3.2, ua, "typed"),
+            "W" to io.github.bearyjd.metrologie.core.model.Estimate(76.0, 1.5, ua, "typed"),
+            "T" to io.github.bearyjd.metrologie.core.model.Estimate(10.0, 1.5, ua, "typed"),
+        )
+        val r = MeasurementPlanner.plan(input(ConstraintModel.of(Templates.block()).withPriors(priors), emptyList()))
+        assertTrue("len_L" !in r.queue.filter { it.role == PlanRole.REQUIRED }.map { it.technique.id })
+    }
+
     private val plate = ConstraintModel.of(Templates.plateWithHoles(2, 2))
     private val truth = plateTruth()
     private val profile = SigmaProfile()

@@ -206,7 +206,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                             Dest.HOME -> HomeScreen(state, onStart = { launchPhoneCase = true; dest = Dest.PROJECTS }, onOpenLibrary = { dest = Dest.PROJECTS }, onPairCaliper = { showPairing = true }, modifier = body)
                             Dest.SETTINGS -> SettingsScreen(onOpen = { dest = it }, modifier = body)
                             Dest.PROJECTS -> ProjectsScreen(state, send, bluetoothPrompt = { BluetoothPermissionBanner() }, openPhoneCase = launchPhoneCase, onPhoneCaseOpened = { launchPhoneCase = false }, onOpenGuided = { dest = Dest.GUIDED }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive, phoneAssist = remember { phoneAssistFor(context) })
-                            Dest.GUIDED -> GuidedScreen(state, send, modifier = body)
+                            Dest.GUIDED -> GuidedScreen(state, send, modifier = body, onSeeCase = { dest = Dest.RESULT })
                             Dest.CAMERA -> CameraDestination(state, body, shareBoard)
                             Dest.INSTRUMENTS -> InstrumentsScreen(state, send, modifier = body, rawLog = vm.rawLog.lines, onClearRawLog = vm.rawLog::clear)
                             Dest.EXPORT -> ExportScreen(state, send, modifier = body, onShare = shareExportFile, caseMesh = caseMesh, onShowResult = { dest = Dest.RESULT })

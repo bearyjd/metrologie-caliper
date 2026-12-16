@@ -61,6 +61,7 @@ import io.github.bearyjd.metrologie.session.CaptureId
 import io.github.bearyjd.metrologie.session.CaptureStatus
 import io.github.bearyjd.metrologie.session.CaptureView
 import io.github.bearyjd.metrologie.session.CommandResult
+import io.github.bearyjd.metrologie.session.ExportRequest
 import io.github.bearyjd.metrologie.session.ConflictKindView
 import io.github.bearyjd.metrologie.session.GuidanceItem
 import io.github.bearyjd.metrologie.session.GuidanceState
@@ -88,6 +89,13 @@ import kotlinx.coroutines.launch
 /** Width at which the screen switches to two panes (unfolded foldable, tablet): diagram left, current step right. */
 private val TwoPaneWidth = 720.dp
 
+/** True when an export bundle holds a phone-case STL or SCAD (`<stem>_phone_case.stl|scad`). */
+internal fun hasCaseFiles(paths: List<String>): Boolean =
+    paths.any { val n = it.substringAfterLast('/'); "_phone_case." in n && (n.endsWith(".stl") || n.endsWith(".scad")) }
+
+/** The only template whose export holds phone-case files (ExportSuite builds them from a Block geometry). */
+internal const val PHONE_CASE_TEMPLATE = "block"
+
 private class Holder<T>(var v: T)
 
 /**
@@ -100,6 +108,8 @@ fun GuidedScreen(
     send: suspend (UserEvent) -> CommandResult,
     modifier: Modifier = Modifier,
     feedback: FeedbackSink? = null,
+    /** Opens the result screen after the case files were made (the app routes to it). */
+    onSeeCase: () -> Unit = {},
 ) {
     val held = remember { Holder(state) }
     if (state.revision >= held.v.revision) held.v = state
@@ -128,7 +138,23 @@ fun GuidedScreen(
         prev.v = s
     }
 
-    val ctx = ScreenCtx(s, g, fire, audible) { audible = it }
+    // Opens the result only if the export produced phone-case files (other templates export no case). Checked after the
+    // new state has been rendered, as the Export screen does.
+    var openAfterExport by remember { mutableStateOf(false) }
+    LaunchedEffect(openAfterExport) {
+        if (openAfterExport) {
+            openAfterExport = false
+            if (hasCaseFiles(held.v.export.last?.files?.map { it.path }.orEmpty())) onSeeCase()
+        }
+    }
+    val ctx = ScreenCtx(s, g, fire, audible, { audible = it }) {
+        scope.launch {
+            when (val r = send(UserEvent.Export(ExportRequest()))) {
+                is CommandResult.Rejected -> rejection = r.reasons.filter { it.isNotBlank() }.ifEmpty { listOf("The case could not be made.") }
+                is CommandResult.Done -> openAfterExport = true
+            }
+        }
+    }
     val pending = GuidedMapping.pendingCapture(s.captures)
     val focusScroll = rememberScrollState()
     // A new reading or a new ask is brought into view; the user never has to scroll to find what is wanted now.
@@ -159,6 +185,7 @@ private class ScreenCtx(
     val fire: (UserEvent) -> Unit,
     val audible: Boolean,
     val setAudible: (Boolean) -> Unit,
+    val seeCase: () -> Unit,
 )
 
 /** Haptics always; tone and speech only while [audible]. The audio objects live only while audible is on. */
@@ -218,10 +245,52 @@ private fun FocusPane(c: ScreenCtx, pending: CaptureView?, watched: CaptureId?, 
             ReadoutDisplay(done.valueText, "mm", label, confirmed = true, description = spoken, modifier = Modifier.testTag("confirmed_readout"))
         }
     }
-    if (pending == null || (g.active != null && g.active?.id != pending.planItemId)) AskCard(c)
+    val step = NextStep.of(g, s.export.readiness, makesCase = s.project?.templateId == PHONE_CASE_TEMPLATE)
+    if (pending == null) NextStepCard(c, step)
+    if (pending == null || (g.active != null && g.active?.id != pending.planItemId)) AskCard(c, step)
 
     s.undo?.let { label ->
         TextButton({ c.fire(UserEvent.Undo) }, Modifier.heightIn(min = 48.dp).testTag("undo")) { Text(stringResource(R.string.undo_labelled, label)) }
+    }
+}
+
+/** All dimensions determined (not verified): the primary button to the result. Otherwise what is missing and how to go on (never a dead end). */
+@Composable
+private fun NextStepCard(c: ScreenCtx, step: NextStep) {
+    when (step) {
+        NextStep.Measure -> Unit
+        NextStep.DeterminedNoCase -> Card(Modifier.fillMaxWidth().testTag("determined_card")) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.next_all_done_no_case), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.next_unverified), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        NextStep.SeeCase -> Card(Modifier.fillMaxWidth().testTag("see_case_card"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.next_all_done), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.next_unverified), style = MaterialTheme.typography.bodyMedium)
+                Button({ c.seeCase() }, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("see_case")) { Text(stringResource(R.string.next_see_case)) }
+            }
+        }
+        is NextStep.Missing -> Card(Modifier.fillMaxWidth().testTag("missing_card")) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.next_missing, step.labels.joinToString(", ")), style = MaterialTheme.typography.titleMedium)
+                val offer = step.offer
+                if (offer != null) {
+                    Button({ c.fire(UserEvent.PinItem(offer.id)) }, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("measure_next")) {
+                        Text(stringResource(R.string.next_measure, GuidedMapping.plainLabel(offer.label)))
+                    }
+                } else {
+                    Text(stringResource(R.string.next_none_left), style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+        is NextStep.Blocked -> Card(Modifier.fillMaxWidth().testTag("blocked_card")) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.next_blocked), style = MaterialTheme.typography.titleMedium)
+                step.reasons.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
+            }
+        }
     }
 }
 
@@ -353,11 +422,12 @@ private fun RejectionCard(reasons: List<String>, dismiss: () -> Unit) {
 
 /** Asks for exactly one reading: what, where the jaws go, and how it gets into the app. */
 @Composable
-private fun AskCard(c: ScreenCtx) {
+private fun AskCard(c: ScreenCtx, step: NextStep) {
     val g = c.g
     val item = g.active
     if (item == null) {
-        Card(Modifier.fillMaxWidth().testTag("active_card")) {
+        // The next-step card already says what is missing or offers the case; "nothing is waiting" alone is a dead end.
+        if (step is NextStep.Measure) Card(Modifier.fillMaxWidth().testTag("active_card")) {
             Text(stringResource(R.string.active_none), Modifier.padding(20.dp), style = MaterialTheme.typography.titleMedium)
         }
         CompletedSection(c)

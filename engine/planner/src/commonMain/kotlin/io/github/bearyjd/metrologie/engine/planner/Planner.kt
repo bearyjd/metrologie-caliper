@@ -67,6 +67,9 @@ public object MeasurementPlanner {
 private const val DET_TOL = 1e-9
 private const val RANK_GAIN_EPS = 1e-6
 
+/** A prior up to this multiple of the caliper range is still asked (it may be a loose guess); beyond it the part cannot be measured. */
+private const val UNDETERMINED_RANGE_SLACK = 1.25
+
 internal class Cand(
     val t: TechniqueDef, val order: Int, val id: PlanItemId, val value: Double, val g: DoubleArray, val az: DoubleArray,
     val sigma: Double, val unc: Uncertainty, val touched: List<Int>,
@@ -161,8 +164,12 @@ internal class Run(val input: PlanInput) {
             ContactMode.STEP -> if (!inv.hasStepMode) return false
             else -> {}
         }
+        // A size that is only a prior (a typed phone length, a template default) is a guess, not a measurement: a guess just
+        // over the range must not silently remove the reading that would settle it. Range excludes a technique once the size
+        // is determined, or when even the guess is far beyond the range (UNDETERMINED_RANGE_SLACK): that part cannot be taken.
         val range = t.range?.let { model.linearise(it, theta).value }
-        if (range != null && range > inv.rangeMm) return false
+        val determinedSize = t.range?.params()?.all { analysis.isDetermined(it) } ?: true
+        if (range != null && range > inv.rangeMm * (if (determinedSize) 1.0 else UNDETERMINED_RANGE_SLACK)) return false
         val open = t.minOpening?.let { model.linearise(it, theta).value }
         if (open != null && open < inv.minInsideOpeningMm) return false
         return value.isFinite()
