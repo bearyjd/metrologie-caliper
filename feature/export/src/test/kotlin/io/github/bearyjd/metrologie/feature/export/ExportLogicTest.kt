@@ -77,4 +77,23 @@ class ExportLogicTest {
     @Test fun everyFormatBelongsToAGroupShownToTheUser() {
         assertEquals(ExportGroup.entries.toSet(), ExportFormat.entries.map { it.group }.toSet())
     }
+
+    private fun bundle(vararg paths: String) = ExportSummary("e1", "exports/e1/", paths.map { ExportFileView(it, "MESH", 10, "ab") }, true, "")
+
+    @Test fun caseShareFindsStlAndScad() {
+        val c = caseShare(bundle("exports/e1/p_phone_case.scad", "exports/e1/p_phone_case.stl", "exports/e1/readings.csv"))!!
+        assertEquals("exports/e1/p_phone_case.stl", c.stl?.path)
+        assertEquals("exports/e1/p_phone_case.scad", c.scad?.path)
+    }
+
+    @Test fun caseShareAllowsOnlyOne() {
+        val c = caseShare(bundle("exports/e1/p_phone_case.scad"))!!
+        assertNull(c.stl)
+        assertTrue(c.any)
+    }
+
+    @Test fun caseShareIsNullWithoutCaseFiles() {
+        assertNull(caseShare(null))
+        assertNull(caseShare(bundle("exports/e1/plate.scad", "exports/e1/plate.stl")))
+    }
 }

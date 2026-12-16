@@ -2,6 +2,7 @@ package io.github.bearyjd.metrologie.feature.export
 
 import io.github.bearyjd.metrologie.session.ExportFileView
 import io.github.bearyjd.metrologie.session.ExportRequest
+import io.github.bearyjd.metrologie.session.ExportSummary
 import io.github.bearyjd.metrologie.session.SessionViewState
 
 /** Plain logic of the export screen (unit tested). */
@@ -71,3 +72,17 @@ internal enum class ExportFormat(val group: ExportGroup) {
 internal enum class LevelKind { PARAMETRIC_SCRIPT, DIMENSIONED_SKETCH, MESH, DATA, PROVENANCE }
 
 internal fun levelKind(level: String): LevelKind? = LevelKind.entries.firstOrNull { it.name == level }
+
+/** The two phone-case files of a bundle that the result card offers to share (either may be missing, e.g. meshes not requested). */
+internal data class CaseShare(val stl: ExportFileView?, val scad: ExportFileView?) {
+    val any: Boolean get() = stl != null || scad != null
+}
+
+internal const val CASE_FILE_MARKER = "_phone_case."
+
+/** Finds `<stem>_phone_case.stl` and `<stem>_phone_case.scad` among the files of [last]; null when the bundle has neither. */
+internal fun caseShare(last: ExportSummary?): CaseShare? {
+    val files = last?.files ?: return null
+    fun find(ext: String) = files.firstOrNull { val n = fileName(it.path); CASE_FILE_MARKER in n && n.endsWith(".$ext") }
+    return CaseShare(find("stl"), find("scad")).takeIf { it.any }
+}

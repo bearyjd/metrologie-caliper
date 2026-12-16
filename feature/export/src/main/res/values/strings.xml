@@ -35,7 +35,11 @@
     <string name="export_running">Exporting</string>
     <string name="export_failed_generic">The export was refused without a reason.</string>
 
-    <string name="export_case_preview_title">Phone case preview</string>
+    <string name="export_case_result_title">Your phone case</string>
+    <string name="export_case_caveat">Never printed. The fit constants (wall, clearance) are assumed, and the sizes are labelled PLACEHOLDER until a real caliper session has run. Check the printed case against your phone before relying on the fit.</string>
+    <string name="export_share_stl">Share STL</string>
+    <string name="export_share_scad">Share OpenSCAD</string>
+    <string name="export_share_files_note">These files are geometry and text only: they contain no photo, so there is no EXIF to carry. The full bundle with provenance is further down.</string>
     <string name="export_result_title">Latest bundle</string>
     <string name="export_result_dir">Folder: %1$s</string>
     <string name="export_result_placeholder">Labelled PLACEHOLDER</string>

@@ -67,6 +67,7 @@ public fun ExportScreen(
         if (state.project == null) {
             item { Text(stringResource(R.string.export_no_project)) }
         }
+        caseShare(state.export.last)?.let { c -> item { ResultCard(c, caseMesh, onShare) } }
         item {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -134,17 +135,24 @@ public fun ExportScreen(
             ) { Text(stringResource(if (busy) R.string.export_running else R.string.export_run)) }
         }
         message?.let { m -> item { Text(m, color = MaterialTheme.colorScheme.error) } }
-        if (caseMesh != null) {
-            item {
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.export_case_preview_title), style = MaterialTheme.typography.titleSmall)
-                        MeshPreview(caseMesh)
-                    }
-                }
-            }
-        }
         state.export.last?.let { last -> item { BundleCard(last, onShare) } }
+    }
+}
+
+/** Result of the latest export: the case preview, the two share buttons and the caveat that stays visible next to them. */
+@Composable
+private fun ResultCard(c: CaseShare, caseMesh: Mesh?, onShare: (ExportFileView) -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.export_case_result_title), style = MaterialTheme.typography.titleMedium)
+            if (caseMesh != null) MeshPreview(caseMesh)
+            Text(stringResource(R.string.export_case_caveat), style = MaterialTheme.typography.bodyMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                c.stl?.let { f -> Button(onClick = { onShare(f) }) { Text(stringResource(R.string.export_share_stl)) } }
+                c.scad?.let { f -> OutlinedButton(onClick = { onShare(f) }) { Text(stringResource(R.string.export_share_scad)) } }
+            }
+            Text(stringResource(R.string.export_share_files_note), style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
