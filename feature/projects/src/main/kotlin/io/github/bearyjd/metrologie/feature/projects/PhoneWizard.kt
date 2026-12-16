@@ -66,7 +66,7 @@ internal fun PhoneWizard(
     var w by rememberSaveable { mutableStateOf("") }
     var t by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    var sketching by remember { mutableStateOf(false) }
+    var hasSketch by remember { mutableStateOf(false) }
     val connected = caliperConnected(instruments)
     val problem = phoneCaseProblem(name, l, w, t)
     val request = phoneCaseRequest(name, l, w, t)
@@ -102,9 +102,8 @@ internal fun PhoneWizard(
                         STEP_CALIPER -> CaliperStep(instruments, selected, { selected = it }, onScan, bluetoothPrompt) { step = nextStep(step, true) }
                         STEP_PHOTO -> {
                             LargeTitle(stringResource(R.string.wiz_photo_title), subtitle = stringResource(R.string.wiz_photo_body))
-                            if (sl != null && sw != null && sl > 0 && sw > 0) SecondaryButton(stringResource(R.string.sketch_open), onClick = { sketching = true })
+                            if (sl != null && sw != null && sl > 0 && sw > 0) SketchOnPhoto(sl, sw) { hasSketch = it }
                             else Text(stringResource(R.string.wiz_photo_needs_size), style = MaterialTheme.typography.bodyMedium)
-                            if (sketching && sl != null && sw != null) SketchOnPhoto(sl, sw) { sketching = false }
                         }
                         else -> {
                             LargeTitle(stringResource(R.string.wiz_go_title), subtitle = stringResource(R.string.wiz_go_body))
@@ -121,6 +120,8 @@ internal fun PhoneWizard(
                             PairingAction.CONNECT -> PrimaryButton(stringResource(R.string.wiz_connect), onClick = { selected?.let { onConnect(InstrumentId(it)) } })
                             PairingAction.NONE -> PrimaryButton(stringResource(R.string.wiz_connect), onClick = {}, enabled = false)
                         }
+                    } else if (step == STEP_PHOTO) {
+                        PrimaryButton(stringResource(if (photoButton(hasSketch) == PhotoButton.DONE) R.string.wiz_done else R.string.wiz_skip), onClick = { step = nextStep(step, connected) })
                     } else if (step < WIZARD_STEPS - 1) {
                         PrimaryButton(stringResource(if (step == STEP_SIZE && l.isBlank() && w.isBlank() && t.isBlank()) R.string.wiz_skip else R.string.wiz_next), onClick = { step = nextStep(step, connected) }, enabled = problem == null)
                     } else {

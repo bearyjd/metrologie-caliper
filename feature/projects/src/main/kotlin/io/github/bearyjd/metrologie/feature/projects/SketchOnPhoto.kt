@@ -18,9 +18,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -28,6 +25,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -93,15 +91,15 @@ private fun fmt(v: Double) = String.format(Locale.US, "%.1f", v)
 
 /**
  * First on-phone version of the photo sketch (docs/PHOTO_SKETCH_PLAN.md, ADR-0015): photo, found outline, drag boxes that snap to
- * edges, sizes in mm. Scale comes only from the typed length and width (the caliper readings). Nothing is saved or exported yet;
+ * edges, sizes in mm. Scale comes only from the typed length and width (ASSUMED/typed, not a caliper measurement). Nothing is saved or exported yet;
  * "Copy values" puts the numbers on the clipboard so detection quality can be judged. Everything shown is ESTIMATED from pixels.
  */
 @Composable
-internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onClose: () -> Unit) {
+internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val file = remember { File(context.cacheDir, "photo/sketch.jpg") }
-    DisposableEffect(Unit) { file.delete(); onDispose { file.delete() } }
+    DisposableEffect(Unit) { file.delete(); onDispose { file.delete(); onSketchChange(false) } }
     var analysed by remember { mutableStateOf<Analysed?>(null) }
     var raw by remember { mutableStateOf<Raw?>(null) }
     var rawBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -143,11 +141,12 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onClose: () -> Uni
     }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) shoot() else note = denied }
 
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text(stringResource(R.string.sketch_title)) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    // The wizard's pinned button reads Done once an outline exists and Skip before (photoButton).
+    val hasSketch = analysed != null
+    LaunchedEffect(hasSketch) { onSketchChange(hasSketch) }
+    run {
+        run {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.sketch_intro, fmt(lengthMm), fmt(widthMm)), style = MaterialTheme.typography.bodySmall)
                 OutlinedButton(onClick = {
                     val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
@@ -234,22 +233,17 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onClose: () -> Uni
                         }
                     }
                 }
-            }
-        },
-        confirmButton = {
-            val a = analysed
-            TextButton(onClick = {
-                if (a != null) {
-                    val f = a.frame
-                    val text = buildString {
-                        append("phone ${fmt(lengthMm)} x ${fmt(widthMm)} mm (caliper), scale ${String.format(Locale.US, "%.3f", f.pxPerMm)} px/mm, skew ${fmt(f.skewPercent)} %\n")
-                        append("corner radius ${fmt(a.radiusMm)} mm ESTIMATED${if (a.radiusUnsure) " (estimators disagree)" else ""}\n")
-                        cuts.forEach { c -> append("${c.role} x ${fmt(f.xMm(c.r.x0))}..${fmt(f.xMm(c.r.x1))} y ${fmt(f.yMm(c.r.y0))}..${fmt(f.yMm(c.r.y1))} mm (centre origin, picture axes)\n") }
-                    }
-                    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("sketch", text))
+            val done = analysed
+            if (done != null) TextButton(onClick = {
+                val a = done; val f = a.frame
+                val text = buildString {
+                    append("phone ${fmt(lengthMm)} x ${fmt(widthMm)} mm (typed size, ASSUMED until measured), scale ${String.format(Locale.US, "%.3f", f.pxPerMm)} px/mm, skew ${fmt(f.skewPercent)} %\n")
+                    append("corner radius ${fmt(a.radiusMm)} mm ESTIMATED${if (a.radiusUnsure) " (estimators disagree)" else ""}\n")
+                    cuts.forEach { c -> append("${c.role} x ${fmt(f.xMm(c.r.x0))}..${fmt(f.xMm(c.r.x1))} y ${fmt(f.yMm(c.r.y0))}..${fmt(f.yMm(c.r.y1))} mm (centre origin, picture axes)\n") }
                 }
-                onClose()
-            }) { Text(stringResource(if (analysed != null) R.string.sketch_copy else R.string.projects_cancel)) }
-        },
-    )
+                (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("sketch", text))
+            }) { Text(stringResource(R.string.sketch_copy)) }
+            }
+        }
+    }
 }

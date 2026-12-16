@@ -51,3 +51,8 @@ internal fun pairingAction(all: List<InstrumentView>, selectedId: String?): Pair
         else -> PairingAction.NONE
     }
 }
+
+/** Label of the pinned button on the cut-outs step: Skip until an outline has been found from a photo, then Done. */
+internal enum class PhotoButton { SKIP, DONE }
+
+internal fun photoButton(hasSketch: Boolean): PhotoButton = if (hasSketch) PhotoButton.DONE else PhotoButton.SKIP
