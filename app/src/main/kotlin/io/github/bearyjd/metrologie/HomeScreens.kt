@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import io.github.bearyjd.metrologie.feature.projects.CaliperPill
+import io.github.bearyjd.metrologie.feature.projects.WallTimeFormat
 import io.github.bearyjd.metrologie.feature.projects.caliperPill
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -42,7 +43,7 @@ internal fun HomeScreen(state: SessionViewState, onStart: () -> Unit, onOpenLibr
             Spacer(Modifier.height(Space.m))
             SectionLabel(stringResource(R.string.home_recent))
             state.projects.take(3).forEach { p ->
-                ListCard(p.title, p.createdWall, onClick = onOpenLibrary, modifier = Modifier.padding(horizontal = Space.m, vertical = Space.xs))
+                ListCard(p.title, WallTimeFormat.format(p.createdWall), onClick = onOpenLibrary, modifier = Modifier.padding(horizontal = Space.m, vertical = Space.xs))
             }
         }
     }

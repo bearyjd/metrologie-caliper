@@ -86,6 +86,8 @@
     <string name="sketch_delete">Delete</string>
     <string name="sketch_copy">Copy values</string>
     <string name="projects_new">New project</string>
+    <string name="projects_new_other">Other part</string>
+    <string name="projects_top_menu">More actions</string>
     <string name="projects_import">Import package</string>
     <string name="projects_import_unavailable">Importing needs a file picker, which this screen was not given.</string>
     <string name="projects_open">Open</string>
