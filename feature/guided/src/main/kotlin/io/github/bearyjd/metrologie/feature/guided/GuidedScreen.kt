@@ -187,6 +187,9 @@ fun rememberGuidedFeedback(audible: Boolean): FeedbackSink {
 private fun FocusPane(c: ScreenCtx, pending: CaptureView?, rejection: List<String>?, dismissRejection: () -> Unit) {
     val s = c.s
     val g = c.g
+    // Hoisted out of the pending/idle branches: remembered state is dropped when a branch leaves composition, which
+    // would re-baseline to the capture just confirmed and hide the green readout.
+    val baseline = remember { GuidedMapping.justConfirmed(s.captures, null)?.id }
     ProgressHeader(c)
     g.banner?.let { PlaceholderLine(it) } // ADR-0001: above the fold, before anything is asked or confirmed
     rejection?.let { RejectionCard(it, dismissRejection) }
@@ -206,7 +209,6 @@ private fun FocusPane(c: ScreenCtx, pending: CaptureView?, rejection: List<Strin
         }
     }
     if (pending == null) {
-        val baseline = remember { GuidedMapping.justConfirmed(s.captures, null)?.id }
         GuidedMapping.justConfirmed(s.captures, baseline)?.let { done ->
             // The number turns confirmed-green with a check; the haptic CONFIRM comes from FeedbackDiff (G1: green only for confirmed).
             ReadoutDisplay(done.valueText, "mm", done.itemLabel?.let { GuidedMapping.plainLabel(it) } ?: stringResource(R.string.readout_confirmed), confirmed = true, modifier = Modifier.testTag("confirmed_readout"))

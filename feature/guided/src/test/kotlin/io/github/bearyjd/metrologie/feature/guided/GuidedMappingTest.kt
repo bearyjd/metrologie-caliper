@@ -48,6 +48,17 @@ class GuidedMappingTest {
         assertEquals(fresh, GuidedMapping.justConfirmed(listOf(old, fresh), old.id))
     }
 
+    @Test fun greenAppearsOnPendingToConfirmedWhenBaselineIsFixedAtOpen() {
+        // The screen takes the baseline once, on open (no captures), and keeps it across pending/idle.
+        val baseline = GuidedMapping.justConfirmed(emptyList(), null)?.id
+        val pending = capture("a", CaptureStatus.AWAITING_CONFIRMATION, "len")
+        assertEquals(null, GuidedMapping.justConfirmed(listOf(pending), baseline))
+        val confirmed = capture("a", CaptureStatus.CONFIRMED, "len")
+        assertEquals(confirmed, GuidedMapping.justConfirmed(listOf(confirmed), baseline))
+        // Re-baselining after the confirm (the old bug) would hide it.
+        assertEquals(null, GuidedMapping.justConfirmed(listOf(confirmed), confirmed.id))
+    }
+
     @Test fun everyBuiltInTechniqueResolvesToAnAnchorTheShapeCanPlace() {
         // Dimensions the schematic cannot place would silently vanish from the diagram. Check the exportable templates.
         for ((tid, shape) in listOf(
