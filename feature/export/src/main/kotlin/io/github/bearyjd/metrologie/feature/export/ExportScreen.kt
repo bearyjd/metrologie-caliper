@@ -2,6 +2,8 @@ package io.github.bearyjd.metrologie.feature.export
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -62,12 +64,12 @@ public fun ExportScreen(
     var message by remember { mutableStateOf<String?>(null) }
     val fallback = stringResource(R.string.export_failed_generic)
     val readiness = state.export.readiness
-    // A new bundle with the phone-case files opens the result screen (the end of the case flow); an export that existed on entry does not.
-    val exportId = state.export.last?.exportId
-    var seenExportId by remember { mutableStateOf(exportId) }
-    LaunchedEffect(exportId) {
-        if (exportId != seenExportId) {
-            seenExportId = exportId
+    // Opens the result screen after an export this screen triggered produced the phone-case files. Keyed on the
+    // trigger, not the export id: the id is deterministic, so a repeat export with the same inputs has the same id.
+    var openAfterExport by remember { mutableStateOf(false) }
+    LaunchedEffect(openAfterExport) {
+        if (openAfterExport) {
+            openAfterExport = false
             if (caseShare(state.export.last) != null) onShowResult()
         }
     }
@@ -140,7 +142,7 @@ public fun ExportScreen(
                         busy = false
                         message = when (r) {
                             is CommandResult.Rejected -> r.reasons.filter { it.isNotBlank() }.joinToString("; ").ifEmpty { fallback }
-                            is CommandResult.Done -> null
+                            is CommandResult.Done -> { openAfterExport = true; null }
                         }
                     }
                 },
@@ -165,7 +167,7 @@ public fun CaseResultScreen(
     modifier: Modifier = Modifier,
 ) {
     val c = caseShare(state.export.last)
-    Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(stringResource(R.string.export_case_result_title), style = MaterialTheme.typography.headlineSmall)
         if (c == null) {
             Text(stringResource(R.string.export_case_result_none))
