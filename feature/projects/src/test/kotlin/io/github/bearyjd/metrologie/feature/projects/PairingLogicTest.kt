@@ -48,4 +48,16 @@ class PairingLogicTest {
         assertEquals(PairingAction.CONNECT, pairingAction(all, "c"))
         assertEquals(PairingAction.NEXT, pairingAction(all + inst("d", link = LinkView.READY, connected = true), "a"))
     }
+
+    @Test fun photoButtonSaysSkipUntilAnOutlineExists() {
+        assertEquals(PhotoButton.SKIP, photoButton(false))
+        assertEquals(PhotoButton.DONE, photoButton(true))
+    }
+
+    @Test fun photoStepIsSkippableBothWaysAndNeverLeavesTheWizard() {
+        assertEquals(STEP_GO, nextStep(STEP_PHOTO, false))
+        assertEquals(STEP_GO, nextStep(STEP_PHOTO, true))
+        assertEquals(STEP_CALIPER, previousStep(STEP_PHOTO, false))
+        assertEquals(STEP_SIZE, previousStep(STEP_PHOTO, true))
+    }
 }

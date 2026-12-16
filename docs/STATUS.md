@@ -18,10 +18,11 @@ Labels per AGENTS.md. DEMONSTRATED = ran in this repo's tests or on the owner's 
 | Measure screen: typed entry always visible, jaw help and "why" behind Details | Merged (#64) | same |
 | Measure screen big readout: live value grey, confirmed capture green with check glyph (rule G1), haptic on confirm (pre-existing) | PR 5b, open | contrast + pure-mapping tests DEMONSTRATED (they do not exercise the composable); the green readout on screen and the haptic are **not seen or felt on a device** (UNVERIFIED) |
 | Wizard caliper step (5 steps now: phone, size, caliper, photo, go): nearby list, connect, skipped when connected, "I'll type the numbers" | PR 6 (part), open | step navigation and button logic DEMONSTRATED in unit tests; the screen and a real BLE scan are **not run on a device** (UNVERIFIED) |
+| Cut-outs as a full-screen wizard step: the photo sketch (ADR-0015) is inline in step 4, no dialog; button Skip, then Done once an outline exists | PR 7 (UI_PLAN), open | button logic and step navigation DEMONSTRATED in unit tests; the screen is **not run on a device** (UNVERIFIED); sketch still never confirmed on a real photo, still not saved in the project, and a photo taken is lost if you leave the step |
 
 ## Not done yet
 
-- Caliper pill and pairing bottom sheet; cut-outs as a full-screen step; 3D preview; result screen with Share STL / OpenSCAD (UI_PLAN PRs 5b-10).
+- Caliper pill and pairing bottom sheet; 3D preview; result screen with Share STL / OpenSCAD (UI_PLAN PRs 5b-10).
 - Saving the sketch into the project (needs a session event and a check that the validator accepts features not in the template).
 - Cut-outs with more than four tap points (polygon).
 - Replacing the prior label in `DefaultProjectSession`, which calls non-VISION priors "published size the user confirmed".

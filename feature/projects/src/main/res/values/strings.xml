@@ -14,8 +14,9 @@
     <string name="wiz_name_body">A name for the case file. You can leave it blank.</string>
     <string name="wiz_size_title">Do you know its size?</string>
     <string name="wiz_size_body">A rough guess is fine. Your caliper readings replace it in the next part.</string>
-    <string name="wiz_photo_title">Add a photo?</string>
-    <string name="wiz_photo_body">Optional. A photo from the back lets you sketch camera and button cut-outs.</string>
+    <string name="wiz_photo_title">Cut-outs</string>
+    <string name="wiz_photo_body">Optional. Photograph the back of the phone and drag boxes for the camera, buttons, port and speaker. Estimated from the picture; not saved into the project yet.</string>
+    <string name="wiz_done">Done</string>
     <string name="wiz_photo_needs_size">Enter length and width on the previous step to use a photo.</string>
     <string name="wiz_go_title">Ready to measure</string>
     <string name="wiz_go_body">Next you measure the phone with your caliper.</string>
@@ -63,9 +64,7 @@
     <string name="ask_app_chooser">Ask which app?</string>
     <string name="ask_app_preview_body">This picture, and the question, will be handed to the chat app you choose next. The question is also copied, so you can paste it if the app does not show it. Check that only the phone is in view.</string>
     <string name="ask_app_share_send">Choose app</string>
-    <string name="sketch_open">Try: sketch cut-outs on a photo</string>
-    <string name="sketch_title">Sketch on a photo</string>
-    <string name="sketch_intro">Photograph the phone from above on any plain surface. Then tap its four corners, going around. Your caliper sizes %1$s x %2$s mm give the scale. Nothing is saved yet.</string>
+        <string name="sketch_intro">Photograph the phone from above on any plain surface. Then tap its four corners, going around. Your caliper sizes %1$s x %2$s mm give the scale. Nothing is saved yet.</string>
     <string name="sketch_take">Take photo</string>
     <string name="sketch_retake">Retake photo</string>
     <string name="sketch_no_phone">Could not find one clear phone shape. Use a plain sheet that contrasts with the phone and avoid shadows.</string>
@@ -84,7 +83,7 @@
     <string name="sketch_redo_corners">Tap the corners again</string>
     <string name="sketch_bad_corners">Those corners do not make a four-sided shape. Tap them in order around the phone.</string>
     <string name="sketch_delete">Delete</string>
-    <string name="sketch_copy">Copy values and close</string>
+    <string name="sketch_copy">Copy values</string>
     <string name="projects_new">New project</string>
     <string name="projects_import">Import package</string>
     <string name="projects_import_unavailable">Importing needs a file picker, which this screen was not given.</string>
