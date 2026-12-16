@@ -38,6 +38,13 @@ public class ProjectedMesh(public val xy: DoubleArray, public val light: DoubleA
 public object MeshProjection {
     public const val AMBIENT: Double = 0.25
 
+    /** Order-preserving packing of a depth (as float) into the high 32 bits and the slot index into the low 32. */
+    private fun sortKey(depth: Double, slot: Int): Long {
+        val bits = depth.toFloat().toRawBits()
+        val ordered = if (bits < 0) bits.inv() else bits xor Int.MIN_VALUE // unsigned order == numeric order
+        return (ordered.toLong() shl 32) xor Long.MIN_VALUE xor slot.toLong()
+    }
+
     public fun project(mesh: Mesh, camera: OrbitCamera): ProjectedMesh {
         if (mesh.triangleCount == 0) return ProjectedMesh(DoubleArray(0), DoubleArray(0), 1.0)
         val b = mesh.bounds()
@@ -59,7 +66,7 @@ public object MeshProjection {
             radius = max(radius, kotlin.math.sqrt(x * x + y * y + z * z))
         }
         val tris = mesh.triangleCount
-        val keep = IntArray(tris); val key = DoubleArray(tris); val light = DoubleArray(tris)
+        val keep = IntArray(tris); val key = LongArray(tris); val light = DoubleArray(tris)
         var m = 0
         for (t in 0 until tris) {
             val a = mesh.triangles[3 * t]; val bb = mesh.triangles[3 * t + 1]; val c = mesh.triangles[3 * t + 2]
@@ -68,11 +75,12 @@ public object MeshProjection {
             val nx = uy * vd - ud * vy; val ny = ud * vx - ux * vd; val nd = ux * vy - uy * vx
             val len = kotlin.math.sqrt(nx * nx + ny * ny + nd * nd)
             if (len == 0.0 || nd <= 0.0) continue // degenerate, or facing away from the viewer
-            keep[m] = t; key[m] = (sd[a] + sd[bb] + sd[c]) / 3; light[m] = AMBIENT + (1 - AMBIENT) * (nd / len); m++
+            keep[m] = t; key[m] = sortKey((sd[a] + sd[bb] + sd[c]) / 3, m); light[m] = AMBIENT + (1 - AMBIENT) * (nd / len); m++
         }
-        val order = (0 until m).sortedBy { key[it] } // far (small depth) first
+        val sorted = key.copyOf(m); sorted.sort() // far (small depth) first; primitive sort, no boxing
         val xy = DoubleArray(6 * m); val l = DoubleArray(m)
-        for ((o, idx) in order.withIndex()) {
+        for (o in 0 until m) {
+            val idx = (sorted[o] and 0xffffffffL).toInt()
             val t = keep[idx]
             for (k in 0 until 3) { val v = mesh.triangles[3 * t + k]; xy[6 * o + 2 * k] = sx[v]; xy[6 * o + 2 * k + 1] = sy[v] }
             l[o] = light[idx]

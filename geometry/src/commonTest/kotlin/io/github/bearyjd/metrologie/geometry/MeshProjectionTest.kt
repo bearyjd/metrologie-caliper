@@ -65,4 +65,26 @@ class MeshProjectionTest {
     @Test fun emptyMeshProjectsToNothing() {
         assertEquals(0, MeshProjection.project(Mesh(DoubleArray(0), IntArray(0)), OrbitCamera.ISO).count)
     }
+
+    @Test fun backViewShowsTheOtherFaceDespiteInexactSinOfPi() {
+        val p = MeshProjection.project(block, OrbitCamera.BACK)
+        assertEquals(2, p.count) // far face edge-on culled, near (back) face shown
+        assertTrue(p.light.all { abs(it - 1.0) < 1e-9 })
+        val b = projectedBounds(p)
+        assertEquals(150.0, b[1] - b[0], 1e-6)
+    }
+
+    @Test fun subdividedSlabKeepsEveryFrontFacingTriangleAfterTheSort() {
+        // A subdivided slab: sorting must not reorder wrongly or lose triangles.
+        val n = 40
+        val v = ArrayList<Double>(); val t = ArrayList<Int>()
+        for (i in 0..n) for (j in 0..n) { v += i.toDouble(); v += j.toDouble(); v += 0.0 }
+        for (i in 0 until n) for (j in 0 until n) {
+            val a = i * (n + 1) + j; val b = a + 1; val c = a + n + 1; val d = c + 1
+            t += listOf(a, d, b, a, c, d) // counter-clockwise seen from +z (i is x, j is y)
+        }
+        val slab = Mesh(v.toDoubleArray(), t.toIntArray())
+        val p = MeshProjection.project(slab, OrbitCamera(0.0, 60.0))
+        assertEquals(2 * n * n, p.count)
+    }
 }
