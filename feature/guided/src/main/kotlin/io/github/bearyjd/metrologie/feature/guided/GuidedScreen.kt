@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -105,9 +106,10 @@ fun GuidedScreen(
     if (state.revision >= held.v.revision) held.v = state
     val s = held.v
     val g = s.guidance
-    // Baseline lives above the layout branches (fold/resize swaps them) and survives tab switches and recreation.
-    val baselineId = rememberSaveable { mutableStateOf<String?>(GuidedMapping.justConfirmed(s.captures, null)?.id?.v) }.value
-    val baseline = baselineId?.let { CaptureId(it) }
+    // The capture last seen waiting for confirmation. Held above the layout branches so fold/resize does not lose it.
+    // Not saved: leaving the tab or recreating the screen drops the green readout (the confirmed value stays in the list).
+    var watched by remember { mutableStateOf<CaptureId?>(null) }
+    GuidedMapping.pendingCapture(s.captures)?.let { if (watched != it.id) watched = it.id }
     if (g == null) {
         Column(modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
             Text(stringResource(R.string.guided_no_project), style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("no_project"))
@@ -133,7 +135,7 @@ fun GuidedScreen(
     // A new reading or a new ask is brought into view; the user never has to scroll to find what is wanted now.
     LaunchedEffect(pending?.id, g.active?.id) { focusScroll.animateScrollTo(0) }
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val focus: @Composable () -> Unit = { FocusPane(ctx, pending, baseline, rejection) { rejection = null } }
+        val focus: @Composable () -> Unit = { FocusPane(ctx, pending, watched, rejection) { rejection = null } }
         if (maxWidth >= TwoPaneWidth) {
             Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -188,7 +190,7 @@ fun rememberGuidedFeedback(audible: Boolean): FeedbackSink {
 
 /** Either the reading waiting for the user's OK, or the next reading asked for. Everything else lives in [MoreSection]. */
 @Composable
-private fun FocusPane(c: ScreenCtx, pending: CaptureView?, baseline: CaptureId?, rejection: List<String>?, dismissRejection: () -> Unit) {
+private fun FocusPane(c: ScreenCtx, pending: CaptureView?, watched: CaptureId?, rejection: List<String>?, dismissRejection: () -> Unit) {
     val s = c.s
     val g = c.g
     ProgressHeader(c)
@@ -210,9 +212,11 @@ private fun FocusPane(c: ScreenCtx, pending: CaptureView?, baseline: CaptureId?,
         }
     }
     if (pending == null) {
-        GuidedMapping.justConfirmed(s.captures, baseline)?.let { done ->
+        GuidedMapping.justConfirmed(c.s.captures, watched)?.let { done ->
             // The number turns confirmed-green with a check; the haptic CONFIRM comes from FeedbackDiff (G1: green only for confirmed).
-            ReadoutDisplay(done.valueText, "mm", done.itemLabel?.let { GuidedMapping.plainLabel(it) } ?: stringResource(R.string.readout_confirmed), confirmed = true, modifier = Modifier.testTag("confirmed_readout"))
+            val label = done.itemLabel?.let { GuidedMapping.plainLabel(it) } ?: stringResource(R.string.readout_confirmed)
+            val spoken = stringResource(R.string.readout_confirmed_spoken, label, done.valueText)
+            ReadoutDisplay(done.valueText, "mm", label, confirmed = true, description = spoken, modifier = Modifier.testTag("confirmed_readout"))
         }
     }
     if (pending == null || (g.active != null && g.active?.id != pending.planItemId)) AskCard(c)

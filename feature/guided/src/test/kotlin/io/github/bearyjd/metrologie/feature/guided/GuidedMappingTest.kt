@@ -40,23 +40,15 @@ private fun capture(
 private fun stateWith(rev: Long, vararg caps: CaptureView) = SessionViewState.EMPTY.copy(revision = rev, captures = caps.toList())
 
 class GuidedMappingTest {
-    @Test fun justConfirmedIsGreenOnlyForANewConfirmedCapture() {
-        val old = capture("a", CaptureStatus.CONFIRMED, "len"); val fresh = capture("b", CaptureStatus.CONFIRMED, "wid")
-        assertEquals(null, GuidedMapping.justConfirmed(emptyList(), null))
-        assertEquals(null, GuidedMapping.justConfirmed(listOf(capture("p", CaptureStatus.AWAITING_CONFIRMATION, "len")), null)) // unconfirmed is never green
-        assertEquals(null, GuidedMapping.justConfirmed(listOf(old), old.id)) // already confirmed when the screen opened
-        assertEquals(fresh, GuidedMapping.justConfirmed(listOf(old, fresh), old.id))
-    }
-
-    @Test fun greenAppearsOnPendingToConfirmedWhenBaselineIsFixedAtOpen() {
-        // The screen takes the baseline once, on open (no captures), and keeps it across pending/idle.
-        val baseline = GuidedMapping.justConfirmed(emptyList(), null)?.id
+    @Test fun greenOnlyAfterAnObservedPendingToConfirmedTransition() {
         val pending = capture("a", CaptureStatus.AWAITING_CONFIRMATION, "len")
-        assertEquals(null, GuidedMapping.justConfirmed(listOf(pending), baseline))
         val confirmed = capture("a", CaptureStatus.CONFIRMED, "len")
-        assertEquals(confirmed, GuidedMapping.justConfirmed(listOf(confirmed), baseline))
-        // Re-baselining after the confirm (the old bug) would hide it.
-        assertEquals(null, GuidedMapping.justConfirmed(listOf(confirmed), confirmed.id))
+        val other = capture("z", CaptureStatus.CONFIRMED, "wid")
+        assertEquals(null, GuidedMapping.justConfirmed(emptyList(), null))
+        assertEquals(null, GuidedMapping.justConfirmed(listOf(confirmed), null)) // loaded already confirmed: never green
+        assertEquals(null, GuidedMapping.justConfirmed(listOf(pending), pending.id)) // unconfirmed is never green
+        assertEquals(confirmed, GuidedMapping.justConfirmed(listOf(other, confirmed), pending.id))
+        assertEquals(null, GuidedMapping.justConfirmed(listOf(other), pending.id)) // another project: watched id absent
     }
 
     @Test fun everyBuiltInTechniqueResolvesToAnAnchorTheShapeCanPlace() {
