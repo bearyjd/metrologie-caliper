@@ -89,12 +89,12 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
         val chooserFile = stringResource(R.string.share_chooser_file)
         val chooserBoard = stringResource(R.string.share_chooser_board)
 
-        // Instruments screen: re-read the offers every 2 s while it is visible (this also starts the BLE scan once the
+        // Instruments and Home (the caliper pill): re-read the offers every 2 s while it is visible (this also starts the BLE scan once the
         // Nearby devices permission is held).
         // Only while the app is STARTED: the loop (and the BLE scan it drives) pauses when the app is stopped.
         val lifecycleOwner = LocalLifecycleOwner.current
         LaunchedEffect(dest, lifecycleOwner) {
-            if (dest == Dest.INSTRUMENTS) {
+            if (dest == Dest.INSTRUMENTS || dest == Dest.HOME) {
                 lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                     while (true) { vm.send(UserEvent.RefreshInstruments); delay(2_000) }
                 }

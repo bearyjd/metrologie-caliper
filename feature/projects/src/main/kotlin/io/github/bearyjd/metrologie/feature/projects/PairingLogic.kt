@@ -67,8 +67,8 @@ internal fun sketchAfterMove(sketch: io.github.bearyjd.metrologie.export.CaseSke
 
 /** What the Home caliper pill says. Text is always shown, never colour alone. */
 sealed interface CaliperPill {
-    /** A length source is connected; [label] is its name. */
-    data class Connected(val label: String) : CaliperPill
+    /** A length source is connected; [label] is its name; [simulated] keeps the provenance visible. */
+    data class Connected(val label: String, val simulated: Boolean = false) : CaliperPill
     /** One is connecting (no connected one yet). */
     data object Connecting : CaliperPill
     /** None connected or connecting. */
@@ -77,6 +77,6 @@ sealed interface CaliperPill {
 
 fun caliperPill(all: List<InstrumentView>): CaliperPill {
     val calipers = nearbyCalipers(all)
-    calipers.firstOrNull { it.connected }?.let { return CaliperPill.Connected(it.label) }
+    calipers.firstOrNull { it.connected }?.let { return CaliperPill.Connected(it.label, it.simulated) }
     return if (calipers.any { connecting(it) }) CaliperPill.Connecting else CaliperPill.NotConnected
 }

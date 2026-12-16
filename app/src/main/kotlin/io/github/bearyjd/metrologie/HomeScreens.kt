@@ -52,7 +52,7 @@ internal fun HomeScreen(state: SessionViewState, onStart: () -> Unit, onOpenLibr
 @Composable
 internal fun CaliperPillView(pill: CaliperPill, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val text = when (pill) {
-        is CaliperPill.Connected -> stringResource(R.string.pill_connected, pill.label)
+        is CaliperPill.Connected -> stringResource(if (pill.simulated) R.string.pill_connected_simulated else R.string.pill_connected, pill.label)
         CaliperPill.Connecting -> stringResource(R.string.pill_connecting)
         CaliperPill.NotConnected -> stringResource(R.string.pill_none)
     }

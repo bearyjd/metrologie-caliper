@@ -11,10 +11,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PairingLogicTest {
-    private fun inst(id: String, label: String = id, link: LinkView = LinkView.IDLE, connected: Boolean = false, length: Boolean = true) =
+    private fun inst(id: String, label: String = id, link: LinkView = LinkView.IDLE, connected: Boolean = false, length: Boolean = true, sim: Boolean = false) =
         InstrumentView(
             InstrumentId(id), label, "d", TransportKind.BLE_GATT, connected, link, "", null,
-            if (length) setOf(InstrumentCapability.LENGTH_SOURCE) else emptySet(), null, null, false,
+            if (length) setOf(InstrumentCapability.LENGTH_SOURCE) else emptySet(), null, null, sim,
         )
 
     @Test fun connectedCaliperSkipsStep() {
@@ -59,6 +59,10 @@ class PairingLogicTest {
         assertEquals(STEP_GO, nextStep(STEP_PHOTO, true))
         assertEquals(STEP_CALIPER, previousStep(STEP_PHOTO, false))
         assertEquals(STEP_SIZE, previousStep(STEP_PHOTO, true))
+    }
+
+    @Test fun pillKeepsTheSimulatedMarker() {
+        assertEquals(CaliperPill.Connected("S", true), caliperPill(listOf(inst("s", "S", LinkView.READY, true, sim = true))))
     }
 
     @Test fun pillShowsConnectedThenConnectingThenNone() {
