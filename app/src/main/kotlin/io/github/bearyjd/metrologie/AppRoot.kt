@@ -41,6 +41,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.bearyjd.metrologie.feature.export.CaseResultScreen
 import io.github.bearyjd.metrologie.feature.export.ExportScreen
 import io.github.bearyjd.metrologie.feature.guided.GuidedScreen
 import io.github.bearyjd.metrologie.feature.instruments.InstrumentsScreen
@@ -63,7 +64,8 @@ internal enum class Dest(val label: Int, val glyph: Glyph) {
     GUIDED(R.string.nav_guided, Glyph.PLAY),
     CAMERA(R.string.nav_camera, Glyph.HALF_CIRCLE),
     INSTRUMENTS(R.string.nav_instruments, Glyph.FX),
-    EXPORT(R.string.nav_export, Glyph.SHIELD_CHECK);
+    EXPORT(R.string.nav_export, Glyph.SHIELD_CHECK),
+    RESULT(R.string.nav_export, Glyph.SHIELD_CHECK);
 
     /** The tab that is highlighted while this destination is shown: tools belong to Settings. */
     val tab: Dest get() = when (this) { HOME, PROJECTS, SETTINGS -> this; GUIDED -> PROJECTS; else -> SETTINGS }
@@ -80,7 +82,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
         val state by vm.state.collectAsStateWithLifecycle()
         var dest by rememberSaveable { mutableStateOf(Dest.HOME) }
         var launchPhoneCase by rememberSaveable { mutableStateOf(false) }
-        BackHandler(enabled = dest != Dest.HOME) { dest = if (dest == Dest.GUIDED) Dest.PROJECTS else Dest.HOME }
+        BackHandler(enabled = dest != Dest.HOME) { dest = when (dest) { Dest.GUIDED -> Dest.PROJECTS; Dest.RESULT -> Dest.EXPORT; else -> Dest.HOME } }
         val send: suspend (io.github.bearyjd.metrologie.session.UserEvent) -> io.github.bearyjd.metrologie.session.CommandResult = vm::send
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
@@ -207,7 +209,8 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                             Dest.GUIDED -> GuidedScreen(state, send, modifier = body)
                             Dest.CAMERA -> CameraDestination(state, body, shareBoard)
                             Dest.INSTRUMENTS -> InstrumentsScreen(state, send, modifier = body, rawLog = vm.rawLog.lines, onClearRawLog = vm.rawLog::clear)
-                            Dest.EXPORT -> ExportScreen(state, send, modifier = body, onShare = shareExportFile, caseMesh = caseMesh)
+                            Dest.EXPORT -> ExportScreen(state, send, modifier = body, onShare = shareExportFile, caseMesh = caseMesh, onShowResult = { dest = Dest.RESULT })
+                            Dest.RESULT -> CaseResultScreen(state, caseMesh, onShare = shareExportFile, onBack = { dest = Dest.EXPORT }, modifier = body)
                         }
                     }
                 }

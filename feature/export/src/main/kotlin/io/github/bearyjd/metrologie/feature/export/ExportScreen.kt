@@ -16,6 +16,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +54,7 @@ public fun ExportScreen(
     modifier: Modifier = Modifier,
     onShare: (ExportFileView) -> Unit = {},
     caseMesh: Mesh? = null,
+    onShowResult: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var selection by remember { mutableStateOf(ExportSelection()) }
@@ -60,6 +62,15 @@ public fun ExportScreen(
     var message by remember { mutableStateOf<String?>(null) }
     val fallback = stringResource(R.string.export_failed_generic)
     val readiness = state.export.readiness
+    // A new bundle with the phone-case files opens the result screen (the end of the case flow); an export that existed on entry does not.
+    val exportId = state.export.last?.exportId
+    var seenExportId by remember { mutableStateOf(exportId) }
+    LaunchedEffect(exportId) {
+        if (exportId != seenExportId) {
+            seenExportId = exportId
+            if (caseShare(state.export.last) != null) onShowResult()
+        }
+    }
     val reasons = refusalReasons(state)
 
     LazyColumn(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -67,7 +78,9 @@ public fun ExportScreen(
         if (state.project == null) {
             item { Text(stringResource(R.string.export_no_project)) }
         }
-        caseShare(state.export.last)?.let { c -> item { ResultCard(c, caseMesh, onShare) } }
+        if (caseShare(state.export.last) != null) {
+            item { Button(onClick = onShowResult) { Text(stringResource(R.string.export_open_result)) } }
+        }
         item {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -139,12 +152,24 @@ public fun ExportScreen(
     }
 }
 
-/** Result of the latest export: the case preview, the two share buttons and the caveat that stays visible next to them. */
+/**
+ * The result screen: case preview, the two share buttons and the caveat that stays visible next to them.
+ * Shows a note instead when the latest export has no phone-case files. [onBack] returns to the export screen.
+ */
 @Composable
-private fun ResultCard(c: CaseShare, caseMesh: Mesh?, onShare: (ExportFileView) -> Unit) {
-    Card(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(R.string.export_case_result_title), style = MaterialTheme.typography.titleMedium)
+public fun CaseResultScreen(
+    state: SessionViewState,
+    caseMesh: Mesh?,
+    onShare: (ExportFileView) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = caseShare(state.export.last)
+    Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(stringResource(R.string.export_case_result_title), style = MaterialTheme.typography.headlineSmall)
+        if (c == null) {
+            Text(stringResource(R.string.export_case_result_none))
+        } else {
             if (caseMesh != null) MeshPreview(caseMesh)
             Text(stringResource(R.string.export_case_caveat), style = MaterialTheme.typography.bodyMedium)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -153,6 +178,7 @@ private fun ResultCard(c: CaseShare, caseMesh: Mesh?, onShare: (ExportFileView) 
             }
             Text(stringResource(R.string.export_share_files_note), style = MaterialTheme.typography.bodySmall)
         }
+        OutlinedButton(onClick = onBack) { Text(stringResource(R.string.export_result_back)) }
     }
 }
 

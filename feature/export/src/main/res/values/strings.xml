@@ -37,6 +37,9 @@
 
     <string name="export_case_result_title">Your phone case</string>
     <string name="export_case_caveat">Never printed. The fit constants (wall, clearance) are assumed, and the sizes are labelled PLACEHOLDER until a real caliper session has run. Check the printed case against your phone before relying on the fit.</string>
+    <string name="export_open_result">Open the phone case result</string>
+    <string name="export_case_result_none">The latest export has no phone-case files. Export again with scripts and meshes selected.</string>
+    <string name="export_result_back">Back to export</string>
     <string name="export_share_stl">Share STL</string>
     <string name="export_share_scad">Share OpenSCAD</string>
     <string name="export_share_files_note">These files are geometry and text only: they contain no photo, so there is no EXIF to carry. The full bundle with provenance is further down.</string>
