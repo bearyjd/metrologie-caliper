@@ -102,7 +102,9 @@ object GuidedMapping {
     }
 
     /** Plain wording for the template's own labels ("length, second position" -> "length (again, at another spot)"). Display only: the template text is hashed. */
-    fun plainLabel(label: String): String = label.replace(secondPosition, " (again, at another spot)")
+    fun plainLabel(label: String, phoneCase: Boolean = false): String =
+        label.replace(secondPosition, " (again, at another spot)").let { if (phoneCase) it.replace(heightWord, "thickness") else it }
+    private val heightWord = Regex("\\bheight\\b")
     private val secondPosition = Regex(",\\s*second position$")
 
     /**
@@ -118,9 +120,9 @@ object GuidedMapping {
     data class SuspectReading(val captureId: CaptureId, val label: String, val valueText: String, val valueMm: Double)
 
     /** The captures behind a suspect-reading conflict (those still in the session's view), in the planner's order. */
-    fun suspectReadings(k: ConflictView, captures: List<CaptureView>): List<SuspectReading> =
+    fun suspectReadings(k: ConflictView, captures: List<CaptureView>, phoneCase: Boolean = false): List<SuspectReading> =
         k.captureIds.mapNotNull { id -> captures.firstOrNull { it.id == id } }
-            .map { SuspectReading(it.id, plainLabel(it.itemLabel ?: "reading"), it.valueText, it.valueMm) }
+            .map { SuspectReading(it.id, plainLabel(it.itemLabel ?: "reading", phoneCase), it.valueText, it.valueMm) }
 
     /** How far apart two readings are, formatted like the app's other values; null unless exactly two. */
     fun spreadText(rs: List<SuspectReading>): String? =
@@ -142,6 +144,20 @@ object GuidedMapping {
     fun pendingCapture(captures: List<CaptureView>): CaptureView? =
         captures.firstOrNull { it.status == CaptureStatus.AWAITING_CONFIRMATION }
             ?: captures.firstOrNull { it.status == CaptureStatus.NEEDS_ASSIGNMENT }
+
+    /**
+     * The capture to watch for the green readout: the one waiting for the user now (so a pending-to-confirmed transition is
+     * seen), else the newest capture that became CONFIRMED since the screen's [baseline] (confirmed ids at load; typed readings
+     * confirm instantly and are never seen pending), else the one already watched.
+     */
+    fun watchTarget(captures: List<CaptureView>, baseline: Set<CaptureId>, watched: CaptureId?): CaptureId? =
+        pendingCapture(captures)?.id
+            ?: captures.lastOrNull { it.status == CaptureStatus.CONFIRMED && it.id !in baseline }?.id
+            ?: watched
+
+    /** Ids already CONFIRMED when the screen (or project) was first shown: never shown green. */
+    fun confirmedBaseline(captures: List<CaptureView>): Set<CaptureId> =
+        captures.filter { it.status == CaptureStatus.CONFIRMED }.map { it.id }.toSet()
 
     /**
      * The capture that was seen waiting for confirmation ([watched]) and is now CONFIRMED, else null: what to show green.
@@ -192,16 +208,16 @@ object GuidedMapping {
      * Rules: the expected value is passed through only when the session supplied it (suspicious / implausible);
      * a tray capture cannot be confirmed before it is assigned; the sigma is shown but flagged as placeholder.
      */
-    fun confirmModel(c: CaptureView, attentionText: String?): CaptureConfirmModel = CaptureConfirmModel(
+    fun confirmModel(c: CaptureView, attentionText: String?, phoneCase: Boolean = false): CaptureConfirmModel = CaptureConfirmModel(
         valueText = c.valueText,
         unit = "mm",
-        itemLabel = c.itemLabel,
+        itemLabel = c.itemLabel?.let { plainLabel(it, phoneCase) },
         attentionText = attentionText,
         expectedText = c.expectedMm?.let { ValueFormat.mm(it, 2) + " mm" },
         sigmaText = if (c.placeholderUncertainty) null else "±" + ValueFormat.mm(c.sigmaMm, 3) + " mm",
         placeholderSigma = c.placeholderUncertainty,
         autoConfirmInMs = c.autoConfirmInMs,
-        choices = c.choices.map { AssignChoice(it.id.v, plainLabel(it.label)) },
+        choices = c.choices.map { AssignChoice(it.id.v, plainLabel(it.label, phoneCase)) },
         canConfirm = c.status == CaptureStatus.AWAITING_CONFIRMATION,
         confirmed = c.status == CaptureStatus.CONFIRMED,
     )

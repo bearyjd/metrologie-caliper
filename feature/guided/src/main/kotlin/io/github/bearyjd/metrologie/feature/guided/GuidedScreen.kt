@@ -115,6 +115,8 @@ fun GuidedScreen(
     feedback: FeedbackSink? = null,
     /** Opens the result screen after the case files were made (the app routes to it). */
     onSeeCase: () -> Unit = {},
+    /** False when the user chose to type the numbers: the ask card then does not offer to connect a caliper. */
+    offerConnect: Boolean = true,
 ) {
     val held = remember { Holder(state) }
     if (state.revision >= held.v.revision) held.v = state
@@ -123,7 +125,9 @@ fun GuidedScreen(
     // The capture last seen waiting for confirmation. Held above the layout branches so fold/resize does not lose it.
     // Not saved: leaving the tab or recreating the screen drops the green readout (the confirmed value stays in the list).
     var watched by remember { mutableStateOf<CaptureId?>(null) }
-    GuidedMapping.pendingCapture(s.captures)?.let { if (watched != it.id) watched = it.id }
+    // Readings already confirmed when the project was shown never turn green; a reading confirmed since then does (typed ones included).
+    val baseline = remember(s.project?.id) { GuidedMapping.confirmedBaseline(s.captures) }
+    GuidedMapping.watchTarget(s.captures, baseline, watched)?.let { if (watched != it) watched = it }
     if (g == null) {
         Column(modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
             Text(stringResource(R.string.guided_no_project), style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("no_project"))
@@ -152,14 +156,14 @@ fun GuidedScreen(
             if (hasCaseFiles(held.v.export.last?.files?.map { it.path }.orEmpty())) onSeeCase()
         }
     }
-    val ctx = ScreenCtx(s, g, fire, audible, { audible = it }) {
+    val ctx = ScreenCtx(s, g, fire, audible, { audible = it }, offerConnect = offerConnect, seeCase = {
         scope.launch {
             when (val r = send(UserEvent.Export(ExportRequest()))) {
                 is CommandResult.Rejected -> rejection = r.reasons.filter { it.isNotBlank() }.ifEmpty { listOf("The case could not be made.") }
                 is CommandResult.Done -> openAfterExport = true
             }
         }
-    }
+    })
     val pending = GuidedMapping.pendingCapture(s.captures)
     val focusScroll = rememberScrollState()
     // A new reading or a new ask is brought into view; the user never has to scroll to find what is wanted now.
@@ -192,7 +196,13 @@ private class ScreenCtx(
     val audible: Boolean,
     val setAudible: (Boolean) -> Unit,
     val seeCase: () -> Unit,
-)
+    /** False when the user chose to type the numbers: no "Connect" button on the ask card. */
+    val offerConnect: Boolean = true,
+) {
+    /** Phone-case wording: the block template's "height" is the case's thickness (Length / Width / Thickness everywhere). */
+    val phoneCase: Boolean get() = s.project?.templateId == PHONE_CASE_TEMPLATE
+    fun plain(label: String) = GuidedMapping.plainLabel(label, phoneCase)
+}
 
 /** Haptics always; tone and speech only while [audible]. The audio objects live only while audible is on. */
 @Composable
@@ -235,7 +245,7 @@ private fun FocusPane(c: ScreenCtx, pending: CaptureView?, watched: CaptureId?, 
     if (pending != null) {
         key(pending.id.v) {
             CaptureConfirmSheet(
-                confirmModelFor(pending),
+                confirmModelFor(pending, c.phoneCase),
                 onConfirm = { c.fire(UserEvent.ConfirmCapture(pending.id)) },
                 onCorrect = { c.fire(UserEvent.CorrectCapture(pending.id, it)) },
                 onRetake = { c.fire(UserEvent.RetakeCapture(pending.id)) },
@@ -246,7 +256,7 @@ private fun FocusPane(c: ScreenCtx, pending: CaptureView?, watched: CaptureId?, 
     if (pending == null) {
         GuidedMapping.justConfirmed(c.s.captures, watched)?.let { done ->
             // The number turns confirmed-green with a check; the haptic CONFIRM comes from FeedbackDiff (G1: green only for confirmed).
-            val label = done.itemLabel?.let { GuidedMapping.plainLabel(it) } ?: stringResource(R.string.readout_confirmed)
+            val label = done.itemLabel?.let { c.plain(it) } ?: stringResource(R.string.readout_confirmed)
             val spoken = stringResource(R.string.readout_confirmed_spoken, label, done.valueText)
             ReadoutDisplay(done.valueText, "mm", label, confirmed = true, description = spoken, modifier = Modifier.testTag("confirmed_readout"))
         }
@@ -284,7 +294,7 @@ private fun NextStepCard(c: ScreenCtx, step: NextStep) {
                 val offer = step.offer
                 if (offer != null) {
                     Button({ c.fire(UserEvent.PinItem(offer.id)) }, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("measure_next")) {
-                        Text(stringResource(R.string.next_measure, GuidedMapping.plainLabel(offer.label)))
+                        Text(stringResource(R.string.next_measure, c.plain(offer.label)))
                     }
                 } else {
                     Text(stringResource(R.string.next_none_left), style = MaterialTheme.typography.bodyMedium)
@@ -358,7 +368,7 @@ private fun Diagram(c: ScreenCtx) {
     DimensionDiagram(
         shape = GuidedMapping.shapeFor(c.s.project?.templateId, c.g),
         dims = GuidedMapping.dims(c.s),
-        activeLabel = c.g.active?.label?.let(GuidedMapping::plainLabel),
+        activeLabel = c.g.active?.label?.let(c::plain),
     )
 }
 
@@ -459,10 +469,10 @@ private fun AskCard(c: ScreenCtx, step: NextStep) {
                 if (item.pinned) stringResource(R.string.active_pinned) else null,
             )
             if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = MaterialTheme.typography.labelMedium)
-            Text(GuidedMapping.plainLabel(item.label).replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.headlineMedium)
+            Text(c.plain(item.label).replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.headlineMedium)
             Text(GuidedMapping.shortInstruction(item), style = MaterialTheme.typography.bodyLarge)
             if (jawMismatch) JawMode(c, item)
-            if (inst != null && !connected) {
+            if (inst != null && !connected && c.offerConnect) {
                 Button(
                     { c.fire(UserEvent.ConnectInstrument(inst.id)) },
                     Modifier.fillMaxWidth().heightIn(min = BigButtonHeight).testTag("connect_instrument"),
@@ -470,7 +480,7 @@ private fun AskCard(c: ScreenCtx, step: NextStep) {
             }
             Text(
                 when {
-                    inst == null -> stringResource(R.string.ask_no_instrument)
+                    inst == null || (!connected && !c.offerConnect) -> stringResource(R.string.ask_no_instrument)
                     !connected -> stringResource(R.string.ask_not_connected, inst.label)
                     !ready -> stringResource(R.string.ask_not_ready, inst.label, inst.linkText)
                     blocked -> stringResource(R.string.ask_confirm_first)
@@ -588,7 +598,7 @@ private fun ConflictsSection(c: ScreenCtx) {
         val relax: AssumptionView? = k.assumptionId?.let { id -> g.assumptions.firstOrNull { it.id == id } }
         // Suspect readings: say which readings disagree and by how much, and offer to retake either. The planner's own
         // message (technique ids, z-scores) stays for assumption misfits and as a fallback.
-        val suspects = if (k.kind == ConflictKindView.SUSPECT_READING) GuidedMapping.suspectReadings(k, c.s.captures) else emptyList()
+        val suspects = if (k.kind == ConflictKindView.SUSPECT_READING) GuidedMapping.suspectReadings(k, c.s.captures, c.phoneCase) else emptyList()
         val named = suspects.size in 2..3
         val first = suspects.firstOrNull()
         val second = suspects.getOrNull(1)
@@ -652,7 +662,7 @@ private fun QueueSection(c: ScreenCtx) {
     if (c.g.queue.isEmpty()) Text(stringResource(R.string.queue_empty), style = MaterialTheme.typography.bodySmall)
     c.g.queue.forEach { item ->
         val jaw = stringResource(GuidedMapping.jawRes(item.jaw))
-        val desc = stringResource(R.string.queue_item_description, GuidedMapping.plainLabel(item.label), jaw)
+        val desc = stringResource(R.string.queue_item_description, c.plain(item.label), jaw)
         Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { c.fire(UserEvent.SelectItem(item.id)) }
                 .semantics(mergeDescendants = true) { contentDescription = desc }.testTag("queue_${item.id.v}"),
@@ -660,7 +670,7 @@ private fun QueueSection(c: ScreenCtx) {
         ) {
             StatusChip(StatusKind.of(item.status))
             Column(Modifier.weight(1f)) {
-                Text(GuidedMapping.plainLabel(item.label), style = MaterialTheme.typography.bodyMedium)
+                Text(c.plain(item.label), style = MaterialTheme.typography.bodyMedium)
                 Text(jaw, style = MaterialTheme.typography.labelSmall)
             }
             TextButton({ c.fire(UserEvent.PinItem(item.id)) }, Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.queue_pin)) }
@@ -682,13 +692,13 @@ private fun CompletedSection(c: ScreenCtx) {
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 StatusChip(status)
-                Text(GuidedMapping.plainLabel(item.label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Text(c.plain(item.label), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                 cap?.let { Text(io.github.bearyjd.metrologie.ui.design.ValueFormat.withStatus(it.valueText + " mm", status), fontFamily = FontFamily.Monospace) }
             }
             if (cap != null && expanded == item.id.v) {
                 key(cap.id.v) {
                     CaptureConfirmSheet(
-                        confirmModelFor(cap),
+                        confirmModelFor(cap, c.phoneCase),
                         onConfirm = {},
                         onCorrect = { c.fire(UserEvent.CorrectCapture(cap.id, it)); expanded = null },
                         onRetake = { c.fire(UserEvent.RetakeCapture(cap.id)); expanded = null },
@@ -701,5 +711,5 @@ private fun CompletedSection(c: ScreenCtx) {
 }
 
 @Composable
-private fun confirmModelFor(c: CaptureView) =
-    GuidedMapping.confirmModel(c, GuidedMapping.attentionRes(c.attention)?.let { stringResource(it) })
+private fun confirmModelFor(c: CaptureView, phoneCase: Boolean) =
+    GuidedMapping.confirmModel(c, GuidedMapping.attentionRes(c.attention)?.let { stringResource(it) }, phoneCase)

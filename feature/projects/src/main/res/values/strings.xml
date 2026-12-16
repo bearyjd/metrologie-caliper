@@ -9,7 +9,7 @@
     <string name="phone_case_name">Phone model (optional)</string>
     <string name="phone_case_length">Length mm</string>
     <string name="phone_case_width">Width mm</string>
-    <string name="phone_case_thickness">Thick mm</string>
+    <string name="phone_case_thickness">Thickness mm</string>
     <string name="wiz_name_title">Which phone?</string>
     <string name="wiz_name_body">A name for the case file. You can leave it blank.</string>
     <string name="wiz_size_title">Do you know its size?</string>

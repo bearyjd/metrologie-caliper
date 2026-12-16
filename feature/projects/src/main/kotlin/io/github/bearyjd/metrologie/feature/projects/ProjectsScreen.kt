@@ -79,6 +79,8 @@ public fun ProjectsScreen(
     state: SessionViewState,
     send: suspend (UserEvent) -> CommandResult,
     onOpenGuided: () -> Unit,
+    /** Called just before [onOpenGuided] when the phone wizard finished; `typeOnly` is true when the user chose to type the numbers. */
+    onWizardFinished: (typeOnly: Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     shareDestination: () -> Path? = { null },
     pickImportArchive: ((onPicked: (Path) -> Unit) -> Unit)? = null,
@@ -190,7 +192,7 @@ public fun ProjectsScreen(
             onConnect = { run(UserEvent.ConnectInstrument(it)) },
             bluetoothPrompt = bluetoothPrompt,
             onDismiss = { showPhone = false },
-            onCreate = { request, sketch ->
+            onCreate = { request, sketch, typeOnly ->
                 showPhone = false
                 // One coroutine: create, then save the sketch, then open guided measuring, so the save has finished (and its result
                 // is known) before the next screen. A rejected sketch is reported, not dropped; the project itself still exists.
@@ -209,6 +211,7 @@ public fun ProjectsScreen(
                                     return@launch
                                 }
                             }
+                            onWizardFinished(typeOnly)
                             onOpenGuided()
                         }
                     } finally {

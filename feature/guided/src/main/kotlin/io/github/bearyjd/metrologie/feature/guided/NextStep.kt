@@ -37,7 +37,7 @@ sealed interface NextStep {
             }
             if (g.active != null) return Measure
             if (missing.isEmpty()) return Measure // no model parameters at all: nothing to say
-            return Missing(missing.map { GuidedMapping.plainLabel(it.label) }, g.queue.firstOrNull())
+            return Missing(missing.map { GuidedMapping.plainLabel(it.label, makesCase) }, g.queue.firstOrNull())
         }
     }
 }

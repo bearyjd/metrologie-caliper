@@ -176,10 +176,12 @@ private fun DrawScope.drawDimension(seg: DimSegment, d: DiagramDim, colors: Metr
     val layout = measurer.measure(label, style)
     val mid = Offset((seg.a.x + seg.b.x) / 2, (seg.a.y + seg.b.y) / 2)
     val off = 4.dp.toPx()
-    val pos = Offset(
+    val raw = Offset(
         mid.x + seg.normal.x * (off + (if (seg.normal.x > 0) 0f else layout.size.width / 2f)) - (if (seg.normal.x == 0f) layout.size.width / 2f else 0f),
         mid.y + seg.normal.y * (off + layout.size.height) - (if (seg.normal.y == 0f) layout.size.height / 2f else 0f),
     )
+    // Never clipped by the canvas edge (the right-hand height label used to lose its last digit).
+    val pos = Offset(raw.x.coerceIn(2f, (size.width - layout.size.width - 2f).coerceAtLeast(2f)), raw.y.coerceIn(1f, (size.height - layout.size.height - 1f).coerceAtLeast(1f)))
     drawRect(halo.copy(alpha = 0.85f), pos - Offset(2f, 1f), Size(layout.size.width + 4f, layout.size.height + 2f))
     drawText(layout, topLeft = pos)
 }

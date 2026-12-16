@@ -47,6 +47,7 @@ import io.github.bearyjd.metrologie.feature.guided.GuidedScreen
 import io.github.bearyjd.metrologie.feature.instruments.InstrumentsScreen
 import io.github.bearyjd.metrologie.assist.phoneAssistFor
 import io.github.bearyjd.metrologie.feature.projects.CaliperPairingSheet
+import io.github.bearyjd.metrologie.feature.projects.MeasureHeader
 import io.github.bearyjd.metrologie.feature.projects.ProjectsScreen
 import io.github.bearyjd.metrologie.feature.viewfinder.BoardDetectionHooks
 import io.github.bearyjd.metrologie.feature.viewfinder.ViewfinderScreen
@@ -82,7 +83,9 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
         val state by vm.state.collectAsStateWithLifecycle()
         var dest by rememberSaveable { mutableStateOf(Dest.HOME) }
         var launchPhoneCase by rememberSaveable { mutableStateOf(false) }
-        BackHandler(enabled = dest != Dest.HOME) { dest = when (dest) { Dest.GUIDED -> Dest.PROJECTS; Dest.RESULT -> Dest.EXPORT; else -> Dest.HOME } }
+        // Set when measuring continues the phone wizard (it keeps the step dots and, if the user chose to type, no Connect button); cleared on leaving.
+        var wizardRun by rememberSaveable { mutableStateOf<Boolean?>(null) } // null: not from the wizard; else typeOnly
+        BackHandler(enabled = dest != Dest.HOME) { dest = when (dest) { Dest.GUIDED -> { wizardRun = null; Dest.PROJECTS }; Dest.RESULT -> Dest.EXPORT; else -> Dest.HOME } }
         val send: suspend (io.github.bearyjd.metrologie.session.UserEvent) -> io.github.bearyjd.metrologie.session.CommandResult = vm::send
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
@@ -176,7 +179,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
             val rail = maxWidth >= RailWidth
             Scaffold(
                 bottomBar = {
-                    if (!rail) NavigationBar {
+                    if (!rail && dest != Dest.GUIDED) NavigationBar {
                         Tabs.forEach { d ->
                             NavigationBarItem(
                                 selected = dest.tab == d, onClick = { dest = d },
@@ -188,7 +191,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                 },
             ) { inner ->
                 Row(Modifier.fillMaxSize().padding(inner).consumeWindowInsets(inner)) { // consume, so imePadding below does not add the nav bar height again
-                    if (rail) NavigationRail {
+                    if (rail && dest != Dest.GUIDED) NavigationRail {
                         Tabs.forEach { d ->
                             NavigationRailItem(
                                 selected = dest.tab == d, onClick = { dest = d },
@@ -201,12 +204,14 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                         // Not on the guided screen: it would take ~40% of a phone screen while measuring (seen on a Pixel 10 Pro Fold).
                         if (dest != Dest.GUIDED) BluetoothPermissionBanner()
                         vm.demo?.let { DemoBar(it, state, send, onStarted = { dest = Dest.GUIDED }) }
+                        // Measuring is a step of the flow, not a tab: no tab bar, a header with Back (and the wizard's dots when it came from there).
+                        if (dest == Dest.GUIDED) MeasureHeader(fromWizard = wizardRun != null, onBack = { wizardRun = null; dest = Dest.PROJECTS })
                         val body = Modifier.weight(1f).fillMaxSize()
                         when (dest) {
                             Dest.HOME -> HomeScreen(state, onStart = { launchPhoneCase = true; dest = Dest.PROJECTS }, onOpenLibrary = { dest = Dest.PROJECTS }, onPairCaliper = { showPairing = true }, modifier = body)
                             Dest.SETTINGS -> SettingsScreen(onOpen = { dest = it }, modifier = body)
-                            Dest.PROJECTS -> ProjectsScreen(state, send, bluetoothPrompt = { BluetoothPermissionBanner() }, openPhoneCase = launchPhoneCase, onPhoneCaseOpened = { launchPhoneCase = false }, onOpenGuided = { dest = Dest.GUIDED }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive, phoneAssist = remember { phoneAssistFor(context) })
-                            Dest.GUIDED -> GuidedScreen(state, send, modifier = body, onSeeCase = { dest = Dest.RESULT })
+                            Dest.PROJECTS -> ProjectsScreen(state, send, bluetoothPrompt = { BluetoothPermissionBanner() }, openPhoneCase = launchPhoneCase, onPhoneCaseOpened = { launchPhoneCase = false }, onOpenGuided = { dest = Dest.GUIDED }, onWizardFinished = { wizardRun = it }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive, phoneAssist = remember { phoneAssistFor(context) })
+                            Dest.GUIDED -> GuidedScreen(state, send, modifier = body, onSeeCase = { dest = Dest.RESULT }, offerConnect = wizardRun != true)
                             Dest.CAMERA -> CameraDestination(state, body, shareBoard)
                             Dest.INSTRUMENTS -> InstrumentsScreen(state, send, modifier = body, rawLog = vm.rawLog.lines, onClearRawLog = vm.rawLog::clear)
                             Dest.EXPORT -> ExportScreen(state, send, modifier = body, onShare = shareExportFile, caseMesh = caseMesh, onShowResult = { dest = Dest.RESULT })

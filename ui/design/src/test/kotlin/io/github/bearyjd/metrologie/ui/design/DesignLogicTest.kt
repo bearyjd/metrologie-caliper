@@ -97,6 +97,14 @@ class DesignLogicTest {
         assertTrue(layout.body.right <= 600f && layout.body.bottom <= 400f)
     }
 
+    @Test fun blockHeightDimensionLeavesRoomForItsLabelOnTheRight() {
+        // A phone-width canvas (about 330 x 220 px at 1x): the height line plus a six-character label (about 40 px) must fit.
+        val size = Size(330f, 220f)
+        val layout = DiagramGeometry.layout(DiagramShape.Block, size, 16f)
+        val h = DiagramGeometry.segment(layout, DiagramAnchor.Height)!!
+        assertTrue(h.b.x + 48f <= size.width, "height line at ${h.b.x} leaves under 48 px for its label")
+    }
+
     @Test fun cylinderHasDiameterNotWidth() {
         val layout = DiagramGeometry.layout(DiagramShape.Cylinder, Size(600f, 400f), 16f)
         assertNotNull(DiagramGeometry.segment(layout, DiagramAnchor.Diameter))
