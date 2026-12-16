@@ -77,7 +77,7 @@ Constraints: the provider screen exists only in the `arcore` flavour (ADR-0014);
 | 7b | Save the sketch into the project (**built, open PR**: session event `SaveSketch` and read-back only; the wizard does not call it yet, because the project does not exist until the last step; NOT run on a device) | `SketchSaveTest` |
 | 8 | Logic: phone-case mesh, so STL exists | golden STL, watertight check |
 | 9 | Logic: `MeshPreview` projection and presets (pure Kotlin, Compose Canvas) (**built, open PR**: `MeshProjection` in `geometry`, `MeshPreview` in `ui:design`, shown on the Export screen until the result screen of PR 10 exists; NOT run on a device, performance on a real case mesh unmeasured) | projection unit test (`MeshProjectionTest`), STL read-back test |
-| 10 | Result screen, Share STL / OpenSCAD | screenshots; `ExportLogicTest` |
+| 10 | Result screen, Share STL / OpenSCAD (**built, open PR**: a result card at the top of the Export screen once a bundle has a `*_phone_case.stl` or `.scad`: 3D preview, Share STL / Share OpenSCAD, the never-printed / assumed-fit / PLACEHOLDER caveat always beside the buttons; it is a card on the existing Export tab, not yet a separate navigated screen; NOT run on a device, no screenshot) | screenshots; `ExportLogicTest` (file pick only) |
 | 11 | Logic, arcore only: list models for the key + Settings screen | wire test with canned JSON; foss manifest still has no INTERNET |
 | 12 | Delete dead screens and strings | `check` green, lint unused resources |
 
