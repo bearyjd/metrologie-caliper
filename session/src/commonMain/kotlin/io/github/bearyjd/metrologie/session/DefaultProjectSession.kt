@@ -1109,7 +1109,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             refusal = emptyList(),
             last = ExportSummary(
                 bundle.exportId, dir, bundle.files.map { ExportFileView(it.path, it.level.name, it.bytes.size, it.sha256) },
-                model.hasPlaceholder, model.statusLine(),
+                model.hasPlaceholder, (listOf(model.statusLine()) + bundle.warnings).filter { it.isNotBlank() }.joinToString("\n"),
             ),
         )
         return CommandResult.Done(bundle.exportId)

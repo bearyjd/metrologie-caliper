@@ -203,7 +203,11 @@ public fun ProjectsScreen(
                             // The photo sketch (ESTIMATED, PROPOSED, no uncertainty) goes into the new project; export checks it against the measured block.
                             if (sketch != null) {
                                 val saved = send(UserEvent.SaveSketch(sketch))
-                                if (!saved.ok) message = resultText(saved)
+                                if (!saved.ok) {
+                                    // Stay on this screen (the project is open and shown above) so the failure stays readable; do not navigate away.
+                                    message = resultText(saved)
+                                    return@launch
+                                }
                             }
                             onOpenGuided()
                         }

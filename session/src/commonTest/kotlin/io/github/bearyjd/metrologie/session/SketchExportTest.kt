@@ -52,15 +52,17 @@ class SketchExportTest {
         assertTrue(assertNotNull(rig.state.export.last).placeholderLabelled)
     }
 
-    @Test fun exportRefusesASketchThatDoesNotFitTheMeasuredBlock() = runTest {
+    @Test fun aSketchThatDoesNotFitIsLeftOutWithAWarningAndEverythingElseIsExported() = runTest {
         val rig = Rig(this)
-        rig.measuredPhone()
+        val id = rig.measuredPhone()
         // Passes the dimension-free check at save time, but is outside a 150 x 72 mm phone.
         rig.ok(UserEvent.SaveSketch(CaseSketch(8.0, listOf(CaseCutout(CutoutRole.PORT, 300.0, 0.0, 310.0, 10.0)))))
         val r = rig.send(UserEvent.Export())
-        assertTrue(r is CommandResult.Rejected && r.reasons.any { it.contains("outside the phone") }, r.toString())
-        assertNull(rig.state.export.last)
-        assertTrue(rig.state.export.refusal.isNotEmpty())
+        assertTrue(r is CommandResult.Done, r.toString())
+        val last = assertNotNull(rig.state.export.last)
+        assertTrue(last.statement.contains("photo sketch not applied") && last.statement.contains("outside the phone"), last.statement)
+        assertTrue(last.files.any { it.path.endsWith("_phone_case.stl") } && last.files.any { it.path.endsWith(".3mf") } && last.files.any { it.path == "export.json" })
+        assertTrue(rig.exportFile(id, "_phone_case.scad").decodeToString().contains("NOT included"))
     }
 
     @Test fun sketchSavedBeforeMeasuringSurvivesIntoTheExport() = runTest {

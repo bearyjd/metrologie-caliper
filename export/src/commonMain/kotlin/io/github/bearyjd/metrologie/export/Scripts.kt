@@ -64,7 +64,7 @@ public object Scripts {
         sb.append(banner(m, "//")).append("\n\n")
         sb.append("// PHONE CASE: L = phone length, W = phone width, H = phone thickness (from the caliper).\n")
         if (sketch == null) sb.append("// Cut-outs for the camera, buttons and ports are NOT included: they were not measured.\n")
-        else sb.append("// Corner radius and cut-outs below were sketched on a photo and scaled by the caliper L and W: ESTIMATED, not measured.\n")
+        else sb.append("// Corner radius and cut-outs below were sketched on a photo; their millimetre scale comes from the phone length and width typed in by the user (ASSUMED), not from the caliper: ESTIMATED, not measured.\n")
         sb.append("// Fit is untested until a print has been tried on the phone; adjust fit and print again.\n\n")
         sb.append("// ---- parameters (millimetres) ----\n")
         sb.append(paramBlock(m, "//") { n, v -> "$n = $v;" }).append("\n\n")
