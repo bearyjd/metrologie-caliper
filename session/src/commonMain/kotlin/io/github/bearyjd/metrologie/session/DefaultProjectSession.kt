@@ -281,6 +281,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         is UserEvent.ToggleAssumption -> withDoc { toggleAssumption(it, e.id, e.on) }
         UserEvent.Undo -> withDoc { undoLast() }
         is UserEvent.SetConfirmationPolicy -> { opts = opts.copy(confirmation = e.policy); CommandResult.Done() }
+        is UserEvent.SaveSketch -> withDoc { saveSketch(it, e.sketch) }
         is UserEvent.Export -> withDoc { export(it, e.request) }
         is UserEvent.SharePackage -> withDoc { share(it, e) }
         is UserEvent.ImportPackage -> importPackage(e)
@@ -311,6 +312,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             revision = revision, projects = projects, project = d?.let { listItem(it) }, instruments = instrumentViews(), guidance = g,
             captures = if (d == null) emptyList() else captureViews(d, now), export = exportView, undo = undo.lastOrNull()?.label,
             settings = SettingsView(opts.confirmation), templates = cfg.templates.templates, notices = notices.toList(),
+            sketch = d?.let { SketchFeatures.current(it.features) },
         )
     }
 
@@ -1050,6 +1052,19 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         replan(d, persist = true)
         refreshActive(d, afterConfirm = false)
         return CommandResult.Done(describeChanges(d, before) ?: "assumption updated")
+    }
+
+    private companion object { const val SANE_PHONE_MM = 1000.0 }
+
+    private suspend fun saveSketch(d: ProjectDoc, sketch: io.github.bearyjd.metrologie.export.CaseSketch): CommandResult {
+        // The sketch is often drawn before the phone is measured, so only dimension-free sanity is checked here
+        // (finite numbers, size, count). Whether it fits the measured block is checked again at export, which refuses.
+        val problems = sketch.problems(SANE_PHONE_MM, SANE_PHONE_MM)
+        if (problems.isNotEmpty()) return CommandResult.Rejected(problems)
+        if (SketchFeatures.current(d.features) == sketch) return CommandResult.Done("no change")
+        for (f in SketchFeatures.revisions(sketch, d.features, FrameRef.Part(d.instance.id))) d.putFeature(f, userActor, "photo sketch saved")
+        refreshActive(d, afterConfirm = false)
+        return CommandResult.Done("sketch saved")
     }
 
     // ============================================================ export, share, import

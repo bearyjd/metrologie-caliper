@@ -74,6 +74,7 @@ Constraints: the provider screen exists only in the `arcore` flavour (ADR-0014);
 | 5 | Measure screen (`ReadoutDisplay`), Details sheet; existing test tags kept | `GuidedPreview` screenshots; guided tests green |
 | 6 | Caliper step + pill + pairing sheet | screenshots with fake instruments |
 | 7 | Cut-outs as a full-screen step (**built, open PR**: the photo sketch is inline in the wizard step, no dialog; pinned button Skip, then Done once an outline is found; NOT run on a device, no screenshot yet) | existing reducer tests; screenshot |
+| 7b | Save the sketch into the project (**built, open PR**: session event `SaveSketch` and read-back only; the wizard does not call it yet, because the project does not exist until the last step; NOT run on a device) | `SketchSaveTest` |
 | 8 | Logic: phone-case mesh, so STL exists | golden STL, watertight check |
 | 9 | Logic: `MeshPreview` projection and presets (pure Kotlin, Compose Canvas) | projection unit test |
 | 10 | Result screen, Share STL / OpenSCAD | screenshots; `ExportLogicTest` |

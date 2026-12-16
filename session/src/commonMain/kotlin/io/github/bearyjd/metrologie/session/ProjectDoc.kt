@@ -135,6 +135,11 @@ internal class ProjectDoc(
         assumptions[a.id.v] = a
     }
 
+    suspend fun putFeature(f: Feature, actor: ActorInfo, reason: String? = null) {
+        head(Ledgers.FEATURES, store.put(Ledgers.FEATURES, Feature.serializer(), f.id.v, f, actor, f.revision, reason))
+        features += f
+    }
+
     suspend fun putInstrument(ref: InstrumentRef) {
         if (store.latest(Ledgers.INSTRUMENTS, ref.id.v) == null)
             store.put(Ledgers.INSTRUMENTS, InstrumentRef.serializer(), ref.id.v, ref, appActor)

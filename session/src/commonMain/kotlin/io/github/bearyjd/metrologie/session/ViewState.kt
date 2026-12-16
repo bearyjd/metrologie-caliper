@@ -47,6 +47,8 @@ public data class SessionViewState(
     val templates: List<TemplateOption>,
     /** Recent transient messages (dropped readings, recovery notes, diagnostics), newest last. */
     val notices: List<Notice>,
+    /** The saved photo sketch of the open project (ESTIMATED, ADR-0015), or null. */
+    val sketch: io.github.bearyjd.metrologie.export.CaseSketch? = null,
 ) {
     public companion object {
         public val EMPTY: SessionViewState = SessionViewState(
