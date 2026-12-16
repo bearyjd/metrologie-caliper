@@ -190,9 +190,31 @@ public fun ProjectsScreen(
             onConnect = { run(UserEvent.ConnectInstrument(it)) },
             bluetoothPrompt = bluetoothPrompt,
             onDismiss = { showPhone = false },
-            onCreate = { request ->
+            onCreate = { request, sketch ->
                 showPhone = false
-                run(UserEvent.CreateProject(request)) { if (it.ok) onOpenGuided() }
+                // One coroutine: create, then save the sketch, then open guided measuring, so the save has finished (and its result
+                // is known) before the next screen. A rejected sketch is reported, not dropped; the project itself still exists.
+                scope.launch {
+                    busy = true
+                    try {
+                        val created = send(UserEvent.CreateProject(request))
+                        message = resultText(created)
+                        if (created.ok) {
+                            // The photo sketch (ESTIMATED, PROPOSED, no uncertainty) goes into the new project; export checks it against the measured block.
+                            if (sketch != null) {
+                                val saved = send(UserEvent.SaveSketch(sketch))
+                                if (!saved.ok) {
+                                    // Stay on this screen (the project is open and shown above) so the failure stays readable; do not navigate away.
+                                    message = resultText(saved)
+                                    return@launch
+                                }
+                            }
+                            onOpenGuided()
+                        }
+                    } finally {
+                        busy = false
+                    }
+                }
             },
         )
     }

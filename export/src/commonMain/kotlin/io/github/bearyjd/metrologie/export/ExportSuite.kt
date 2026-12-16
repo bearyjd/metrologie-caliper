@@ -13,7 +13,7 @@ public class ExportFile(public val path: String, public val bytes: ByteArray, pu
 }
 
 /** The set of files for one export plus its provenance header (`export.json`, already included in [files]). */
-public class ExportBundle(public val exportId: String, public val files: List<ExportFile>) {
+public class ExportBundle(public val exportId: String, public val files: List<ExportFile>, public val warnings: List<String> = emptyList()) {
     public fun file(path: String): ExportFile = files.first { it.path == path }
 }
 
@@ -77,10 +77,21 @@ public object ExportSuite {
         if (options.policy == PlaceholderPolicy.REFUSE && model.hasPlaceholder)
             throw ExportRefused(listOf("parameters " + model.placeholderParams.joinToString(", ") { it.name } + " rest on PLACEHOLDER uncertainty (policy REFUSE)"))
         val files = ArrayList<ExportFile>()
+        val warnings = ArrayList<String>()
         val stem = model.stem
+        // A sketch that does not fit the measured block is left out of the case files (with a warning); it must not block every other output.
+        val block = PartGeometry.from(model) as? PartGeometry.Block
+        var caseSketch = options.caseSketch
+        if (caseSketch != null && block != null) {
+            val problems = caseSketch.problems(block.l, block.w)
+            if (problems.isNotEmpty()) {
+                warnings += "photo sketch not applied to the phone case (plain case exported): " + problems.joinToString("; ")
+                caseSketch = null
+            }
+        }
         if (options.scripts) {
             files += text("$stem.scad", Scripts.openScad(model), ExportLevel.PARAMETRIC_SCRIPT, "text/plain")
-            Scripts.phoneCaseOpenScad(model, options.caseSketch)?.let { files += text("${stem}_phone_case.scad", it, ExportLevel.PARAMETRIC_SCRIPT, "text/plain") }
+            Scripts.phoneCaseOpenScad(model, caseSketch)?.let { files += text("${stem}_phone_case.scad", it, ExportLevel.PARAMETRIC_SCRIPT, "text/plain") }
             files += text("${stem}_cadquery.py", Scripts.cadQuery(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
             files += text("${stem}_build123d.py", Scripts.build123d(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
         }
@@ -94,7 +105,7 @@ public object ExportSuite {
             files += ExportFile("$stem.stl", stl(model, options.chordTolMm), ExportLevel.MESH, "model/stl")
             (PartGeometry.from(model) as? PartGeometry.Block)?.let { b ->
                 // The phone case, ready to slice: built on the device from the same sizes and constants as the OpenSCAD script (ASSUMED fit and wall).
-                files += ExportFile("${stem}_phone_case.stl", Stl.binary(CaseMesh.build(b.l, b.w, b.h, options.caseSketch), "phone case, units mm, ASSUMED fit and wall, not verified on a print"), ExportLevel.MESH, "model/stl")
+                files += ExportFile("${stem}_phone_case.stl", Stl.binary(CaseMesh.build(b.l, b.w, b.h, caseSketch), "phone case, units mm, ASSUMED fit and wall, not verified on a print"), ExportLevel.MESH, "model/stl")
             }
             files += ExportFile("$stem.3mf", threeMf(model, options.chordTolMm), ExportLevel.MESH, "model/3mf")
         }
@@ -104,7 +115,7 @@ public object ExportSuite {
         }
         val id = exportId(model, options)
         files += ExportFile("export.json", ExportHeader.build(id, model, context, files, measurements).encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
-        return ExportBundle(id, files)
+        return ExportBundle(id, files, warnings)
     }
 }
 

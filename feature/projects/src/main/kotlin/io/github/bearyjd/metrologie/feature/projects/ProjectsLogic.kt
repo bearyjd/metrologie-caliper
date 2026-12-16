@@ -2,6 +2,8 @@ package io.github.bearyjd.metrologie.feature.projects
 
 import io.github.bearyjd.metrologie.core.model.ExportProfile
 import io.github.bearyjd.metrologie.session.CommandResult
+import io.github.bearyjd.metrologie.export.CaseCutout
+import io.github.bearyjd.metrologie.export.CaseSketch
 import io.github.bearyjd.metrologie.session.NewProjectRequest
 import io.github.bearyjd.metrologie.session.ProjectListItem
 import io.github.bearyjd.metrologie.session.TemplateOption
@@ -99,3 +101,12 @@ internal fun phoneCaseRequest(name: String, l: String, w: String, t: String): Ne
     val priors = if (listOf(l, w, t).all { it.isBlank() }) emptyMap() else PhoneSpec(name.ifBlank { "phone" }, mm(l)!!, mm(w)!!, mm(t)!!).blockPriors()
     return NewProjectRequest(partName = normaliseName(title), templateId = "block", discrete = emptyMap(), priors = priors)
 }
+
+/**
+ * The saved sketch for the wizard: cut-out corners are put in order (a drag can run either way) and the radius is passed as read.
+ * ESTIMATED from pixels; whether it fits the measured phone is checked at export, not here.
+ */
+internal fun caseSketchOf(radiusMm: Double, cutouts: List<CaseCutout>): CaseSketch = CaseSketch(
+    radiusMm,
+    cutouts.map { CaseCutout(it.role, minOf(it.x0, it.x1), minOf(it.y0, it.y1), maxOf(it.x0, it.x1), maxOf(it.y0, it.y1)) },
+)

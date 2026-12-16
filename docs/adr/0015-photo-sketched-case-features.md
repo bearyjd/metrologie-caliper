@@ -9,7 +9,7 @@ Proposed. Requested by the owner on 2026-12-13 after the ARCore scale attempt fa
 ## Context
 
 - The caliper already gives L, W and T. A photo is needed only for shape: the corner radius and where the camera bump, buttons, port and speaker sit.
-- ADR-0014 item 8 kept cut-outs out because online and ARCore data cannot see small features. A photo from above, scaled by the caliper's L and W and edited by the user, is a different source.
+- ADR-0014 item 8 kept cut-outs out because online and ARCore data cannot see small features. A photo from above, scaled by the phone length and width (typed in the wizard, ASSUMED; not the caliper's readings) and edited by the user, is a different source.
 - Nothing about this is measured. Positions are read from pixels and adjusted by hand.
 
 ## Decision

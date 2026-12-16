@@ -92,3 +92,29 @@ class ProjectsLogicTest {
         assertTrue("photo.exif" in strippedBy(ExportProfile.SHARE))
     }
 }
+
+class CaseSketchOfTest {
+    @Test fun ordersReversedDragsAndKeepsRoleAndRadius() {
+        val s = caseSketchOf(9.5, listOf(io.github.bearyjd.metrologie.export.CaseCutout(io.github.bearyjd.metrologie.export.CutoutRole.PORT, 5.0, 3.0, -5.0, -3.0)))
+        org.junit.Assert.assertEquals(9.5, s.cornerRadiusMm, 0.0)
+        val c = s.cutouts.single()
+        org.junit.Assert.assertEquals(listOf(-5.0, -3.0, 5.0, 3.0), listOf(c.x0, c.y0, c.x1, c.y1))
+        org.junit.Assert.assertEquals(io.github.bearyjd.metrologie.export.CutoutRole.PORT, c.role)
+    }
+}
+
+class SketchHandOffTest {
+    private val sketch = io.github.bearyjd.metrologie.export.CaseSketch(9.0, emptyList())
+
+    @Test fun sketchSurvivesLeavingThePhotoStepForward() {
+        // The photo composable is disposed on this move; the wizard must still hold the sketch for onCreate.
+        assertEquals(sketch, sketchAfterMove(sketch, STEP_PHOTO, nextStep(STEP_PHOTO, true)))
+    }
+
+    @Test fun sketchIsDroppedOnBackAndOnRevisit() {
+        assertNull(sketchAfterMove(sketch, STEP_PHOTO, previousStep(STEP_PHOTO, true)))
+        assertNull(sketchAfterMove(sketch, STEP_PHOTO, previousStep(STEP_PHOTO, false)))
+        assertNull(sketchAfterMove(sketch, STEP_GO, previousStep(STEP_GO, true)))
+        assertNull(sketchAfterMove(sketch, STEP_SIZE, nextStep(STEP_SIZE, true)))
+    }
+}
