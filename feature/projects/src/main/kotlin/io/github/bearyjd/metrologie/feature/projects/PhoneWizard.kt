@@ -24,6 +24,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -143,7 +144,15 @@ private fun CaliperStep(
     bluetoothPrompt: @Composable () -> Unit,
     onTypeInstead: () -> Unit,
 ) {
-    LaunchedEffect(Unit) { onScan() }
+    // Re-read the offers every 2 s while this step is showing and the app is STARTED (as the Instruments screen does): the
+    // first refresh only starts the BLE scan, and a permission granted from the banner takes effect on the next pass.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val latestScan by androidx.compose.runtime.rememberUpdatedState(onScan)
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) { latestScan(); kotlinx.coroutines.delay(2_000) }
+        }
+    }
     val list = nearbyCalipers(instruments)
     LargeTitle(stringResource(R.string.wiz_caliper_title), subtitle = stringResource(R.string.wiz_caliper_body))
     bluetoothPrompt()
