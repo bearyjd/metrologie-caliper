@@ -28,7 +28,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -266,9 +268,8 @@ private fun ProjectRowCard(
     var menu by remember { mutableStateOf(false) }
     val menuLabel = stringResource(R.string.projects_menu_label)
     val template = row.templateLabel ?: stringResource(R.string.projects_template_unknown)
-    val desc = stringResource(R.string.projects_row_description, p.title, template)
     Card(
-        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = desc }
+        Modifier.fillMaxWidth().semantics(mergeDescendants = true) { customActions = listOf(CustomAccessibilityAction(menuLabel) { if (!busy) { menu = true; true } else false }) }
             .combinedClickable(onLongClickLabel = menuLabel, onLongClick = { if (!busy) menu = true }, onClick = { if (!busy) { if (row.isOpen) onContinue() else onOpen() } }),
     ) {
         Row(Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {

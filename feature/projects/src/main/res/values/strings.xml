@@ -100,7 +100,6 @@
     <string name="projects_template_unknown">Template unknown</string>
     <string name="projects_created">Created %1$s</string>
     <string name="projects_status_label">Model status: %1$s</string>
-    <string name="projects_row_description">Project %1$s, %2$s</string>
     <string name="projects_row_open_description">Open project %1$s</string>
     <string name="projects_working">Working</string>
 
