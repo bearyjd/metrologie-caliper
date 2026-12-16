@@ -193,7 +193,7 @@ fun LiveReadingCard(
                 }
             }
             // Big grey readout: a live value is never confirmed, so never green (rule G1).
-            ReadoutDisplay(model.valueText ?: none, if (model.valueText == null) "" else model.unit, stringResource(R.string.live_title), confirmed = false, description = desc)
+            ReadoutDisplay(model.valueText ?: none, if (model.valueText == null) "" else model.unit, stringResource(R.string.live_title), confirmed = false, description = desc, announce = false)
             Text("${model.instrumentLabel} · ${model.linkText}", style = MaterialTheme.typography.bodySmall)
             Text(
                 model.resolutionText?.let { stringResource(R.string.live_resolution, it) } ?: stringResource(R.string.live_resolution_unknown),

@@ -159,12 +159,12 @@ fun StepDots(count: Int, current: Int, modifier: Modifier = Modifier) {
 
 /**
  * The big number. [confirmed] switches the colour to the confirmed tone (rule G1: green only for confirmed readings) and the
- * label says so in words, so colour is never the only carrier. Announced as a live region.
+ * label says so in words, so colour is never the only carrier. Announced as a live region unless [announce] is false (the streaming live value must not be spoken on every update).
  */
 @Composable
-fun ReadoutDisplay(value: String, unit: String, label: String, confirmed: Boolean, modifier: Modifier = Modifier, description: String = "$label $value $unit") {
+fun ReadoutDisplay(value: String, unit: String, label: String, confirmed: Boolean, modifier: Modifier = Modifier, description: String = "$label $value $unit", announce: Boolean = true) {
     val tone = if (confirmed) MetrologieTheme.colors.confirmedText else MaterialTheme.colorScheme.onSurfaceVariant
-    Column(modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite; contentDescription = description }, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.fillMaxWidth().semantics { if (announce) liveRegion = LiveRegionMode.Polite; contentDescription = description }, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.Bottom) {
             if (confirmed) { GlyphIcon(Glyph.CHECK_CIRCLE, tone, size = 32.dp); Spacer(Modifier.size(Space.s)) } // glyph plus colour, never colour alone

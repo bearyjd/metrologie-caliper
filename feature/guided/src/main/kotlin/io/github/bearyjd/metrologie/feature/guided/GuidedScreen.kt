@@ -57,6 +57,7 @@ import io.github.bearyjd.metrologie.core.model.PlanItemId
 import io.github.bearyjd.metrologie.core.model.PlanRole
 import io.github.bearyjd.metrologie.feature.guided.GuidedMapping.allItems
 import io.github.bearyjd.metrologie.session.AssumptionView
+import io.github.bearyjd.metrologie.session.CaptureId
 import io.github.bearyjd.metrologie.session.CaptureStatus
 import io.github.bearyjd.metrologie.session.CaptureView
 import io.github.bearyjd.metrologie.session.CommandResult
@@ -104,6 +105,9 @@ fun GuidedScreen(
     if (state.revision >= held.v.revision) held.v = state
     val s = held.v
     val g = s.guidance
+    // Baseline lives above the layout branches (fold/resize swaps them) and survives tab switches and recreation.
+    val baselineId = rememberSaveable { mutableStateOf<String?>(GuidedMapping.justConfirmed(s.captures, null)?.id?.v) }.value
+    val baseline = baselineId?.let { CaptureId(it) }
     if (g == null) {
         Column(modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
             Text(stringResource(R.string.guided_no_project), style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("no_project"))
@@ -129,7 +133,7 @@ fun GuidedScreen(
     // A new reading or a new ask is brought into view; the user never has to scroll to find what is wanted now.
     LaunchedEffect(pending?.id, g.active?.id) { focusScroll.animateScrollTo(0) }
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val focus: @Composable () -> Unit = { FocusPane(ctx, pending, rejection) { rejection = null } }
+        val focus: @Composable () -> Unit = { FocusPane(ctx, pending, baseline, rejection) { rejection = null } }
         if (maxWidth >= TwoPaneWidth) {
             Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -184,12 +188,9 @@ fun rememberGuidedFeedback(audible: Boolean): FeedbackSink {
 
 /** Either the reading waiting for the user's OK, or the next reading asked for. Everything else lives in [MoreSection]. */
 @Composable
-private fun FocusPane(c: ScreenCtx, pending: CaptureView?, rejection: List<String>?, dismissRejection: () -> Unit) {
+private fun FocusPane(c: ScreenCtx, pending: CaptureView?, baseline: CaptureId?, rejection: List<String>?, dismissRejection: () -> Unit) {
     val s = c.s
     val g = c.g
-    // Hoisted out of the pending/idle branches: remembered state is dropped when a branch leaves composition, which
-    // would re-baseline to the capture just confirmed and hide the green readout.
-    val baseline = remember { GuidedMapping.justConfirmed(s.captures, null)?.id }
     ProgressHeader(c)
     g.banner?.let { PlaceholderLine(it) } // ADR-0001: above the fold, before anything is asked or confirmed
     rejection?.let { RejectionCard(it, dismissRejection) }
