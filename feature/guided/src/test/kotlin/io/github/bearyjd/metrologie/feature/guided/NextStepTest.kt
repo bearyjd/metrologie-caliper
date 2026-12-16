@@ -35,6 +35,12 @@ class NextStepTest {
         assertEquals(NextStep.SeeCase, NextStep.of(g(all, active = item("a", "length again")), ready))
     }
 
+    @Test fun determinedPartWithoutACaseOffersNoCaseButton() {
+        assertEquals(NextStep.DeterminedNoCase, NextStep.of(g(all), ready, makesCase = false))
+        assertEquals(NextStep.SeeCase, NextStep.of(g(all), ready, makesCase = true))
+        assertEquals(NextStep.Blocked(listOf("L is not determined")), NextStep.of(g(all, status = ModelStatus.INCONSISTENT), notReady, makesCase = false))
+    }
+
     @Test fun missingLengthIsNamedAndTheNextMeasurementOffered() {
         val q = item("q", "length")
         val n = NextStep.of(g(listOf(param("L", "length", false), param("W", "width", true), param("T", "height", true)), queue = listOf(q)), notReady)

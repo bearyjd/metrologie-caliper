@@ -93,6 +93,9 @@ private val TwoPaneWidth = 720.dp
 internal fun hasCaseFiles(paths: List<String>): Boolean =
     paths.any { val n = it.substringAfterLast('/'); "_phone_case." in n && (n.endsWith(".stl") || n.endsWith(".scad")) }
 
+/** The only template whose export holds phone-case files (ExportSuite builds them from a Block geometry). */
+internal const val PHONE_CASE_TEMPLATE = "block"
+
 private class Holder<T>(var v: T)
 
 /**
@@ -242,7 +245,7 @@ private fun FocusPane(c: ScreenCtx, pending: CaptureView?, watched: CaptureId?, 
             ReadoutDisplay(done.valueText, "mm", label, confirmed = true, description = spoken, modifier = Modifier.testTag("confirmed_readout"))
         }
     }
-    val step = NextStep.of(g, s.export.readiness)
+    val step = NextStep.of(g, s.export.readiness, makesCase = s.project?.templateId == PHONE_CASE_TEMPLATE)
     if (pending == null) NextStepCard(c, step)
     if (pending == null || (g.active != null && g.active?.id != pending.planItemId)) AskCard(c, step)
 
@@ -251,14 +254,21 @@ private fun FocusPane(c: ScreenCtx, pending: CaptureView?, watched: CaptureId?, 
     }
 }
 
-/** All dimensions confirmed: the primary button to the result. Otherwise what is missing and how to go on (never a dead end). */
+/** All dimensions determined (not verified): the primary button to the result. Otherwise what is missing and how to go on (never a dead end). */
 @Composable
 private fun NextStepCard(c: ScreenCtx, step: NextStep) {
     when (step) {
         NextStep.Measure -> Unit
+        NextStep.DeterminedNoCase -> Card(Modifier.fillMaxWidth().testTag("determined_card")) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(stringResource(R.string.next_all_done_no_case), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.next_unverified), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
         NextStep.SeeCase -> Card(Modifier.fillMaxWidth().testTag("see_case_card"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.next_all_done), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.next_unverified), style = MaterialTheme.typography.bodyMedium)
                 Button({ c.seeCase() }, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("see_case")) { Text(stringResource(R.string.next_see_case)) }
             }
         }

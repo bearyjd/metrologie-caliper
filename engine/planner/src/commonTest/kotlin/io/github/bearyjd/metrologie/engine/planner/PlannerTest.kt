@@ -77,6 +77,17 @@ class PlannerTest {
         assertEquals(0, r.completeness.determinedParameters)
     }
 
+    @Test fun blockPlanDropsALengthPriorFarBeyondTheCaliperRange() {
+        val ua = io.github.bearyjd.metrologie.core.model.ValueSource.USER_ASSUMPTION
+        val priors = mapOf(
+            "L" to io.github.bearyjd.metrologie.core.model.Estimate(400.0, 3.2, ua, "typed"),
+            "W" to io.github.bearyjd.metrologie.core.model.Estimate(76.0, 1.5, ua, "typed"),
+            "T" to io.github.bearyjd.metrologie.core.model.Estimate(10.0, 1.5, ua, "typed"),
+        )
+        val r = MeasurementPlanner.plan(input(ConstraintModel.of(Templates.block()).withPriors(priors), emptyList()))
+        assertTrue("len_L" !in r.queue.filter { it.role == PlanRole.REQUIRED }.map { it.technique.id })
+    }
+
     private val plate = ConstraintModel.of(Templates.plateWithHoles(2, 2))
     private val truth = plateTruth()
     private val profile = SigmaProfile()

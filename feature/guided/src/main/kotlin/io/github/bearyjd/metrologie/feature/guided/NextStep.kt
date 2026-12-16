@@ -13,8 +13,11 @@ sealed interface NextStep {
     /** A reading is asked now (or nothing to add): the ask card is the next step. */
     data object Measure : NextStep
 
-    /** Every dimension is determined by confirmed readings and an export would be produced: offer the case. */
+    /** Every dimension is determined (a completeness statement, not verified) and an export would be produced: offer the case. */
     data object SeeCase : NextStep
+
+    /** Every dimension is determined but this template makes no phone case, so no case button is offered (use the Export tab). */
+    data object DeterminedNoCase : NextStep
 
     /** Dimensions are missing. [offer] is a measurement that can still be asked for (null: none left to offer). */
     data class Missing(val labels: List<String>, val offer: GuidanceItem?) : NextStep
@@ -23,11 +26,12 @@ sealed interface NextStep {
     data class Blocked(val reasons: List<String>) : NextStep
 
     companion object {
-        fun of(g: GuidanceState, readiness: ExportReadiness): NextStep {
+        fun of(g: GuidanceState, readiness: ExportReadiness, makesCase: Boolean = true): NextStep {
             val missing = g.parameters.filter { !it.determined }
             if (missing.isEmpty() && g.parameters.isNotEmpty()) {
                 return when {
                     g.status == ModelStatus.INCONSISTENT || !readiness.canExport -> Blocked(readiness.blockers.ifEmpty { listOf(g.statusText) })
+                    !makesCase -> DeterminedNoCase
                     else -> SeeCase
                 }
             }
