@@ -60,7 +60,7 @@ A phone does not fit the existing 126 x 126 mm stage (derived: roughly 160 x 75 
 | 6 | Productise the winner (`DEPTH` or `VISION` prior) | Synthetic ray-plane test with thickness correction; existing estimated-only validation |
 | 7 | Optional: grounded lookup showing the source link | Parse test; one live call |
 
-PR 6 must also fix `DefaultProjectSession.kt:387`: every non-`VISION` prior is labelled "published size the user confirmed", which would mislabel a `DEPTH` prior.
+PR 6 fixed `DefaultProjectSession`: the prior label now depends on the source (`priorBasis`), so a `DEPTH` prior is no longer called a published size the user confirmed.
 
 ## 4. Simplest flow
 

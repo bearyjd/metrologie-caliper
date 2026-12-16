@@ -1,5 +1,6 @@
 package io.github.bearyjd.metrologie.session
 
+import io.github.bearyjd.metrologie.core.model.ValueSource as vs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -153,4 +154,29 @@ class VisualPriorTest {
         rig.ok(UserEvent.OpenProject(id))
         assertTrue(rig.state.guidance!!.parameters.any { it.name == "L" && kotlin.math.abs(it.valueMm - 80.0) < 1e-9 })
     }
+}
+
+/** The provenance text of a prior says only what its source records (AGENTS.md measurement honesty). */
+class PriorBasisTest {
+
+    @Test fun everyBasisStatesItIsEstimatedAndNotMeasured() {
+        for (s in listOf(vs.VISION, vs.USER_ASSUMPTION, vs.DEPTH)) {
+            val b = priorBasis(s)
+            assertTrue("ESTIMATED" in b && "not measured" in b, b)
+        }
+    }
+
+    @Test fun userAssumptionDoesNotClaimAConfirmedPublishedSize() {
+        val b = priorBasis(vs.USER_ASSUMPTION)
+        assertFalse("confirmed" in b || "published size the user" in b, b)
+        assertTrue("USER_ASSUMPTION" in b, b)
+    }
+
+    @Test fun otherSourcesAreNamedNotMislabelled() {
+        val b = priorBasis(vs.DEPTH)
+        assertTrue("DEPTH" in b, b)
+        assertFalse("published" in b || "photo" in b, b)
+    }
+
+    @Test fun visionStaysAPhotoEstimate() { assertTrue("photo" in priorBasis(vs.VISION)) }
 }
