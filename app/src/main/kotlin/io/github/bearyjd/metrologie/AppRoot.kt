@@ -152,7 +152,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
             else context.startActivity(ShareFiles.sendIntent(context, file, ShareFiles.mimeFor(file.name), chooserFile))
         }
 
-        // The phone-case STL of the latest export, read back from disk so the preview shows the file as written.
+        // The phone-case STL of the latest export, read back from disk and simplified (vertex-clustered) into a shape cue; thin features are not preserved.
         // Read and coarsened off the main thread (the file is tens of MB); null until ready.
         val caseMeshKey = state.project?.id to state.export.last?.exportId
         val caseMesh by androidx.compose.runtime.produceState<io.github.bearyjd.metrologie.geometry.Mesh?>(null, caseMeshKey) {

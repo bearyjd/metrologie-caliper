@@ -68,7 +68,7 @@ public object Stl {
     /**
      * Reads a binary STL written by [binary] (or any binary STL) into an indexed [Mesh], welding vertices that have
      * identical float coordinates. Returns null if the byte count does not match the triangle count in the header.
-     * Used to preview the generated file, so the preview shows what was written, not a second computation.
+     * Used to read the generated file back rather than recompute it.
      */
     public fun parseBinary(bytes: ByteArray): Mesh? {
         if (bytes.size < 84) return null

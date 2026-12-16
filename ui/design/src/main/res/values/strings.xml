@@ -65,7 +65,7 @@
     <string name="diagram_pending_count">%1$d pending</string>
     <string name="diagram_none_active">No active dimension</string>
     <string name="mesh_preview_description">3D preview of the generated case. Drag to rotate.</string>
-    <string name="mesh_preview_hint">Drag to turn. Preview of the file as written; the shading is not the printed look, and fit is not verified.</string>
+    <string name="mesh_preview_hint">Drag to turn. Coarse, simplified preview: thin walls and small cut-outs may be merged or missing, and the shading is not the printed look. Fit is not verified; check the STL in a slicer.</string>
     <string name="mesh_view_iso">Iso</string>
     <string name="mesh_view_front">Front</string>
     <string name="mesh_view_back">Back</string>
