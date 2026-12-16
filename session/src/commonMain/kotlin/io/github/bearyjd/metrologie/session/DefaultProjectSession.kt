@@ -668,7 +668,11 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val informed = item.targets.isNotEmpty() && item.targets.all { d.plan.analysis.isDetermined(it.name) || d.instance.priors[it.name]?.source.let { s -> s == ValueSource.VISION || s == ValueSource.USER_ASSUMPTION } }
         val expected = item.expected?.magnitude?.asDouble?.takeIf { informed }
         val z = Plausibility.z(valueMm, expected, d.plan.predictedSigmaMm[item.id], readSigma)
-        return Plausibility.verdict(valueMm, z, opts.planner.inventory.rangeMm, opts.stable.zeroBandMm, opts) to expected
+        // The 150 mm range is an assumption about the instrument (PlannerOptions). A reading the instrument actually produced that
+        // agrees with an informed prediction (a typed phone length of 158 mm, say) is evidence against that assumption, so the
+        // statistical test judges it; the fixed range gate applies only when there is no informed prediction.
+        val range = if (expected != null) Double.POSITIVE_INFINITY else opts.planner.inventory.rangeMm
+        return Plausibility.verdict(valueMm, z, range, opts.stable.zeroBandMm, opts) to expected
     }
 
     override fun plausibleLive(valueMm: Double): Boolean {

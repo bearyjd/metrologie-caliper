@@ -161,7 +161,9 @@ internal class Run(val input: PlanInput) {
             ContactMode.STEP -> if (!inv.hasStepMode) return false
             else -> {}
         }
-        val range = t.range?.let { model.linearise(it, theta).value }
+        // A size that is only a prior (a typed phone length, a template default) is a guess, not a measurement: it must not
+        // silently remove the reading that would settle it. Range excludes a technique only once the size is determined.
+        val range = t.range?.takeIf { r -> r.params().all { analysis.isDetermined(it) } }?.let { model.linearise(it, theta).value }
         if (range != null && range > inv.rangeMm) return false
         val open = t.minOpening?.let { model.linearise(it, theta).value }
         if (open != null && open < inv.minInsideOpeningMm) return false
