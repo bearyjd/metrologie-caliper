@@ -85,6 +85,8 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
         var launchPhoneCase by rememberSaveable { mutableStateOf(false) }
         // Set when measuring continues the phone wizard (it keeps the step dots and, if the user chose to type, no Connect button); cleared on leaving.
         var wizardRun by rememberSaveable { mutableStateOf<Boolean?>(null) } // null: not from the wizard; else typeOnly
+        // Any way out of the measure screen (Back, See case, demo, tab bar) ends the wizard run, so a later unrelated open never inherits it.
+        androidx.compose.runtime.LaunchedEffect(dest) { if (dest != Dest.GUIDED) wizardRun = null }
         BackHandler(enabled = dest != Dest.HOME) { dest = when (dest) { Dest.GUIDED -> { wizardRun = null; Dest.PROJECTS }; Dest.RESULT -> Dest.EXPORT; else -> Dest.HOME } }
         val send: suspend (io.github.bearyjd.metrologie.session.UserEvent) -> io.github.bearyjd.metrologie.session.CommandResult = vm::send
         val context = LocalContext.current
