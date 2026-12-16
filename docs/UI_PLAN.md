@@ -9,9 +9,9 @@ Labels per AGENTS.md. VERIFIED = read in the repo or the xr3d README today. Noth
 | 1 Design system v2 | merged (#61) |
 | 2 Home + three-tab shell | merged (#62) |
 | 4 Phone case wizard | merged (#63) |
-| 5 Measure screen | typed entry always visible, Details toggle (#64); big readout (5b): live value in grey `ReadoutDisplay`, a capture seen waiting for confirmation shows green with a check glyph, spoken as "confirmed", once it is confirmed, until the next reading; not kept across tab switches or recreation; haptic CONFIRM already existed. Never run on a device (UNVERIFIED) |
+| 5 Measure screen | typed entry always visible, Details toggle (#64); big readout (5b, merged #90): live value in grey `ReadoutDisplay`, a capture seen waiting for confirmation shows green with a check glyph, spoken as "confirmed", once it is confirmed, until the next reading; not kept across tab switches or recreation; haptic CONFIRM already existed. Never run on a device (UNVERIFIED) |
 | 8 Phone-case STL on device | merged earlier (#60) |
-| 6 Caliper step (wizard step 2) | nearby calipers list from the existing instrument state (re-read every 2 s while the step is showing and the app is started, so the scan starts once the permission is held; Search again; Connect), skipped when a caliper is connected, "I'll type the numbers" link; BLE permission prompt reused (neverForLocation, no location). Logic unit-tested; the composable and a real BLE scan are UNVERIFIED on a device. Not done: the caliper pill and pairing bottom sheet, screenshots |
+| 6 Caliper step (wizard step 2) | nearby calipers list from the existing instrument state (re-read every 2 s while the step is showing and the app is started, so the scan starts once the permission is held; Search again; Connect), skipped when a caliper is connected, "I'll type the numbers" link; BLE permission prompt reused (neverForLocation, no location). Logic unit-tested; the composable and a real BLE scan are UNVERIFIED on a device. Not done: the caliper pill and pairing bottom sheet, screenshots  (merged #91) |
 | 7, 7b, 9, 10 | built and merged (7 #92, 7b #93, 9 #95, 10 #96); not run on a device (details in the PR table below) |
 | 3, 11, 12 | not started |
 
@@ -74,11 +74,11 @@ Constraints: the provider screen exists only in the `arcore` flavour (ADR-0014);
 | 4 | Wizard shell + step 1, sheets replace `PhoneCaseDialog`, key and consent dialogs | step-reducer test; screenshots |
 | 5 | Measure screen (`ReadoutDisplay`), Details sheet; existing test tags kept | `GuidedPreview` screenshots; guided tests green |
 | 6 | Caliper step + pill + pairing sheet | screenshots with fake instruments |
-| 7 | Cut-outs as a full-screen step (**built, open PR**: the photo sketch is inline in the wizard step, no dialog; pinned button Skip, then Done once an outline is found; NOT run on a device, no screenshot yet) | existing reducer tests; screenshot |
-| 7b | Save the sketch into the project (**built, open PR**: session event `SaveSketch` and read-back only; the wizard does not call it yet, because the project does not exist until the last step; NOT run on a device) | `SketchSaveTest` |
+| 7 | Cut-outs as a full-screen step (**built, merged**: the photo sketch is inline in the wizard step, no dialog; pinned button Skip, then Done once an outline is found; NOT run on a device, no screenshot yet) | existing reducer tests; screenshot |
+| 7b | Save the sketch into the project (**built, merged**: session event `SaveSketch` and read-back only; the wizard does not call it yet, because the project does not exist until the last step; NOT run on a device) | `SketchSaveTest` |
 | 8 | Logic: phone-case mesh, so STL exists | golden STL, watertight check |
-| 9 | Logic: `MeshPreview` projection and presets (pure Kotlin, Compose Canvas) (**built, open PR**: `MeshProjection` in `geometry`, `MeshPreview` in `ui:design`, shown on the Export screen until the result screen of PR 10 exists; NOT run on a device, performance on a real case mesh unmeasured) | projection unit test (`MeshProjectionTest`), STL read-back test |
-| 10 | Result screen, Share STL / OpenSCAD (**built, open PR**: a result card at the top of the Export screen once a bundle has a `*_phone_case.stl` or `.scad`: 3D preview, Share STL / Share OpenSCAD, the never-printed / assumed-fit / PLACEHOLDER caveat always beside the buttons; it is a card on the existing Export tab, not yet a separate navigated screen; NOT run on a device, no screenshot) | screenshots; `ExportLogicTest` (file pick only) |
+| 9 | Logic: `MeshPreview` projection and presets (pure Kotlin, Compose Canvas) (**built, merged**: `MeshProjection` in `geometry`, `MeshPreview` in `ui:design`, shown on the Export screen until the result screen of PR 10 exists; NOT run on a device, performance on a real case mesh unmeasured) | projection unit test (`MeshProjectionTest`), STL read-back test |
+| 10 | Result screen, Share STL / OpenSCAD (**built, merged**: a result card at the top of the Export screen once a bundle has a `*_phone_case.stl` or `.scad`: 3D preview, Share STL / Share OpenSCAD, the never-printed / assumed-fit / PLACEHOLDER caveat always beside the buttons; it is a card on the existing Export tab, not yet a separate navigated screen; NOT run on a device, no screenshot) | screenshots; `ExportLogicTest` (file pick only) |
 | 11 | Logic, arcore only: list models for the key + Settings screen | wire test with canned JSON; foss manifest still has no INTERNET |
 | 12 | Delete dead screens and strings | `check` green, lint unused resources |
 

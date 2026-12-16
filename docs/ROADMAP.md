@@ -135,7 +135,7 @@ MVP path: 0b + max(1, 2) + 3 = roughly 12-17 engineer-weeks by these (HYPOTHESIS
 
 ### Phase 5 - Companion and rich CAD (brief Phase 6b + optional Phase 5 offload)
 
-- **Deliverables:** companion C0 (file/CLI): `cad_generate` from the declarative model and trusted templates -> STEP, FCStd (via FreeCAD macro with DoF == 0 check), ezdxf drawings, 3MF through build123d; pinned container; then C1 (LAN job service with QR pairing and pinned TLS) only if demanded; `scale_align` job using board/caliper readings; optional COLMAP photogrammetry job; `ACCESS_LOCAL_NETWORK`/NSD handling for targetSdk 37; network permission isolated to a `companion` flavour (the `airgap` build stays network-free).
+- **Deliverables:** companion C0 (file/CLI): `cad_generate` from the declarative model and trusted templates -> STEP, FCStd (via FreeCAD macro with DoF == 0 check), ezdxf drawings, 3MF through build123d; pinned container; then C1 (LAN job service with QR pairing and pinned TLS) only if demanded; `scale_align` job using board/caliper readings; optional COLMAP photogrammetry job; `ACCESS_LOCAL_NETWORK`/NSD handling for targetSdk 37; network permission isolated to a `companion` flavour (the `foss` flavour stays network-free; there is no separate `airgap` build).
 - **Acceptance criteria:** Exp 12b: STEP is a B-rep solid with named parameters; FCStd opens with DoF == 0 and regenerates when one parameter changes; companion job reproducibility (hash of inputs -> hash of outputs) in CI.
 - **Dependencies:** Phase 3 export model (ModelIR); pinned CadQuery/OCP/build123d/FreeCAD versions.
 - **Risks:** tight OCP version pins; pairing security unreviewed; companion becoming a requirement; Pixel Linux Terminal VM on GrapheneOS unverified.
