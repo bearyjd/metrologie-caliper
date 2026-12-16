@@ -51,6 +51,37 @@ class GuidedMappingTest {
         assertEquals(null, GuidedMapping.justConfirmed(listOf(other), pending.id)) // another project: watched id absent
     }
 
+    @Test fun typedReadingsConfirmedThisSessionAreGreenButLoadedOnesAreNot() {
+        val loaded = capture("old", CaptureStatus.CONFIRMED, "len")
+        val baseline = GuidedMapping.confirmedBaseline(listOf(loaded))
+        assertEquals(null, GuidedMapping.watchTarget(listOf(loaded), baseline, null)) // already confirmed at load
+        val typed = capture("new", CaptureStatus.CONFIRMED, "wid") // typed: confirmed instantly, never seen pending
+        val w = GuidedMapping.watchTarget(listOf(loaded, typed), baseline, null)
+        assertEquals(typed.id, w)
+        assertEquals(typed, GuidedMapping.justConfirmed(listOf(loaded, typed), w))
+        // An unconfirmed reading is watched but never shown green.
+        val pending = capture("p", CaptureStatus.AWAITING_CONFIRMATION, "len")
+        val wp = GuidedMapping.watchTarget(listOf(loaded, typed, pending), baseline, w)
+        assertEquals(pending.id, wp)
+        assertEquals(null, GuidedMapping.justConfirmed(listOf(loaded, typed, pending), wp))
+        // A new project starts with its own baseline.
+        assertEquals(null, GuidedMapping.watchTarget(listOf(typed), GuidedMapping.confirmedBaseline(listOf(typed)), null))
+    }
+
+    @Test fun phoneCaseWordsAreDecidedByTheBlockTemplateAlone() {
+        assertEquals(true, usesPhoneCaseWords("block"))
+        assertEquals(false, usesPhoneCaseWords("plate"))
+        assertEquals(false, usesPhoneCaseWords("cylinder"))
+        assertEquals(false, usesPhoneCaseWords(null))
+    }
+
+    @Test fun phoneCaseCallsTheBlocksHeightThickness() {
+        assertEquals("thickness", GuidedMapping.plainLabel("height", phoneCase = true))
+        assertEquals("thickness (again, at another spot)", GuidedMapping.plainLabel("height, second position", phoneCase = true))
+        assertEquals("length", GuidedMapping.plainLabel("length", phoneCase = true))
+        assertEquals("height", GuidedMapping.plainLabel("height")) // a plain block keeps its own word
+    }
+
     @Test fun everyBuiltInTechniqueResolvesToAnAnchorTheShapeCanPlace() {
         // Dimensions the schematic cannot place would silently vanish from the diagram. Check the exportable templates.
         for ((tid, shape) in listOf(

@@ -58,7 +58,7 @@ internal fun PhoneWizard(
     onScan: () -> Unit,
     onConnect: (InstrumentId) -> Unit,
     onDismiss: () -> Unit,
-    onCreate: (NewProjectRequest, CaseSketch?) -> Unit,
+    onCreate: (NewProjectRequest, CaseSketch?, typeOnly: Boolean) -> Unit,
     bluetoothPrompt: @Composable () -> Unit = {},
 ) {
     var step by rememberSaveable { mutableIntStateOf(0) }
@@ -68,6 +68,7 @@ internal fun PhoneWizard(
     var t by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var sketch by remember { mutableStateOf<CaseSketch?>(null) }
+    var typeOnlyChosen by rememberSaveable { mutableStateOf(false) }
     val connected = caliperConnected(instruments)
     fun goTo(to: Int) { sketch = sketchAfterMove(sketch, step, to); step = to }
     val problem = phoneCaseProblem(name, l, w, t)
@@ -101,7 +102,7 @@ internal fun PhoneWizard(
                             Text(stringResource(R.string.phone_lookup_check), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (problem != null) Text(problem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                         }
-                        STEP_CALIPER -> CaliperStep(instruments, selected, { selected = it }, onScan, bluetoothPrompt) { goTo(nextStep(step, true)) }
+                        STEP_CALIPER -> CaliperStep(instruments, selected, { selected = it }, onScan, bluetoothPrompt) { typeOnlyChosen = true; goTo(nextStep(step, true)) }
                         STEP_PHOTO -> {
                             LargeTitle(stringResource(R.string.wiz_photo_title), subtitle = stringResource(R.string.wiz_photo_body))
                             if (sl != null && sw != null && sl > 0 && sw > 0) SketchOnPhoto(sl, sw) { sketch = it }
@@ -127,13 +128,26 @@ internal fun PhoneWizard(
                     } else if (step < WIZARD_STEPS - 1) {
                         PrimaryButton(stringResource(if (step == STEP_SIZE && l.isBlank() && w.isBlank() && t.isBlank()) R.string.wiz_skip else R.string.wiz_next), onClick = { goTo(nextStep(step, connected)) }, enabled = problem == null)
                     } else {
-                        PrimaryButton(stringResource(R.string.wiz_start_measuring), onClick = { request?.let { onCreate(it, sketch) } }, enabled = request != null)
+                        PrimaryButton(stringResource(R.string.wiz_start_measuring), onClick = { request?.let { onCreate(it, sketch, typeOnlyChosen && !connected) } }, enabled = request != null)
                     }
                     if (step > 0) SecondaryButton(stringResource(R.string.wiz_back), onClick = { goTo(previousStep(step, connected)) })
                     Spacer(Modifier.height(Space.xs))
                 }
             }
         }
+    }
+}
+
+/**
+ * Header of the measuring screen when it continues the phone-case wizard: the same step dots (the measuring step is the one after
+ * the wizard's last) and a Back button. Without [fromWizard] (an existing project opened from the Library) only Back is shown.
+ */
+@Composable
+fun MeasureHeader(fromWizard: Boolean, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().padding(horizontal = Space.m), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = onBack) { Text(stringResource(R.string.wiz_back)) }
+        if (fromWizard) StepDots(WIZARD_STEPS + 1, WIZARD_STEPS, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+        Spacer(Modifier.padding(Space.xl))
     }
 }
 

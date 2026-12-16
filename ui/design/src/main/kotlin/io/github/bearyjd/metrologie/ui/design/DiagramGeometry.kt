@@ -63,7 +63,7 @@ object DiagramGeometry {
     fun layout(shape: DiagramShape, size: Size, margin: Float): DiagramLayout {
         val inner = Rect(margin, margin, size.width - margin, size.height - margin)
         val hasSide = shape is DiagramShape.Plate || shape == DiagramShape.Block
-        val bodyAreaW = if (hasSide) inner.width * 0.76f else inner.width * 0.88f
+        val bodyAreaW = if (hasSide) inner.width * 0.66f else inner.width * 0.88f
         val bodyAreaH = inner.height * 0.82f
         val aspect = when (shape) {
             DiagramShape.Cylinder -> 40f / 30f
@@ -75,8 +75,8 @@ object DiagramGeometry {
         val body = Rect(inner.left, inner.top + (bodyAreaH - h) / 2, inner.left + w, inner.top + (bodyAreaH - h) / 2 + h)
         val side = if (hasSide) {
             val thick = if (shape == DiagramShape.Block) h * 0.5f else (h * 0.1f).coerceAtLeast(14f)
-            val sw = inner.width * 0.1f
-            val left = inner.left + inner.width * 0.84f
+            val sw = inner.width * 0.09f
+            val left = inner.left + inner.width * 0.74f
             Rect(left, body.center.y - thick / 2, left + sw, body.center.y + thick / 2)
         } else null
         return DiagramLayout(body, side, shape)
