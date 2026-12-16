@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import io.github.bearyjd.metrologie.geometry.Mesh
 import io.github.bearyjd.metrologie.session.CommandResult
 import io.github.bearyjd.metrologie.session.ExportFileView
 import io.github.bearyjd.metrologie.session.ExportReadiness
@@ -37,11 +38,13 @@ import io.github.bearyjd.metrologie.session.ExportView
 import io.github.bearyjd.metrologie.session.ProjectListItem
 import io.github.bearyjd.metrologie.session.SessionViewState
 import io.github.bearyjd.metrologie.session.UserEvent
+import io.github.bearyjd.metrologie.ui.design.MeshPreview
 import kotlinx.coroutines.launch
 
 /**
  * Export readiness, formats, mandatory placeholder wording, accuracy-claims policy, trigger and result bundle.
  * [onShare] is called with a produced file; the platform share sheet is wired by the app (default: no-op).
+ * [caseMesh] is the phone-case STL of the latest bundle read back from disk (null when there is none); it is previewed in 3D.
  */
 @Composable
 public fun ExportScreen(
@@ -49,6 +52,7 @@ public fun ExportScreen(
     send: suspend (UserEvent) -> CommandResult,
     modifier: Modifier = Modifier,
     onShare: (ExportFileView) -> Unit = {},
+    caseMesh: Mesh? = null,
 ) {
     val scope = rememberCoroutineScope()
     var selection by remember { mutableStateOf(ExportSelection()) }
@@ -130,6 +134,16 @@ public fun ExportScreen(
             ) { Text(stringResource(if (busy) R.string.export_running else R.string.export_run)) }
         }
         message?.let { m -> item { Text(m, color = MaterialTheme.colorScheme.error) } }
+        if (caseMesh != null) {
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.export_case_preview_title), style = MaterialTheme.typography.titleSmall)
+                        MeshPreview(caseMesh)
+                    }
+                }
+            }
+        }
         state.export.last?.let { last -> item { BundleCard(last, onShare) } }
     }
 }

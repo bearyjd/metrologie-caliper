@@ -5,6 +5,8 @@ import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class CaseMeshTest {
@@ -43,5 +45,22 @@ class CaseMeshTest {
         assertFailsWith<ExportRefused> { CaseMesh.build(120.0, 70.0, 8.0, CaseSketch(80.0, emptyList())) }
         assertFailsWith<IllegalArgumentException> { CaseMesh.build(0.0, 70.0, 8.0) }
         assertFailsWith<IllegalArgumentException> { CaseMesh.build(120.0, 70.0, 8.0, stepMm = 0.01) }
+    }
+}
+
+class StlParseTest {
+    @Test fun writtenCaseStlParsesBackToAClosedMeshOfTheSameVolume() {
+        val m = CaseMesh.build(150.0, 72.0, 8.0)
+        val back = assertNotNull(Stl.parseBinary(Stl.binary(m)))
+        assertEquals(m.triangleCount, back.triangleCount)
+        assertTrue(back.validate().valid, back.validate().problems.joinToString())
+        assertTrue(abs(back.signedVolume() - m.signedVolume()) / m.signedVolume() < 1e-4)
+    }
+
+    @Test fun rejectsTruncatedOrInconsistentFiles() {
+        val b = Stl.binary(CaseMesh.build(150.0, 72.0, 8.0))
+        assertNull(Stl.parseBinary(b.copyOf(b.size - 1)))
+        assertNull(Stl.parseBinary(ByteArray(10)))
+        assertNull(Stl.parseBinary("solid x\nendsolid x\n".encodeToByteArray()))
     }
 }

@@ -65,6 +65,33 @@ public object Stl {
         return s.toByteArray()
     }
 
+    /**
+     * Reads a binary STL written by [binary] (or any binary STL) into an indexed [Mesh], welding vertices that have
+     * identical float coordinates. Returns null if the byte count does not match the triangle count in the header.
+     * Used to preview the generated file, so the preview shows what was written, not a second computation.
+     */
+    public fun parseBinary(bytes: ByteArray): Mesh? {
+        if (bytes.size < 84) return null
+        fun u32(o: Int): Long = (bytes[o].toLong() and 0xff) or ((bytes[o + 1].toLong() and 0xff) shl 8) or
+            ((bytes[o + 2].toLong() and 0xff) shl 16) or ((bytes[o + 3].toLong() and 0xff) shl 24)
+        val n = u32(80)
+        if (n > Int.MAX_VALUE / 50 || bytes.size.toLong() != 84L + 50L * n) return null
+        fun f32(o: Int): Float = Float.fromBits(u32(o).toInt())
+        val index = HashMap<Triple<Int, Int, Int>, Int>()
+        val verts = ArrayList<Double>(); val tris = IntArray(3 * n.toInt())
+        for (t in 0 until n.toInt()) {
+            val base = 84 + 50 * t + 12
+            for (k in 0 until 3) {
+                val o = base + 12 * k
+                val x = f32(o); val y = f32(o + 4); val z = f32(o + 8)
+                if (!x.isFinite() || !y.isFinite() || !z.isFinite()) return null
+                val key = Triple(x.toRawBits(), y.toRawBits(), z.toRawBits())
+                tris[3 * t + k] = index.getOrPut(key) { verts.add(x.toDouble()); verts.add(y.toDouble()); verts.add(z.toDouble()); verts.size / 3 - 1 }
+            }
+        }
+        return Mesh(verts.toDoubleArray(), tris)
+    }
+
     /** ASCII STL. The `solid` name line carries [name] (one line, ASCII). */
     public fun ascii(mesh: Mesh, name: String): String {
         val sb = StringBuilder()

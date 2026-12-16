@@ -6,6 +6,7 @@ dependencies {
     val bom = platform(libs.compose.bom)
     api(bom)
     api(project(":core:model")) // ValueClass / ModelStatus / PlanStatus appear in the public API
+    api(project(":geometry")) // Mesh appears in the MeshPreview signature
     api(libs.compose.ui)
     api(libs.compose.foundation)
     api(libs.compose.material3)

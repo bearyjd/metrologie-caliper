@@ -152,6 +152,9 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
             else context.startActivity(ShareFiles.sendIntent(context, file, ShareFiles.mimeFor(file.name), chooserFile))
         }
 
+        // The phone-case STL of the latest export, read back from disk so the preview shows the file as written.
+        val caseMesh = remember(state.project?.id, state.export.last?.exportId) { loadCaseMesh(state, java.io.File(vm.filesDir, "projects")) }
+
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val rail = maxWidth >= RailWidth
             Scaffold(
@@ -189,7 +192,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                             Dest.GUIDED -> GuidedScreen(state, send, modifier = body)
                             Dest.CAMERA -> CameraDestination(state, body, shareBoard)
                             Dest.INSTRUMENTS -> InstrumentsScreen(state, send, modifier = body, rawLog = vm.rawLog.lines, onClearRawLog = vm.rawLog::clear)
-                            Dest.EXPORT -> ExportScreen(state, send, modifier = body, onShare = shareExportFile)
+                            Dest.EXPORT -> ExportScreen(state, send, modifier = body, onShare = shareExportFile, caseMesh = caseMesh)
                         }
                     }
                 }
@@ -218,4 +221,13 @@ private fun CameraDestination(state: io.github.bearyjd.metrologie.session.Sessio
         )
     }
     ViewfinderScreen(state, registration, modifier, detection = hooks, onShareBoard = shareBoard)
+}
+
+/** Reads the `*_phone_case.stl` of the latest export, or null (no export, no case, unreadable, or not a valid STL). Runs on the composition thread; the file is small (hundreds of kB). */
+private fun loadCaseMesh(state: io.github.bearyjd.metrologie.session.SessionViewState, projectsRoot: java.io.File): io.github.bearyjd.metrologie.geometry.Mesh? {
+    val pid = state.project?.id ?: return null
+    val last = state.export.last ?: return null
+    val f = last.files.firstOrNull { it.path.endsWith("_phone_case.stl") } ?: return null
+    val file = ShareFiles.resolveExportFile(projectsRoot, pid, last.exportId, f.path) ?: return null
+    return runCatching { io.github.bearyjd.metrologie.export.Stl.parseBinary(file.readBytes()) }.getOrNull()
 }

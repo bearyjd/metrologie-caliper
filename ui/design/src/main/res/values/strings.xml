@@ -64,4 +64,11 @@
     <string name="diagram_confirmed_count">%1$d confirmed</string>
     <string name="diagram_pending_count">%1$d pending</string>
     <string name="diagram_none_active">No active dimension</string>
+    <string name="mesh_preview_description">3D preview of the generated case. Drag to rotate.</string>
+    <string name="mesh_preview_hint">Drag to turn. Preview of the file as written; the shading is not the printed look, and fit is not verified.</string>
+    <string name="mesh_view_iso">Iso</string>
+    <string name="mesh_view_front">Front</string>
+    <string name="mesh_view_back">Back</string>
+    <string name="mesh_view_side">Side</string>
+    <string name="mesh_view_top">Top</string>
 </resources>
