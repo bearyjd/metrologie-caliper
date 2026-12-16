@@ -7,6 +7,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.material3.RadioButton
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -18,6 +24,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -29,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.bearyjd.metrologie.core.model.InstrumentId
+import io.github.bearyjd.metrologie.session.InstrumentView
 import io.github.bearyjd.metrologie.session.NewProjectRequest
 import io.github.bearyjd.metrologie.ui.design.LargeTitle
 import io.github.bearyjd.metrologie.ui.design.PrimaryButton
@@ -36,20 +46,28 @@ import io.github.bearyjd.metrologie.ui.design.SecondaryButton
 import io.github.bearyjd.metrologie.ui.design.Space
 import io.github.bearyjd.metrologie.ui.design.StepDots
 
-private const val STEPS = 4
-
 /**
  * Phone case wizard (UI plan, PR 4): one question per screen, one primary button. Typed sizes are only a starting guess
  * (USER_ASSUMPTION priors, ADR-0014); the caliper readings come next in the guided screen and replace them.
  */
 @Composable
-internal fun PhoneWizard(assist: PhoneAssist?, onDismiss: () -> Unit, onCreate: (NewProjectRequest) -> Unit) {
+internal fun PhoneWizard(
+    assist: PhoneAssist?,
+    instruments: List<InstrumentView>,
+    onScan: () -> Unit,
+    onConnect: (InstrumentId) -> Unit,
+    onDismiss: () -> Unit,
+    onCreate: (NewProjectRequest) -> Unit,
+    bluetoothPrompt: @Composable () -> Unit = {},
+) {
     var step by rememberSaveable { mutableIntStateOf(0) }
     var name by rememberSaveable { mutableStateOf("") }
     var l by rememberSaveable { mutableStateOf("") }
     var w by rememberSaveable { mutableStateOf("") }
     var t by rememberSaveable { mutableStateOf("") }
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var sketching by remember { mutableStateOf(false) }
+    val connected = caliperConnected(instruments)
     val problem = phoneCaseProblem(name, l, w, t)
     val request = phoneCaseRequest(name, l, w, t)
     val sl = l.trim().replace(',', '.').toDoubleOrNull(); val sw = w.trim().replace(',', '.').toDoubleOrNull()
@@ -60,7 +78,7 @@ internal fun PhoneWizard(assist: PhoneAssist?, onDismiss: () -> Unit, onCreate: 
             Column(Modifier.systemBarsPadding().imePadding().padding(horizontal = Space.m)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onDismiss) { Text(stringResource(R.string.projects_cancel)) }
-                    StepDots(STEPS, step, Modifier.weight(1f))
+                    StepDots(WIZARD_STEPS, step, Modifier.weight(1f))
                     Spacer(Modifier.padding(Space.xl))
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.s)) {
@@ -81,7 +99,8 @@ internal fun PhoneWizard(assist: PhoneAssist?, onDismiss: () -> Unit, onCreate: 
                             Text(stringResource(R.string.phone_lookup_check), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (problem != null) Text(problem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                         }
-                        2 -> {
+                        STEP_CALIPER -> CaliperStep(instruments, selected, { selected = it }, onScan, bluetoothPrompt) { step = nextStep(step, true) }
+                        STEP_PHOTO -> {
                             LargeTitle(stringResource(R.string.wiz_photo_title), subtitle = stringResource(R.string.wiz_photo_body))
                             if (sl != null && sw != null && sl > 0 && sw > 0) SecondaryButton(stringResource(R.string.sketch_open), onClick = { sketching = true })
                             else Text(stringResource(R.string.wiz_photo_needs_size), style = MaterialTheme.typography.bodyMedium)
@@ -95,15 +114,70 @@ internal fun PhoneWizard(assist: PhoneAssist?, onDismiss: () -> Unit, onCreate: 
                     }
                 }
                 Column(Modifier.padding(vertical = Space.m), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                    if (step < STEPS - 1) {
-                        PrimaryButton(stringResource(if (step == 1 && l.isBlank() && w.isBlank() && t.isBlank()) R.string.wiz_skip else R.string.wiz_next), onClick = { step++ }, enabled = problem == null)
+                    if (step == STEP_CALIPER) {
+                        when (pairingAction(instruments, selected)) {
+                            PairingAction.NEXT -> PrimaryButton(stringResource(R.string.wiz_next), onClick = { step = nextStep(step, connected) })
+                            PairingAction.WAIT -> PrimaryButton(stringResource(R.string.wiz_connecting), onClick = {}, enabled = false)
+                            PairingAction.CONNECT -> PrimaryButton(stringResource(R.string.wiz_connect), onClick = { selected?.let { onConnect(InstrumentId(it)) } })
+                            PairingAction.NONE -> PrimaryButton(stringResource(R.string.wiz_connect), onClick = {}, enabled = false)
+                        }
+                    } else if (step < WIZARD_STEPS - 1) {
+                        PrimaryButton(stringResource(if (step == STEP_SIZE && l.isBlank() && w.isBlank() && t.isBlank()) R.string.wiz_skip else R.string.wiz_next), onClick = { step = nextStep(step, connected) }, enabled = problem == null)
                     } else {
                         PrimaryButton(stringResource(R.string.wiz_start_measuring), onClick = { request?.let(onCreate) }, enabled = request != null)
                     }
-                    if (step > 0) SecondaryButton(stringResource(R.string.wiz_back), onClick = { step-- })
+                    if (step > 0) SecondaryButton(stringResource(R.string.wiz_back), onClick = { step = previousStep(step, connected) })
                     Spacer(Modifier.height(Space.xs))
                 }
             }
         }
     }
+}
+
+/** Step 2: nearby calipers, one row each. The pinned Connect button is in the wizard; "I'll type the numbers" skips on. */
+@Composable
+private fun CaliperStep(
+    instruments: List<InstrumentView>,
+    selected: String?,
+    onSelect: (String) -> Unit,
+    onScan: () -> Unit,
+    bluetoothPrompt: @Composable () -> Unit,
+    onTypeInstead: () -> Unit,
+) {
+    // Re-read the offers every 2 s while this step is showing and the app is STARTED (as the Instruments screen does): the
+    // first refresh only starts the BLE scan, and a permission granted from the banner takes effect on the next pass.
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val latestScan by androidx.compose.runtime.rememberUpdatedState(onScan)
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+            while (true) { latestScan(); kotlinx.coroutines.delay(2_000) }
+        }
+    }
+    val list = nearbyCalipers(instruments)
+    LargeTitle(stringResource(R.string.wiz_caliper_title), subtitle = stringResource(R.string.wiz_caliper_body))
+    bluetoothPrompt()
+    if (list.isEmpty()) Text(stringResource(R.string.wiz_caliper_none), style = MaterialTheme.typography.bodyMedium)
+    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        list.forEach { i ->
+            val on = i.id.v == selected
+            val state = when {
+                i.connected -> stringResource(R.string.wiz_caliper_connected)
+                connecting(i) -> stringResource(R.string.wiz_connecting)
+                else -> i.linkText.ifBlank { stringResource(R.string.wiz_caliper_ready) }
+            }
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 56.dp).selectable(on, role = Role.RadioButton, onClick = { onSelect(i.id.v) }),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = on, onClick = null)
+                Column(Modifier.padding(start = Space.s)) {
+                    Text(i.label, style = MaterialTheme.typography.titleMedium)
+                    // State is text, never colour alone.
+                    Text(if (i.simulated) state + " · " + stringResource(R.string.wiz_caliper_simulated) else state, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+    SecondaryButton(stringResource(R.string.wiz_caliper_rescan), onClick = onScan)
+    TextButton(onClick = onTypeInstead) { Text(stringResource(R.string.wiz_caliper_type)) }
 }

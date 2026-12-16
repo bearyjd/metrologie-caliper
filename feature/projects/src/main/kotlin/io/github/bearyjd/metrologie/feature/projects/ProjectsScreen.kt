@@ -85,6 +85,8 @@ public fun ProjectsScreen(
     phoneAssist: PhoneAssist? = null,
     openPhoneCase: Boolean = false,
     onPhoneCaseOpened: () -> Unit = {},
+    /** Slot for the app's non-blocking Bluetooth permission prompt, shown on the wizard's caliper step. */
+    bluetoothPrompt: @Composable () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
@@ -183,6 +185,10 @@ public fun ProjectsScreen(
     if (showPhone) {
         PhoneWizard(
             assist = phoneAssist,
+            instruments = state.instruments,
+            onScan = { run(UserEvent.RefreshInstruments) },
+            onConnect = { run(UserEvent.ConnectInstrument(it)) },
+            bluetoothPrompt = bluetoothPrompt,
             onDismiss = { showPhone = false },
             onCreate = { request ->
                 showPhone = false
