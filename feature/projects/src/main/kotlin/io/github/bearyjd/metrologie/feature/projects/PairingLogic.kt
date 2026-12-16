@@ -64,3 +64,19 @@ internal fun photoButton(hasSketch: Boolean): PhotoButton = if (hasSketch) Photo
  */
 internal fun sketchAfterMove(sketch: io.github.bearyjd.metrologie.export.CaseSketch?, from: Int, to: Int): io.github.bearyjd.metrologie.export.CaseSketch? =
     if (from == STEP_PHOTO && to == STEP_GO) sketch else null
+
+/** What the Home caliper pill says. Text is always shown, never colour alone. */
+sealed interface CaliperPill {
+    /** A length source is connected; [label] is its name; [simulated] keeps the provenance visible. */
+    data class Connected(val label: String, val simulated: Boolean = false) : CaliperPill
+    /** One is connecting (no connected one yet). */
+    data object Connecting : CaliperPill
+    /** None connected or connecting. */
+    data object NotConnected : CaliperPill
+}
+
+fun caliperPill(all: List<InstrumentView>): CaliperPill {
+    val calipers = nearbyCalipers(all)
+    calipers.firstOrNull { it.connected }?.let { return CaliperPill.Connected(it.label, it.simulated) }
+    return if (calipers.any { connecting(it) }) CaliperPill.Connecting else CaliperPill.NotConnected
+}

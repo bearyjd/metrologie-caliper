@@ -137,6 +137,33 @@ internal fun PhoneWizard(
     }
 }
 
+/**
+ * Pairing bottom sheet opened from the Home caliper pill. Reuses the wizard's caliper step list and the same connect rules
+ * (`pairingAction`); the Connect / Done button is pinned under the list. Closes itself once a caliper is connected and the user taps Done.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+fun CaliperPairingSheet(
+    instruments: List<InstrumentView>,
+    onScan: () -> Unit,
+    onConnect: (InstrumentId) -> Unit,
+    bluetoothPrompt: @Composable () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(Modifier.padding(horizontal = Space.m).padding(bottom = Space.l).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.s)) {
+            CaliperStep(instruments, selected, { selected = it }, onScan, bluetoothPrompt, onTypeInstead = onDismiss)
+            when (pairingAction(instruments, selected)) {
+                PairingAction.NEXT -> PrimaryButton(stringResource(R.string.sheet_done), onClick = onDismiss)
+                PairingAction.WAIT -> PrimaryButton(stringResource(R.string.wiz_connecting), onClick = {}, enabled = false)
+                PairingAction.CONNECT -> PrimaryButton(stringResource(R.string.wiz_connect), onClick = { selected?.let { onConnect(InstrumentId(it)) } })
+                PairingAction.NONE -> PrimaryButton(stringResource(R.string.wiz_connect), onClick = {}, enabled = false)
+            }
+        }
+    }
+}
+
 /** Step 2: nearby calipers, one row each. The pinned Connect button is in the wizard; "I'll type the numbers" skips on. */
 @Composable
 private fun CaliperStep(
