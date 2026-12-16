@@ -102,7 +102,7 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (C
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val file = remember { File(context.cacheDir, "photo/sketch.jpg") }
-    DisposableEffect(Unit) { file.delete(); onDispose { file.delete(); onSketchChange(null) } }
+    DisposableEffect(Unit) { file.delete(); onDispose { file.delete() } }
     var analysed by remember { mutableStateOf<Analysed?>(null) }
     var raw by remember { mutableStateOf<Raw?>(null) }
     var rawBitmap by remember { mutableStateOf<Bitmap?>(null) }

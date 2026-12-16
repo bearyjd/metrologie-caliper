@@ -69,6 +69,7 @@ internal fun PhoneWizard(
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var sketch by remember { mutableStateOf<CaseSketch?>(null) }
     val connected = caliperConnected(instruments)
+    fun goTo(to: Int) { sketch = sketchAfterMove(sketch, step, to); step = to }
     val problem = phoneCaseProblem(name, l, w, t)
     val request = phoneCaseRequest(name, l, w, t)
     val sl = l.trim().replace(',', '.').toDoubleOrNull(); val sw = w.trim().replace(',', '.').toDoubleOrNull()
@@ -100,7 +101,7 @@ internal fun PhoneWizard(
                             Text(stringResource(R.string.phone_lookup_check), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (problem != null) Text(problem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                         }
-                        STEP_CALIPER -> CaliperStep(instruments, selected, { selected = it }, onScan, bluetoothPrompt) { step = nextStep(step, true) }
+                        STEP_CALIPER -> CaliperStep(instruments, selected, { selected = it }, onScan, bluetoothPrompt) { goTo(nextStep(step, true)) }
                         STEP_PHOTO -> {
                             LargeTitle(stringResource(R.string.wiz_photo_title), subtitle = stringResource(R.string.wiz_photo_body))
                             if (sl != null && sw != null && sl > 0 && sw > 0) SketchOnPhoto(sl, sw) { sketch = it }
@@ -116,19 +117,19 @@ internal fun PhoneWizard(
                 Column(Modifier.padding(vertical = Space.m), verticalArrangement = Arrangement.spacedBy(Space.s)) {
                     if (step == STEP_CALIPER) {
                         when (pairingAction(instruments, selected)) {
-                            PairingAction.NEXT -> PrimaryButton(stringResource(R.string.wiz_next), onClick = { step = nextStep(step, connected) })
+                            PairingAction.NEXT -> PrimaryButton(stringResource(R.string.wiz_next), onClick = { goTo(nextStep(step, connected)) })
                             PairingAction.WAIT -> PrimaryButton(stringResource(R.string.wiz_connecting), onClick = {}, enabled = false)
                             PairingAction.CONNECT -> PrimaryButton(stringResource(R.string.wiz_connect), onClick = { selected?.let { onConnect(InstrumentId(it)) } })
                             PairingAction.NONE -> PrimaryButton(stringResource(R.string.wiz_connect), onClick = {}, enabled = false)
                         }
                     } else if (step == STEP_PHOTO) {
-                        PrimaryButton(stringResource(if (photoButton(sketch != null) == PhotoButton.DONE) R.string.wiz_done else R.string.wiz_skip), onClick = { step = nextStep(step, connected) })
+                        PrimaryButton(stringResource(if (photoButton(sketch != null) == PhotoButton.DONE) R.string.wiz_done else R.string.wiz_skip), onClick = { goTo(nextStep(step, connected)) })
                     } else if (step < WIZARD_STEPS - 1) {
-                        PrimaryButton(stringResource(if (step == STEP_SIZE && l.isBlank() && w.isBlank() && t.isBlank()) R.string.wiz_skip else R.string.wiz_next), onClick = { step = nextStep(step, connected) }, enabled = problem == null)
+                        PrimaryButton(stringResource(if (step == STEP_SIZE && l.isBlank() && w.isBlank() && t.isBlank()) R.string.wiz_skip else R.string.wiz_next), onClick = { goTo(nextStep(step, connected)) }, enabled = problem == null)
                     } else {
                         PrimaryButton(stringResource(R.string.wiz_start_measuring), onClick = { request?.let { onCreate(it, sketch) } }, enabled = request != null)
                     }
-                    if (step > 0) SecondaryButton(stringResource(R.string.wiz_back), onClick = { step = previousStep(step, connected) })
+                    if (step > 0) SecondaryButton(stringResource(R.string.wiz_back), onClick = { goTo(previousStep(step, connected)) })
                     Spacer(Modifier.height(Space.xs))
                 }
             }

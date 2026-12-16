@@ -102,3 +102,19 @@ class CaseSketchOfTest {
         org.junit.Assert.assertEquals(io.github.bearyjd.metrologie.export.CutoutRole.PORT, c.role)
     }
 }
+
+class SketchHandOffTest {
+    private val sketch = io.github.bearyjd.metrologie.export.CaseSketch(9.0, emptyList())
+
+    @Test fun sketchSurvivesLeavingThePhotoStepForward() {
+        // The photo composable is disposed on this move; the wizard must still hold the sketch for onCreate.
+        assertEquals(sketch, sketchAfterMove(sketch, STEP_PHOTO, nextStep(STEP_PHOTO, true)))
+    }
+
+    @Test fun sketchIsDroppedOnBackAndOnRevisit() {
+        assertNull(sketchAfterMove(sketch, STEP_PHOTO, previousStep(STEP_PHOTO, true)))
+        assertNull(sketchAfterMove(sketch, STEP_PHOTO, previousStep(STEP_PHOTO, false)))
+        assertNull(sketchAfterMove(sketch, STEP_GO, previousStep(STEP_GO, true)))
+        assertNull(sketchAfterMove(sketch, STEP_SIZE, nextStep(STEP_SIZE, true)))
+    }
+}
