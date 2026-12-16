@@ -16,10 +16,11 @@ Labels per AGENTS.md. DEMONSTRATED = ran in this repo's tests or on the owner's 
 | Three-tab shell: Home (Make a phone case card, recent), Library, Settings (tools as rows) | Merged (#62) | built and installed on the owner's Pixel 10 Pro Fold; owner feedback pending |
 | Phone case wizard (4 steps: phone, size guess, optional photo, start measuring), replaces the dialog | Merged (#63) | same |
 | Measure screen: typed entry always visible, jaw help and "why" behind Details | Merged (#64) | same |
+| Measure screen big readout: live value grey, confirmed capture green with check glyph (rule G1), haptic on confirm (pre-existing) | PR 5b, open | contrast + pure-mapping tests DEMONSTRATED (they do not exercise the composable); the green readout on screen and the haptic are **not seen or felt on a device** (UNVERIFIED) |
 
 ## Not done yet
 
-- Big live readout turning green on confirm; caliper pairing step; cut-outs as a full-screen step; 3D preview; result screen with Share STL / OpenSCAD (UI_PLAN PRs 5b-10).
+- Caliper pairing step; cut-outs as a full-screen step; 3D preview; result screen with Share STL / OpenSCAD (UI_PLAN PRs 5b-10).
 - Saving the sketch into the project (needs a session event and a check that the validator accepts features not in the template).
 - Cut-outs with more than four tap points (polygon).
 - Replacing the prior label in `DefaultProjectSession`, which calls non-VISION priors "published size the user confirmed".

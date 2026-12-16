@@ -40,6 +40,17 @@ private fun capture(
 private fun stateWith(rev: Long, vararg caps: CaptureView) = SessionViewState.EMPTY.copy(revision = rev, captures = caps.toList())
 
 class GuidedMappingTest {
+    @Test fun greenOnlyAfterAnObservedPendingToConfirmedTransition() {
+        val pending = capture("a", CaptureStatus.AWAITING_CONFIRMATION, "len")
+        val confirmed = capture("a", CaptureStatus.CONFIRMED, "len")
+        val other = capture("z", CaptureStatus.CONFIRMED, "wid")
+        assertEquals(null, GuidedMapping.justConfirmed(emptyList(), null))
+        assertEquals(null, GuidedMapping.justConfirmed(listOf(confirmed), null)) // loaded already confirmed: never green
+        assertEquals(null, GuidedMapping.justConfirmed(listOf(pending), pending.id)) // unconfirmed is never green
+        assertEquals(confirmed, GuidedMapping.justConfirmed(listOf(other, confirmed), pending.id))
+        assertEquals(null, GuidedMapping.justConfirmed(listOf(other), pending.id)) // another project: watched id absent
+    }
+
     @Test fun everyBuiltInTechniqueResolvesToAnAnchorTheShapeCanPlace() {
         // Dimensions the schematic cannot place would silently vanish from the diagram. Check the exportable templates.
         for ((tid, shape) in listOf(

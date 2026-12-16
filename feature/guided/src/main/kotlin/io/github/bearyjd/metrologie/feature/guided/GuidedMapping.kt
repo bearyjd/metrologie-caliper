@@ -143,6 +143,14 @@ object GuidedMapping {
         captures.firstOrNull { it.status == CaptureStatus.AWAITING_CONFIRMATION }
             ?: captures.firstOrNull { it.status == CaptureStatus.NEEDS_ASSIGNMENT }
 
+    /**
+     * The capture that was seen waiting for confirmation ([watched]) and is now CONFIRMED, else null: what to show green.
+     * Keyed to an observed pending-to-confirmed transition, so an already-confirmed capture (project loaded late, other
+     * project, reopened screen) is never shown green.
+     */
+    fun justConfirmed(captures: List<CaptureView>, watched: CaptureId?): CaptureView? =
+        watched?.let { w -> captures.firstOrNull { it.id == w && it.status == CaptureStatus.CONFIRMED } }
+
     /** The newest confirmed capture bound to the item, or null (offers correct / retake of a confirmed reading). */
     fun confirmedCaptureFor(item: PlanItemId, captures: List<CaptureView>): CaptureView? =
         captures.lastOrNull { it.status == CaptureStatus.CONFIRMED && it.planItemId == item }

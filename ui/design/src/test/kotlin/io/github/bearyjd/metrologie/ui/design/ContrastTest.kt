@@ -36,4 +36,15 @@ class ContrastTest {
         assertTrue(ratio(lightMetrologieColors().confirmedText, lightSchemeForTest().surface) >= 4.5, "light confirmed text")
         assertTrue(ratio(darkMetrologieColors().confirmedText, darkSchemeForTest().surface) >= 4.5, "dark confirmed text")
     }
+
+    @Test fun readoutTonesReadableOnEveryCardItSitsOn() {
+        // Grey (unconfirmed / live) and green (confirmed) readout text on the surface and on the live card's surfaceVariant; 64 sp is large text but 4.5:1 is asserted anyway.
+        for ((n, c) in listOf("light" to (lightMetrologieColors() to lightSchemeForTest()), "dark" to (darkMetrologieColors() to darkSchemeForTest()))) {
+            val (m, s) = c
+            for (bg in listOf(s.surface, s.surfaceVariant)) {
+                assertTrue(ratio(s.onSurfaceVariant, bg) >= 4.5, "$n grey readout")
+                assertTrue(ratio(m.confirmedText, bg) >= 4.5, "$n confirmed readout")
+            }
+        }
+    }
 }

@@ -57,6 +57,7 @@ import io.github.bearyjd.metrologie.core.model.PlanItemId
 import io.github.bearyjd.metrologie.core.model.PlanRole
 import io.github.bearyjd.metrologie.feature.guided.GuidedMapping.allItems
 import io.github.bearyjd.metrologie.session.AssumptionView
+import io.github.bearyjd.metrologie.session.CaptureId
 import io.github.bearyjd.metrologie.session.CaptureStatus
 import io.github.bearyjd.metrologie.session.CaptureView
 import io.github.bearyjd.metrologie.session.CommandResult
@@ -76,6 +77,7 @@ import io.github.bearyjd.metrologie.ui.design.DimensionDiagram
 import io.github.bearyjd.metrologie.ui.design.Glyph
 import io.github.bearyjd.metrologie.ui.design.GlyphIcon
 import io.github.bearyjd.metrologie.ui.design.LiveReadingCard
+import io.github.bearyjd.metrologie.ui.design.ReadoutDisplay
 import io.github.bearyjd.metrologie.ui.design.MetrologieTheme
 import io.github.bearyjd.metrologie.ui.design.PlaceholderBanner
 import io.github.bearyjd.metrologie.ui.design.StatusChip
@@ -103,6 +105,10 @@ fun GuidedScreen(
     if (state.revision >= held.v.revision) held.v = state
     val s = held.v
     val g = s.guidance
+    // The capture last seen waiting for confirmation. Held above the layout branches so fold/resize does not lose it.
+    // Not saved: leaving the tab or recreating the screen drops the green readout (the confirmed value stays in the list).
+    var watched by remember { mutableStateOf<CaptureId?>(null) }
+    GuidedMapping.pendingCapture(s.captures)?.let { if (watched != it.id) watched = it.id }
     if (g == null) {
         Column(modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
             Text(stringResource(R.string.guided_no_project), style = MaterialTheme.typography.titleMedium, modifier = Modifier.testTag("no_project"))
@@ -128,7 +134,7 @@ fun GuidedScreen(
     // A new reading or a new ask is brought into view; the user never has to scroll to find what is wanted now.
     LaunchedEffect(pending?.id, g.active?.id) { focusScroll.animateScrollTo(0) }
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val focus: @Composable () -> Unit = { FocusPane(ctx, pending, rejection) { rejection = null } }
+        val focus: @Composable () -> Unit = { FocusPane(ctx, pending, watched, rejection) { rejection = null } }
         if (maxWidth >= TwoPaneWidth) {
             Row(Modifier.fillMaxSize().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -183,7 +189,7 @@ fun rememberGuidedFeedback(audible: Boolean): FeedbackSink {
 
 /** Either the reading waiting for the user's OK, or the next reading asked for. Everything else lives in [MoreSection]. */
 @Composable
-private fun FocusPane(c: ScreenCtx, pending: CaptureView?, rejection: List<String>?, dismissRejection: () -> Unit) {
+private fun FocusPane(c: ScreenCtx, pending: CaptureView?, watched: CaptureId?, rejection: List<String>?, dismissRejection: () -> Unit) {
     val s = c.s
     val g = c.g
     ProgressHeader(c)
@@ -202,6 +208,14 @@ private fun FocusPane(c: ScreenCtx, pending: CaptureView?, rejection: List<Strin
                 onRetake = { c.fire(UserEvent.RetakeCapture(pending.id)) },
                 onAssign = { c.fire(UserEvent.AssignCapture(pending.id, PlanItemId(it))) },
             )
+        }
+    }
+    if (pending == null) {
+        GuidedMapping.justConfirmed(c.s.captures, watched)?.let { done ->
+            // The number turns confirmed-green with a check; the haptic CONFIRM comes from FeedbackDiff (G1: green only for confirmed).
+            val label = done.itemLabel?.let { GuidedMapping.plainLabel(it) } ?: stringResource(R.string.readout_confirmed)
+            val spoken = stringResource(R.string.readout_confirmed_spoken, label, done.valueText)
+            ReadoutDisplay(done.valueText, "mm", label, confirmed = true, description = spoken, modifier = Modifier.testTag("confirmed_readout"))
         }
     }
     if (pending == null || (g.active != null && g.active?.id != pending.planItemId)) AskCard(c)

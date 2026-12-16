@@ -192,12 +192,8 @@ fun LiveReadingCard(
                     Text(stringResource(R.string.live_not_a_capture), Modifier.padding(horizontal = 8.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
                 }
             }
-            Text(
-                shown,
-                modifier = Modifier.semantics { contentDescription = desc },
-                style = MaterialTheme.typography.displaySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 40.sp),
-                color = if (model.valueText == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-            )
+            // Big grey readout: a live value is never confirmed, so never green (rule G1).
+            ReadoutDisplay(model.valueText ?: none, if (model.valueText == null) "" else model.unit, stringResource(R.string.live_title), confirmed = false, description = desc, announce = false)
             Text("${model.instrumentLabel} · ${model.linkText}", style = MaterialTheme.typography.bodySmall)
             Text(
                 model.resolutionText?.let { stringResource(R.string.live_resolution, it) } ?: stringResource(R.string.live_resolution_unknown),
@@ -271,10 +267,8 @@ fun CaptureConfirmSheet(
                 Text(stringResource(R.string.confirm_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 StatusChip(status)
             }
-            Text(
-                ValueFormat.withStatus("${model.valueText} ${model.unit}".trim(), status),
-                style = MaterialTheme.typography.headlineMedium.copy(fontFamily = FontFamily.Monospace),
-            )
+            // Grey until confirmed, green with a check glyph once confirmed (rule G1); the status chip above says it in words.
+            ReadoutDisplay(model.valueText, model.unit, stringResource(R.string.confirm_title), confirmed = model.confirmed, description = ValueFormat.withStatus("${model.valueText} ${model.unit}".trim(), status))
             Text(model.itemLabel?.let { stringResource(R.string.confirm_for_item, it) } ?: stringResource(R.string.confirm_tray), style = MaterialTheme.typography.bodyMedium)
             model.attentionText?.let {
                 Row(verticalAlignment = Alignment.Top) {
