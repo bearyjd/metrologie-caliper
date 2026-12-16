@@ -22,7 +22,7 @@ public data class NewProjectRequest(
 
 /**
  * A rough size in mm with its standard deviation. Never a measurement; the user's readings replace it. [source] is VISION
- * (read from a photo) or USER_ASSUMPTION (a published size the user confirmed, ADR-0014).
+ * (read from a photo) or USER_ASSUMPTION (a size the user entered or accepted, for example a looked-up published size, ADR-0014; not measured).
  */
 public data class VisualPrior(val mm: Double, val sigmaMm: Double, val source: ValueSource = ValueSource.VISION)
 

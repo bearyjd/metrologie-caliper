@@ -386,7 +386,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val instance = TemplateInstance(
             id = "ti-0001", revision = 1, templateId = tmpl.id, templateHash = tmpl.hash, discrete = discrete,
             features = tmpl.features.map { FeatureId(it.id) }, assumptions = tmpl.assumptions.map { AssumptionId(it.id) },
-            priors = req.priors.mapValues { (_, p) -> Estimate(p.mm, p.sigmaMm, p.source, if (p.source == ValueSource.VISION) "rough size from a photo of the part; ESTIMATED, not measured" else "published size the user confirmed; ESTIMATED, not measured") },
+            priors = req.priors.mapValues { (_, p) -> Estimate(p.mm, p.sigmaMm, p.source, priorBasis(p.source)) },
         )
         val d = ProjectDoc(store, tmpl, instance, appActor, userActor)
         store.put(Ledgers.TEMPLATE_INSTANCES, TemplateInstance.serializer(), instance.id, instance, appActor, instance.revision)
@@ -1174,4 +1174,15 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         return ranked.sortedWith(compareBy({ if (it.first.id in offeredIds) 0 else 1 }, { it.second?.let { z -> kotlin.math.abs(z) } ?: Double.MAX_VALUE }))
             .map { (it, z) -> ItemChoice(it.id, d.template.technique(it.technique.id)?.label ?: it.technique.id, z) }
     }
+}
+
+/**
+ * Provenance wording for a rough-size prior, chosen by its source. A prior is ESTIMATED, never MEASURED (I-4); what the
+ * wording may say about where it came from depends on the source only, so it never claims a confirmation or a published
+ * origin the source does not record.
+ */
+internal fun priorBasis(source: ValueSource): String = when (source) {
+    ValueSource.VISION -> "rough size from a photo of the part; ESTIMATED, not measured"
+    ValueSource.USER_ASSUMPTION -> "size the user entered or accepted (for example a published or looked-up size), not measured; ESTIMATED, source USER_ASSUMPTION"
+    else -> "rough size from source $source; ESTIMATED, not measured"
 }

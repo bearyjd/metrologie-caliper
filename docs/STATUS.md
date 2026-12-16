@@ -26,7 +26,6 @@ Labels per AGENTS.md. DEMONSTRATED = ran in this repo's tests or on the owner's 
 - Caliper pill and pairing bottom sheet; 3D preview; result screen with Share STL / OpenSCAD (UI_PLAN PRs 5b-10).
 - Sending the sketch from the wizard to the session and passing the saved sketch to the case export in the app: the session side is done (`UserEvent.SaveSketch`, `SessionViewState.sketch`, features `sketch-corner` / `sketch-cutout-N`, origin USER_DRAWN, ESTIMATED), the UI wiring is not. The sketch is saved as PROPOSED with no uncertainty recorded, and is not checked against the measured block until export, which refuses a sketch that does not fit.
 - Cut-outs with more than four tap points (polygon).
-- Replacing the prior label in `DefaultProjectSession`, which calls non-VISION priors "published size the user confirmed".
 - Real-caliper session (Exp 20); every uncertainty is still `PLACEHOLDER`.
 
 ## Unverified, important
