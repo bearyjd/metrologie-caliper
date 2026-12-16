@@ -76,6 +76,7 @@ import io.github.bearyjd.metrologie.ui.design.DimensionDiagram
 import io.github.bearyjd.metrologie.ui.design.Glyph
 import io.github.bearyjd.metrologie.ui.design.GlyphIcon
 import io.github.bearyjd.metrologie.ui.design.LiveReadingCard
+import io.github.bearyjd.metrologie.ui.design.ReadoutDisplay
 import io.github.bearyjd.metrologie.ui.design.MetrologieTheme
 import io.github.bearyjd.metrologie.ui.design.PlaceholderBanner
 import io.github.bearyjd.metrologie.ui.design.StatusChip
@@ -202,6 +203,13 @@ private fun FocusPane(c: ScreenCtx, pending: CaptureView?, rejection: List<Strin
                 onRetake = { c.fire(UserEvent.RetakeCapture(pending.id)) },
                 onAssign = { c.fire(UserEvent.AssignCapture(pending.id, PlanItemId(it))) },
             )
+        }
+    }
+    if (pending == null) {
+        val baseline = remember { GuidedMapping.justConfirmed(s.captures, null)?.id }
+        GuidedMapping.justConfirmed(s.captures, baseline)?.let { done ->
+            // The number turns confirmed-green with a check; the haptic CONFIRM comes from FeedbackDiff (G1: green only for confirmed).
+            ReadoutDisplay(done.valueText, "mm", done.itemLabel?.let { GuidedMapping.plainLabel(it) } ?: stringResource(R.string.readout_confirmed), confirmed = true, modifier = Modifier.testTag("confirmed_readout"))
         }
     }
     if (pending == null || (g.active != null && g.active?.id != pending.planItemId)) AskCard(c)

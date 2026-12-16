@@ -9,7 +9,7 @@ Labels per AGENTS.md. VERIFIED = read in the repo or the xr3d README today. Noth
 | 1 Design system v2 | merged (#61) |
 | 2 Home + three-tab shell | merged (#62) |
 | 4 Phone case wizard | merged (#63) |
-| 5 Measure screen | partly: typed entry always visible, Details toggle (#64); big readout still to do |
+| 5 Measure screen | typed entry always visible, Details toggle (#64); big readout (5b): live value in grey `ReadoutDisplay`, confirmed capture flashes green with check glyph; haptic CONFIRM already existed. Never run on a device (UNVERIFIED) |
 | 8 Phone-case STL on device | merged earlier (#60) |
 | 3, 6, 7, 9, 10, 11, 12 | not started |
 

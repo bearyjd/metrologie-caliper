@@ -143,6 +143,10 @@ object GuidedMapping {
         captures.firstOrNull { it.status == CaptureStatus.AWAITING_CONFIRMATION }
             ?: captures.firstOrNull { it.status == CaptureStatus.NEEDS_ASSIGNMENT }
 
+    /** The newest confirmed capture if it is not [baseline] (the newest one when the screen opened), else null: what to flash green. */
+    fun justConfirmed(captures: List<CaptureView>, baseline: CaptureId?): CaptureView? =
+        captures.lastOrNull { it.status == CaptureStatus.CONFIRMED }?.takeIf { it.id != baseline }
+
     /** The newest confirmed capture bound to the item, or null (offers correct / retake of a confirmed reading). */
     fun confirmedCaptureFor(item: PlanItemId, captures: List<CaptureView>): CaptureView? =
         captures.lastOrNull { it.status == CaptureStatus.CONFIRMED && it.planItemId == item }

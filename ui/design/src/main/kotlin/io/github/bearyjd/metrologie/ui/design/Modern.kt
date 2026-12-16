@@ -162,11 +162,12 @@ fun StepDots(count: Int, current: Int, modifier: Modifier = Modifier) {
  * label says so in words, so colour is never the only carrier. Announced as a live region.
  */
 @Composable
-fun ReadoutDisplay(value: String, unit: String, label: String, confirmed: Boolean, modifier: Modifier = Modifier) {
+fun ReadoutDisplay(value: String, unit: String, label: String, confirmed: Boolean, modifier: Modifier = Modifier, description: String = "$label $value $unit") {
     val tone = if (confirmed) MetrologieTheme.colors.confirmedText else MaterialTheme.colorScheme.onSurfaceVariant
-    Column(modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite; contentDescription = "$label $value $unit" }, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite; contentDescription = description }, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.Bottom) {
+            if (confirmed) { GlyphIcon(Glyph.CHECK_CIRCLE, tone, size = 32.dp); Spacer(Modifier.size(Space.s)) } // glyph plus colour, never colour alone
             Text(value, style = ReadoutStyle, color = tone)
             Text(" $unit", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = Space.s))
         }

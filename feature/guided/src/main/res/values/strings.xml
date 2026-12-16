@@ -97,6 +97,7 @@
     <string name="audible_description">Speak the next item and play a tone on capture</string>
     <string name="spoken_captured">Captured. Confirm.</string>
     <string name="spoken_confirmed">Confirmed.</string>
+    <string name="readout_confirmed">Confirmed reading</string>
     <string name="spoken_conflict">Conflict.</string>
 
     <!-- Command results. -->
