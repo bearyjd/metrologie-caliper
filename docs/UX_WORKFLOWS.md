@@ -48,7 +48,7 @@ stateDiagram-v2
 
 | Step | What happens | Evidence / rule |
 |---|---|---|
-| Permissions | BLE: `BLUETOOTH_SCAN` with `neverForLocation`, `BLUETOOTH_CONNECT`. Camera requested only when the user enters a camera screen. No location, no network (airgap build) | `BLUETOOTH_PROTOCOLS.md` §5.1; `LICENSING_AND_PRIVACY.md` (privacy recommendations) |
+| Permissions | BLE: `BLUETOOTH_SCAN` with `neverForLocation`, `BLUETOOTH_CONNECT`. Camera requested only when the user enters a camera screen. No location, no network in the `foss` flavour (no INTERNET permission) | `BLUETOOTH_PROTOCOLS.md` §5.1; `LICENSING_AND_PRIVACY.md` (privacy recommendations) |
 | Capability probe | Detect: ARCore present and tracking (`arcore` flavour), camera streams, `FoldingFeature`, sensors toggle state (GrapheneOS Sensors toggle can zero IMU data silently) | `GRAPHENEOS_COMPATIBILITY.md`; WS-G note on the Sensors toggle. On `foss` flavour the probe reports "marker-only" without an error (D5) |
 | Instrument setup | Pick a driver family: vendor GATT (Sylvac reference), keyboard (HID wedge), ESP32 adapter, or none. HID needs a pairing step in system settings, and a US keyboard layout (AZERTY gives `&`, `é` for digits) | `BLUETOOTH_PROTOCOLS.md` §3.1, §4 (D4) |
 | Instrument check | "Close the jaws and press the data button" (zero check), then "Does your display show X?" to confirm unit and decimal parsing. Records an instrument profile: model, resolution, MPE from datasheet or user entry, `basis = datasheet` | Zero offset 0.01-0.03 mm is a plausible systematic (`VALIDATION.md` §2.2). MPE and technique uncertainty do not come over BLE (WS-B) |

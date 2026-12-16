@@ -2,7 +2,7 @@
 
 Labels per AGENTS.md. VERIFIED = read in the repo or the xr3d README today. Nothing was built, run or edited.
 
-## Progress (2026-12-14)
+## Progress (2026-12-16)
 
 | PR | State |
 |---|---|
@@ -12,7 +12,8 @@ Labels per AGENTS.md. VERIFIED = read in the repo or the xr3d README today. Noth
 | 5 Measure screen | typed entry always visible, Details toggle (#64); big readout (5b): live value in grey `ReadoutDisplay`, a capture seen waiting for confirmation shows green with a check glyph, spoken as "confirmed", once it is confirmed, until the next reading; not kept across tab switches or recreation; haptic CONFIRM already existed. Never run on a device (UNVERIFIED) |
 | 8 Phone-case STL on device | merged earlier (#60) |
 | 6 Caliper step (wizard step 2) | nearby calipers list from the existing instrument state (re-read every 2 s while the step is showing and the app is started, so the scan starts once the permission is held; Search again; Connect), skipped when a caliper is connected, "I'll type the numbers" link; BLE permission prompt reused (neverForLocation, no location). Logic unit-tested; the composable and a real BLE scan are UNVERIFIED on a device. Not done: the caliper pill and pairing bottom sheet, screenshots |
-| 3, 7, 9, 10, 11, 12 | not started |
+| 7, 7b, 9, 10 | built and merged (7 #92, 7b #93, 9 #95, 10 #96); not run on a device (details in the PR table below) |
+| 3, 11, 12 | not started |
 
 Decision record: [ADR-0016](adr/0016-wizard-and-three-tab-ia.md). Status overview: [STATUS.md](STATUS.md).
 
@@ -60,7 +61,7 @@ Take: Home with a guided "First Print"-style shortcut that can be replayed from 
 
 Leave out: printers, Printer Hub, slicing, print monitor, resin, metal, FEM, thermal, AR preview, server pairing, text-to-CAD, image-to-3D, ads.
 
-Constraints: the provider screen exists only in the `arcore` flavour (ADR-0014); `foss`/`airgap` show only "Ask my chat app". Add a NOTICE line and `docs/sources/` entry (accessed 2026-12-14); no code was or can be copied.
+Constraints: the provider screen exists only in the `arcore` flavour (ADR-0014); `foss` shows only "Ask my chat app". Add a NOTICE line and `docs/sources/` entry (accessed 2026-12-14); no code was or can be copied.
 
 ## 5. PRs (restyle and logic never mixed)
 
