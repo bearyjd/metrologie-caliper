@@ -92,3 +92,13 @@ class ProjectsLogicTest {
         assertTrue("photo.exif" in strippedBy(ExportProfile.SHARE))
     }
 }
+
+class CaseSketchOfTest {
+    @Test fun ordersReversedDragsAndKeepsRoleAndRadius() {
+        val s = caseSketchOf(9.5, listOf(io.github.bearyjd.metrologie.export.CaseCutout(io.github.bearyjd.metrologie.export.CutoutRole.PORT, 5.0, 3.0, -5.0, -3.0)))
+        org.junit.Assert.assertEquals(9.5, s.cornerRadiusMm, 0.0)
+        val c = s.cutouts.single()
+        org.junit.Assert.assertEquals(listOf(-5.0, -3.0, 5.0, 3.0), listOf(c.x0, c.y0, c.x1, c.y1))
+        org.junit.Assert.assertEquals(io.github.bearyjd.metrologie.export.CutoutRole.PORT, c.role)
+    }
+}

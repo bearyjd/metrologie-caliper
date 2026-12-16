@@ -47,6 +47,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import io.github.bearyjd.metrologie.export.CaseCutout
+import io.github.bearyjd.metrologie.export.CaseSketch
+import io.github.bearyjd.metrologie.export.CutoutRole
 import io.github.bearyjd.metrologie.perception.shape.EdgeSnap
 import io.github.bearyjd.metrologie.perception.shape.PhoneFrame
 import io.github.bearyjd.metrologie.perception.shape.PhoneOutline
@@ -91,15 +94,15 @@ private fun fmt(v: Double) = String.format(Locale.US, "%.1f", v)
 
 /**
  * First on-phone version of the photo sketch (docs/PHOTO_SKETCH_PLAN.md, ADR-0015): photo, found outline, drag boxes that snap to
- * edges, sizes in mm. Scale comes only from the typed length and width (ASSUMED/typed, not a caliper measurement). Nothing is saved or exported yet;
+ * edges, sizes in mm. Scale comes only from the typed length and width (ASSUMED/typed, not a caliper measurement). When the project is created the sketch is saved into it as ESTIMATED, PROPOSED features (no uncertainty) and used by the case export;
  * "Copy values" puts the numbers on the clipboard so detection quality can be judged. Everything shown is ESTIMATED from pixels.
  */
 @Composable
-internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (Boolean) -> Unit = {}) {
+internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (CaseSketch?) -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val file = remember { File(context.cacheDir, "photo/sketch.jpg") }
-    DisposableEffect(Unit) { file.delete(); onDispose { file.delete(); onSketchChange(false) } }
+    DisposableEffect(Unit) { file.delete(); onDispose { file.delete(); onSketchChange(null) } }
     var analysed by remember { mutableStateOf<Analysed?>(null) }
     var raw by remember { mutableStateOf<Raw?>(null) }
     var rawBitmap by remember { mutableStateOf<Bitmap?>(null) }
@@ -142,8 +145,11 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (B
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) shoot() else note = denied }
 
     // The wizard's pinned button reads Done once an outline exists and Skip before (photoButton).
-    val hasSketch = analysed != null
-    LaunchedEffect(hasSketch) { onSketchChange(hasSketch) }
+    // The sketch itself goes up too, so the wizard can save it into the project (ESTIMATED, PROPOSED, no uncertainty; ADR-0015).
+    val current = analysed?.let { a ->
+        caseSketchOf(a.radiusMm, cuts.map { c -> CaseCutout(CutoutRole.valueOf(c.role.name), a.frame.xMm(c.r.x0), a.frame.yMm(c.r.y0), a.frame.xMm(c.r.x1), a.frame.yMm(c.r.y1)) })
+    }
+    LaunchedEffect(current) { onSketchChange(current) }
     run {
         run {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {

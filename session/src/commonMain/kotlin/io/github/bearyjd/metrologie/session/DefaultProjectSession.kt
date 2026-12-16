@@ -1089,7 +1089,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val frames = if (req.readings) d.store.fold().state.rawFrames else emptyList()
         val ctx = ExportContext("FULL", d.store.manifestSha256(), cfg.tool.appVersion ?: "dev", MeasurementPlanner.VERSION, emptyList(), ir.generatedAt.wall.toString())
         val bundle = try {
-            ExportSuite.generate(model, ctx, evidence, frames, ExportFormats(req.scripts, req.drawings, req.meshes, false, req.readings, policy = policy))
+            ExportSuite.generate(model, ctx, evidence, frames, ExportFormats(req.scripts, req.drawings, req.meshes, false, req.readings, policy = policy, caseSketch = SketchFeatures.current(d.features)))
         } catch (e: io.github.bearyjd.metrologie.export.ExportRefused) {
             exportView = exportView.copy(refusal = e.reasons)
             return CommandResult.Rejected(e.reasons)

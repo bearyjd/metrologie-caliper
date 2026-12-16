@@ -6,6 +6,7 @@ dependencies {
     implementation(project(":ui:design"))
     implementation(project(":session"))
     implementation(project(":core:model"))
+    implementation(project(":export")) // CaseSketch, the sketch the wizard sends to the session
     implementation(project(":perception:shape"))
     implementation(project(":perception:fiducial"))
     implementation(libs.androidx.activity.compose)

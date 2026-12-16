@@ -38,6 +38,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.bearyjd.metrologie.core.model.InstrumentId
+import io.github.bearyjd.metrologie.export.CaseSketch
 import io.github.bearyjd.metrologie.session.InstrumentView
 import io.github.bearyjd.metrologie.session.NewProjectRequest
 import io.github.bearyjd.metrologie.ui.design.LargeTitle
@@ -57,7 +58,7 @@ internal fun PhoneWizard(
     onScan: () -> Unit,
     onConnect: (InstrumentId) -> Unit,
     onDismiss: () -> Unit,
-    onCreate: (NewProjectRequest) -> Unit,
+    onCreate: (NewProjectRequest, CaseSketch?) -> Unit,
     bluetoothPrompt: @Composable () -> Unit = {},
 ) {
     var step by rememberSaveable { mutableIntStateOf(0) }
@@ -66,7 +67,7 @@ internal fun PhoneWizard(
     var w by rememberSaveable { mutableStateOf("") }
     var t by rememberSaveable { mutableStateOf("") }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    var hasSketch by remember { mutableStateOf(false) }
+    var sketch by remember { mutableStateOf<CaseSketch?>(null) }
     val connected = caliperConnected(instruments)
     val problem = phoneCaseProblem(name, l, w, t)
     val request = phoneCaseRequest(name, l, w, t)
@@ -102,7 +103,7 @@ internal fun PhoneWizard(
                         STEP_CALIPER -> CaliperStep(instruments, selected, { selected = it }, onScan, bluetoothPrompt) { step = nextStep(step, true) }
                         STEP_PHOTO -> {
                             LargeTitle(stringResource(R.string.wiz_photo_title), subtitle = stringResource(R.string.wiz_photo_body))
-                            if (sl != null && sw != null && sl > 0 && sw > 0) SketchOnPhoto(sl, sw) { hasSketch = it }
+                            if (sl != null && sw != null && sl > 0 && sw > 0) SketchOnPhoto(sl, sw) { sketch = it }
                             else Text(stringResource(R.string.wiz_photo_needs_size), style = MaterialTheme.typography.bodyMedium)
                         }
                         else -> {
@@ -121,11 +122,11 @@ internal fun PhoneWizard(
                             PairingAction.NONE -> PrimaryButton(stringResource(R.string.wiz_connect), onClick = {}, enabled = false)
                         }
                     } else if (step == STEP_PHOTO) {
-                        PrimaryButton(stringResource(if (photoButton(hasSketch) == PhotoButton.DONE) R.string.wiz_done else R.string.wiz_skip), onClick = { step = nextStep(step, connected) })
+                        PrimaryButton(stringResource(if (photoButton(sketch != null) == PhotoButton.DONE) R.string.wiz_done else R.string.wiz_skip), onClick = { step = nextStep(step, connected) })
                     } else if (step < WIZARD_STEPS - 1) {
                         PrimaryButton(stringResource(if (step == STEP_SIZE && l.isBlank() && w.isBlank() && t.isBlank()) R.string.wiz_skip else R.string.wiz_next), onClick = { step = nextStep(step, connected) }, enabled = problem == null)
                     } else {
-                        PrimaryButton(stringResource(R.string.wiz_start_measuring), onClick = { request?.let(onCreate) }, enabled = request != null)
+                        PrimaryButton(stringResource(R.string.wiz_start_measuring), onClick = { request?.let { onCreate(it, sketch) } }, enabled = request != null)
                     }
                     if (step > 0) SecondaryButton(stringResource(R.string.wiz_back), onClick = { step = previousStep(step, connected) })
                     Spacer(Modifier.height(Space.xs))

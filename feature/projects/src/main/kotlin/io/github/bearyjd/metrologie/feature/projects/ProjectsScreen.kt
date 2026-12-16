@@ -190,9 +190,15 @@ public fun ProjectsScreen(
             onConnect = { run(UserEvent.ConnectInstrument(it)) },
             bluetoothPrompt = bluetoothPrompt,
             onDismiss = { showPhone = false },
-            onCreate = { request ->
+            onCreate = { request, sketch ->
                 showPhone = false
-                run(UserEvent.CreateProject(request)) { if (it.ok) onOpenGuided() }
+                run(UserEvent.CreateProject(request)) {
+                    if (it.ok) {
+                        // The photo sketch (ESTIMATED, PROPOSED, no uncertainty) goes into the new project; export checks it against the measured block.
+                        if (sketch != null) run(UserEvent.SaveSketch(sketch))
+                        onOpenGuided()
+                    }
+                }
             },
         )
     }
