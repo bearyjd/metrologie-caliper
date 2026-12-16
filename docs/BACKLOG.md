@@ -256,7 +256,7 @@ Status: 2026-12-06. Handed to coding agents. Phases follow `ROADMAP.md`; accepta
 - Sizes are estimates by synthesis; E5-4, E6-3 and E8-7 are the least certain.
 - Module, type and format names were reconciled with `ARCHITECTURE.md`, `DATA_MODEL.md`, `PROJECT_FORMAT.md` and ADR-0001..0010 on 2026-12-06; all of those are PROPOSED, so this backlog must be re-checked whenever one of them changes.
 - Kable is the first `Transport` implementation with a raw `BluetoothGatt` reference kept (ADR-0007); the Nordic library is no longer a planned alternative unless Exp 1-3 or ARCHITECTURE O-2 show Kable is inadequate.
-- `MVP.md` (AC-20) and `ROADMAP.md` still say the `airgap` variant; here it means "no `INTERNET` permission in any variant until C1" (ARCHITECTURE §5.4). Those two documents were not edited.
+- `airgap` here means "no `INTERNET` permission in any variant until C1" (ARCHITECTURE §5.4). `MVP.md` (AC-20) and `ROADMAP.md` have since been reconciled and no longer use the term.
 - Conditional stories depend on gate outcomes that do not yet exist; the Phase 4+ rows are intentionally coarse.
 - Counts: S/M/L effort for E9-5 and E10-x assume no security surprises and no hardware surprises.
 
@@ -273,4 +273,4 @@ Reconciled 2026-12-06 against `ARCHITECTURE.md`, `DATA_MODEL.md`, `PROJECT_FORMA
 - **Storage and format:** the project store is the filesystem directory with hash-chained JSONL ledgers, raw JSONL segments, `manifest.json` and the `.metrologie` ZIP archive (ADR-0010); no Room; export profiles FULL/SHARE/DATA_ONLY/COMPANION_JOB map to E3-3..E3-5; EXIF is kept in the private project and stripped only on SHARE export (E5-8).
 - **ADR-driven story changes:** E4-10/E5-6 cannot report VERIFIED while any uncertainty basis is `PLACEHOLDER` (ADR-0001); E6-3/E6-4 gated by Exp 12 criteria (1)-(3) with companion STL fallback, E6-7 is companion-side only (ADR-0005); E9-1 gated by the user-value test, E9-4 moved behind C1 (ADR-0009); E8-10 and E7-1 keep `arcore` binaries behind legal review (ADR-0008); E2-3 keeps a raw `BluetoothGatt` reference beside Kable (ADR-0007).
 - **Added stories:** E3-6 (`:session`: `ProjectSession`, `AcquisitionPipeline`) and E3-7 (invariant validator, golden-project suite, `metrologie verify`), because the architecture requires them and no story owned them; E3-6 is now a dependency of E5-1.
-- **Not changed:** phase order, story IDs, sizes, acceptance numbers (AC-nn), experiment IDs and gates. `MVP.md` and `ROADMAP.md` still use the term `airgap` and were not edited.
+- **Not changed:** phase order, story IDs, sizes, acceptance numbers (AC-nn), experiment IDs and gates. `MVP.md` and `ROADMAP.md` were reconciled separately (see STATUS.md).

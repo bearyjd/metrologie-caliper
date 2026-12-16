@@ -35,7 +35,7 @@ Where the value is weak, stated plainly:
 
 | Area | In | Notes |
 |---|---|---|
-| Platform | Android app, Kotlin/Compose, min SDK 31, `foss` flavour first; works with no INTERNET permission (`airgap` variant) | ADR-008; LICENSING §7 |
+| Platform | Android app, Kotlin/Compose, min SDK 31, `foss` flavour first; the `foss` flavour declares no INTERNET permission | ADR-008; LICENSING §7 |
 | Instruments | (a) **Sylvac BLE (SDS)** driver, reference instrument; (b) **HID key-sink** capture for BLE HID calipers, flagged degraded; (c) **manual entry** always available | HID in scope only if Exp 18 passes (GATE-A); ESP32 profile is a documented stretch, promoted into MVP only if Exp 1/18 fail |
 | Projects | Local projects, append-only raw-frame log, export/import round trip, no cloud | Brief §22 |
 | Measurement model | Provenance classes ESTIMATED / MEASURED / INFERRED / ASSUMED; instrument profile with uncertainty; technique (outside, inside, depth, step) recorded per reading | ADR-001, VALIDATION §2 |
@@ -63,7 +63,7 @@ Where the value is weak, stated plainly:
 - Free-form profiles, curved or organic geometry, threads, chamfers and fillets as measured features (they may be entered as assumed annotations only).
 - Micrometers, depth gauges, angle gauges, laser meters as supported drivers (the instrument interface allows them; none is promised).
 - Press-fit, bearing-seat or other tight-tolerance claims; any "professional" or "industrial" claim.
-- Analytics, accounts, telemetry, network of any kind in the `airgap` build.
+- Analytics, accounts, telemetry, network of any kind in the `foss` flavour (no INTERNET permission).
 
 ---
 
@@ -169,7 +169,7 @@ Numbers are pre-registered proposals carried from `VALIDATION.md` §7.1 and the 
 | AC-17 | Wrong-feature rate (confirmed reading assigned to the wrong planned slot) <= 2% in a 100-measurement usability test | Usability test | VALIDATION Phase 2(b) |
 | AC-18 | >= 4 of 5 users complete the plate without asking which reading is next | Exp 9(e) | MEASUREMENT_PLANNER §13 |
 | AC-19 | A 20-minute guided session with BLE and camera preview completes with no thermal status >= SEVERE and no crash | P7 soak | VALIDATION §8 |
-| AC-20 | `foss` build contains no `com.google.*`/`mlkit`/`firebase`/`play`/`ar` dependency (CI deny-list) and the `airgap` APK declares no INTERNET permission (`aapt dump permissions`) | CI | LICENSING §6/§7 |
+| AC-20 | `foss` build contains no `com.google.*`/`mlkit`/`firebase`/`play`/`ar` dependency (CI deny-list) and the `foss` APK declares no INTERNET permission (`aapt dump permissions`) | CI | LICENSING §6/§7 |
 | AC-21 | No prohibited claim string appears in UI, exports or README (CI lint) | CI | section 6 |
 | AC-22 | Every instrument has an uncertainty source: profile from Exp 20 or an explicit "uncharacterised" default; no unlabeled number is displayed | UI test | section 6 |
 | AC-23 | Value test (section 8): median time-to-first-correct-model is at least 30% lower than baseline, with zero "missing dimension" re-measure trips in the app arm | 5-user study | HYPOTHESIS threshold |

@@ -224,14 +224,14 @@ No accounts, no analytics, no crash-reporting SDK, no advertising ID, no network
 | ARCore | `CAMERA`, manifest `<meta-data com.google.ar.core>`; no `INTERNET` in the official sample [S28] | Never enable Cloud Anchors or Geospatial |
 | Notifications | `POST_NOTIFICATIONS` only if long-running job progress needs it | Optional |
 
-Build-time guarantee for the offline build: **ship an `airgap` build variant with no `INTERNET` permission** (Phase 1-2 has no network code anyway). Anyone can check with `aapt dump permissions`. A single-APK alternative (INTERNET declared, networking disabled in code) is weaker because it relies on trust; decide when the companion client is added (open question).
+Build-time guarantee for the offline build: **the `foss` flavour declares no `INTERNET` permission** (there is no separate `airgap` build; only the `arcore` flavour adds `INTERNET`, for the opt-in lookup of ADR-0014). Anyone can check with `aapt dump permissions`. A single-APK alternative (INTERNET declared, networking disabled in code) is weaker because it relies on trust; decide when the companion client is added (open question).
 
 ### 7.3 ARCore-specific privacy
 ARCore requires a prominent disclosure that the app "runs on Google Play Services for AR ... governed by the Google Privacy Policy" and, for Cloud Anchors/Geospatial, that "Google will process sensor data (e.g., camera and location)" [S27]. The fetched pages do **not** say whether ordinary tracking/depth frames are processed purely on-device (UNVERIFIED). Experiment (HYPOTHESIS test, cheap): on the GrapheneOS Pixel, install Sandboxed Google Play + Google Play Services for AR, **revoke the Network toggle for Play Services for AR**, run a hello-AR session, and check that tracking and depth still work; additionally observe outbound traffic from the device on the router. If it works offline, "ARCore flavour sends nothing to Google at runtime" becomes a verified claim.
 
 ### 7.4 GrapheneOS-friendly practices
 - **Core flavour has no GMS hard dependency**: no Play Integrity, no FCM push, no Play Core, no ML Kit, no Google Maps.
-- **Network permission toggle** (GrapheneOS): when off, the OS makes networks "appear down" including localhost; apps should show an actionable offline state, not crash [S50]. Our airgap build is unaffected.
+- **Network permission toggle** (GrapheneOS): when off, the OS makes networks "appear down" including localhost; apps should show an actionable offline state, not crash [S50]. The `foss` flavour is unaffected.
 - **Sensors permission toggle**: blocked sensors "return zeroed data"; detect zero/constant IMU (and ARCore tracking failure) and show "Sensors permission is off for this app; enable it in App info" [S50]. Any IMU-based feature (ARCore, VIO, tilt gauge) needs this check.
 - Storage Scopes / Contact Scopes: irrelevant if we only use SAF and app-private storage.
 - Hardware-backed keys: use Android Keystore (and StrongBox where present) for any key material (companion client key, optional project key).
@@ -273,7 +273,7 @@ Local rotating log only, user-triggered export, redacted of file paths and devic
 5. Two flavours (`foss`, `arcore`), CI dependency deny-list, F-Droid for `foss` only, GitHub/Obtainium for both, Play optional.
 6. Bundle only: Depth Anything V2 Small, DA3-Small/Base/DA3METRIC-LARGE (after verifying each repo's LICENSE file), SAM/SAM2/MobileSAM. Never bundle DA-V2 Base/Large/Giant, DA3 Large/Giant, Depth Pro, original 3DGS, or Metric3D weights.
 7. Treat `Bluetooth-Calipers` as read-only reference; use `SylvacCalipers` (Apache-2.0) and own reverse engineering.
-8. Privacy defaults: no INTERNET in the airgap build, BLE with `neverForLocation` (or CDM), no location permission, EXIF stripping on Share export, detect zeroed sensors on GrapheneOS, do not use `security-crypto`.
+8. Privacy defaults: no INTERNET in the `foss` flavour, BLE with `neverForLocation` (or CDM), no location permission, EXIF stripping on Share export, detect zeroed sensors on GrapheneOS, do not use `security-crypto`.
 9. Run the ARCore offline-network experiment (7.3).
 
 ## Open questions / unverified
