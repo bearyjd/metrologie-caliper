@@ -22,6 +22,7 @@ Labels per AGENTS.md. VERIFIED = read in the repo or the xr3d README today. The 
 | 11, 12 | not started |
 | 3 Library cards (restyle only) | project cards (title, template, human date, open/status), per-card overflow (open/continue, share, close, rename, delete), top-bar overflow (Phone case, Other part, Import package); no wrapped chips; Home Recent shows a human date via `WallTimeFormat` (JVM-tested with an injected clock). Looked at on a Pixel 8 Pro debug build (Home and Library with one demo project); menus, rename/delete/share/import flows not re-exercised on a device. Thumbnails still FUTURE (PR 9) |
 | LF-7 Plan matches the shipped app | docs only: the "As built" section below, a note on ADR-0016, STATUS.md; the on-device record of 2026-12-16/17 is in "On-device runs" below. No code changed |
+| A1 Close wizard returns to origin | closing the phone wizard (Back, outside tap, Cancel) returns to Home when it was opened from Home (Start, Resume), and stays on Library when opened from Library; draft persistence unchanged. Rule `phoneWizardCloseDest` JVM-tested; the Compose wiring is checked on a device only (UNVERIFIED unless noted in STATUS) |
 
 Decision record: [ADR-0016](adr/0016-wizard-and-three-tab-ia.md). Status overview: [STATUS.md](STATUS.md).
 
