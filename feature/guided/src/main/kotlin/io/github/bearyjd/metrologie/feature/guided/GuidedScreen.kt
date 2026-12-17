@@ -26,7 +26,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
-import java.text.DecimalFormatSymbols
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -521,7 +520,7 @@ private fun AskCard(c: ScreenCtx, step: NextStep) {
             onCapture = { c.fire(UserEvent.CaptureLive(inst.id)) },
         )
     }
-    ManualEntry(true, item.id.v, blocked, ManualEntryInput.priorRange(item.expectedMm, item.predictedSigmaMm)) { c.fire(UserEvent.EnterManualReading(it)) }
+    ManualEntry(true, item.id.v, blocked) { c.fire(UserEvent.EnterManualReading(it)) }
     var more by rememberSaveable(item.id.v) { mutableStateOf(false) }
     TextButton({ more = !more }, Modifier.heightIn(min = 48.dp).testTag("details_toggle")) { Text(stringResource(if (more) R.string.details_hide else R.string.details_show)) }
     if (more) {
@@ -587,12 +586,11 @@ private fun JawMode(c: ScreenCtx, item: GuidanceItem) {
 }
 
 @Composable
-private fun ManualEntry(enabled: Boolean, itemKey: String, confirmShowing: Boolean, priorRange: String?, onEnter: (String) -> Unit) {
+private fun ManualEntry(enabled: Boolean, itemKey: String, confirmShowing: Boolean, onEnter: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val bring = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
-    val sep = remember { DecimalFormatSymbols.getInstance().decimalSeparator }
     // LF-4: a newly asked item opens the keyboard without a tap, but never while a confirm card is showing (focus is
     // taken only when it is not); when the confirm card goes away the field takes focus for the next item.
     LaunchedEffect(itemKey, confirmShowing, enabled) { if (enabled && !confirmShowing) runCatching { focus.requestFocus() } }
@@ -602,7 +600,7 @@ private fun ManualEntry(enabled: Boolean, itemKey: String, confirmShowing: Boole
         Text(stringResource(R.string.manual_title), style = MaterialTheme.typography.labelLarge)
         Row(Modifier.bringIntoViewRequester(bring), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                text, { text = ManualEntryInput.filter(it, sep) },
+                text, { text = ManualEntryInput.filter(it) },
                 // Keep field and Enter button visible when the keyboard opens (field and button share the row) and while typing.
                 Modifier.weight(1f).testTag("manual_field").focusRequester(focus)
                     .onFocusChanged { if (it.isFocused) scope.launch { delay(300); bring.bringIntoView() } },
@@ -616,10 +614,6 @@ private fun ManualEntry(enabled: Boolean, itemKey: String, confirmShowing: Boole
                 enabled = enabled && ManualEntryInput.submission(text) != null,
                 modifier = Modifier.heightIn(min = BigButtonHeight).testTag("manual_enter"),
             ) { Text(stringResource(R.string.manual_enter)) }
-        }
-        // A prior (ESTIMATED), never a reading; shown only when the session has a real one.
-        priorRange?.let {
-            Text(stringResource(R.string.manual_prior_range, it), style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("manual_prior"))
         }
     }
 }

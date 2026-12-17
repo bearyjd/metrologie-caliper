@@ -77,7 +77,6 @@
 
     <!-- Manual entry. -->
     <string name="manual_title">Type a reading</string>
-    <string name="manual_prior_range">Prior estimate (not a reading): about %1$s mm</string>
     <string name="manual_hint">Reading (mm)</string>
     <string name="manual_enter">Enter</string>
 
