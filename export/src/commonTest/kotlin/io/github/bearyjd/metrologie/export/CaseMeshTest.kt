@@ -163,15 +163,24 @@ class StlParseTest {
         assertTrue(simplifying.max() > 0.9f, "the simplify stage never got near its end: ${simplifying.max()}")
     }
 
-    @Test fun anExhaustedSimplifyBudgetStillGivesTheSameShapeJustMoreTriangles() {
+    @Test fun aBudgetThatRunsOutMidRoundStillGivesTheSameShapeJustMoreTriangles() {
         val dense = CaseMesh.build(155.48, 74.25, 10.0, simplify = false)
-        val partial = CaseMesh.build(155.48, 74.25, 10.0, simplifyBudgetMs = 0)
-        val full = CaseMesh.build(155.48, 74.25, 10.0)
-        assertTrue(partial.triangleCount >= full.triangleCount && partial.triangleCount <= dense.triangleCount)
+        val full = FlatSimplify.run(dense)
+        // fake clock: the budget check is made every 4096 work items; let the first three pass, so removals are committed, then expire
+        var calls = 0
+        val stats = FlatSimplify.Stats()
+        val partial = FlatSimplify.run(dense, budgetMs = 100, stats = stats, elapsedMs = { if (++calls <= 3) 0L else 1000L })
+        assertTrue(stats.budgetHit, "the budget never expired")
+        assertTrue(stats.removed > 0, "expired before any removal: the mid-round path was not run")
+        assertTrue(partial.triangleCount < dense.triangleCount, "nothing was simplified")
+        assertTrue(partial.triangleCount > full.triangleCount, "a partial run should keep more triangles than a full one")
         val rep = partial.validate()
         assertTrue(rep.valid && rep.manifold, rep.problems.joinToString())
         assertTrue(abs(dense.signedVolume() - partial.signedVolume()) / dense.signedVolume() < 1e-4)
         assertTrue(abs(dense.surfaceArea() - partial.surfaceArea()) / dense.surfaceArea() < 1e-4)
+        // and a budget of 0 returns the dense mesh unchanged, valid
+        val none = CaseMesh.build(155.48, 74.25, 10.0, simplifyBudgetMs = 0)
+        assertEquals(dense.triangleCount, none.triangleCount)
     }
 
     /** Share of the surface area whose triangle normal is within [deg] of a coordinate axis (the flat faces of the case). */

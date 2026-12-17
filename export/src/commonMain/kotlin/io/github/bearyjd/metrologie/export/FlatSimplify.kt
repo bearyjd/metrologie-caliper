@@ -23,7 +23,8 @@ import kotlin.time.TimeSource
  *
  * [onProgress] gets a monotone value in 0..1 (never 1 itself; an estimate of the share done, not a time) about every 4096 vertices; it may
  * throw to abort. If [budgetMs] of wall time is used up the loop stops where it is: the mesh is valid after every removal, so the
- * partly simplified mesh is returned (more triangles, same shape) rather than the unsimplified one.
+ * partly simplified mesh is returned (more triangles, same shape) rather than the unsimplified one. NOTE: the result then depends on how
+ * fast the device is, so it is not reproducible across devices; [Stats.budgetHit] says whether it happened.
  */
 internal object FlatSimplify {
     /** What a run did (for tests and the benchmark print). */
@@ -45,8 +46,8 @@ internal object FlatSimplify {
     fun run(
         mesh: Mesh, tolMm: Double = 1e-3, maxRounds: Int = 64, budgetMs: Long = Long.MAX_VALUE,
         onProgress: ((Float) -> Unit)? = null, stats: Stats? = null,
+        elapsedMs: () -> Long = TimeSource.Monotonic.markNow().let { c -> { c.elapsedNow().inWholeMilliseconds } }, // injectable for tests
     ): Mesh {
-        val clock = TimeSource.Monotonic.markNow()
         val vx = mesh.vertices
         val nv = mesh.vertexCount
         var tris = mesh.triangles.copyOf()
@@ -79,7 +80,7 @@ internal object FlatSimplify {
             for (w in 0 until workN) {
                 if (w and 4095 == 0) {
                     onProgress?.invoke(share(round, w.toDouble() / workN))
-                    if (budgetMs != Long.MAX_VALUE && clock.elapsedNow().inWholeMilliseconds >= budgetMs) { late = true; break }
+                    if (budgetMs != Long.MAX_VALUE && elapsedMs() >= budgetMs) { late = true; break }
                 }
                 val v = work[w]
                 if (stamp[v] == round + 1) continue // listed twice
