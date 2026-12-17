@@ -1,0 +1,53 @@
+# Proposed re-ranked backlog (proposal only, 2026-12-17)
+
+This is not an edit of docs/BACKLOG.md. Labels follow AGENTS.md: VERIFIED, PLAUSIBLE, HYPOTHESIS. Effort: S small, M medium, L large. "Friction saved" is an estimate from screenshot and doc counts, not a timed measure. Ids are proposal-local (LF-n). Nothing here makes an accuracy claim and uncertainties stay PLACEHOLDER until Exp 20.
+
+## Do next (no owner decision, no hardware)
+
+| Id | Description | Effort | Friction saved | Depends on | Owner decision needed | Evidence |
+|---|---|---|---|---|---|---|
+| LF-1 | Run the 3-participant think-aloud test on the typed path (script supplied separately) | S, but recruiting and analysis cost more | Finds real confusion; no taps | none | Who the participants are | HYPOTHESIS (method not sourced) |
+| LF-2 | Result screen: pin Share STL, move OpenSCAD to a secondary action, keep a visible one-line "never printed / PLACEHOLDER" caveat with a Why expander, PLACEHOLDER marker in the file name. Show progress only, no time promise | S | Share without scrolling | none | none | PLAUSIBLE (r5; clipped Share not recorded as fixed on main) |
+| LF-3 | Bluetooth permission only in the caliper step and pairing sheet; quiet "No caliper connected" pill elsewhere; remove the Home banner | S | Fewer nag banners, 0 to 1 tap | none | none | VERIFIED for screenshots p0, p3; result banner already fixed on main |
+| LF-4 | Typed-entry polish: auto-focus on each reading, IME action equals Enter, one submit button, digits and one decimal separator, range hint beside the field | S | About 2 refocus taps and one button | none | none | VERIFIED for q3 and q4 behaviour |
+| LF-5 | Wording pass: plain edge names and labelled diagram, one coaching line, "Optional: check another spot". Keep a short persistent placeholder marker and "determined is not verified" somewhere visible. Read-aloud test with LF-1 | S | Comprehension | LF-1 for validation | none | VERIFIED (jargon on screens); PLAUSIBLE (rewrites help) |
+| LF-6 | Persist wizard preamble and in-progress state across Back and rotation; Resume on Home. Duplicate settings only (printer profile, fit mode, clearance) for a second phone, with every reading empty and copying readings impossible | M (S for Duplicate settings) | Second phone about 3 to 4 preamble taps | none | none known | PLAUSIBLE (PhoneWizard uses plain state; STATUS.md notes the loss) |
+| LF-7 | Update UI_PLAN.md so step order and dot count match the shipped app | S | Doc accuracy | any restructure | none | VERIFIED (mismatch) |
+
+## Needs owner decision
+
+| Id | Description | Effort | Friction saved | Depends on | Owner decision needed | Evidence |
+|---|---|---|---|---|---|---|
+| LF-8 | Capture-and-confirm for typed entry with Undo; interrupt only on implausible values with specific buttons. Record as AUTO_ACCEPTED with the policy named, not CONFIRMED_BY_USER | M | About 3 taps | LF-1 results | Whether implicit confirmation is acceptable; honesty versus simplicity | PLAUSIBLE; thresholds are ASSUMED (HYPOTHESIS) |
+| LF-9 | Wizard restructure to labelled steps (Phone, Measure, Case) with "Add details". Must not hide the cut-out prerequisite | M to L | Preamble about 6 to about 2 taps (estimate) | LF-1, LF-8, LF-10 | Companion-app decision may move pairing | PLAUSIBLE |
+| LF-10 | Size guess and cut-out scale: ask inline when adding a photo, or drop the step. Needs a stated replacement for the plausibility prior (stored as TEMPLATE_DEFAULT / ESTIMATED, never a reading) and rework of the sketch hand-off | M | About 1 tap, up to 3 fields | LF-11 | Whether the online lookup (arcore only) or a bundled size table is wanted; licence tiers | PLAUSIBLE; bundled table licence unchecked |
+| LF-11 | Photo cut-outs: persist sketch, shared-datum placement, standard open cut-out set as PROPOSED/ESTIMATED guesses, editable margins. First confirm the sketch works on a real photo | M to L | Removes a dead-end Back trip | real-photo check | Template priority | PLAUSIBLE; margins from one TPU blog |
+| LF-12 | Second template reusing the flow (template-driven step list) | L | none for the first user | LF-9, validated phone flow | Template priority (OQ-21); do not pick one | HYPOTHESIS |
+
+## Needs hardware or Exp 20
+
+| Id | Description | Effort | Friction saved | Depends on | Owner decision needed | Evidence |
+|---|---|---|---|---|---|---|
+| LF-13 | Remember last caliper and auto-reconnect; CompanionDeviceManager spike; inline help if the caliper acts as a keyboard | Spike, then M | Possibly about 4 pairing taps (unmeasured) | the real caliper; the BLE path has never run on a device | Which caliper (HID, GATT, app mode, OQ-17); budget for any adapter | PLAUSIBLE; CDM with Location Services unverified |
+| LF-14 | Device-sent reading captured into the focused item, with a distinct haptic and a visual or spoken equivalent. HID readings stay PROPOSED (invariant I-18). Needs a GATT auto-accept policy and a focused-item rule | M | Up to 3 Confirm taps for device readings | LF-13, LF-8 | Same as LF-13 | HYPOTHESIS |
+| LF-15 | TalkBack readout announces only on capture and confirm, not on live values; check touch targets and font scale 1.3 | S | Accessibility | device run | none | PLAUSIBLE |
+| LF-16 | Test ring / fit coupon (bottom 5 mm plus one cut-out slice) and a per-printer profile with a 0.1 mm step. The profile is user-tuned, not MEASURED, and must not feed uncertainty classes | M to L | Avoids full reprints (no rate claimed); adds a print | slicer check of the STL, Exp 20 | Printer and material owned; whether Exp 20 runs first | PLAUSIBLE; vendor ranges from two TPU-focused blogs, no test data |
+| LF-17 | Replace PLACEHOLDER uncertainties and ASSUMED fit constants with measured ones, citing the experiment | L | Honesty | Exp 20 | Hardware and budget | existing plan |
+
+## Later
+
+| Id | Description | Effort | Friction saved | Depends on | Owner decision needed | Evidence |
+|---|---|---|---|---|---|---|
+| LF-18 | Credit-card reference as an ESTIMATED photo scale source (new vision code) | L | Fewer typed numbers for photo | LF-11 | none known | HYPOTHESIS (Partometer3D seen in search only) |
+| LF-19 | Direct Google Play and F-Droid competitor sweep | S | none; positioning | none | none | HYPOTHESIS |
+| LF-20 | Long-phone exit for the assumed 150 mm caliper range | M | Unblocks long phones | caliper range known | Which caliper | VERIFIED (open question documented) |
+
+## Would supersede, without editing
+
+These are proposals. The existing files stay unchanged.
+- UI_PLAN.md stepper description (five-dot stepper and 7-row table) would be superseded by LF-7 and LF-9. A new ADR is needed before contradicting ADR-0016.
+- UI_PLAN.md explicit-confirmation flow and the green rule for confirmation would be amended by LF-8, which needs a data-model note on AUTO_ACCEPTED.
+- Any BACKLOG item for the rough-size step or the cut-out prerequisite would be superseded by LF-10 and LF-11.
+- Any BACKLOG caliper-pairing item would be refined by LF-3 and LF-13. The companion-app decision may override.
+- Any BACKLOG result and share item would be superseded by LF-2. The tab and banner part is already done on main (PR #106).
+- Exact BACKLOG ids were not matched in this study. The mapping needs a read of docs/BACKLOG.md by the owner or a follow-up.
