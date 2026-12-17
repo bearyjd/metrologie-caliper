@@ -49,6 +49,12 @@ class NextStepTest {
         assertEquals(q, n.offer)
     }
 
+    @Test fun missingLabelsUsePlateEdgeNamesOnAPlate() {
+        val n = NextStep.of(g(listOf(param("L", "hole 1 to datum edge B", false))), notReady, plate = true)
+        assertIs<NextStep.Missing>(n)
+        assertEquals(listOf("hole 1 to edge B"), n.labels)
+    }
+
     @Test fun missingWithNothingLeftToAskIsStillNamedNotSilent() {
         val n = NextStep.of(g(listOf(param("L", "length", false), param("W", "width", true))), notReady)
         assertIs<NextStep.Missing>(n)

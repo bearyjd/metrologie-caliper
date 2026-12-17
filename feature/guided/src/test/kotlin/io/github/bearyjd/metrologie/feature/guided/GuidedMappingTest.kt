@@ -207,6 +207,44 @@ class GuidedMappingTest {
         assertEquals("height", GuidedMapping.plainLabel("height"))
     }
 
+    @Test fun datumJargonBecomesPlainEdgeNames() {
+        assertEquals("edge B to hole 1", GuidedMapping.plainLabel("datum edge B to hole 1", plate = true))
+        assertEquals("one end to the near slot end", GuidedMapping.plainLabel("datum B to the near slot end"))
+        assertEquals("hole 1 centre x from edge B", GuidedMapping.plainLabel("hole 1 centre x from datum B", plate = true))
+        val plate = GuidedMapping.plainInstruction("Put the fixed jaw on datum edge B and the other jaw tip inside hole 1 on the wall nearest B.", plate = true)
+        assertEquals("Put the fixed jaw on edge B (the left edge on the drawing) and the other jaw tip inside hole 1 on the wall nearest B.", plate)
+        assertEquals(
+            "Put the fixed jaw on the long edge opposite edge C and the other jaw tip inside hole 2 on the wall nearest that edge.",
+            GuidedMapping.plainInstruction("Put the fixed jaw on the long edge opposite datum edge C and the other jaw tip inside hole 2 on the wall nearest that edge.", plate = true),
+        )
+        assertEquals("Close the outside jaws across one end and the opposite face.", GuidedMapping.plainInstruction("Close the outside jaws across datum edge B and the opposite face.", plate = false))
+        assertEquals("Close the outside jaws across the top face and the bottom face.", GuidedMapping.plainInstruction("Close the outside jaws across the top face (datum A) and the bottom face.", plate = false))
+        val all = listOf("datum edge B", "datum B", "datum edge C", "(datum A)")
+        val slotNear = GuidedMapping.plainInstruction("Put the fixed jaw on datum edge B and the other jaw tip in the slot against the end wall nearest B.", plate = false)
+        assertEquals("Put the fixed jaw on one end and the other jaw tip in the slot against the end wall nearest that end.", slotNear)
+        val slotFar = GuidedMapping.plainInstruction("Put the fixed jaw on the end opposite datum edge B and the other jaw tip in the slot against the nearest end wall.", plate = false)
+        assertEquals(false, Regex("\\b[BC]\\b").containsMatchIn(slotFar + slotNear))
+        for (plate in listOf(true, false)) for (w in all) assertEquals(false, GuidedMapping.plainInstruction("x $w y", plate).contains("datum"))
+    }
+
+    @Test fun onlyTheSecondPositionReadingIsTheOptionalSpotCheck() {
+        assertEquals(true, GuidedMapping.isSecondPosition("width, second position"))
+        assertEquals(false, GuidedMapping.isSecondPosition("width"))
+    }
+
+    @Test fun plateWordingReachesTheConfirmSheetAndTheConflictCard() {
+        val c = capture("p", CaptureStatus.NEEDS_ASSIGNMENT, null, Attention.UNASSIGNED, choices = listOf(ItemChoice(PlanItemId("pi-9"), "hole 1 to datum edge B", 0.4)))
+            .copy(itemLabel = "hole 1 to datum edge C")
+        val plate = GuidedMapping.confirmModel(c, null, plate = true)
+        assertEquals("Hole 1 to edge C", plate.itemLabel)
+        assertEquals(listOf("hole 1 to edge B"), plate.choices.map { it.label })
+        assertEquals("Hole 1 to one side", GuidedMapping.confirmModel(c, null).itemLabel)
+        val k = io.github.bearyjd.metrologie.session.ConflictView(
+            io.github.bearyjd.metrologie.session.ConflictKindView.SUSPECT_READING, emptyList(), listOf(CaptureId("p")), null, null, "raw",
+        )
+        assertEquals("hole 1 to edge C", GuidedMapping.suspectReadings(k, listOf(c), plate = true).single().label)
+    }
+
     @Test fun suspectReadingsAreNamedByWhatTheyMeasuredAndTheSpreadIsGiven() {
         fun cap(id: String, label: String, text: String) = capture(id, CaptureStatus.CONFIRMED, "pi-$id").copy(itemLabel = label, valueText = text, valueMm = text.toDouble())
         val caps = listOf(cap("a", "height", "20.02"), cap("b", "height, second position", "19.61"), cap("c", "length", "60.00"))

@@ -8,6 +8,11 @@
     <string name="progress_extra">All %1$d measurements done. This is an extra reading.</string>
     <string name="progress_extra_pinned">Extra reading, not counted. %1$d of %2$d measurements done.</string>
     <string name="ask_title">Measure this</string>
+    <string name="ask_coaching">Zero the caliper first. Keep the jaws square to the part, seat the part deep in the jaws, and close them with light force.</string>
+    <string name="ask_optional_title">Optional: check another spot</string>
+    <string name="ask_optional_body">Measure %1$s again at a different spot. You can skip this; it is only a cross-check.</string>
+    <string name="ask_optional_skip">Skip this check</string>
+    <string name="ask_optional_skip_reason">Optional check skipped by the user</string>
     <string name="ask_press_send">Press send on the caliper.</string>
     <string name="ask_confirm_first">Confirm or retake the reading above first.</string>
     <string name="ask_not_ready">%1$s is not ready: %2$s</string>
@@ -62,7 +67,7 @@
     <string name="jaw_declare_hint">The caliper cannot report its jaw mode. Tell the app which one you are using.</string>
     <string name="role_required">Required</string>
     <string name="role_refinement">Improves accuracy</string>
-    <string name="role_check">Double-check</string>
+    <string name="role_check">Optional</string>
     <string name="role_assumption_test">Tests an assumption</string>
 
     <!-- Capture. -->

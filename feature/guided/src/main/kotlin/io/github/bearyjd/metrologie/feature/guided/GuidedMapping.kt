@@ -102,8 +102,39 @@ object GuidedMapping {
     }
 
     /** Plain wording for the template's own labels ("length, second position" -> "length (again, at another spot)"). Display only: the template text is hashed. */
-    fun plainLabel(label: String, phoneCase: Boolean = false): String =
-        label.replace(secondPosition, " (again, at another spot)").let { if (phoneCase) it.replace(heightWord, "thickness") else it }
+    fun plainLabel(label: String, phoneCase: Boolean = false, plate: Boolean = false): String =
+        label.replace(Regex("datum (?:edge )?([BC])\\b")) { m ->
+            if (plate) "edge " + m.groupValues[1] else if (m.groupValues[1] == "B") "one end" else "one side"
+        }.replace(secondPosition, " (again, at another spot)").let { if (phoneCase) it.replace(heightWord, "thickness") else it }
+    /** True for the extra "second position" reading of a dimension (the optional check at another spot). */
+    fun isSecondPosition(label: String): Boolean = secondPosition.containsMatchIn(label)
+
+    /**
+     * Plain wording for datum jargon in the template's instruction and label text ("datum edge B" -> "edge B"). Display only: the
+     * template text is hashed. On a plate the edges are named as the diagram letters them (B is the left edge, C the top edge); on
+     * other shapes there is no lettered diagram, so the edge is named by what the jaws touch.
+     */
+    fun plainInstruction(text: String, plate: Boolean): String {
+        var t = text.replace(Regex("opposite datum (edge )?([BC])")) {
+            if (plate) "opposite edge " + it.groupValues[2] else if (it.groupValues[2] == "B") "opposite the first end" else "opposite the first side"
+        }
+        t = if (plate) {
+            t.replace("datum edge B", "edge B (the left edge on the drawing)").replace("datum edge C", "edge C (the top edge on the drawing)")
+        } else {
+            t.replace("datum edge B", "one end").replace("datum edge C", "one side")
+                .replace(Regex("nearest B\\b"), "nearest that end").replace(Regex("nearest C\\b"), "nearest that side")
+        }
+        return t.replace(Regex("\\(datum [A-C]\\)"), "").replace(Regex("datum ([A-C])\\b")) {
+            when {
+                it.groupValues[1] == "A" -> "face A"
+                plate -> "edge " + it.groupValues[1]
+                it.groupValues[1] == "B" -> "one end"
+                else -> "one side"
+            }
+        }
+            .replace(Regex("\\s+([.,])"), "$1").replace("  ", " ").trim()
+    }
+
     private val heightWord = Regex("\\bheight\\b")
     private val secondPosition = Regex(",\\s*second position$")
 
@@ -120,9 +151,9 @@ object GuidedMapping {
     data class SuspectReading(val captureId: CaptureId, val label: String, val valueText: String, val valueMm: Double)
 
     /** The captures behind a suspect-reading conflict (those still in the session's view), in the planner's order. */
-    fun suspectReadings(k: ConflictView, captures: List<CaptureView>, phoneCase: Boolean = false): List<SuspectReading> =
+    fun suspectReadings(k: ConflictView, captures: List<CaptureView>, phoneCase: Boolean = false, plate: Boolean = false): List<SuspectReading> =
         k.captureIds.mapNotNull { id -> captures.firstOrNull { it.id == id } }
-            .map { SuspectReading(it.id, plainLabel(it.itemLabel ?: "reading", phoneCase), it.valueText, it.valueMm) }
+            .map { SuspectReading(it.id, plainLabel(it.itemLabel ?: "reading", phoneCase, plate), it.valueText, it.valueMm) }
 
     /** How far apart two readings are, formatted like the app's other values; null unless exactly two. */
     fun spreadText(rs: List<SuspectReading>): String? =
@@ -208,16 +239,16 @@ object GuidedMapping {
      * Rules: the expected value is passed through only when the session supplied it (suspicious / implausible);
      * a tray capture cannot be confirmed before it is assigned; the sigma is shown but flagged as placeholder.
      */
-    fun confirmModel(c: CaptureView, attentionText: String?, phoneCase: Boolean = false): CaptureConfirmModel = CaptureConfirmModel(
+    fun confirmModel(c: CaptureView, attentionText: String?, phoneCase: Boolean = false, plate: Boolean = false): CaptureConfirmModel = CaptureConfirmModel(
         valueText = c.valueText,
         unit = "mm",
-        itemLabel = c.itemLabel?.let { plainLabel(it, phoneCase).replaceFirstChar { ch -> ch.uppercase() } },
+        itemLabel = c.itemLabel?.let { plainLabel(it, phoneCase, plate).replaceFirstChar { ch -> ch.uppercase() } },
         attentionText = attentionText,
         expectedText = c.expectedMm?.let { ValueFormat.mm(it, 2) + " mm" },
         sigmaText = if (c.placeholderUncertainty) null else "±" + ValueFormat.mm(c.sigmaMm, 3) + " mm",
         placeholderSigma = c.placeholderUncertainty,
         autoConfirmInMs = c.autoConfirmInMs,
-        choices = c.choices.map { AssignChoice(it.id.v, plainLabel(it.label, phoneCase)) },
+        choices = c.choices.map { AssignChoice(it.id.v, plainLabel(it.label, phoneCase, plate)) },
         canConfirm = c.status == CaptureStatus.AWAITING_CONFIRMATION,
         confirmed = c.status == CaptureStatus.CONFIRMED,
     )

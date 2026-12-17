@@ -66,11 +66,22 @@ fun DimensionDiagram(
     ) {
         val layout = DiagramGeometry.layout(shape, size, margin = 16.dp.toPx())
         drawBody(layout, outline, surface, colors.strokeScale)
+        if (layout.shape is DiagramShape.Plate) drawEdgeLetters(layout, measurer, outline)
         for (d in drawn) {
             val seg = DiagramGeometry.segment(layout, d.anchor) ?: continue
             drawDimension(seg, d, colors, measurer, outline, surface)
         }
     }
+}
+
+/** Letters the two reference edges the instructions name: B is the left edge, C the top edge (the plate template's x = 0 and y = 0). */
+private fun DrawScope.drawEdgeLetters(layout: DiagramLayout, measurer: TextMeasurer, color: Color) {
+    val style = TextStyle(color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+    val pad = 4.dp.toPx()
+    val b = measurer.measure("B", style)
+    drawText(b, topLeft = Offset(layout.body.left + pad, layout.body.center.y - b.size.height / 2f))
+    val c = measurer.measure("C", style)
+    drawText(c, topLeft = Offset(layout.body.center.x - c.size.width / 2f, layout.body.top + pad / 2))
 }
 
 private fun DrawScope.drawBody(layout: DiagramLayout, outline: Color, fill: Color, scale: Float) {
