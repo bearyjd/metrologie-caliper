@@ -21,6 +21,7 @@ public object CaseDesign {
  * shell minus pocket, screen opening and cut-outs) turned into a surface with naive surface nets. Resolution [stepMm] limits
  * detail: sharp inner edges are rounded by about one step. Coordinates match the OpenSCAD script: back on z = 0, corner at the origin.
  * [onProgress] gets 0..1 while the field is sampled (it may throw to abort); [prune] = false samples every grid point (reference for tests).
+ * [simplify] (default on) then removes vertices inside flat regions ([FlatSimplify], flat to 1e-3 mm, nothing moved); false gives the raw surface-nets mesh (reference for tests).
  * HYPOTHESIS: [stepMm] = 0.3 is fine for FDM; not checked on a print.
  */
 public object CaseMesh {
@@ -44,7 +45,7 @@ public object CaseMesh {
 
     private fun slab(d2: Double, z: Double, z0: Double, z1: Double): Double = max(d2, max(z0 - z, z - z1))
 
-    public fun build(lengthMm: Double, widthMm: Double, thicknessMm: Double, sketch: CaseSketch? = null, stepMm: Double = 0.3, onProgress: ((Float) -> Unit)? = null, prune: Boolean = true): Mesh {
+    public fun build(lengthMm: Double, widthMm: Double, thicknessMm: Double, sketch: CaseSketch? = null, stepMm: Double = 0.3, onProgress: ((Float) -> Unit)? = null, prune: Boolean = true, simplify: Boolean = true): Mesh {
         require(lengthMm > 0 && widthMm > 0 && thicknessMm > 0 && stepMm >= 0.1) { "sizes must be positive, step at least 0.1 mm" }
         sketch?.problems(lengthMm, widthMm)?.takeIf { it.isNotEmpty() }?.let { throw ExportRefused(it) }
         val fit = CaseDesign.FIT; val wall = CaseDesign.WALL; val lip = CaseDesign.LIP; val lipT = CaseDesign.LIP_T
@@ -77,7 +78,8 @@ public object CaseMesh {
             for (b in cuts) d = max(d, -b.sdf(x, y, z))
             d
         }
-        return surfaceNets(fn, -2 * stepMm, -2 * stepMm, -2 * stepMm, outL + 2 * stepMm, outW + 2 * stepMm, totalH + 2 * stepMm, stepMm, prune, onProgress)
+        val dense = surfaceNets(fn, -2 * stepMm, -2 * stepMm, -2 * stepMm, outL + 2 * stepMm, outW + 2 * stepMm, totalH + 2 * stepMm, stepMm, prune, onProgress)
+        return if (simplify) FlatSimplify.run(dense) else dense
     }
 
     /**
