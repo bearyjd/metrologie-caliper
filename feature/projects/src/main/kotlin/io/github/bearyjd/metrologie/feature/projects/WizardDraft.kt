@@ -33,6 +33,13 @@ data class WizardDraft(
     }
 }
 
+/**
+ * The step a draft reopens at. The photo sketch and the chosen caliper are not kept, so a draft never resumes past the photo
+ * step (the Go step would then start a project without the sketch the user drew). Resuming at the photo step shows the
+ * photo step again.
+ */
+fun resumeStep(step: Int): Int = step.coerceIn(0, STEP_PHOTO)
+
 /** A "continue where you left off" entry on Home. */
 sealed interface ResumeCard {
     /** An unfinished phone-case wizard; [name] is blank when the phone was not named yet. */
@@ -43,6 +50,6 @@ sealed interface ResumeCard {
 
 /** Cards to show on Home, draft first. Empty when nothing is in progress. */
 fun resumeCards(draft: WizardDraft, openProject: ProjectListItem?): List<ResumeCard> = buildList {
-    if (!draft.isEmpty) add(ResumeCard.Draft(draft.name.trim(), draft.step))
+    if (!draft.isEmpty) add(ResumeCard.Draft(draft.name.trim(), resumeStep(draft.step)))
     if (openProject != null) add(ResumeCard.OpenProject(openProject.title))
 }

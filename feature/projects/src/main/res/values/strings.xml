@@ -130,6 +130,10 @@
     <string name="projects_delete_body">This removes the project and all its readings from this phone. It cannot be undone. Share it first if you want a copy.</string>
     <string name="projects_delete_confirm">Delete</string>
     <string name="projects_new_create">Create</string>
+    <string name="wiz_replace_title">Replace your unfinished phone?</string>
+    <string name="wiz_replace_body">Starting a new one discards the name and sizes you already typed.</string>
+    <string name="wiz_replace_confirm">Start new</string>
+    <string name="wiz_replace_keep">Keep it</string>
     <string name="projects_cancel">Cancel</string>
     <string name="projects_param_decrease">Decrease %1$s</string>
     <string name="projects_param_increase">Increase %1$s</string>

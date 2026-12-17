@@ -67,7 +67,7 @@ internal fun PhoneWizard(
     /** Cancel button: the caller clears the draft and closes. System Back / outside tap is [onDismiss] and keeps the draft. */
     onCancel: () -> Unit = onDismiss,
 ) {
-    var step by rememberSaveable { mutableIntStateOf(draft.step) }
+    var step by rememberSaveable { mutableIntStateOf(resumeStep(draft.step)) }
     var name by rememberSaveable { mutableStateOf(draft.name) }
     var l by rememberSaveable { mutableStateOf(draft.length) }
     var w by rememberSaveable { mutableStateOf(draft.width) }
@@ -75,7 +75,7 @@ internal fun PhoneWizard(
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var sketch by remember { mutableStateOf<CaseSketch?>(null) }
     var typeOnlyChosen by rememberSaveable { mutableStateOf(draft.typeOnly) }
-    LaunchedEffect(step, name, l, w, t, typeOnlyChosen) { onDraftChange(WizardDraft(step, name, l, w, t, typeOnlyChosen)) }
+    LaunchedEffect(step, name, l, w, t, typeOnlyChosen) { onDraftChange(WizardDraft(resumeStep(step), name, l, w, t, typeOnlyChosen)) }
     val connected = caliperConnected(instruments)
     fun goTo(to: Int) { sketch = sketchAfterMove(sketch, step, to); step = to }
     val problem = phoneCaseProblem(name, l, w, t)

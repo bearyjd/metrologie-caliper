@@ -101,7 +101,10 @@ public fun ProjectsScreen(
     var busy by remember { mutableStateOf(false) }
     var showNew by remember { mutableStateOf(false) }
     var showPhone by rememberSaveable { mutableStateOf(false) }
-    fun startFresh() { onDraftChange(WizardDraft.EMPTY); showPhone = true }
+    var confirmReplace by rememberSaveable { mutableStateOf(false) }
+    fun beginFresh() { onDraftChange(WizardDraft.EMPTY); showPhone = true }
+    fun startFresh() { if (draft.isEmpty) beginFresh() else confirmReplace = true }
+    if (confirmReplace) ReplaceDraftDialog(onConfirm = { confirmReplace = false; beginFresh() }, onDismiss = { confirmReplace = false })
     androidx.compose.runtime.LaunchedEffect(openPhoneCase) { if (openPhoneCase) { showPhone = true; onPhoneCaseOpened() } }
     var showShare by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<ProjectListItem?>(null) }
@@ -628,3 +631,15 @@ private fun friendlyPrior(key: String): String = when {
 }
 
 internal fun fmtMm(v: Double): String = (kotlin.math.round(v * 100) / 100.0).toString().removeSuffix(".0")
+
+/** Asked before a saved phone draft is thrown away by starting a new one. */
+@Composable
+fun ReplaceDraftDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.wiz_replace_title)) },
+        text = { Text(stringResource(R.string.wiz_replace_body)) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.wiz_replace_confirm)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.wiz_replace_keep)) } },
+    )
+}

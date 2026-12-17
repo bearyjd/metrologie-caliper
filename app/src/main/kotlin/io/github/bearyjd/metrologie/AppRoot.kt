@@ -83,6 +83,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
     MetrologieTheme(highContrast = highContrast, dynamicColor = false) {
         val state by vm.state.collectAsStateWithLifecycle()
         var dest by rememberSaveable { mutableStateOf(Dest.HOME) }
+        var confirmReplaceDraft by rememberSaveable { mutableStateOf(false) }
         var launchPhoneCase by rememberSaveable { mutableStateOf(false) }
         // LF-6: the phone wizard's entries live here so Back, rotation and process death keep them; Cancel clears them.
         var wizardDraft by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.listSaver<WizardDraft, String>(save = { it.encode() }, restore = { WizardDraft.decode(it) })) { mutableStateOf(WizardDraft.EMPTY) }
@@ -225,8 +226,12 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                         // Measuring is a step of the flow, not a tab: no tab bar, a header with Back (and the wizard's dots when it came from there).
                         if (dest == Dest.GUIDED) MeasureHeader(fromWizard = wizardRun != null, onBack = { wizardRun = null; dest = Dest.PROJECTS })
                         val body = Modifier.weight(1f).fillMaxSize()
+                        if (confirmReplaceDraft) io.github.bearyjd.metrologie.feature.projects.ReplaceDraftDialog(
+                            onConfirm = { confirmReplaceDraft = false; wizardDraft = WizardDraft.EMPTY; launchPhoneCase = true; dest = Dest.PROJECTS },
+                            onDismiss = { confirmReplaceDraft = false },
+                        )
                         when (dest) {
-                            Dest.HOME -> HomeScreen(state, draft = wizardDraft, onStart = { wizardDraft = WizardDraft.EMPTY; launchPhoneCase = true; dest = Dest.PROJECTS }, onResumeDraft = { launchPhoneCase = true; dest = Dest.PROJECTS }, onResumeProject = { dest = Dest.GUIDED }, onOpenLibrary = { dest = Dest.PROJECTS }, onPairCaliper = { showPairing = true }, modifier = body)
+                            Dest.HOME -> HomeScreen(state, draft = wizardDraft, onStart = { if (wizardDraft.isEmpty) { launchPhoneCase = true; dest = Dest.PROJECTS } else confirmReplaceDraft = true }, onResumeDraft = { launchPhoneCase = true; dest = Dest.PROJECTS }, onResumeProject = { dest = Dest.GUIDED }, onOpenLibrary = { dest = Dest.PROJECTS }, onPairCaliper = { showPairing = true }, modifier = body)
                             Dest.SETTINGS -> SettingsScreen(onOpen = { dest = it }, modifier = body)
                             Dest.PROJECTS -> ProjectsScreen(state, send, draft = wizardDraft, onDraftChange = { wizardDraft = it }, bluetoothPrompt = { BluetoothPermissionBanner() }, openPhoneCase = launchPhoneCase, onPhoneCaseOpened = { launchPhoneCase = false }, onOpenGuided = { dest = Dest.GUIDED }, onWizardFinished = { wizardRun = it }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive, phoneAssist = remember { phoneAssistFor(context) })
                             Dest.GUIDED -> GuidedScreen(state, send, modifier = body, onSeeCase = { dest = Dest.RESULT }, offerConnect = wizardRun != true)

@@ -39,8 +39,12 @@ class WizardDraftTest {
         assertEquals(listOf(ResumeCard.Draft("", 2), ResumeCard.OpenProject("My phone")), resumeCards(WizardDraft(2), project))
     }
 
-    @Test fun cancelledDraftShowsNoCard() {
-        // Cancel replaces the draft with EMPTY.
-        assertTrue(resumeCards(WizardDraft.EMPTY, null).isEmpty())
+    @Test fun resumeNeverPassesThePhotoStep() {
+        // The sketch is not kept, so a draft saved at the Go step reopens at the photo step, and the Home card says so.
+        assertEquals(STEP_PHOTO, resumeStep(STEP_GO))
+        assertEquals(STEP_PHOTO, resumeStep(99))
+        assertEquals(0, resumeStep(-1))
+        assertEquals(1, resumeStep(1))
+        assertEquals(listOf(ResumeCard.Draft("P", STEP_PHOTO)), resumeCards(WizardDraft(STEP_GO, "P"), null))
     }
 }
