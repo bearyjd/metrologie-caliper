@@ -29,6 +29,15 @@ class PriorIsNotAPredictionTest {
         assertNull(c.expectedMm, "the template default is not shown as an expectation")
     }
 
+    @Test fun readingAboveTheDefaultRangeWithNoPriorIsNotImplausible() = runTest {
+        val rig = Rig(this)
+        rig.newBlock()
+        rig.press(155.48)
+        val c = rig.state.captures.single()
+        assertEquals(VerdictView.UNKNOWN, c.verdict)
+        assertEquals(Attention.NONE, c.attention)
+    }
+
     private suspend fun Rig.confirmPendingAfterPress(mm: Double): CaptureView {
         press(mm)
         val c = state.captures.single { it.status == CaptureStatus.AWAITING_CONFIRMATION }
@@ -69,10 +78,26 @@ class PriorIsNotAPredictionTest {
         val rig = Rig(this)
         rig.newBlock()
         val host = rig.session as PipelineHost
-        // A stable 25 mm on a fresh block is not "stable but implausible"; a negative or out-of-range value still is.
+        // A stable 25 mm on a fresh block is not "stable but implausible"; a negative value still is. Without a real prior the
+        // 150 mm default range is not a reason to reject (a 155 mm reading is a long phone or a longer caliper).
         assertTrue(host.plausibleLive(25.0))
         assertFalse(host.plausibleLive(-1.0))
+        assertTrue(host.plausibleLive(155.48))
+        assertFalse(host.plausibleLive(1554.8), "a slipped decimal is not plausible")
         assertFalse(host.plausibleLive(100_000.0))
+        // Boundary of the ASSUMED 4x bound (4 x 150 mm = 600 mm): at it still passes (UNKNOWN, needs a tap), just beyond is rejected.
+        assertTrue(host.plausibleLive(600.0))
+        assertFalse(host.plausibleLive(600.5))
+    }
+
+    @Test fun aGrosslyOverRangeCorrectionOnAnItemWithoutAPriorIsNotConfirmed() = runTest {
+        val rig = Rig(this)
+        rig.newBlock()
+        rig.ok(UserEvent.EnterManualReading("25.0"))
+        val c = rig.state.captures.last()
+        rig.ok(UserEvent.CorrectCapture(c.id, "1550"))
+        val after = rig.state.captures.single { it.id == c.id }
+        assertTrue(after.status != CaptureStatus.CONFIRMED, "a slipped digit must not be confirmed: ${after.status}")
     }
 
     @Test fun aTypedFirstReadingWaitsForATapButAConfirmedDimensionsRepeatDoesNot() = runTest {

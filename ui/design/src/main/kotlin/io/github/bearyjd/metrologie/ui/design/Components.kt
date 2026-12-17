@@ -268,8 +268,7 @@ fun CaptureConfirmSheet(
                 StatusChip(status)
             }
             // Grey until confirmed, green with a check glyph once confirmed (rule G1); the status chip above says it in words.
-            ReadoutDisplay(model.valueText, model.unit, stringResource(R.string.confirm_title), confirmed = model.confirmed, description = ValueFormat.withStatus("${model.valueText} ${model.unit}".trim(), status))
-            Text(model.itemLabel?.let { stringResource(R.string.confirm_for_item, it) } ?: stringResource(R.string.confirm_tray), style = MaterialTheme.typography.bodyMedium)
+            ReadoutDisplay(model.valueText, model.unit, model.itemLabel ?: stringResource(R.string.confirm_tray), confirmed = model.confirmed, description = ValueFormat.withStatus("${model.valueText} ${model.unit}".trim(), status))
             model.attentionText?.let {
                 Row(verticalAlignment = Alignment.Top) {
                     GlyphIcon(Glyph.WARNING, colors.conflict, size = 18.dp)

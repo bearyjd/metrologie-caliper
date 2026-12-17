@@ -264,7 +264,7 @@ private fun FocusPane(c: ScreenCtx, pending: CaptureView?, watched: CaptureId?, 
     if (pending == null) {
         GuidedMapping.justConfirmed(c.s.captures, watched)?.let { done ->
             // The number turns confirmed-green with a check; the haptic CONFIRM comes from FeedbackDiff (G1: green only for confirmed).
-            val label = done.itemLabel?.let { c.plain(it) } ?: stringResource(R.string.readout_confirmed)
+            val label = done.itemLabel?.let { c.plain(it).replaceFirstChar { ch -> ch.uppercase() } } ?: stringResource(R.string.readout_confirmed)
             val spoken = stringResource(R.string.readout_confirmed_spoken, label, done.valueText)
             ReadoutDisplay(done.valueText, "mm", label, confirmed = true, description = spoken, modifier = Modifier.testTag("confirmed_readout"))
         }

@@ -69,7 +69,7 @@ internal enum class Dest(val label: Int, val glyph: Glyph) {
     RESULT(R.string.nav_export, Glyph.SHIELD_CHECK);
 
     /** The tab that is highlighted while this destination is shown: tools belong to Settings. */
-    val tab: Dest get() = when (this) { HOME, PROJECTS, SETTINGS -> this; GUIDED -> PROJECTS; else -> SETTINGS }
+    val tab: Dest get() = when (this) { HOME, PROJECTS, SETTINGS -> this; GUIDED, RESULT -> PROJECTS; else -> SETTINGS }
 }
 
 internal val Tabs = listOf(Dest.HOME, Dest.PROJECTS, Dest.SETTINGS)
@@ -203,9 +203,11 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                         }
                     }
                     Column(Modifier.weight(1f).fillMaxSize()) {
-                        // Not on the guided screen: it would take ~40% of a phone screen while measuring (seen on a Pixel 10 Pro Fold).
-                        if (dest != Dest.GUIDED) BluetoothPermissionBanner()
-                        vm.demo?.let { DemoBar(it, state, send, onStarted = { dest = Dest.GUIDED }) }
+                        // Home, Settings and Instruments (Library and the wizard have their own prompt). The caliper step and the pairing sheet carry their own
+                        // prompt. Never on the measure or result screens (it took ~40% of a phone screen, seen on a Pixel 10 Pro Fold).
+                        if (dest == Dest.HOME || dest == Dest.SETTINGS || dest == Dest.INSTRUMENTS) BluetoothPermissionBanner()
+                        // (debug builds only; kept on the measure screen because its Simulate button is the only way to feed the demo caliper there)
+                        if (dest != Dest.RESULT) vm.demo?.let { DemoBar(it, state, send, onStarted = { dest = Dest.GUIDED }) }
                         // Measuring is a step of the flow, not a tab: no tab bar, a header with Back (and the wizard's dots when it came from there).
                         if (dest == Dest.GUIDED) MeasureHeader(fromWizard = wizardRun != null, onBack = { wizardRun = null; dest = Dest.PROJECTS })
                         val body = Modifier.weight(1f).fillMaxSize()
