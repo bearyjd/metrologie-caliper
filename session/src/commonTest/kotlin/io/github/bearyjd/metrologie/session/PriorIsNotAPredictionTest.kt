@@ -83,6 +83,18 @@ class PriorIsNotAPredictionTest {
         assertTrue(host.plausibleLive(25.0))
         assertFalse(host.plausibleLive(-1.0))
         assertTrue(host.plausibleLive(155.48))
+        assertFalse(host.plausibleLive(1554.8), "a slipped decimal is not plausible")
+        assertFalse(host.plausibleLive(100_000.0))
+    }
+
+    @Test fun aGrosslyOverRangeCorrectionOnAnItemWithoutAPriorIsNotConfirmed() = runTest {
+        val rig = Rig(this)
+        rig.newBlock()
+        rig.ok(UserEvent.EnterManualReading("25.0"))
+        val c = rig.state.captures.last()
+        rig.ok(UserEvent.CorrectCapture(c.id, "1550"))
+        val after = rig.state.captures.single { it.id == c.id }
+        assertTrue(after.status != CaptureStatus.CONFIRMED, "a slipped digit must not be confirmed: ${after.status}")
     }
 
     @Test fun aTypedFirstReadingWaitsForATapButAConfirmedDimensionsRepeatDoesNot() = runTest {

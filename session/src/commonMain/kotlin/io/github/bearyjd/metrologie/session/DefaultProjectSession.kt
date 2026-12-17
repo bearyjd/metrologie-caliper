@@ -704,6 +704,9 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
      */
     private val OVER_RANGE_TOLERANCE = 1.05
 
+    /** Without an informed prior the instrument range is only generic, but a gross over-range value (a slipped digit, a glitch) is still implausible. */
+    private val NO_PRIOR_RANGE_FACTOR = 4.0
+
     private fun verdictFor(d: ProjectDoc, item: PlannedMeasurement, valueMm: Double, readSigma: Double): Pair<Verdict, Double?> {
         // A VISION or user-entered prior (not a template default) is a real, if rough, prediction of this part's size.
         val informed = item.targets.isNotEmpty() && item.targets.all { d.plan.analysis.isDetermined(it.name) || d.instance.priors[it.name]?.source.let { s -> s == ValueSource.VISION || s == ValueSource.USER_ASSUMPTION } }
@@ -712,9 +715,9 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         // The 150 mm range is an assumption about the instrument (PlannerOptions), so a reading just above it is not rejected
         // outright when it agrees with an informed prediction (a typed phone length of 158 mm). The gate is relaxed only to
         // OVER_RANGE_TOLERANCE above the prediction, never removed: a loose prior must not accept a wildly over-range reading.
-        // With no informed prior the 150 mm default is only a generic assumption (a 200 mm caliper, a long phone), so it must not
-        // call a reading implausible on its own: the verdict is then UNKNOWN and the user confirms with a tap.
-        val range = if (expected != null) maxOf(opts.planner.inventory.rangeMm, expected * OVER_RANGE_TOLERANCE) else Double.POSITIVE_INFINITY
+        // With no informed prior the 150 mm default is only a generic assumption (a 200 mm caliper, a long phone), so a modestly
+        // over-range reading is UNKNOWN (the user confirms with a tap), but beyond NO_PRIOR_RANGE_FACTOR x range it is IMPLAUSIBLE.
+        val range = if (expected != null) maxOf(opts.planner.inventory.rangeMm, expected * OVER_RANGE_TOLERANCE) else opts.planner.inventory.rangeMm * NO_PRIOR_RANGE_FACTOR
         return Plausibility.verdict(valueMm, z, range, opts.stable.zeroBandMm, opts) to expected
     }
 
