@@ -25,6 +25,7 @@ import io.github.bearyjd.metrologie.core.model.InstrumentRef
 import io.github.bearyjd.metrologie.core.model.Magnitude
 import io.github.bearyjd.metrologie.core.model.MeasuredQuantity
 import io.github.bearyjd.metrologie.core.model.Measurement
+import io.github.bearyjd.metrologie.core.model.MeasurementId
 import io.github.bearyjd.metrologie.core.model.ModeDeclaredBy
 import io.github.bearyjd.metrologie.core.model.ModelIR
 import io.github.bearyjd.metrologie.core.model.PlanDecision
@@ -1130,6 +1131,20 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         return d.lastIr!!
     }
 
+    /**
+     * What each reading was taken for. The feature column names the dimension (the label of the template parameter the plan item
+     * targets: length, width, height), because a block has one feature for all three.  Only accepted evidence is exported (rejected and superseded
+     * revisions are not rows), so every exported reading has a live association.
+     */
+    private fun ProjectDoc.readingTargets(): Map<MeasurementId, io.github.bearyjd.metrologie.export.ReadingTarget> =
+        measurements.mapNotNull { m ->
+            val a = liveAssociation(m.id)
+            a ?: return@mapNotNull null
+            val dims = a.targets.mapNotNull { r -> template.params.firstOrNull { it.name == r.name }?.label }.distinct()
+            val name = if (dims.isNotEmpty()) dims.joinToString(" / ") else a.featureId?.let { fid -> features.lastOrNull { it.id == fid } }?.templateRole
+            m.id to io.github.bearyjd.metrologie.export.ReadingTarget(a.featureId?.v, name, a.planItemId?.v)
+        }.toMap()
+
     private suspend fun export(d: ProjectDoc, req: ExportRequest): CommandResult {
         runtimes.values.forEach { it.recorder.flush() }
         val ir = currentIr(d)
@@ -1141,13 +1156,14 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             return CommandResult.Rejected(reasons)
         }
         val frames = if (req.readings) d.store.fold().state.rawFrames else emptyList()
+        val targets = if (req.readings) d.readingTargets() else emptyMap()
         val ctx = ExportContext("FULL", d.store.manifestSha256(), cfg.tool.appVersion ?: "dev", MeasurementPlanner.VERSION, emptyList(), ir.generatedAt.wall.toString())
         exportView = exportView.copy(running = true, progress = 0f)
         publish()
         val job = coroutineContext[Job]
         var lastPublished = 0f
         val bundle = try {
-            ExportSuite.generate(model, ctx, evidence, frames, ExportFormats(req.scripts, req.drawings, req.meshes, false, req.readings, policy = policy, caseSketch = SketchFeatures.current(d.features))) { p ->
+            ExportSuite.generate(model, ctx, evidence, frames, ExportFormats(req.scripts, req.drawings, req.meshes, false, req.readings, policy = policy, caseSketch = SketchFeatures.current(d.features)), targets) { p ->
                 cfg.onExportProgress?.invoke(p)
                 job?.ensureActive()   // cooperative cancel
                 if (p - lastPublished >= 0.02f || p >= 1f) {

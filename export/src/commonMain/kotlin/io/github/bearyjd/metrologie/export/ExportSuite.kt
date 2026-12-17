@@ -1,6 +1,7 @@
 package io.github.bearyjd.metrologie.export
 
 import io.github.bearyjd.metrologie.core.model.Measurement
+import io.github.bearyjd.metrologie.core.model.MeasurementId
 import io.github.bearyjd.metrologie.core.model.RawFrame
 import io.github.bearyjd.metrologie.core.model.Sha256
 
@@ -74,6 +75,8 @@ public object ExportSuite {
         measurements: List<Measurement> = emptyList(),
         rawFrames: List<RawFrame> = emptyList(),
         options: ExportOptions = ExportOptions(),
+        /** Which feature each reading was taken for (from live associations); empty leaves the feature columns blank. */
+        targets: Map<MeasurementId, ReadingTarget> = emptyMap(),
         /** Fraction 0..1 of the slow part (the phone-case mesh); may throw `CancellationException` to abort. Not part of the export id. */
         onProgress: ((Float) -> Unit)? = null,
     ): ExportBundle {
@@ -113,8 +116,8 @@ public object ExportSuite {
             files += ExportFile("$stem.3mf", threeMf(model, options.chordTolMm), ExportLevel.MESH, "model/3mf")
         }
         if (options.readings && measurements.isNotEmpty()) {
-            files += text("readings.json", MeasurementExport.json(measurements, rawFrames, options.policy), ExportLevel.DATA, "application/json")
-            files += text("readings.csv", MeasurementExport.csv(measurements, rawFrames, options.policy), ExportLevel.DATA, "text/csv")
+            files += text("readings.json", MeasurementExport.json(measurements, rawFrames, options.policy, targets), ExportLevel.DATA, "application/json")
+            files += text("readings.csv", MeasurementExport.csv(measurements, rawFrames, options.policy, targets), ExportLevel.DATA, "text/csv")
         }
         val id = exportId(model, options)
         files += ExportFile("export.json", ExportHeader.build(id, model, context, files, measurements).encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")

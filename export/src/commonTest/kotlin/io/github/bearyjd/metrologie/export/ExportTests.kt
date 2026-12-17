@@ -402,6 +402,21 @@ class DataExportTest {
         assertEquals(data[0].split(",").size, cols.size)
     }
 
+    @Test fun csvAndJsonNameTheFeatureEachReadingWasTakenFor() {
+        val ms = p.state.measurements
+        val l = ms.first { it.id.v == "m-L" }
+        val targets = mapOf(l.id to ReadingTarget("f-width", "Width", "pi-1234abcd"))
+        val csv = MeasurementExport.csv(ms, p.state.rawFrames, targets = targets)
+        val data = csv.trimEnd().split("\n").filter { !it.startsWith("#") }
+        val header = data[0].split(",")
+        assertEquals(listOf("feature_id", "feature", "plan_item_id"), header.takeLast(3))
+        assertEquals("LENGTH", data.first { it.startsWith("m-L,") }.split(",")[header.indexOf("quantity")], "quantity stays LENGTH/ANGLE")
+        assertTrue(data.first { it.startsWith("m-L,") }.endsWith(",f-width,Width,pi-1234abcd"))
+        assertTrue(data.drop(1).filter { !it.startsWith("m-L,") }.all { it.endsWith(",,,") }, "unassociated rows have blank feature columns")
+        val json = MeasurementExport.json(ms, p.state.rawFrames, targets = targets)
+        assertTrue(json.contains("\"formatVersion\": 2") && json.contains("\"feature\": \"Width\""))
+    }
+
     @Test fun unresolvedRawIsFlaggedNotDropped() {
         val s = MeasurementExport.json(p.state.measurements, emptyList())
         assertTrue(s.contains("\"rawResolved\": false"))
