@@ -14,6 +14,10 @@
     <string name="pill_connected_simulated">Caliper: %1$s, connected (simulated)</string>
     <string name="pill_connecting">Caliper: connecting…</string>
     <string name="pill_none">No caliper connected. Tap to pair</string>
+    <string name="home_resume">Continue</string>
+    <string name="home_resume_draft">Phone case you started</string>
+    <string name="home_resume_unnamed">Not named yet. Tap to carry on</string>
+    <string name="home_resume_project">Open project. Tap to carry on measuring</string>
     <string name="home_recent">Recent</string>
     <string name="settings_title">Settings</string>
     <string name="settings_tools">Tools</string>

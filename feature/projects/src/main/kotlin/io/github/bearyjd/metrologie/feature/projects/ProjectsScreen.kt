@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -83,6 +84,9 @@ public fun ProjectsScreen(
     onOpenGuided: () -> Unit,
     /** Called just before [onOpenGuided] when the phone wizard finished; `typeOnly` is true when the user chose to type the numbers. */
     onWizardFinished: (typeOnly: Boolean) -> Unit = {},
+    /** Saved wizard entries (LF-6), owned by the caller so they outlive this screen. */
+    draft: WizardDraft = WizardDraft.EMPTY,
+    onDraftChange: (WizardDraft) -> Unit = {},
     modifier: Modifier = Modifier,
     shareDestination: () -> Path? = { null },
     pickImportArchive: ((onPicked: (Path) -> Unit) -> Unit)? = null,
@@ -96,7 +100,8 @@ public fun ProjectsScreen(
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var showNew by remember { mutableStateOf(false) }
-    var showPhone by remember { mutableStateOf(false) }
+    var showPhone by rememberSaveable { mutableStateOf(false) }
+    fun startFresh() { onDraftChange(WizardDraft.EMPTY); showPhone = true }
     androidx.compose.runtime.LaunchedEffect(openPhoneCase) { if (openPhoneCase) { showPhone = true; onPhoneCaseOpened() } }
     var showShare by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<ProjectListItem?>(null) }
@@ -127,7 +132,7 @@ public fun ProjectsScreen(
                 Box {
                     TextButton(onClick = { topMenu = true }, enabled = !busy, modifier = Modifier.semantics { contentDescription = topLabel }) { Text("\u22EE") }
                     DropdownMenu(expanded = topMenu, onDismissRequest = { topMenu = false }) {
-                        DropdownMenuItem(text = { Text(stringResource(R.string.phone_case_button)) }, onClick = { topMenu = false; showPhone = true })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.phone_case_button)) }, onClick = { topMenu = false; startFresh() })
                         DropdownMenuItem(text = { Text(stringResource(R.string.projects_new_other)) }, onClick = { topMenu = false; showNew = true })
                         DropdownMenuItem(text = { Text(stringResource(R.string.projects_import)) }, onClick = {
                             topMenu = false
@@ -156,7 +161,7 @@ public fun ProjectsScreen(
             }
         }
         if (rows.isEmpty()) {
-            item { EmptyState(onPhone = { showPhone = true }) }
+            item { EmptyState(onPhone = { startFresh() }) }
         } else {
             items(rows, key = { it.project.id }) { row ->
                 ProjectRowCard(
@@ -191,7 +196,11 @@ public fun ProjectsScreen(
             onConnect = { run(UserEvent.ConnectInstrument(it)) },
             bluetoothPrompt = bluetoothPrompt,
             onDismiss = { showPhone = false },
+            draft = draft,
+            onDraftChange = onDraftChange,
+            onCancel = { onDraftChange(WizardDraft.EMPTY); showPhone = false },
             onCreate = { request, sketch, typeOnly ->
+                onDraftChange(WizardDraft.EMPTY)
                 showPhone = false
                 // One coroutine: create, then save the sketch, then open guided measuring, so the save has finished (and its result
                 // is known) before the next screen. A rejected sketch is reported, not dropped; the project itself still exists.

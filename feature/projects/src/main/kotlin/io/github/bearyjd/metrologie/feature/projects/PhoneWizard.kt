@@ -60,15 +60,22 @@ internal fun PhoneWizard(
     onDismiss: () -> Unit,
     onCreate: (NewProjectRequest, CaseSketch?, typeOnly: Boolean) -> Unit,
     bluetoothPrompt: @Composable () -> Unit = {},
+    /** Entries the wizard starts from (a draft being resumed, or empty). Read once. */
+    draft: WizardDraft = WizardDraft.EMPTY,
+    /** Every change of step or entry is reported so the draft outlives this dialog (Back, rotation, process death). */
+    onDraftChange: (WizardDraft) -> Unit = {},
+    /** Cancel button: the caller clears the draft and closes. System Back / outside tap is [onDismiss] and keeps the draft. */
+    onCancel: () -> Unit = onDismiss,
 ) {
-    var step by rememberSaveable { mutableIntStateOf(0) }
-    var name by rememberSaveable { mutableStateOf("") }
-    var l by rememberSaveable { mutableStateOf("") }
-    var w by rememberSaveable { mutableStateOf("") }
-    var t by rememberSaveable { mutableStateOf("") }
+    var step by rememberSaveable { mutableIntStateOf(draft.step) }
+    var name by rememberSaveable { mutableStateOf(draft.name) }
+    var l by rememberSaveable { mutableStateOf(draft.length) }
+    var w by rememberSaveable { mutableStateOf(draft.width) }
+    var t by rememberSaveable { mutableStateOf(draft.thickness) }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var sketch by remember { mutableStateOf<CaseSketch?>(null) }
-    var typeOnlyChosen by rememberSaveable { mutableStateOf(false) }
+    var typeOnlyChosen by rememberSaveable { mutableStateOf(draft.typeOnly) }
+    LaunchedEffect(step, name, l, w, t, typeOnlyChosen) { onDraftChange(WizardDraft(step, name, l, w, t, typeOnlyChosen)) }
     val connected = caliperConnected(instruments)
     fun goTo(to: Int) { sketch = sketchAfterMove(sketch, step, to); step = to }
     val problem = phoneCaseProblem(name, l, w, t)
@@ -80,7 +87,7 @@ internal fun PhoneWizard(
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.systemBarsPadding().imePadding().padding(horizontal = Space.m)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onDismiss) { Text(stringResource(R.string.projects_cancel)) }
+                    TextButton(onClick = onCancel) { Text(stringResource(R.string.projects_cancel)) }
                     StepDots(WIZARD_STEPS, step, Modifier.weight(1f))
                     Spacer(Modifier.padding(Space.xl))
                 }

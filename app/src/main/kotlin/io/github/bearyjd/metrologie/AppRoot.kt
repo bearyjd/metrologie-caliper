@@ -49,6 +49,7 @@ import io.github.bearyjd.metrologie.assist.phoneAssistFor
 import io.github.bearyjd.metrologie.feature.projects.CaliperPairingSheet
 import io.github.bearyjd.metrologie.feature.projects.MeasureHeader
 import io.github.bearyjd.metrologie.feature.projects.ProjectsScreen
+import io.github.bearyjd.metrologie.feature.projects.WizardDraft
 import io.github.bearyjd.metrologie.feature.viewfinder.BoardDetectionHooks
 import io.github.bearyjd.metrologie.feature.viewfinder.ViewfinderScreen
 import io.github.bearyjd.metrologie.perception.PerceptionConfig
@@ -83,6 +84,8 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
         val state by vm.state.collectAsStateWithLifecycle()
         var dest by rememberSaveable { mutableStateOf(Dest.HOME) }
         var launchPhoneCase by rememberSaveable { mutableStateOf(false) }
+        // LF-6: the phone wizard's entries live here so Back, rotation and process death keep them; Cancel clears them.
+        var wizardDraft by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.listSaver<WizardDraft, String>(save = { it.encode() }, restore = { WizardDraft.decode(it) })) { mutableStateOf(WizardDraft.EMPTY) }
         // Set when measuring continues the phone wizard (it keeps the step dots and, if the user chose to type, no Connect button); cleared on leaving.
         var wizardRun by rememberSaveable { mutableStateOf<Boolean?>(null) } // null: not from the wizard; else typeOnly
         // Any way out of the measure screen (Back, See case, demo, tab bar) ends the wizard run, so a later unrelated open never inherits it.
@@ -223,9 +226,9 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                         if (dest == Dest.GUIDED) MeasureHeader(fromWizard = wizardRun != null, onBack = { wizardRun = null; dest = Dest.PROJECTS })
                         val body = Modifier.weight(1f).fillMaxSize()
                         when (dest) {
-                            Dest.HOME -> HomeScreen(state, onStart = { launchPhoneCase = true; dest = Dest.PROJECTS }, onOpenLibrary = { dest = Dest.PROJECTS }, onPairCaliper = { showPairing = true }, modifier = body)
+                            Dest.HOME -> HomeScreen(state, draft = wizardDraft, onStart = { wizardDraft = WizardDraft.EMPTY; launchPhoneCase = true; dest = Dest.PROJECTS }, onResumeDraft = { launchPhoneCase = true; dest = Dest.PROJECTS }, onResumeProject = { dest = Dest.GUIDED }, onOpenLibrary = { dest = Dest.PROJECTS }, onPairCaliper = { showPairing = true }, modifier = body)
                             Dest.SETTINGS -> SettingsScreen(onOpen = { dest = it }, modifier = body)
-                            Dest.PROJECTS -> ProjectsScreen(state, send, bluetoothPrompt = { BluetoothPermissionBanner() }, openPhoneCase = launchPhoneCase, onPhoneCaseOpened = { launchPhoneCase = false }, onOpenGuided = { dest = Dest.GUIDED }, onWizardFinished = { wizardRun = it }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive, phoneAssist = remember { phoneAssistFor(context) })
+                            Dest.PROJECTS -> ProjectsScreen(state, send, draft = wizardDraft, onDraftChange = { wizardDraft = it }, bluetoothPrompt = { BluetoothPermissionBanner() }, openPhoneCase = launchPhoneCase, onPhoneCaseOpened = { launchPhoneCase = false }, onOpenGuided = { dest = Dest.GUIDED }, onWizardFinished = { wizardRun = it }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive, phoneAssist = remember { phoneAssistFor(context) })
                             Dest.GUIDED -> GuidedScreen(state, send, modifier = body, onSeeCase = { dest = Dest.RESULT }, offerConnect = wizardRun != true)
                             Dest.CAMERA -> CameraDestination(state, body, shareBoard)
                             Dest.INSTRUMENTS -> InstrumentsScreen(state, send, modifier = body, rawLog = vm.rawLog.lines, onClearRawLog = vm.rawLog::clear)
