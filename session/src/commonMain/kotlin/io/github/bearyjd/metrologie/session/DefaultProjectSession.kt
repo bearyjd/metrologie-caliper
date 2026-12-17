@@ -1131,12 +1131,18 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         return d.lastIr!!
     }
 
-    /** Feature each reading was taken for, from its live association; the feature name is the template role (Length, Width, Thickness). */
+    /**
+     * What each reading was taken for. The feature column names the dimension (the label of the template parameter the plan item
+     * targets: length, width, height), because a block has one feature for all three.  Only accepted evidence is exported (rejected and superseded
+     * revisions are not rows), so every exported reading has a live association.
+     */
     private fun ProjectDoc.readingTargets(): Map<MeasurementId, io.github.bearyjd.metrologie.export.ReadingTarget> =
         measurements.mapNotNull { m ->
-            val a = liveAssociation(m.id) ?: return@mapNotNull null
-            val f = a.featureId?.let { fid -> features.lastOrNull { it.id == fid } }
-            m.id to io.github.bearyjd.metrologie.export.ReadingTarget(a.featureId?.v, f?.templateRole, a.planItemId?.v)
+            val a = liveAssociation(m.id)
+            a ?: return@mapNotNull null
+            val dims = a.targets.mapNotNull { r -> template.params.firstOrNull { it.name == r.name }?.label }.distinct()
+            val name = if (dims.isNotEmpty()) dims.joinToString(" / ") else a.featureId?.let { fid -> features.lastOrNull { it.id == fid } }?.templateRole
+            m.id to io.github.bearyjd.metrologie.export.ReadingTarget(a.featureId?.v, name, a.planItemId?.v)
         }.toMap()
 
     private suspend fun export(d: ProjectDoc, req: ExportRequest): CommandResult {
