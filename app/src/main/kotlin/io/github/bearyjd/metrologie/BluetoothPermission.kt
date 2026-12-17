@@ -87,3 +87,6 @@ fun BluetoothPermissionBanner(modifier: Modifier = Modifier) {
         }
     }
 }
+
+/** LF-3: the top-level banner is for the caliper screen only (Instruments, opened from the Settings caliper row). */
+internal fun showsBluetoothBanner(dest: Dest): Boolean = dest == Dest.INSTRUMENTS
