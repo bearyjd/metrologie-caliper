@@ -38,6 +38,7 @@
     <string name="live_card_description">Live reading %1$s. Not a capture.</string>
 
     <!-- Confirm sheet. -->
+    <string name="step_of">Step %1$d of %2$d</string>
     <string name="confirm_title">Confirm reading</string>
     <string name="confirm_tray">Not assigned to an item</string>
     <string name="confirm_expected">Expected about %1$s</string>
