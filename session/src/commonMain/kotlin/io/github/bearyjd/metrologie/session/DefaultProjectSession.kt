@@ -704,7 +704,11 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
      */
     private val OVER_RANGE_TOLERANCE = 1.05
 
-    /** Without an informed prior the instrument range is only generic, but a gross over-range value (a slipped digit, a glitch) is still implausible. */
+    /**
+     * Without an informed prior the instrument range is only generic, but a gross over-range value (a slipped digit, a glitch) is still implausible.
+     * ASSUMED: the factor 4 is a judgement, not a measured or sourced figure (it admits a 200 mm caliper or a long phone, and rejects a slipped
+     * decimal such as 1554.8); revisit after Exp 20 and the owner decision on caliper range. The 150 mm range is itself a PLACEHOLDER.
+     */
     private val NO_PRIOR_RANGE_FACTOR = 4.0
 
     private fun verdictFor(d: ProjectDoc, item: PlannedMeasurement, valueMm: Double, readSigma: Double): Pair<Verdict, Double?> {

@@ -85,6 +85,9 @@ class PriorIsNotAPredictionTest {
         assertTrue(host.plausibleLive(155.48))
         assertFalse(host.plausibleLive(1554.8), "a slipped decimal is not plausible")
         assertFalse(host.plausibleLive(100_000.0))
+        // Boundary of the ASSUMED 4x bound (4 x 150 mm = 600 mm): at it still passes (UNKNOWN, needs a tap), just beyond is rejected.
+        assertTrue(host.plausibleLive(600.0))
+        assertFalse(host.plausibleLive(600.5))
     }
 
     @Test fun aGrosslyOverRangeCorrectionOnAnItemWithoutAPriorIsNotConfirmed() = runTest {
