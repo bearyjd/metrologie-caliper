@@ -4,7 +4,7 @@ Labels follow AGENTS.md: VERIFIED means the primary source was read in this stud
 
 ## Summary
 
-- PLAUSIBLE: no product was found that combines BLE caliper capture, feature-guided measuring, per-reading provenance and a parametric printable case on a phone. This comes from a limited, search-based sweep and is not proof of absence. Google Play and F-Droid were not searched directly.
+- PLAUSIBLE: no product was found that combines BLE caliper capture, feature-guided measuring, per-reading provenance and a parametric printable case on a phone. This comes from a limited, search-based sweep and is not proof of absence. Google Play and F-Droid were searched in a follow-up: see [MARKET_STORE_SWEEP.md](MARKET_STORE_SWEEP.md).
 - VERIFIED: BLE caliper to phone to CSV is a commodity. Hoffmann HCT [1] and Sylvac Anywhere 2 [2] log numbers, but they do not know which feature a number belongs to and they do not generate parts. The app's value starts after the number arrives.
 - VERIFIED: existing case generators take hand-typed numbers. Cuttlephone [3] says to measure with calipers but gives no per-feature guidance.
 - PLAUSIBLE: the typed path costs about 16 to 18 phone taps. About 6 are spent before the first measurement, on steps that are optional or skippable. This is a count from screenshots and docs, not timed on a device.
