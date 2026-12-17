@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -148,23 +149,27 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
 @Composable
 fun StepDots(count: Int, current: Int, modifier: Modifier = Modifier) {
     require(count > 0)
+    val stepText = stringResource(R.string.step_of, current.coerceIn(0, count - 1) + 1, count)
     val active = MaterialTheme.colorScheme.primary; val idle = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
     Row(
-        modifier.semantics { contentDescription = "Step ${current.coerceIn(0, count - 1) + 1} of $count" },
+        modifier.semantics { contentDescription = stepText },
         horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically,
     ) {
         repeat(count) { i -> Box(Modifier.size(if (i == current) 10.dp else 8.dp).background(if (i == current) active else idle, CircleShape)) }
     }
 }
 
+/** Which moment a readout shows. Only a capture and its confirmation are announced to TalkBack; a streaming live value never is (LF-15). */
+enum class ReadoutPhase(val announces: Boolean) { LIVE(false), CAPTURED(true), CONFIRMED(true) }
+
 /**
  * The big number. [confirmed] switches the colour to the confirmed tone (rule G1: green only for confirmed readings) and the
- * label says so in words, so colour is never the only carrier. Announced as a live region unless [announce] is false (the streaming live value must not be spoken on every update).
+ * label says so in words, so colour is never the only carrier. Announced as a polite live region only when [phase] announces (capture, confirm); a [ReadoutPhase.LIVE] value is never spoken on every update.
  */
 @Composable
-fun ReadoutDisplay(value: String, unit: String, label: String, confirmed: Boolean, modifier: Modifier = Modifier, description: String = "$label $value $unit", announce: Boolean = true) {
+fun ReadoutDisplay(value: String, unit: String, label: String, confirmed: Boolean, modifier: Modifier = Modifier, description: String = "$label $value $unit", phase: ReadoutPhase = if (confirmed) ReadoutPhase.CONFIRMED else ReadoutPhase.CAPTURED) {
     val tone = if (confirmed) MetrologieTheme.colors.confirmedText else MaterialTheme.colorScheme.onSurfaceVariant
-    Column(modifier.fillMaxWidth().semantics { if (announce) liveRegion = LiveRegionMode.Polite; contentDescription = description }, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.fillMaxWidth().semantics { if (phase.announces) liveRegion = LiveRegionMode.Polite; contentDescription = description }, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.Bottom) {
             if (confirmed) { GlyphIcon(Glyph.CHECK_CIRCLE, tone, size = 32.dp); Spacer(Modifier.size(Space.s)) } // glyph plus colour, never colour alone
