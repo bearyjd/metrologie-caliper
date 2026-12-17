@@ -354,14 +354,12 @@ public class ProjectStore private constructor(
      */
     public suspend fun putBlob(
         path: String, bytes: ByteArray, role: String? = null, mediaType: String? = null, refs: List<String> = emptyList(),
-        /** SHA-256 hex of [bytes] when the caller already has it (a tens-of-MB mesh is not hashed twice); a wrong value is caught by `verify()`. */
-        knownSha256: String? = null,
     ): BlobRef = mutex.withLock {
         writable()
         ProjectPaths.problem(path)?.let { throw ProjectException("invalid blob path '$path': $it") }
         if (path == ProjectPaths.MANIFEST || path == ProjectPaths.MANIFEST_SHA256 || path.startsWith("${ProjectPaths.LEDGER_DIR}/"))
             throw ProjectException("'$path' is not a blob path")
-        val hash = knownSha256 ?: Sha256.hex(bytes)
+        val hash = Sha256.hex(bytes)
         files[path]?.let { existing ->
             if (existing.sha256 == hash) return@withLock BlobRef(path, hash, bytes.size.toLong())
             throw ProjectException("blob '$path' already exists with different content; blobs are immutable")

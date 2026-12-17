@@ -148,22 +148,34 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
 
     /** The running export, so [UserEvent.CancelExport] can stop it and the UI leaving (rotation, back) does not. */
     @kotlin.concurrent.Volatile private var exportJob: Deferred<CommandResult>? = null
+    /** True from the point the bundle is stored (not cancellable) until the export ends. */
+    @kotlin.concurrent.Volatile private var exportStoring = false
+    /** The result of a store that completed, so a late Cancel that still ends the Deferred as cancelled reports what really happened. */
+    @kotlin.concurrent.Volatile private var exportStored: CommandResult? = null
 
     override suspend fun send(event: UserEvent): CommandResult {
-        if (event === UserEvent.CancelExport) { exportJob?.cancel(); return CommandResult.Done() }
+        if (event === UserEvent.CancelExport) {
+            // Once the bundle is being stored it is written whole; cancelling then would report "nothing stored" falsely.
+            if (exportStoring) return CommandResult.Rejected("The case is being saved and can no longer be cancelled.")
+            exportJob?.cancel(); return CommandResult.Done()
+        }
         if (event is UserEvent.Export) {
             if (exportJob?.isActive == true) return CommandResult.Rejected("A case is already being made.")
             // Runs in the session scope on the work dispatcher: the caller (the main thread) only waits, and a caller that goes
             // away (rotation, back) does not stop it. The state machine stays serialised by [mutex].
             val job = cfg.scope.async(cfg.workDispatcher) { sendLocked(event) }
             exportJob = job
+            exportStored = null
+            // Cleared when the work ends, not when this caller leaves: a rotated-away caller must not orphan a running export.
+            job.invokeOnCompletion { if (exportJob === job) exportJob = null }
             try {
                 return job.await()
             } catch (e: CancellationException) {
                 // The export was cancelled (CancelExport) while this caller is still wanted: a result, not a cancellation. A cancelled caller rethrows.
+                exportStored?.let { if (job.isCancelled) return it }
                 if (job.isCancelled && coroutineContext[Job]?.isActive != false) return CommandResult.Rejected("Making the case was cancelled.")
                 throw e
-            } finally { if (exportJob === job) exportJob = null }
+            }
         }
         return sendLocked(event)
     }
@@ -1143,8 +1155,11 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             throw e
         }
         // Storing is part of the busy state (a tens-of-MB mesh is hashed and written) and is not cancelled half way.
+        job?.ensureActive()
+        exportStoring = true
         return kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-            try { storeBundle(d, model, ir, bundle) } finally { exportView = exportView.copy(running = false, progress = 0f); publish() }
+            try { storeBundle(d, model, ir, bundle).also { exportStored = it } }
+            finally { exportStoring = false; exportView = exportView.copy(running = false, progress = 0f); publish() }
         }
     }
 
@@ -1153,7 +1168,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val listed = d.store.blobs("export").map { it.path }.toSet()
         for (f in bundle.files) {
             val path = "$dir/${f.path}"
-            if (path !in listed) d.store.putBlob(path, f.bytes, "export", f.mediaType, knownSha256 = f.sha256)
+            if (path !in listed) d.store.putBlob(path, f.bytes, "export", f.mediaType)
         }
         d.store.appendEvent("exportBundle", kotlinx.serialization.json.JsonObject(mapOf(
             "exportId" to kotlinx.serialization.json.JsonPrimitive(bundle.exportId),

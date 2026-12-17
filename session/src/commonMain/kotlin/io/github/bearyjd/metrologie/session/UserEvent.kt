@@ -110,7 +110,7 @@ public sealed interface UserEvent {
     // ---- export and sharing
     public data class Export(val request: ExportRequest = ExportRequest()) : UserEvent
 
-    /** Stops the export that is running (a no-op when none is); the [Export] call then returns `Rejected`. Nothing is stored for a cancelled export. */
+    /** Stops the export that is running (a no-op when none is); the [Export] call then returns `Rejected`. Nothing is stored for a cancelled export; once storing has begun Cancel is refused (`Rejected`) and the export completes. */
     public data object CancelExport : UserEvent
 
     /** Writes a `.metrologie` package of the open project with the given redaction profile to [destination]. */

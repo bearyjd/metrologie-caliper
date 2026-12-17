@@ -67,4 +67,24 @@ class ExportOffThreadTest {
         // still usable: a fresh export works
         assertTrue(rig.send(UserEvent.Export()).ok)
     }
+
+    @Test fun leavingTheScreenDoesNotOrphanTheExportSoCancelAndTheGuardStillWork() = runTest {
+        val rig = Rig(this, workDispatcher = Dispatchers.Default)
+        rig.measured()
+        val caller = async { rig.session.send(UserEvent.Export()) }
+        val t0 = System.nanoTime()
+        while (!rig.state.export.running && System.nanoTime() - t0 < 20_000_000_000L && !caller.isCompleted) { Thread.sleep(2); rig.run() }
+        if (rig.state.export.running) {
+            caller.cancel()   // rotation / back: the caller goes away, the export keeps running
+            if (rig.state.export.running) {
+                val second = rig.session.send(UserEvent.Export())
+                assertFalse(second.ok, "a second export while one runs is refused: $second")
+                rig.session.send(UserEvent.CancelExport)   // reaches the still-running export (or is refused once it is storing)
+            }
+            val t1 = System.nanoTime()
+            while (rig.state.export.running && System.nanoTime() - t1 < 60_000_000_000L) { Thread.sleep(5); rig.run() }
+            assertFalse(rig.state.export.running, "the export ended")
+        } else caller.await()
+        assertTrue(rig.send(UserEvent.Export()).ok, "usable afterwards")
+    }
 }
