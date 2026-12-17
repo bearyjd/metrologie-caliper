@@ -102,8 +102,10 @@ object GuidedMapping {
     }
 
     /** Plain wording for the template's own labels ("length, second position" -> "length (again, at another spot)"). Display only: the template text is hashed. */
-    fun plainLabel(label: String, phoneCase: Boolean = false): String =
-        label.replace("datum edge ", "edge ").replace(secondPosition, " (again, at another spot)").let { if (phoneCase) it.replace(heightWord, "thickness") else it }
+    fun plainLabel(label: String, phoneCase: Boolean = false, plate: Boolean = false): String =
+        label.replace(Regex("datum (?:edge )?([BC])\\b")) { m ->
+            if (plate) "edge " + m.groupValues[1] else if (m.groupValues[1] == "B") "one end" else "one side"
+        }.replace(secondPosition, " (again, at another spot)").let { if (phoneCase) it.replace(heightWord, "thickness") else it }
     /** True for the extra "second position" reading of a dimension (the optional check at another spot). */
     fun isSecondPosition(label: String): Boolean = secondPosition.containsMatchIn(label)
 
@@ -113,13 +115,23 @@ object GuidedMapping {
      * other shapes there is no lettered diagram, so the edge is named by what the jaws touch.
      */
     fun plainInstruction(text: String, plate: Boolean): String {
-        var t = text.replace(Regex("opposite datum (edge )?([BC])")) { "opposite edge " + it.groupValues[2] }
+        var t = text.replace(Regex("opposite datum (edge )?([BC])")) {
+            if (plate) "opposite edge " + it.groupValues[2] else if (it.groupValues[2] == "B") "opposite the first end" else "opposite the first side"
+        }
         t = if (plate) {
             t.replace("datum edge B", "edge B (the left edge on the drawing)").replace("datum edge C", "edge C (the top edge on the drawing)")
         } else {
             t.replace("datum edge B", "one end").replace("datum edge C", "one side")
+                .replace(Regex("nearest B\\b"), "nearest that end").replace(Regex("nearest C\\b"), "nearest that side")
         }
-        return t.replace(Regex("\\(datum [A-C]\\)"), "").replace(Regex("datum ([A-C])\\b")) { (if (it.groupValues[1] == "A") "face " else "edge ") + it.groupValues[1] }
+        return t.replace(Regex("\\(datum [A-C]\\)"), "").replace(Regex("datum ([A-C])\\b")) {
+            when {
+                it.groupValues[1] == "A" -> "face A"
+                plate -> "edge " + it.groupValues[1]
+                it.groupValues[1] == "B" -> "one end"
+                else -> "one side"
+            }
+        }
             .replace(Regex("\\s+([.,])"), "$1").replace("  ", " ").trim()
     }
 

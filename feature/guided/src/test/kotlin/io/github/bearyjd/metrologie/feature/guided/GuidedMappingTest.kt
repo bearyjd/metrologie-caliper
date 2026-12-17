@@ -208,7 +208,9 @@ class GuidedMappingTest {
     }
 
     @Test fun datumJargonBecomesPlainEdgeNames() {
-        assertEquals("edge B to hole 1", GuidedMapping.plainLabel("datum edge B to hole 1"))
+        assertEquals("edge B to hole 1", GuidedMapping.plainLabel("datum edge B to hole 1", plate = true))
+        assertEquals("one end to the near slot end", GuidedMapping.plainLabel("datum B to the near slot end"))
+        assertEquals("hole 1 centre x from edge B", GuidedMapping.plainLabel("hole 1 centre x from datum B", plate = true))
         val plate = GuidedMapping.plainInstruction("Put the fixed jaw on datum edge B and the other jaw tip inside hole 1 on the wall nearest B.", plate = true)
         assertEquals("Put the fixed jaw on edge B (the left edge on the drawing) and the other jaw tip inside hole 1 on the wall nearest B.", plate)
         assertEquals(
@@ -218,6 +220,10 @@ class GuidedMappingTest {
         assertEquals("Close the outside jaws across one end and the opposite face.", GuidedMapping.plainInstruction("Close the outside jaws across datum edge B and the opposite face.", plate = false))
         assertEquals("Close the outside jaws across the top face and the bottom face.", GuidedMapping.plainInstruction("Close the outside jaws across the top face (datum A) and the bottom face.", plate = false))
         val all = listOf("datum edge B", "datum B", "datum edge C", "(datum A)")
+        val slotNear = GuidedMapping.plainInstruction("Put the fixed jaw on datum edge B and the other jaw tip in the slot against the end wall nearest B.", plate = false)
+        assertEquals("Put the fixed jaw on one end and the other jaw tip in the slot against the end wall nearest that end.", slotNear)
+        val slotFar = GuidedMapping.plainInstruction("Put the fixed jaw on the end opposite datum edge B and the other jaw tip in the slot against the nearest end wall.", plate = false)
+        assertEquals(false, Regex("\\b[BC]\\b").containsMatchIn(slotFar + slotNear))
         for (plate in listOf(true, false)) for (w in all) assertEquals(false, GuidedMapping.plainInstruction("x $w y", plate).contains("datum"))
     }
 

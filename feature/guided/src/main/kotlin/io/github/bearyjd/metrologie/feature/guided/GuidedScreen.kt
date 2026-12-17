@@ -214,7 +214,7 @@ private class ScreenCtx(
 ) {
     /** Phone-case wording: the block template's "height" is the case's thickness (Length / Width / Thickness everywhere). */
     val phoneCase: Boolean get() = usesPhoneCaseWords(s.project?.templateId)
-    fun plain(label: String) = GuidedMapping.plainLabel(label, phoneCase)
+    fun plain(label: String) = GuidedMapping.plainLabel(label, phoneCase, GuidedMapping.shapeFor(s.project?.templateId, g) is DiagramShape.Plate)
 }
 
 /** Haptics always; tone and speech only while [audible]. The audio objects live only while audible is on. */
@@ -529,7 +529,7 @@ private fun AskCard(c: ScreenCtx, step: NextStep) {
             onCapture = { c.fire(UserEvent.CaptureLive(inst.id)) },
         )
     }
-    if (item.role != PlanRole.REQUIRED) {
+    if (item.role != PlanRole.REQUIRED && GuidedMapping.isSecondPosition(item.label)) {
         val reason = stringResource(R.string.ask_optional_skip_reason)
         OutlinedButton({ c.fire(UserEvent.WaiveItem(item.id, reason)) }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("skip_optional")) {
             Text(stringResource(R.string.ask_optional_skip))
