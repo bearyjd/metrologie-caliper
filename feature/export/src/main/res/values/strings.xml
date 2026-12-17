@@ -42,13 +42,13 @@
     <string name="export_case_why">Why</string>
     <string name="export_case_why_hide">Hide</string>
     <string name="export_share_more">More</string>
-    <string name="export_share_bundle">Full bundle with provenance</string>
+    <string name="export_share_bundle">Go to full bundle (Export tab)</string>
     <string name="export_open_result">Open the phone case result</string>
     <string name="export_case_result_none">The latest export has no phone-case files. Export again with scripts and meshes selected.</string>
     <string name="export_result_back">Back to export</string>
     <string name="export_share_stl">Share STL</string>
     <string name="export_share_scad">Share OpenSCAD</string>
-    <string name="export_share_files_note">These files are geometry and text only: they contain no photo, so there is no EXIF to carry. The full bundle with provenance is under More.</string>
+    <string name="export_share_files_note">These files are geometry and text only: they contain no photo, so there is no EXIF to carry. The full bundle with provenance is on the Export tab (More, then Go to full bundle).</string>
     <string name="export_result_title">Latest bundle</string>
     <string name="export_result_dir">Folder: %1$s</string>
     <string name="export_result_placeholder">Labelled PLACEHOLDER</string>

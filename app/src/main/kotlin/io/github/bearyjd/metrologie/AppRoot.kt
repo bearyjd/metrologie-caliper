@@ -158,8 +158,16 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
             }
             if (file == null) Toast.makeText(context, R.string.share_file_missing, Toast.LENGTH_LONG).show()
             else {
-                val staged = runCatching { ShareFiles.stageForShare(context.cacheDir, file, state.export.last?.placeholderLabelled == true, System.currentTimeMillis()) }.getOrDefault(file)
-                context.startActivity(ShareFiles.sendIntent(context, staged, ShareFiles.mimeFor(staged.name), chooserFile))
+                val labelled = state.export.last?.placeholderLabelled == true
+                scope.launch {
+                    // The copy is tens of MB for a case STL: off the main thread. On failure a PLACEHOLDER-labelled
+                    // geometry file is not shared under its unmarked name; other files are unaffected by renaming.
+                    val staged = withContext(Dispatchers.IO) {
+                        runCatching { ShareFiles.stageForShare(context.cacheDir, file, labelled, System.currentTimeMillis()) }.getOrNull()
+                    } ?: file.takeIf { ShareFiles.shareName(it.name, labelled) == it.name }
+                    if (staged == null) Toast.makeText(context, R.string.share_stage_failed, Toast.LENGTH_LONG).show()
+                    else context.startActivity(ShareFiles.sendIntent(context, staged, ShareFiles.mimeFor(staged.name), chooserFile))
+                }
             }
         }
 

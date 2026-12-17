@@ -75,6 +75,15 @@ class ShareNameTest {
         assertEquals("solid", out.readText()); assertTrue(src.exists())
         assertTrue(out.path.contains("/shares/"))
     }
+
+    @Test fun stagingAMissingSourceThrowsSoTheCallerCanRefuseToShareAnUnmarkedFile() {
+        val cache = kotlin.io.path.createTempDirectory("stage").toFile()
+        val missing = File(cache, "p_phone_case.stl")
+        assertTrue(runCatching { ShareFiles.stageForShare(cache, missing, true, 5L) }.isFailure)
+        // The fallback rule used by the app: the original may be shared only if renaming would not change its name.
+        assertTrue(ShareFiles.shareName(missing.name, true) != missing.name)
+        assertEquals("manifest.json", ShareFiles.shareName("manifest.json", true))
+    }
 }
 
 class BoardSvgShareTest {
