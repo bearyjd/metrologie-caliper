@@ -278,7 +278,10 @@ class StlParseTest {
     @Test fun theStlHeaderNamesAPartlySimplifiedRunWithinTheEightyBytes() {
         val mesh = Mesh(doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0), intArrayOf(0, 1, 2))
         for (hit in listOf(true, false)) {
-            val bytes = Stl.binary(mesh, caseStlHeaderText(hit))
+            val text = caseStlHeaderText(hit)
+            assertTrue(4 + text.length <= 80, "the whole text fits the 80-byte header with the bin prefix: ${4 + text.length}")
+            assertTrue("ASSUMED fit" in text && (text.endsWith("on a print") || text.endsWith("not print-verified")), "caveat kept whole: $text")
+            val bytes = Stl.binary(mesh, text)
             val header = bytes.copyOfRange(0, 80).decodeToString()
             assertTrue("ASSUMED fit" in header, "fit caveat kept in 80 bytes: $header")
             assertEquals(hit, "PARTLY SIMPLIFIED (time budget hit)" in header, "partial-run note survives truncation: $header")

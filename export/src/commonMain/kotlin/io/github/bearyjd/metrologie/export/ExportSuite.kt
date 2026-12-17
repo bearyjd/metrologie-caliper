@@ -42,15 +42,16 @@ public data class ExportContext(
     val createdWall: String,
 )
 
-/** Pure single-call export: ModelIR-derived [ExportModel] in, bytes out. No I/O, no clock, no randomness. */
 /**
- * Header text of the phone-case STL. [Stl.binary] keeps only 80 bytes ("bin " plus this text), so the partial-run note comes FIRST: appended
- * at the end it was cut off. A run cut short by the time budget has the same shape but more triangles, so its bytes differ from a full run.
+ * Header text of the phone-case STL. [Stl.binary] keeps only 80 bytes ("bin " plus this text), so each text is at most 76 characters (tested) and
+ * the partial-run note comes FIRST: appended at the end it was cut off. A run cut short by the time budget has the same shape but more
+ * triangles, so its bytes differ from a full run.
  */
 internal fun caseStlHeaderText(budgetHit: Boolean): String =
-    if (budgetHit) "PARTLY SIMPLIFIED (time budget hit), phone case mm, ASSUMED fit, not print-verified"
+    if (budgetHit) "PARTLY SIMPLIFIED (time budget hit), ASSUMED fit, not print-verified"
     else "phone case, units mm, ASSUMED fit and wall, not verified on a print"
 
+/** Pure single-call export: ModelIR-derived [ExportModel] in, bytes out. No I/O, no clock, no randomness. */
 public object ExportSuite {
     private fun text(path: String, s: String, level: ExportLevel, media: String) = ExportFile(path, s.encodeToByteArray(), level, media)
 
