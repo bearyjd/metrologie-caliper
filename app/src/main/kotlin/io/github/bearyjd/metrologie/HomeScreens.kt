@@ -17,7 +17,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.dp
 import io.github.bearyjd.metrologie.feature.projects.CaliperPill
+import io.github.bearyjd.metrologie.feature.projects.ResumeCard
 import io.github.bearyjd.metrologie.feature.projects.WallTimeFormat
+import io.github.bearyjd.metrologie.feature.projects.WizardDraft
+import io.github.bearyjd.metrologie.feature.projects.resumeCards
 import io.github.bearyjd.metrologie.feature.projects.caliperPill
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -31,10 +34,28 @@ import io.github.bearyjd.metrologie.ui.design.Space
 
 /** Home: one obvious thing to do, then the most recent projects. */
 @Composable
-internal fun HomeScreen(state: SessionViewState, onStart: () -> Unit, onOpenLibrary: () -> Unit, onPairCaliper: () -> Unit, modifier: Modifier = Modifier) {
+internal fun HomeScreen(state: SessionViewState, draft: WizardDraft, onStart: () -> Unit, onResumeDraft: () -> Unit, onResumeProject: () -> Unit, onOpenLibrary: () -> Unit, onPairCaliper: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.verticalScroll(rememberScrollState())) {
         LargeTitle(stringResource(R.string.home_title), subtitle = stringResource(R.string.home_subtitle))
         CaliperPillView(caliperPill(state.instruments), onClick = onPairCaliper, modifier = Modifier.padding(horizontal = Space.m, vertical = Space.s))
+        val resume = resumeCards(draft, state.project)
+        if (resume.isNotEmpty()) {
+            SectionLabel(stringResource(R.string.home_resume))
+            resume.forEach { card ->
+                when (card) {
+                    is ResumeCard.Draft -> ListCard(
+                        stringResource(R.string.home_resume_draft),
+                        card.name.ifBlank { stringResource(R.string.home_resume_unnamed) },
+                        onClick = onResumeDraft, modifier = Modifier.padding(horizontal = Space.m, vertical = Space.xs),
+                    )
+                    is ResumeCard.OpenProject -> ListCard(
+                        card.title, stringResource(R.string.home_resume_project),
+                        onClick = onResumeProject, modifier = Modifier.padding(horizontal = Space.m, vertical = Space.xs),
+                    )
+                }
+            }
+            Spacer(Modifier.height(Space.s))
+        }
         HeroCard(
             title = stringResource(R.string.home_hero_title), body = stringResource(R.string.home_hero_body),
             actionLabel = stringResource(R.string.home_hero_action), onClick = onStart, modifier = Modifier.padding(horizontal = Space.m),
