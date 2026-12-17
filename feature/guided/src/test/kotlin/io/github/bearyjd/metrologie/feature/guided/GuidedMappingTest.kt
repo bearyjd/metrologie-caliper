@@ -232,6 +232,19 @@ class GuidedMappingTest {
         assertEquals(false, GuidedMapping.isSecondPosition("width"))
     }
 
+    @Test fun plateWordingReachesTheConfirmSheetAndTheConflictCard() {
+        val c = capture("p", CaptureStatus.NEEDS_ASSIGNMENT, null, Attention.UNASSIGNED, choices = listOf(ItemChoice(PlanItemId("pi-9"), "hole 1 to datum edge B", 0.4)))
+            .copy(itemLabel = "hole 1 to datum edge C")
+        val plate = GuidedMapping.confirmModel(c, null, plate = true)
+        assertEquals("Hole 1 to edge C", plate.itemLabel)
+        assertEquals(listOf("hole 1 to edge B"), plate.choices.map { it.label })
+        assertEquals("Hole 1 to one side", GuidedMapping.confirmModel(c, null).itemLabel)
+        val k = io.github.bearyjd.metrologie.session.ConflictView(
+            io.github.bearyjd.metrologie.session.ConflictKindView.SUSPECT_READING, emptyList(), listOf(CaptureId("p")), null, null, "raw",
+        )
+        assertEquals("hole 1 to edge C", GuidedMapping.suspectReadings(k, listOf(c), plate = true).single().label)
+    }
+
     @Test fun suspectReadingsAreNamedByWhatTheyMeasuredAndTheSpreadIsGiven() {
         fun cap(id: String, label: String, text: String) = capture(id, CaptureStatus.CONFIRMED, "pi-$id").copy(itemLabel = label, valueText = text, valueMm = text.toDouble())
         val caps = listOf(cap("a", "height", "20.02"), cap("b", "height, second position", "19.61"), cap("c", "length", "60.00"))

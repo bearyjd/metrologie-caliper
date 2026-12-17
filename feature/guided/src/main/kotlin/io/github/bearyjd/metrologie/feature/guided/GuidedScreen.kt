@@ -214,7 +214,8 @@ private class ScreenCtx(
 ) {
     /** Phone-case wording: the block template's "height" is the case's thickness (Length / Width / Thickness everywhere). */
     val phoneCase: Boolean get() = usesPhoneCaseWords(s.project?.templateId)
-    fun plain(label: String) = GuidedMapping.plainLabel(label, phoneCase, GuidedMapping.shapeFor(s.project?.templateId, g) is DiagramShape.Plate)
+    val plate: Boolean get() = GuidedMapping.shapeFor(s.project?.templateId, g) is DiagramShape.Plate
+    fun plain(label: String) = GuidedMapping.plainLabel(label, phoneCase, plate)
 }
 
 /** Haptics always; tone and speech only while [audible]. The audio objects live only while audible is on. */
@@ -258,7 +259,7 @@ private fun FocusPane(c: ScreenCtx, pending: CaptureView?, watched: CaptureId?, 
     if (pending != null) {
         key(pending.id.v) {
             CaptureConfirmSheet(
-                confirmModelFor(pending, c.phoneCase),
+                confirmModelFor(pending, c.phoneCase, c.plate),
                 onConfirm = { c.fire(UserEvent.ConfirmCapture(pending.id)) },
                 onCorrect = { c.fire(UserEvent.CorrectCapture(pending.id, it)) },
                 onRetake = { c.fire(UserEvent.RetakeCapture(pending.id)) },
@@ -274,7 +275,7 @@ private fun FocusPane(c: ScreenCtx, pending: CaptureView?, watched: CaptureId?, 
             ReadoutDisplay(done.valueText, "mm", label, confirmed = true, description = spoken, modifier = Modifier.testTag("confirmed_readout"))
         }
     }
-    val step = NextStep.of(g, s.export.readiness, makesCase = usesPhoneCaseWords(s.project?.templateId))
+    val step = NextStep.of(g, s.export.readiness, makesCase = usesPhoneCaseWords(s.project?.templateId), plate = GuidedMapping.shapeFor(s.project?.templateId, g) is DiagramShape.Plate)
     if (pending == null) NextStepCard(c, step)
     if (pending == null || (g.active != null && g.active?.id != pending.planItemId)) AskCard(c, step)
 
@@ -490,7 +491,7 @@ private fun AskCard(c: ScreenCtx, step: NextStep) {
                 if (item.pinned) stringResource(R.string.active_pinned) else null,
             )
             if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = MaterialTheme.typography.labelMedium)
-            val optionalSpot = item.role != PlanRole.REQUIRED && GuidedMapping.isSecondPosition(item.label)
+            val optionalSpot = item.role == PlanRole.CHECK && GuidedMapping.isSecondPosition(item.label)
             if (optionalSpot) {
                 Text(stringResource(R.string.ask_optional_title), style = MaterialTheme.typography.headlineMedium)
                 Text(stringResource(R.string.ask_optional_body, c.plain(item.label.replace(Regex(",\\s*second position$"), ""))), style = MaterialTheme.typography.bodyLarge)
@@ -529,7 +530,7 @@ private fun AskCard(c: ScreenCtx, step: NextStep) {
             onCapture = { c.fire(UserEvent.CaptureLive(inst.id)) },
         )
     }
-    if (item.role != PlanRole.REQUIRED && GuidedMapping.isSecondPosition(item.label)) {
+    if (item.role == PlanRole.CHECK && GuidedMapping.isSecondPosition(item.label)) {
         val reason = stringResource(R.string.ask_optional_skip_reason)
         OutlinedButton({ c.fire(UserEvent.WaiveItem(item.id, reason)) }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("skip_optional")) {
             Text(stringResource(R.string.ask_optional_skip))
@@ -642,7 +643,7 @@ private fun ConflictsSection(c: ScreenCtx) {
         val relax: AssumptionView? = k.assumptionId?.let { id -> g.assumptions.firstOrNull { it.id == id } }
         // Suspect readings: say which readings disagree and by how much, and offer to retake either. The planner's own
         // message (technique ids, z-scores) stays for assumption misfits and as a fallback.
-        val suspects = if (k.kind == ConflictKindView.SUSPECT_READING) GuidedMapping.suspectReadings(k, c.s.captures, c.phoneCase) else emptyList()
+        val suspects = if (k.kind == ConflictKindView.SUSPECT_READING) GuidedMapping.suspectReadings(k, c.s.captures, c.phoneCase, c.plate) else emptyList()
         val named = suspects.size in 2..3
         val first = suspects.firstOrNull()
         val second = suspects.getOrNull(1)
@@ -742,7 +743,7 @@ private fun CompletedSection(c: ScreenCtx) {
             if (cap != null && expanded == item.id.v) {
                 key(cap.id.v) {
                     CaptureConfirmSheet(
-                        confirmModelFor(cap, c.phoneCase),
+                        confirmModelFor(cap, c.phoneCase, c.plate),
                         onConfirm = {},
                         onCorrect = { c.fire(UserEvent.CorrectCapture(cap.id, it)); expanded = null },
                         onRetake = { c.fire(UserEvent.RetakeCapture(cap.id)); expanded = null },
@@ -755,5 +756,5 @@ private fun CompletedSection(c: ScreenCtx) {
 }
 
 @Composable
-private fun confirmModelFor(c: CaptureView, phoneCase: Boolean) =
-    GuidedMapping.confirmModel(c, GuidedMapping.attentionRes(c.attention)?.let { stringResource(it) }, phoneCase)
+private fun confirmModelFor(c: CaptureView, phoneCase: Boolean, plate: Boolean) =
+    GuidedMapping.confirmModel(c, GuidedMapping.attentionRes(c.attention)?.let { stringResource(it) }, phoneCase, plate)

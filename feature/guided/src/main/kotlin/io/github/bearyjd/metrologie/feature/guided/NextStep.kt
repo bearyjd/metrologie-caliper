@@ -26,7 +26,7 @@ sealed interface NextStep {
     data class Blocked(val reasons: List<String>) : NextStep
 
     companion object {
-        fun of(g: GuidanceState, readiness: ExportReadiness, makesCase: Boolean = true): NextStep {
+        fun of(g: GuidanceState, readiness: ExportReadiness, makesCase: Boolean = true, plate: Boolean = false): NextStep {
             val missing = g.parameters.filter { !it.determined }
             if (missing.isEmpty() && g.parameters.isNotEmpty()) {
                 return when {
@@ -37,7 +37,7 @@ sealed interface NextStep {
             }
             if (g.active != null) return Measure
             if (missing.isEmpty()) return Measure // no model parameters at all: nothing to say
-            return Missing(missing.map { GuidedMapping.plainLabel(it.label, makesCase) }, g.queue.firstOrNull())
+            return Missing(missing.map { GuidedMapping.plainLabel(it.label, makesCase, plate) }, g.queue.firstOrNull())
         }
     }
 }

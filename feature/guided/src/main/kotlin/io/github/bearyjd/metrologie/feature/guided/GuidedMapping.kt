@@ -151,9 +151,9 @@ object GuidedMapping {
     data class SuspectReading(val captureId: CaptureId, val label: String, val valueText: String, val valueMm: Double)
 
     /** The captures behind a suspect-reading conflict (those still in the session's view), in the planner's order. */
-    fun suspectReadings(k: ConflictView, captures: List<CaptureView>, phoneCase: Boolean = false): List<SuspectReading> =
+    fun suspectReadings(k: ConflictView, captures: List<CaptureView>, phoneCase: Boolean = false, plate: Boolean = false): List<SuspectReading> =
         k.captureIds.mapNotNull { id -> captures.firstOrNull { it.id == id } }
-            .map { SuspectReading(it.id, plainLabel(it.itemLabel ?: "reading", phoneCase), it.valueText, it.valueMm) }
+            .map { SuspectReading(it.id, plainLabel(it.itemLabel ?: "reading", phoneCase, plate), it.valueText, it.valueMm) }
 
     /** How far apart two readings are, formatted like the app's other values; null unless exactly two. */
     fun spreadText(rs: List<SuspectReading>): String? =
@@ -239,16 +239,16 @@ object GuidedMapping {
      * Rules: the expected value is passed through only when the session supplied it (suspicious / implausible);
      * a tray capture cannot be confirmed before it is assigned; the sigma is shown but flagged as placeholder.
      */
-    fun confirmModel(c: CaptureView, attentionText: String?, phoneCase: Boolean = false): CaptureConfirmModel = CaptureConfirmModel(
+    fun confirmModel(c: CaptureView, attentionText: String?, phoneCase: Boolean = false, plate: Boolean = false): CaptureConfirmModel = CaptureConfirmModel(
         valueText = c.valueText,
         unit = "mm",
-        itemLabel = c.itemLabel?.let { plainLabel(it, phoneCase).replaceFirstChar { ch -> ch.uppercase() } },
+        itemLabel = c.itemLabel?.let { plainLabel(it, phoneCase, plate).replaceFirstChar { ch -> ch.uppercase() } },
         attentionText = attentionText,
         expectedText = c.expectedMm?.let { ValueFormat.mm(it, 2) + " mm" },
         sigmaText = if (c.placeholderUncertainty) null else "±" + ValueFormat.mm(c.sigmaMm, 3) + " mm",
         placeholderSigma = c.placeholderUncertainty,
         autoConfirmInMs = c.autoConfirmInMs,
-        choices = c.choices.map { AssignChoice(it.id.v, plainLabel(it.label, phoneCase)) },
+        choices = c.choices.map { AssignChoice(it.id.v, plainLabel(it.label, phoneCase, plate)) },
         canConfirm = c.status == CaptureStatus.AWAITING_CONFIRMATION,
         confirmed = c.status == CaptureStatus.CONFIRMED,
     )
