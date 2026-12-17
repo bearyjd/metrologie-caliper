@@ -1,8 +1,8 @@
 # UI overhaul plan: one easy path to a phone case (2026-12-14)
 
-Labels per AGENTS.md. VERIFIED = read in the repo or the xr3d README today. Nothing was built, run or edited.
+Labels per AGENTS.md. VERIFIED = read in the repo or the xr3d README today. The plan text below (sections 1, 2 and 5) was written before building and is kept as the design intent; **section "As built" right after the progress table is what is on `main` and wins where they differ** (LF-7, 2026-12-17).
 
-## Progress (2026-12-16)
+## Progress (2026-12-17)
 
 | PR | State |
 |---|---|
@@ -21,12 +21,30 @@ Labels per AGENTS.md. VERIFIED = read in the repo or the xr3d README today. Noth
 | 7, 7b, 9, 10 | built and merged (7 #92, 7b #93, 9 #95, 10 #96); not run on a device (details in the PR table below) |
 | 11, 12 | not started |
 | 3 Library cards (restyle only) | project cards (title, template, human date, open/status), per-card overflow (open/continue, share, close, rename, delete), top-bar overflow (Phone case, Other part, Import package); no wrapped chips; Home Recent shows a human date via `WallTimeFormat` (JVM-tested with an injected clock). Looked at on a Pixel 8 Pro debug build (Home and Library with one demo project); menus, rename/delete/share/import flows not re-exercised on a device. Thumbnails still FUTURE (PR 9) |
+| LF-7 Plan matches the shipped app | docs only: the "As built" section below, a note on ADR-0016, STATUS.md; the on-device record of 2026-12-16/17 is in "On-device runs" below. No code changed |
 
 Decision record: [ADR-0016](adr/0016-wizard-and-three-tab-ia.md). Status overview: [STATUS.md](STATUS.md).
 
+## As built (VERIFIED by reading `main` at af6279f: `AppRoot.kt`, `PairingLogic.kt`, `PhoneWizard.kt`, `HomeScreens.kt`, `ProjectsScreen.kt`, `ExportScreen.kt`)
+
+Where this differs from sections 1, 2 and 5 below, this section is the current state. Decision record unchanged: [ADR-0016](adr/0016-wizard-and-three-tab-ia.md) is not contradicted (it fixes three tabs, one question per screen, step dots, one primary button, and says nothing about step count); its note of 2026-12-17 points here.
+
+- **Tabs.** Three: Home, Library, Settings (`Dest.tab`). The bar (a rail on wide screens) is shown on every screen except the measure screen (`Dest.GUIDED`). The result screen keeps the Library tab highlighted. Tools (Camera, Instruments, Export) are reached from Settings and highlight Settings. The wizard is a full-screen dialog over the shell. Back from the measure screen goes to the Library, from the result screen to the Export screen, from anything else to Home.
+- **Wizard: five steps, and a sixth dot.** Order in code (`STEP_*`): 1 name ("Which phone?" with the ask-my-app and, in `arcore` only, key lookup), 2 size (length, width, thickness typed as a guess, USER_ASSUMPTION priors; button reads **Skip** when all three are empty), 3 caliper (nearby list, skipped going forward and back when a length-source caliper is already connected, "I'll type the numbers"), 4 cut-outs photo (button **Skip**, **Done** once an outline exists; the sketch is dropped on Back), 5 "Start measuring" (name and size summary; creates the project). The dot row shows **five** dots in the wizard dialog. Measuring is then **not** wizard steps 3-5 as planned: it is the existing measure screen with a Back header showing **six** dots (the sixth, filled, is Measure) when it came from the wizard. Cancel (top left) clears the draft; system Back or an outside tap keeps it.
+- **Draft.** Step and typed entries are kept in `WizardDraft` (LF-6); Home shows a Resume card for the draft or the open project (`ResumeCard`).
+- **Measure step.** One dimension at a time. A typed-reading field is always visible (auto-focus on a newly asked item, IME Done = Enter, `imePadding`); with a caliper the live value shows in grey in `ReadoutDisplay` and a confirmed capture shows green with a check glyph (rule G1). Names are Length / Width / Thickness (display only). Jaw help, "why" and Undo sit behind Details. The screen ends in the `NextStep` card: **See your case** when everything is determined and exportable, otherwise what is missing. The planned "Use 152.34 mm" button and slide-to-next animation were not built (HYPOTHESIS that they are wanted; not decided).
+- **Result screen.** `CaseResultScreen`, opened by **See your case** (or from the Export screen): scrolling preview, pinned **Share STL** and a one-line caveat with a Why expander; Share OpenSCAD and the provenance bundle under More. Shared copies of a PLACEHOLDER bundle are named `..._PLACEHOLDER.stl|scad`. It shows no provenance chips or editable wall/clearance as planned in section 2 (not built).
+- **Pairing.** A caliper pill on Home (connected with name / connecting / no caliper) opens a bottom sheet that reuses the wizard caliper step and its connect rules. The Bluetooth permission is asked in context only (LF-3), not by a banner.
+- **Library.** Project cards (title, template, human date, status) with a per-card overflow (Continue guided, Share, Close) and a top-bar overflow (new phone case, other template, Import). Rename and delete are not in the card menu, and thumbnails are not built (template pictogram plan stays FUTURE).
+- **Not built.** Section 5 PRs 11 (model list, arcore) and 12 (delete dead screens) are not started.
+
+## On-device runs (DEMONSTRATED by hand, observation only; no screenshots or logs kept in the repo)
+
+On a Pixel 8 Pro attached to host tower, debug builds, 2026-12-16 and 2026-12-17: the flow ran end to end with **typed** readings (wizard, measure, See your case, result screen). Case generation took about 25 s on the latest run (earlier runs: about 5 min, 132 s, 49 s as recorded in STATUS.md; debug build, so a release speed is a HYPOTHESIS). **No case was printed** and **no caliper was captured or paired**: every reading was typed, every uncertainty is still `PLACEHOLDER`, and no accuracy claim follows. The BLE scan, the pairing sheet with a real caliper, the green confirmed readout from a real capture and the photo sketch on a real photo remain UNVERIFIED.
+
 ## 1. Information architecture
 
-Today (VERIFIED, `AppRoot.kt`): five tabs (Projects, Guided, Camera, Instruments, Export) with status glyphs as icons, and the phone-case flow is a stack of `AlertDialog`s (nine across `feature/projects`). `ProjectsScreen.kt` alone has 23 button/chip call sites.
+Before the overhaul (VERIFIED then, `AppRoot.kt`; now replaced, see "As built"): five tabs (Projects, Guided, Camera, Instruments, Export) with status glyphs as icons, and the phone-case flow is a stack of `AlertDialog`s (nine across `feature/projects`). `ProjectsScreen.kt` alone has 23 button/chip call sites.
 
 Proposed: **three** destinations, hidden while a wizard is open.
 
@@ -40,7 +58,7 @@ Guided and Export stop being tabs: they are steps inside a project. Pairing is a
 
 ## 2. Phone-case wizard
 
-Full screen, five-dot stepper (Phone, Caliper, Measure, Cut-outs, Case), one filled button pinned at the bottom. System back goes one step back and keeps data; from step 1 it returns Home and keeps the draft.
+**Plan, superseded by "As built" above** (shipped: five wizard dots Phone, Size, Caliper, Cut-outs, Start, then a sixth dot on the measure screen). Full screen, five-dot stepper (Phone, Caliper, Measure, Cut-outs, Case), one filled button pinned at the bottom. System back goes one step back and keeps data; from step 1 it returns Home and keeps the draft.
 
 | # | Title | Shown | The button | Back |
 |---|---|---|---|---|

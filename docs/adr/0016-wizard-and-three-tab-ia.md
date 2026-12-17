@@ -17,6 +17,10 @@ The five-tab app (Projects, Measure, Camera, Devices, Export) and the nine-dialo
 
 Tools stay reachable but are no longer top-level. Later PRs (UI_PLAN 5b-12) add the live readout, pairing, cut-out step, preview and result screen. Screenshot-test tooling for AGP 9.2.0 is unverified; semantics tests and previews are the fallback.
 
+## Update 2026-12-17
+
+No decision changed. As built, the wizard has five steps (name, size, caliper, cut-outs, start) with a sixth dot on the measure screen, and the tab bar is hidden only on the measure screen; see the "As built" section of [UI_PLAN.md](../UI_PLAN.md). The ADR fixes no step count, so nothing here is superseded.
+
 ## Recommendations
 
 Accept once the owner has completed the wizard on the device and found it easier.
