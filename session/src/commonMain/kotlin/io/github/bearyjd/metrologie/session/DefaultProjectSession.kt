@@ -71,6 +71,10 @@ import io.github.bearyjd.metrologie.project.StoreConfig
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -142,7 +146,29 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         publish()
     }
 
+    /** The running export, so [UserEvent.CancelExport] can stop it and the UI leaving (rotation, back) does not. */
+    @kotlin.concurrent.Volatile private var exportJob: Deferred<CommandResult>? = null
+
     override suspend fun send(event: UserEvent): CommandResult {
+        if (event === UserEvent.CancelExport) { exportJob?.cancel(); return CommandResult.Done() }
+        if (event is UserEvent.Export) {
+            if (exportJob?.isActive == true) return CommandResult.Rejected("A case is already being made.")
+            // Runs in the session scope on the work dispatcher: the caller (the main thread) only waits, and a caller that goes
+            // away (rotation, back) does not stop it. The state machine stays serialised by [mutex].
+            val job = cfg.scope.async(cfg.workDispatcher) { sendLocked(event) }
+            exportJob = job
+            try {
+                return job.await()
+            } catch (e: CancellationException) {
+                // The export was cancelled (CancelExport) while this caller is still wanted: a result, not a cancellation. A cancelled caller rethrows.
+                if (job.isCancelled && coroutineContext[Job]?.isActive != false) return CommandResult.Rejected("Making the case was cancelled.")
+                throw e
+            } finally { if (exportJob === job) exportJob = null }
+        }
+        return sendLocked(event)
+    }
+
+    private suspend fun sendLocked(event: UserEvent): CommandResult {
         if (event is UserEvent.ConnectInstrument) {
             return try {
                 connect(event.id)
@@ -283,6 +309,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         is UserEvent.SetConfirmationPolicy -> { opts = opts.copy(confirmation = e.policy); CommandResult.Done() }
         is UserEvent.SaveSketch -> withDoc { saveSketch(it, e.sketch) }
         is UserEvent.Export -> withDoc { export(it, e.request) }
+        UserEvent.CancelExport -> CommandResult.Done()
         is UserEvent.SharePackage -> withDoc { share(it, e) }
         is UserEvent.ImportPackage -> importPackage(e)
     }
@@ -1094,17 +1121,39 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         }
         val frames = if (req.readings) d.store.fold().state.rawFrames else emptyList()
         val ctx = ExportContext("FULL", d.store.manifestSha256(), cfg.tool.appVersion ?: "dev", MeasurementPlanner.VERSION, emptyList(), ir.generatedAt.wall.toString())
+        exportView = exportView.copy(running = true, progress = 0f)
+        publish()
+        val job = coroutineContext[Job]
+        var lastPublished = 0f
         val bundle = try {
-            ExportSuite.generate(model, ctx, evidence, frames, ExportFormats(req.scripts, req.drawings, req.meshes, false, req.readings, policy = policy, caseSketch = SketchFeatures.current(d.features)))
+            ExportSuite.generate(model, ctx, evidence, frames, ExportFormats(req.scripts, req.drawings, req.meshes, false, req.readings, policy = policy, caseSketch = SketchFeatures.current(d.features))) { p ->
+                job?.ensureActive()   // cooperative cancel
+                if (p - lastPublished >= 0.02f || p >= 1f) {
+                    lastPublished = p
+                    exportView = exportView.copy(progress = p)
+                    flow.value = flow.value.copy(export = exportView)
+                }
+            }
         } catch (e: io.github.bearyjd.metrologie.export.ExportRefused) {
-            exportView = exportView.copy(refusal = e.reasons)
+            exportView = exportView.copy(refusal = e.reasons, running = false, progress = 0f)
             return CommandResult.Rejected(e.reasons)
+        } catch (e: Throwable) {
+            // cancelled or failed: nothing was stored; the busy state ends and the caller gets the exception
+            exportView = exportView.copy(running = false, progress = 0f); publish()
+            throw e
         }
+        // Storing is part of the busy state (a tens-of-MB mesh is hashed and written) and is not cancelled half way.
+        return kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            try { storeBundle(d, model, ir, bundle) } finally { exportView = exportView.copy(running = false, progress = 0f); publish() }
+        }
+    }
+
+    private suspend fun storeBundle(d: ProjectDoc, model: io.github.bearyjd.metrologie.export.ExportModel, ir: ModelIR, bundle: io.github.bearyjd.metrologie.export.ExportBundle): CommandResult {
         val dir = "exports/${bundle.exportId}"
         val listed = d.store.blobs("export").map { it.path }.toSet()
         for (f in bundle.files) {
             val path = "$dir/${f.path}"
-            if (path !in listed) d.store.putBlob(path, f.bytes, "export", f.mediaType)
+            if (path !in listed) d.store.putBlob(path, f.bytes, "export", f.mediaType, knownSha256 = f.sha256)
         }
         d.store.appendEvent("exportBundle", kotlinx.serialization.json.JsonObject(mapOf(
             "exportId" to kotlinx.serialization.json.JsonPrimitive(bundle.exportId),

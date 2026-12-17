@@ -9,7 +9,8 @@ public enum class ExportLevel { PARAMETRIC_SCRIPT, DIMENSIONED_SKETCH, MESH, DAT
 
 /** One produced file. [path] is relative to `exports/<exportId>/`. */
 public class ExportFile(public val path: String, public val bytes: ByteArray, public val level: ExportLevel, public val mediaType: String) {
-    public val sha256: String get() = Sha256.hex(bytes)
+    /** Computed once (the case STL is tens of MB and the hash is asked for several times). */
+    public val sha256: String by lazy { Sha256.hex(bytes) }
 }
 
 /** The set of files for one export plus its provenance header (`export.json`, already included in [files]). */
@@ -73,6 +74,8 @@ public object ExportSuite {
         measurements: List<Measurement> = emptyList(),
         rawFrames: List<RawFrame> = emptyList(),
         options: ExportOptions = ExportOptions(),
+        /** Fraction 0..1 of the slow part (the phone-case mesh); may throw `CancellationException` to abort. Not part of the export id. */
+        onProgress: ((Float) -> Unit)? = null,
     ): ExportBundle {
         if (options.policy == PlaceholderPolicy.REFUSE && model.hasPlaceholder)
             throw ExportRefused(listOf("parameters " + model.placeholderParams.joinToString(", ") { it.name } + " rest on PLACEHOLDER uncertainty (policy REFUSE)"))
@@ -105,7 +108,7 @@ public object ExportSuite {
             files += ExportFile("$stem.stl", stl(model, options.chordTolMm), ExportLevel.MESH, "model/stl")
             (PartGeometry.from(model) as? PartGeometry.Block)?.let { b ->
                 // The phone case, ready to slice: built on the device from the same sizes and constants as the OpenSCAD script (ASSUMED fit and wall).
-                files += ExportFile("${stem}_phone_case.stl", Stl.binary(CaseMesh.build(b.l, b.w, b.h, caseSketch), "phone case, units mm, ASSUMED fit and wall, not verified on a print"), ExportLevel.MESH, "model/stl")
+                files += ExportFile("${stem}_phone_case.stl", Stl.binary(CaseMesh.build(b.l, b.w, b.h, caseSketch, onProgress = onProgress), "phone case, units mm, ASSUMED fit and wall, not verified on a print"), ExportLevel.MESH, "model/stl")
             }
             files += ExportFile("$stem.3mf", threeMf(model, options.chordTolMm), ExportLevel.MESH, "model/3mf")
         }

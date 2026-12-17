@@ -146,8 +146,12 @@ public fun ExportScreen(
                         }
                     }
                 },
-                enabled = canTrigger(state, selection) && !busy,
-            ) { Text(stringResource(if (busy) R.string.export_running else R.string.export_run)) }
+                enabled = canTrigger(state, selection) && !busy && !state.export.running,
+            ) { Text(stringResource(if (busy || state.export.running) R.string.export_running else R.string.export_run)) }
+            if (state.export.running) {
+                androidx.compose.material3.LinearProgressIndicator(progress = { state.export.progress }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                androidx.compose.material3.OutlinedButton(onClick = { scope.launch { send(UserEvent.CancelExport) } }, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.export_cancel)) }
+            }
         }
         message?.let { m -> item { Text(m, color = MaterialTheme.colorScheme.error) } }
         state.export.last?.let { last -> item { BundleCard(last, onShare) } }

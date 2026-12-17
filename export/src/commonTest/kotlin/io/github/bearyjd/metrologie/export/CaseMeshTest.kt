@@ -83,4 +83,39 @@ class StlParseTest {
         assertNull(Stl.parseBinaryPreview(b.copyOf(b.size - 1)))
         assertNull(Stl.parseBinaryPreview(ByteArray(10)))
     }
+
+    @Test fun prunedSamplingGivesTheSameMeshAsSamplingEveryPoint() {
+        val sk = CaseSketch(10.0, listOf(CaseCutout(CutoutRole.CAMERA, -50.0, -20.0, -30.0, -5.0), CaseCutout(CutoutRole.PORT, -5.0, 5.0, 30.0, 36.0)))
+        val a = CaseMesh.build(120.0, 70.0, 8.0, sk, stepMm = 0.5)
+        val b = CaseMesh.build(120.0, 70.0, 8.0, sk, stepMm = 0.5, prune = false)
+        // Same triangles (as vertex coordinates); the order of vertices differs because pruning walks the grid block by block.
+        fun canon(m: io.github.bearyjd.metrologie.geometry.Mesh): List<String> = (0 until m.triangles.size / 3).map { t ->
+            (0..2).map { c -> val v = m.triangles[3 * t + c]; "${m.vertices[3 * v]},${m.vertices[3 * v + 1]},${m.vertices[3 * v + 2]}" }.let { p -> val i = p.indexOf(p.min()); p.drop(i) + p.take(i) }.joinToString("|")
+        }.sorted()
+        assertEquals(b.vertices.size, a.vertices.size)
+        assertEquals(canon(b), canon(a), "pruning must not change the mesh")
+    }
+
+    @Test fun defaultCaseIsMadeInReasonableTimeAndReportsMonotoneProgress() {
+        val seen = ArrayList<Float>()
+        val t0 = System.nanoTime()
+        val m = CaseMesh.build(155.48, 74.25, 10.0, onProgress = { seen += it })
+        val ms = (System.nanoTime() - t0) / 1_000_000
+        // Generous guard (the unpruned version took tens of seconds on the JVM and minutes on a phone); a regression to it fails here.
+        assertTrue(ms < 15_000, "default case took $ms ms")
+        assertTrue(m.triangles.size / 3 > 500_000)
+        assertTrue(seen.isNotEmpty() && seen.last() == 1f && seen.zipWithNext().all { (x, y) -> y >= x })
+    }
+
+    @Test fun progressCallbackCanAbort() {
+        assertFailsWith<IllegalStateException> { CaseMesh.build(120.0, 70.0, 8.0, onProgress = { error("stop") }) }
+    }
+
+    @Test fun pruningReadsTheFieldAtAFractionOfTheGridPoints() {
+        var evals = 0L
+        val f = CaseMesh.Sdf { x, y, z -> evals++; sqrt(x * x + y * y + z * z) - 20.0 }
+        CaseMesh.surfaceNets(f, -30.0, -30.0, -30.0, 30.0, 30.0, 30.0, 0.5)
+        val grid = 122L * 122 * 122
+        assertTrue(evals < grid / 8, "evaluated $evals of $grid grid points")
+    }
 }

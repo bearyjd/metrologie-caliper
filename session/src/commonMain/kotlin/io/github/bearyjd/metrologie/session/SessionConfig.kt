@@ -153,4 +153,6 @@ public class SessionConfig(
     public val ids: SessionIds = ClockSessionIds(clock),
     public val options: SessionOptions = SessionOptions(),
     public val templates: TemplateCatalogue = TemplateCatalogue.default(),
+    /** Where the slow export (the phone-case mesh) runs, never the caller's thread (on Android the caller is the main thread). */
+    public val workDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.Default,
 )

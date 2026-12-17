@@ -341,6 +341,10 @@ public data class ExportView(
     val refusal: List<String> = emptyList(),
     val lastShare: ShareSummary? = null,
     val lastImport: ImportSummary? = null,
+    /** An export (the case mesh is the slow part) is running off the main thread. */
+    val running: Boolean = false,
+    /** 0..1 while [running]; the share of the case mesh done, not a time estimate. */
+    val progress: Float = 0f,
 )
 
 // ---------------------------------------------------------------- templates

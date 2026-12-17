@@ -33,6 +33,7 @@
 
     <string name="export_run">Export</string>
     <string name="export_running">Exporting</string>
+    <string name="export_cancel">Cancel</string>
     <string name="export_failed_generic">The export was refused without a reason.</string>
 
     <string name="export_case_result_title">Your phone case</string>
