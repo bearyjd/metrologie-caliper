@@ -57,6 +57,35 @@ class ShareFilesTest {
     }
 }
 
+class ShareNameTest {
+    @Test fun placeholderMarkerOnGeometryOnly() {
+        assertEquals("p_phone_case_PLACEHOLDER.stl", ShareFiles.shareName("p_phone_case.stl", true))
+        assertEquals("p_phone_case_PLACEHOLDER.scad", ShareFiles.shareName("p_phone_case.scad", true))
+        assertEquals("p_phone_case.stl", ShareFiles.shareName("p_phone_case.stl", false))
+        assertEquals("readings.csv", ShareFiles.shareName("readings.csv", true))
+        assertEquals("a_PLACEHOLDER.stl", ShareFiles.shareName("a_PLACEHOLDER.stl", true), "no double marker")
+        assertEquals("noext", ShareFiles.shareName("noext", true))
+    }
+
+    @Test fun stagedCopyKeepsOriginalAndBytes() {
+        val cache = kotlin.io.path.createTempDirectory("stage").toFile()
+        val src = File(cache, "p_phone_case.stl").also { it.writeText("solid") }
+        val out = ShareFiles.stageForShare(cache, src, true, 5L)
+        assertEquals("p_phone_case_PLACEHOLDER.stl", out.name)
+        assertEquals("solid", out.readText()); assertTrue(src.exists())
+        assertTrue(out.path.contains("/shares/"))
+    }
+
+    @Test fun stagingAMissingSourceThrowsSoTheCallerCanRefuseToShareAnUnmarkedFile() {
+        val cache = kotlin.io.path.createTempDirectory("stage").toFile()
+        val missing = File(cache, "p_phone_case.stl")
+        assertTrue(runCatching { ShareFiles.stageForShare(cache, missing, true, 5L) }.isFailure)
+        // The fallback rule used by the app: the original may be shared only if renaming would not change its name.
+        assertTrue(ShareFiles.shareName(missing.name, true) != missing.name)
+        assertEquals("manifest.json", ShareFiles.shareName("manifest.json", true))
+    }
+}
+
 class BoardSvgShareTest {
     @Test fun writesUniqueNamePerShareAndPrunesOldBoardsAndRejectsUnsafeNames() {
         val cache = kotlin.io.path.createTempDirectory("boardshare").toFile()

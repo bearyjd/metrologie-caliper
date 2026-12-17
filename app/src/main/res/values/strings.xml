@@ -35,6 +35,7 @@
     <string name="share_chooser_package">Share project package</string>
     <string name="share_chooser_file">Share export file</string>
     <string name="share_chooser_board">Share printable board (SVG)</string>
+    <string name="share_stage_failed">Could not prepare the file for sharing (storage full?). Nothing was shared.</string>
     <string name="share_file_missing">That export file could not be found.</string>
     <string name="import_read_failed">Could not read the selected file.</string>
 

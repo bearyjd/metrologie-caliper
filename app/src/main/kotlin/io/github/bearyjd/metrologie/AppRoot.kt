@@ -157,7 +157,18 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                 state.export.last?.exportId?.let { eid -> ShareFiles.resolveExportFile(java.io.File(vm.filesDir, "projects"), pid, eid, f.path) }
             }
             if (file == null) Toast.makeText(context, R.string.share_file_missing, Toast.LENGTH_LONG).show()
-            else context.startActivity(ShareFiles.sendIntent(context, file, ShareFiles.mimeFor(file.name), chooserFile))
+            else {
+                val labelled = state.export.last?.placeholderLabelled == true
+                scope.launch {
+                    // The copy is tens of MB for a case STL: off the main thread. On failure a PLACEHOLDER-labelled
+                    // geometry file is not shared under its unmarked name; other files are unaffected by renaming.
+                    val staged = withContext(Dispatchers.IO) {
+                        runCatching { ShareFiles.stageForShare(context.cacheDir, file, labelled, System.currentTimeMillis()) }.getOrNull()
+                    } ?: file.takeIf { ShareFiles.shareName(it.name, labelled) == it.name }
+                    if (staged == null) Toast.makeText(context, R.string.share_stage_failed, Toast.LENGTH_LONG).show()
+                    else context.startActivity(ShareFiles.sendIntent(context, staged, ShareFiles.mimeFor(staged.name), chooserFile))
+                }
+            }
         }
 
         // The phone-case STL of the latest export, read back from disk and simplified (vertex-clustered) into a shape cue; thin features are not preserved.

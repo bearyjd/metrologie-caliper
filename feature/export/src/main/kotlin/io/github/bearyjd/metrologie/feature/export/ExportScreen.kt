@@ -15,7 +15,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -159,7 +164,8 @@ public fun ExportScreen(
 }
 
 /**
- * The result screen: case preview, the two share buttons and the caveat that stays visible next to them.
+ * The result screen: case preview in a scrolling area, with the primary Share STL button and the one-line caveat pinned
+ * below it so they are visible without scrolling. Share OpenSCAD and the full provenance bundle sit in a secondary menu.
  * Shows a note instead when the latest export has no phone-case files. [onBack] returns to the export screen.
  */
 @Composable
@@ -171,18 +177,36 @@ public fun CaseResultScreen(
     modifier: Modifier = Modifier,
 ) {
     val c = caseShare(state.export.last)
-    Column(modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.export_case_result_title), style = MaterialTheme.typography.headlineSmall)
-        if (c == null) {
-            Text(stringResource(R.string.export_case_result_none))
-        } else {
-            if (caseMesh != null) MeshPreview(caseMesh)
-            Text(stringResource(R.string.export_case_caveat), style = MaterialTheme.typography.bodyMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                c.stl?.let { f -> Button(onClick = { onShare(f) }) { Text(stringResource(R.string.export_share_stl)) } }
-                c.scad?.let { f -> OutlinedButton(onClick = { onShare(f) }) { Text(stringResource(R.string.export_share_scad)) } }
+    var why by rememberSaveable { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(stringResource(R.string.export_case_result_title), style = MaterialTheme.typography.headlineSmall)
+            if (c == null) {
+                Text(stringResource(R.string.export_case_result_none))
+            } else {
+                if (caseMesh != null) MeshPreview(caseMesh)
+                Text(stringResource(R.string.export_share_files_note), style = MaterialTheme.typography.bodySmall)
             }
-            Text(stringResource(R.string.export_share_files_note), style = MaterialTheme.typography.bodySmall)
+        }
+        if (c != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(R.string.export_case_caveat_short), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { why = !why }) { Text(stringResource(if (why) R.string.export_case_why_hide else R.string.export_case_why)) }
+                }
+                if (why) Text(stringResource(R.string.export_case_caveat), style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    c.stl?.let { f -> Button(onClick = { onShare(f) }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.export_share_stl)) } }
+                    Box {
+                        OutlinedButton(onClick = { menu = true }) { Text(stringResource(R.string.export_share_more)) }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            c.scad?.let { f -> DropdownMenuItem(text = { Text(stringResource(R.string.export_share_scad)) }, onClick = { menu = false; onShare(f) }) }
+                            DropdownMenuItem(text = { Text(stringResource(R.string.export_share_bundle)) }, onClick = { menu = false; onBack() })
+                        }
+                    }
+                }
+            }
         }
         OutlinedButton(onClick = onBack) { Text(stringResource(R.string.export_result_back)) }
     }
