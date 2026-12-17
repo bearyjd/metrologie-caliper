@@ -214,9 +214,9 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                         }
                     }
                     Column(Modifier.weight(1f).fillMaxSize()) {
-                        // Home, Settings and Instruments (Library and the wizard have their own prompt). The caliper step and the pairing sheet carry their own
-                        // prompt. Never on the measure or result screens (it took ~40% of a phone screen, seen on a Pixel 10 Pro Fold).
-                        if (dest == Dest.HOME || dest == Dest.SETTINGS || dest == Dest.INSTRUMENTS) BluetoothPermissionBanner()
+                        // The Bluetooth permission is asked in context only (LF-3): the wizard caliper step and the pairing sheet carry their own prompt,
+                        // and Instruments (the Settings caliper row) is the caliper screen. Home and Settings show only the pill. Never on measure or result.
+                        if (showsBluetoothBanner(dest)) BluetoothPermissionBanner()
                         // (debug builds only; kept on the measure screen because its Simulate button is the only way to feed the demo caliper there)
                         if (dest != Dest.RESULT) vm.demo?.let { DemoBar(it, state, send, onStarted = { dest = Dest.GUIDED }) }
                         // Measuring is a step of the flow, not a tab: no tab bar, a header with Back (and the wizard's dots when it came from there).
