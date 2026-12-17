@@ -111,7 +111,11 @@ public object ExportSuite {
             files += ExportFile("$stem.stl", stl(model, options.chordTolMm), ExportLevel.MESH, "model/stl")
             (PartGeometry.from(model) as? PartGeometry.Block)?.let { b ->
                 // The phone case, ready to slice: built on the device from the same sizes and constants as the OpenSCAD script (ASSUMED fit and wall).
-                files += ExportFile("${stem}_phone_case.stl", Stl.binary(CaseMesh.build(b.l, b.w, b.h, caseSketch, onProgress = onProgress), "phone case, units mm, ASSUMED fit and wall, not verified on a print"), ExportLevel.MESH, "model/stl")
+                val simplifyStats = FlatSimplify.Stats()
+                val caseMesh = CaseMesh.build(b.l, b.w, b.h, caseSketch, onProgress = onProgress, stats = simplifyStats)
+                // The time budget can cut the simplification short: same shape, more triangles, bytes differ from a full run. Say so in the file itself.
+                val note = if (simplifyStats.budgetHit) ", PARTLY SIMPLIFIED (time budget hit)" else ""
+                files += ExportFile("${stem}_phone_case.stl", Stl.binary(caseMesh, "phone case, units mm, ASSUMED fit and wall, not verified on a print$note"), ExportLevel.MESH, "model/stl")
             }
             files += ExportFile("$stem.3mf", threeMf(model, options.chordTolMm), ExportLevel.MESH, "model/3mf")
         }

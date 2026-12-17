@@ -163,6 +163,15 @@ class StlParseTest {
         assertTrue(simplifying.max() > 0.9f, "the simplify stage never got near its end: ${simplifying.max()}")
     }
 
+    @Test fun buildReportsWhetherTheSimplifyBudgetWasHit() {
+        val hit = FlatSimplify.Stats()
+        CaseMesh.build(60.0, 40.0, 8.0, simplifyBudgetMs = -1, stats = hit)
+        assertTrue(hit.budgetHit, "a spent budget was not reported")
+        val ok = FlatSimplify.Stats()
+        CaseMesh.build(60.0, 40.0, 8.0, stats = ok)
+        assertTrue(!ok.budgetHit && ok.removed > 0, "a normal run reported a budget hit or removed nothing")
+    }
+
     @Test fun aBudgetThatRunsOutMidRoundStillGivesTheSameShapeJustMoreTriangles() {
         val dense = CaseMesh.build(155.48, 74.25, 10.0, simplify = false)
         val full = FlatSimplify.run(dense)
