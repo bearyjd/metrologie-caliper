@@ -1,5 +1,6 @@
 package io.github.bearyjd.metrologie.export
 
+import io.github.bearyjd.metrologie.geometry.Mesh
 import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlin.test.Test
@@ -272,5 +273,15 @@ class StlParseTest {
         assertNotNull(Stl.parseBinary(bytes)).let { assertTrue(it.validate().valid, it.validate().problems.joinToString()) }
         val p = assertNotNull(Stl.parseBinaryPreview(bytes, 12_000))
         assertTrue(p.triangleCount > 100 && p.signedVolume() > 0.0)
+    }
+
+    @Test fun theStlHeaderNamesAPartlySimplifiedRunWithinTheEightyBytes() {
+        val mesh = Mesh(doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0), intArrayOf(0, 1, 2))
+        for (hit in listOf(true, false)) {
+            val bytes = Stl.binary(mesh, caseStlHeaderText(hit))
+            val header = bytes.copyOfRange(0, 80).decodeToString()
+            assertTrue("ASSUMED fit" in header, "fit caveat kept in 80 bytes: $header")
+            assertEquals(hit, "PARTLY SIMPLIFIED (time budget hit)" in header, "partial-run note survives truncation: $header")
+        }
     }
 }

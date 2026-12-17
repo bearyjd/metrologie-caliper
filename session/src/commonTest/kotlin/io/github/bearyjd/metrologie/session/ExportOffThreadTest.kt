@@ -127,11 +127,15 @@ class ExportOffThreadTest {
         val reached = java.util.concurrent.CountDownLatch(1)
         val open = java.util.concurrent.CountDownLatch(1)
         val held = java.util.concurrent.atomic.AtomicBoolean(false)
+        val seenSimplify = java.util.concurrent.atomic.AtomicBoolean(false)
         val early = java.util.Collections.synchronizedList(ArrayList<ExportStage>())
         lateinit var rig: Rig
         val hook: (Float) -> Unit = { p ->
             if (p < 0.4f) early += rig.state.export.stage
-            if (p > io.github.bearyjd.metrologie.export.CaseMesh.SIMPLIFY_START + 0.02f && held.compareAndSet(false, true)) {
+            // The session publishes a callback's stage AFTER this hook returns. Hold only on a later callback than the first one past the start of
+            // simplification, so the stage of that earlier callback (SIMPLIFYING) is already published when the assertions run.
+            val first = p > io.github.bearyjd.metrologie.export.CaseMesh.SIMPLIFY_START && seenSimplify.compareAndSet(false, true)
+            if (!first && seenSimplify.get() && p > io.github.bearyjd.metrologie.export.CaseMesh.SIMPLIFY_START + 0.02f && held.compareAndSet(false, true)) {
                 reached.countDown()
                 check(open.await(60, java.util.concurrent.TimeUnit.SECONDS)) { "never released" }
             }

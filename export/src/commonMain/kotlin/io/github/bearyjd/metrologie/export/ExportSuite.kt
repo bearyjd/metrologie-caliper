@@ -43,6 +43,14 @@ public data class ExportContext(
 )
 
 /** Pure single-call export: ModelIR-derived [ExportModel] in, bytes out. No I/O, no clock, no randomness. */
+/**
+ * Header text of the phone-case STL. [Stl.binary] keeps only 80 bytes ("bin " plus this text), so the partial-run note comes FIRST: appended
+ * at the end it was cut off. A run cut short by the time budget has the same shape but more triangles, so its bytes differ from a full run.
+ */
+internal fun caseStlHeaderText(budgetHit: Boolean): String =
+    if (budgetHit) "PARTLY SIMPLIFIED (time budget hit), phone case mm, ASSUMED fit, not print-verified"
+    else "phone case, units mm, ASSUMED fit and wall, not verified on a print"
+
 public object ExportSuite {
     private fun text(path: String, s: String, level: ExportLevel, media: String) = ExportFile(path, s.encodeToByteArray(), level, media)
 
@@ -114,8 +122,7 @@ public object ExportSuite {
                 val simplifyStats = FlatSimplify.Stats()
                 val caseMesh = CaseMesh.build(b.l, b.w, b.h, caseSketch, onProgress = onProgress, stats = simplifyStats)
                 // The time budget can cut the simplification short: same shape, more triangles, bytes differ from a full run. Say so in the file itself.
-                val note = if (simplifyStats.budgetHit) ", PARTLY SIMPLIFIED (time budget hit)" else ""
-                files += ExportFile("${stem}_phone_case.stl", Stl.binary(caseMesh, "phone case, units mm, ASSUMED fit and wall, not verified on a print$note"), ExportLevel.MESH, "model/stl")
+                files += ExportFile("${stem}_phone_case.stl", Stl.binary(caseMesh, caseStlHeaderText(simplifyStats.budgetHit)), ExportLevel.MESH, "model/stl")
             }
             files += ExportFile("$stem.3mf", threeMf(model, options.chordTolMm), ExportLevel.MESH, "model/3mf")
         }
