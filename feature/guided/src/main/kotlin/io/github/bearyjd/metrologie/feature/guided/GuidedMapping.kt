@@ -211,7 +211,7 @@ object GuidedMapping {
     fun confirmModel(c: CaptureView, attentionText: String?, phoneCase: Boolean = false): CaptureConfirmModel = CaptureConfirmModel(
         valueText = c.valueText,
         unit = "mm",
-        itemLabel = c.itemLabel?.let { plainLabel(it, phoneCase) },
+        itemLabel = c.itemLabel?.let { plainLabel(it, phoneCase).replaceFirstChar { ch -> ch.uppercase() } },
         attentionText = attentionText,
         expectedText = c.expectedMm?.let { ValueFormat.mm(it, 2) + " mm" },
         sigmaText = if (c.placeholderUncertainty) null else "±" + ValueFormat.mm(c.sigmaMm, 3) + " mm",

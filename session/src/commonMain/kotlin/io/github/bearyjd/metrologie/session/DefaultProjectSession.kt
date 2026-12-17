@@ -712,7 +712,9 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         // The 150 mm range is an assumption about the instrument (PlannerOptions), so a reading just above it is not rejected
         // outright when it agrees with an informed prediction (a typed phone length of 158 mm). The gate is relaxed only to
         // OVER_RANGE_TOLERANCE above the prediction, never removed: a loose prior must not accept a wildly over-range reading.
-        val range = if (expected != null) maxOf(opts.planner.inventory.rangeMm, expected * OVER_RANGE_TOLERANCE) else opts.planner.inventory.rangeMm
+        // With no informed prior the 150 mm default is only a generic assumption (a 200 mm caliper, a long phone), so it must not
+        // call a reading implausible on its own: the verdict is then UNKNOWN and the user confirms with a tap.
+        val range = if (expected != null) maxOf(opts.planner.inventory.rangeMm, expected * OVER_RANGE_TOLERANCE) else Double.POSITIVE_INFINITY
         return Plausibility.verdict(valueMm, z, range, opts.stable.zeroBandMm, opts) to expected
     }
 

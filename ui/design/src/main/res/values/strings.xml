@@ -39,7 +39,6 @@
 
     <!-- Confirm sheet. -->
     <string name="confirm_title">Confirm reading</string>
-    <string name="confirm_for_item">For: %1$s</string>
     <string name="confirm_tray">Not assigned to an item</string>
     <string name="confirm_expected">Expected about %1$s</string>
     <string name="confirm_confirm">Confirm</string>

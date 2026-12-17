@@ -29,6 +29,15 @@ class PriorIsNotAPredictionTest {
         assertNull(c.expectedMm, "the template default is not shown as an expectation")
     }
 
+    @Test fun readingAboveTheDefaultRangeWithNoPriorIsNotImplausible() = runTest {
+        val rig = Rig(this)
+        rig.newBlock()
+        rig.press(155.48)
+        val c = rig.state.captures.single()
+        assertEquals(VerdictView.UNKNOWN, c.verdict)
+        assertEquals(Attention.NONE, c.attention)
+    }
+
     private suspend fun Rig.confirmPendingAfterPress(mm: Double): CaptureView {
         press(mm)
         val c = state.captures.single { it.status == CaptureStatus.AWAITING_CONFIRMATION }
@@ -69,10 +78,11 @@ class PriorIsNotAPredictionTest {
         val rig = Rig(this)
         rig.newBlock()
         val host = rig.session as PipelineHost
-        // A stable 25 mm on a fresh block is not "stable but implausible"; a negative or out-of-range value still is.
+        // A stable 25 mm on a fresh block is not "stable but implausible"; a negative value still is. Without a real prior the
+        // 150 mm default range is not a reason to reject (a 155 mm reading is a long phone or a longer caliper).
         assertTrue(host.plausibleLive(25.0))
         assertFalse(host.plausibleLive(-1.0))
-        assertFalse(host.plausibleLive(100_000.0))
+        assertTrue(host.plausibleLive(155.48))
     }
 
     @Test fun aTypedFirstReadingWaitsForATapButAConfirmedDimensionsRepeatDoesNot() = runTest {
