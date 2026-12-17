@@ -2,6 +2,7 @@ package io.github.bearyjd.metrologie.export
 
 import io.github.bearyjd.metrologie.core.model.Magnitude
 import io.github.bearyjd.metrologie.core.model.Measurement
+import io.github.bearyjd.metrologie.core.model.MeasurementId
 import io.github.bearyjd.metrologie.core.model.RawFrame
 
 /**
@@ -10,6 +11,12 @@ import io.github.bearyjd.metrologie.core.model.RawFrame
  * silently dropping the gap. Rows follow the order of the input; nothing is filtered, so rejected and superseded
  * readings stay visible with their confirmation state.
  */
+/**
+ * What a reading was taken for, from its live association (not part of the [Measurement]). `quantity` only says
+ * LENGTH or ANGLE (DATA_MODEL X-8), so the dimension (Length, Width, Thickness) is identified by this reference.
+ */
+public data class ReadingTarget(val featureId: String?, val feature: String?, val planItemId: String?)
+
 public object MeasurementExport {
     private const val PLACEHOLDER_LINE =
         "WARNING: PLACEHOLDER uncertainty. Rows with placeholder=true carry an unverified uncertainty budget; do not treat their sigma as accuracy."
@@ -40,6 +47,7 @@ public object MeasurementExport {
 
     public fun json(
         measurements: List<Measurement>, rawFrames: List<RawFrame> = emptyList(), policy: PlaceholderPolicy = PlaceholderPolicy.LABEL,
+        targets: Map<MeasurementId, ReadingTarget> = emptyMap(),
     ): String {
         check(measurements, policy)
         val raw = rawFrames.associateBy { it.session to it.seq }
@@ -66,10 +74,11 @@ public object MeasurementExport {
                     "decoder" to m.raw?.let { "${it.decoderId} ${it.decoderVersion}" },
                 ),
                 "notes" to m.notes,
+                "featureId" to targets[m.id]?.featureId, "feature" to targets[m.id]?.feature, "planItemId" to targets[m.id]?.planItemId,
             )
         }
         val header = linkedMapOf<String, Any?>(
-            "format" to "metrologie-readings", "formatVersion" to 1, "units" to "mm",
+            "format" to "metrologie-readings", "formatVersion" to 2, "units" to "mm",
             "placeholderUncertainty" to hasPlaceholder(measurements),
             "warning" to if (hasPlaceholder(measurements)) PLACEHOLDER_LINE else null,
             "count" to measurements.size,
@@ -80,7 +89,7 @@ public object MeasurementExport {
     private val columns = listOf(
         "id", "revision", "supersedes", "sequence", "source", "quantity", "value_mm", "resolution_mm", "contact_mode", "instrument_mode",
         "instrument", "uncertainty_standard_mm", "uncertainty_basis", "placeholder", "confirmation", "capture_method", "received_wall",
-        "raw_frames_hex", "raw_resolved", "raw_text", "notes",
+        "raw_frames_hex", "raw_resolved", "raw_text", "notes", "feature_id", "feature", "plan_item_id",
     )
 
     private fun csvField(s: String?): String {
@@ -88,9 +97,10 @@ public object MeasurementExport {
         return if (v.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + v.replace("\"", "\"\"") + "\"" else v
     }
 
-    /** RFC 4180-style CSV with CRLF-free LF rows; a leading `# ` comment line states the placeholder warning (strip lines starting with `#` to parse). */
+    /** RFC 4180-style CSV (columns are only ever appended; `quantity` is LENGTH or ANGLE, `feature` says which dimension) with CRLF-free LF rows; a leading `# ` comment line states the placeholder warning (strip lines starting with `#` to parse). */
     public fun csv(
         measurements: List<Measurement>, rawFrames: List<RawFrame> = emptyList(), policy: PlaceholderPolicy = PlaceholderPolicy.LABEL,
+        targets: Map<MeasurementId, ReadingTarget> = emptyMap(),
     ): String {
         check(measurements, policy)
         val raw = rawFrames.associateBy { it.session to it.seq }
@@ -106,6 +116,7 @@ public object MeasurementExport {
                     m.resolution?.let { Fmt.num(it.magnitude.asDouble, 9) }, m.contactMode.name, m.instrumentMode.name, instrumentText(m),
                     Fmt.num(m.uncertainty.standard, 9), m.uncertainty.basis.name, m.uncertainty.isPlaceholder.toString(), m.confirmation.name,
                     m.captureMethod.name, m.timing.received.wall.toString(), hex.joinToString(";"), resolved.toString(), m.raw?.rawText, m.notes,
+                    targets[m.id]?.featureId, targets[m.id]?.feature, targets[m.id]?.planItemId,
                 ).joinToString(",") { csvField(it) },
             ).append('\n')
         }
