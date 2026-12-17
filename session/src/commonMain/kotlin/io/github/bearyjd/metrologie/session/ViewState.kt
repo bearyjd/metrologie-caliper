@@ -345,7 +345,12 @@ public data class ExportView(
     val running: Boolean = false,
     /** 0..1 while [running]; the share of the case mesh done, not a time estimate. */
     val progress: Float = 0f,
+    /** What [running] is doing now; [progress] is only meaningful for MAKING and SIMPLIFYING. */
+    val stage: ExportStage = ExportStage.MAKING,
 )
+
+/** Stages of a running export, in order: sampling the case shape, removing redundant flat-face triangles, then writing the files. */
+public enum class ExportStage { MAKING, SIMPLIFYING, SAVING }
 
 // ---------------------------------------------------------------- templates
 

@@ -20,11 +20,20 @@ public object CaseDesign {
  * Phone case as a triangle mesh built on the device (no OpenSCAD needed): the case is a signed-distance field (rounded-rectangle
  * shell minus pocket, screen opening and cut-outs) turned into a surface with naive surface nets. Resolution [stepMm] limits
  * detail: sharp inner edges are rounded by about one step. Coordinates match the OpenSCAD script: back on z = 0, corner at the origin.
- * [onProgress] gets 0..1 while the field is sampled (it may throw to abort); [prune] = false samples every grid point (reference for tests).
+ * [onProgress] gets a monotone 0..1 and may throw to abort: with [simplify] the field sampling covers 0 to [SIMPLIFY_START], the simplification stage
+ * [SIMPLIFY_START] to just under 1 (an estimate of the share done, not a time), and 1 is sent once when the mesh is complete; without it sampling covers 0..1.
+ * [prune] = false samples every grid point (reference for tests). [simplifyBudgetMs] caps the wall time of the simplification: when it runs out the
+ * partly simplified mesh (same shape, more triangles) is returned.
  * [simplify] (default on) then removes vertices inside flat regions ([FlatSimplify], flat to 1e-3 mm, nothing moved); false gives the raw surface-nets mesh (reference for tests).
  * HYPOTHESIS: [stepMm] = 0.3 is fine for FDM; not checked on a print.
  */
 public object CaseMesh {
+    /** Progress value at which field sampling ends and the simplification stage begins (see [build]); the UI uses it to name the stage. */
+    public const val SIMPLIFY_START: Float = 0.5f
+    private const val SIMPLIFY_DONE: Float = 0.99f
+    /** Wall-time cap of the simplification stage; a phone is much slower than the JVM it was first timed on, so this is a safety net, not a target. */
+    public const val SIMPLIFY_BUDGET_MS: Long = 12_000
+
     /** Field sampler as a fun interface so the three doubles and the result are not boxed per sample (a plain lambda type boxes them). */
     internal fun interface Sdf { fun at(x: Double, y: Double, z: Double): Double }
 
@@ -45,7 +54,7 @@ public object CaseMesh {
 
     private fun slab(d2: Double, z: Double, z0: Double, z1: Double): Double = max(d2, max(z0 - z, z - z1))
 
-    public fun build(lengthMm: Double, widthMm: Double, thicknessMm: Double, sketch: CaseSketch? = null, stepMm: Double = 0.3, onProgress: ((Float) -> Unit)? = null, prune: Boolean = true, simplify: Boolean = true): Mesh {
+    public fun build(lengthMm: Double, widthMm: Double, thicknessMm: Double, sketch: CaseSketch? = null, stepMm: Double = 0.3, onProgress: ((Float) -> Unit)? = null, prune: Boolean = true, simplify: Boolean = true, simplifyBudgetMs: Long = SIMPLIFY_BUDGET_MS): Mesh {
         require(lengthMm > 0 && widthMm > 0 && thicknessMm > 0 && stepMm >= 0.1) { "sizes must be positive, step at least 0.1 mm" }
         sketch?.problems(lengthMm, widthMm)?.takeIf { it.isNotEmpty() }?.let { throw ExportRefused(it) }
         val fit = CaseDesign.FIT; val wall = CaseDesign.WALL; val lip = CaseDesign.LIP; val lipT = CaseDesign.LIP_T
@@ -78,8 +87,12 @@ public object CaseMesh {
             for (b in cuts) d = max(d, -b.sdf(x, y, z))
             d
         }
-        val dense = surfaceNets(fn, -2 * stepMm, -2 * stepMm, -2 * stepMm, outL + 2 * stepMm, outW + 2 * stepMm, totalH + 2 * stepMm, stepMm, prune, onProgress)
-        return if (simplify) FlatSimplify.run(dense, onRound = { onProgress?.invoke(1f) }, onTick = { onProgress?.invoke(1f) }) else dense
+        val dense = surfaceNets(fn, -2 * stepMm, -2 * stepMm, -2 * stepMm, outL + 2 * stepMm, outW + 2 * stepMm, totalH + 2 * stepMm, stepMm, prune,
+            if (!simplify || onProgress == null) onProgress else { p -> onProgress(p * SIMPLIFY_START) })
+        if (!simplify) return dense
+        val slim = FlatSimplify.run(dense, budgetMs = simplifyBudgetMs, onProgress = onProgress?.let { cb -> { q -> cb(SIMPLIFY_START + (SIMPLIFY_DONE - SIMPLIFY_START) * q) } })
+        onProgress?.invoke(1f)
+        return slim
     }
 
     /**

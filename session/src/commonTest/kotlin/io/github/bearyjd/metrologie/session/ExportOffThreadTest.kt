@@ -122,4 +122,44 @@ class ExportOffThreadTest {
         assertFalse(rig.state.export.running)
         assertNotNull(rig.state.export.last, "the export finished and stored although its caller left")
     }
+
+    @Test fun theStageNamesSimplifyingAndCancelStillWorksDuringIt() = runTest {
+        val reached = java.util.concurrent.CountDownLatch(1)
+        val open = java.util.concurrent.CountDownLatch(1)
+        val held = java.util.concurrent.atomic.AtomicBoolean(false)
+        val early = java.util.Collections.synchronizedList(ArrayList<ExportStage>())
+        lateinit var rig: Rig
+        val hook: (Float) -> Unit = { p ->
+            if (p < 0.4f) early += rig.state.export.stage
+            if (p > io.github.bearyjd.metrologie.export.CaseMesh.SIMPLIFY_START + 0.02f && held.compareAndSet(false, true)) {
+                reached.countDown()
+                check(open.await(60, java.util.concurrent.TimeUnit.SECONDS)) { "never released" }
+            }
+        }
+        rig = Rig(this, workDispatcher = Dispatchers.Default, onExportProgress = hook)
+        rig.measured()
+        val pending = async { rig.session.send(UserEvent.Export()) }
+        rig.run()
+        withContext(Dispatchers.Default) { check(reached.await(60, java.util.concurrent.TimeUnit.SECONDS)) { "simplification never reported" } }
+        assertTrue(rig.state.export.running)
+        assertEquals(ExportStage.SIMPLIFYING, rig.state.export.stage, "progress ${rig.state.export.progress}")
+        assertTrue(rig.state.export.progress > io.github.bearyjd.metrologie.export.CaseMesh.SIMPLIFY_START)
+        assertTrue(early.isNotEmpty() && early.all { it == ExportStage.MAKING }, "sampling shows MAKING: $early")
+        assertTrue(rig.session.send(UserEvent.CancelExport).ok)
+        open.countDown()
+        assertFalse(pending.await().ok)
+        assertFalse(rig.state.export.running)
+        assertEquals(ExportStage.MAKING, rig.state.export.stage, "stage is reset")
+        assertEquals(null, rig.state.export.last)
+    }
+
+    @Test fun aReopenedFinishedProjectIsStillReadyToExport() = runTest {
+        val rig = Rig(this)
+        rig.measured()
+        assertTrue(rig.state.export.readiness.canExport, rig.state.export.readiness.toString())
+        val id = rig.state.project!!.id
+        rig.ok(UserEvent.CloseProject)
+        rig.ok(UserEvent.OpenProject(id))
+        assertTrue(rig.state.export.readiness.canExport, "readiness was reset by opening: ${rig.state.export.readiness}")
+    }
 }

@@ -144,9 +144,65 @@ class StlParseTest {
     @Test fun simplificationCanBeAbortedAfterSamplingEnds() {
         var calls = 0
         assertFailsWith<IllegalStateException> {
-            CaseMesh.build(120.0, 70.0, 8.0, onProgress = { p -> if (p >= 1f && ++calls > 1) error("stop") })
+            CaseMesh.build(120.0, 70.0, 8.0, onProgress = { p -> if (p > CaseMesh.SIMPLIFY_START && ++calls > 1) error("stop") })
         }
         assertTrue(calls >= 2, "progress was not reported during simplification")
+    }
+
+    @Test fun progressNamesTheSimplifyStageAndOnlyReachesOneWhenDone() {
+        val seen = ArrayList<Float>()
+        val t0 = System.nanoTime()
+        CaseMesh.build(155.48, 74.25, 10.0, onProgress = { seen += it })
+        println("B1 default case on the JVM ${(System.nanoTime() - t0) / 1_000_000} ms, ${seen.size} progress calls")
+        assertTrue(seen.zipWithNext().all { (x, y) -> y >= x }, "not monotone")
+        assertEquals(1, seen.count { it >= 1f }, "1 must be sent exactly once, when the mesh is complete")
+        assertEquals(1f, seen.last())
+        assertTrue(seen.any { it < CaseMesh.SIMPLIFY_START }, "no sampling progress")
+        val simplifying = seen.filter { it > CaseMesh.SIMPLIFY_START && it < 1f }
+        assertTrue(simplifying.size >= 3, "simplification reported only ${simplifying.size} times")
+        assertTrue(simplifying.max() > 0.9f, "the simplify stage never got near its end: ${simplifying.max()}")
+    }
+
+    @Test fun anExhaustedSimplifyBudgetStillGivesTheSameShapeJustMoreTriangles() {
+        val dense = CaseMesh.build(155.48, 74.25, 10.0, simplify = false)
+        val partial = CaseMesh.build(155.48, 74.25, 10.0, simplifyBudgetMs = 0)
+        val full = CaseMesh.build(155.48, 74.25, 10.0)
+        assertTrue(partial.triangleCount >= full.triangleCount && partial.triangleCount <= dense.triangleCount)
+        val rep = partial.validate()
+        assertTrue(rep.valid && rep.manifold, rep.problems.joinToString())
+        assertTrue(abs(dense.signedVolume() - partial.signedVolume()) / dense.signedVolume() < 1e-4)
+        assertTrue(abs(dense.surfaceArea() - partial.surfaceArea()) / dense.surfaceArea() < 1e-4)
+    }
+
+    /** Share of the surface area whose triangle normal is within [deg] of a coordinate axis (the flat faces of the case). */
+    private fun axisAlignedArea(m: io.github.bearyjd.metrologie.geometry.Mesh, deg: Double): Double {
+        val c = kotlin.math.cos(deg * kotlin.math.PI / 180)
+        var tot = 0.0; var flat = 0.0
+        for (t in 0 until m.triangleCount) {
+            val (a, b, d) = m.triangle(t)
+            val n = (m.vertex(b) - m.vertex(a)) cross (m.vertex(d) - m.vertex(a))
+            val area = n.length / 2
+            if (area <= 1e-12) continue
+            val u = n.normalized()
+            tot += area
+            if (maxOf(abs(u.x), abs(u.y), abs(u.z)) >= c) flat += area
+        }
+        return flat / tot
+    }
+
+    @Test fun previewOfTheSimplifiedCaseKeepsFlatFacesFlat() {
+        // B1: the geometry of the simplified file is as flat as the dense one; the noisy shading came from clustering the long thin triangles of
+        // the flat faces in the preview parser (measured 0.18 of the area near an axis after clustering, 0.79 for the dense mesh).
+        val dense = CaseMesh.build(155.48, 74.25, 10.0, simplify = false)
+        val slim = CaseMesh.build(155.48, 74.25, 10.0)
+        val fileDense = axisAlignedArea(dense, 1.0); val fileSlim = axisAlignedArea(slim, 1.0)
+        val pvDense = axisAlignedArea(assertNotNull(Stl.parseBinaryPreview(Stl.binary(dense))), 2.0)
+        val pvSlim = axisAlignedArea(assertNotNull(Stl.parseBinaryPreview(Stl.binary(slim))), 2.0)
+        println("B1 area within 1 deg of an axis: file dense $fileDense slim $fileSlim; preview within 2 deg: dense $pvDense slim $pvSlim")
+        assertTrue(abs(fileDense - fileSlim) < 1e-3, "file flatness differs: $fileDense vs $fileSlim")
+        assertTrue(pvSlim > pvDense - 0.1, "preview of the simplified case is noisy: $pvSlim vs dense $pvDense")
+        val p = assertNotNull(Stl.parseBinaryPreview(Stl.binary(slim)))
+        assertTrue(p.triangleCount < 40_000 && p.signedVolume() > 0.0, "preview triangles ${p.triangleCount}")
     }
 
     @Test fun simplifiedVerticesStayCloseToTheDenseSurface() {

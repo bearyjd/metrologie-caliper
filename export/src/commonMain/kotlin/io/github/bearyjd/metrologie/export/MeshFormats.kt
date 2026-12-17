@@ -113,7 +113,9 @@ public object Stl {
      * Reads a binary STL into a coarse [Mesh] of roughly [maxTriangles] triangles or fewer, without ever holding the
      * full indexed mesh: vertex clustering on a uniform grid (cell size from the surface area), streaming over [bytes].
      * Each cluster becomes one vertex at the mean of its corners; triangles whose corners fall into fewer than three
-     * clusters are dropped; winding is kept. The result is a shape cue for the preview, NOT the geometry of the file
+     * clusters are dropped; winding is kept. Corners of triangles with an edge longer than two cells (the few long, thin
+     * triangles that make up a flat face of a simplified mesh) are not clustered but kept where they are, so flat faces keep
+     * their true normals (the count can then exceed [maxTriangles] by a modest factor). The result is a shape cue for the preview, NOT the geometry of the file
      * (volume and thin features are not preserved). Returns null on the same malformed inputs as [parseBinary]; a file
      * already within [maxTriangles] is returned as [parseBinary] would.
      */
@@ -153,8 +155,29 @@ public object Stl {
         if (extent <= 0.0 || area <= 0.0) return null
         // About two triangles per occupied cell face-on; keep the grid within the 21 bits per axis the key packs.
         val cell = maxOf(kotlin.math.sqrt(2 * area / maxTriangles), extent / 2_000_000.0)
-        // Pass 2: cluster.
+        // Pass 2: corners of long triangles are pinned (kept at their own position). A flat face of a simplified case is a few long, thin
+        // triangles; clustering their corners with their neighbours tilts them, and the shading of flat faces turns noisy.
+        val longEdge2 = 4 * cell * cell
+        val pinned = HashSet<Long>()
+        fun posKey(ox: Int): Long {
+            var h = u32(ox) * -7046029254386353131L + u32(ox + 4)
+            h = h * -7046029254386353131L + u32(ox + 8)
+            return h xor (h ushr 29)
+        }
+        for (t in 0 until count) {
+            val base = 84 + 50 * t + 12
+            var longest = 0.0
+            for (k in 0 until 3) {
+                val k2 = (k + 1) % 3
+                val dx = (f32(base + 12 * k) - f32(base + 12 * k2)).toDouble(); val dy = (f32(base + 12 * k + 4) - f32(base + 12 * k2 + 4)).toDouble()
+                val dz = (f32(base + 12 * k + 8) - f32(base + 12 * k2 + 8)).toDouble()
+                longest = maxOf(longest, dx * dx + dy * dy + dz * dz)
+            }
+            if (longest > longEdge2) for (k in 0 until 3) pinned += posKey(base + 12 * k)
+        }
+        // Pass 3: cluster the rest.
         val index = HashMap<Long, Int>()
+        val pinnedId = HashMap<Long, Int>()
         var sum = DoubleArray(3 * 1024); var num = IntArray(1024); var verts = 0
         var tris = IntArray(3 * 1024); var m = 0
         val ids = IntArray(3)
@@ -162,12 +185,17 @@ public object Stl {
             val base = 84 + 50 * t + 12
             for (k in 0 until 3) {
                 val x = f32(base + 12 * k).toDouble(); val y = f32(base + 12 * k + 4).toDouble(); val z = f32(base + 12 * k + 8).toDouble()
-                val ix = ((x - mnx) / cell).toLong(); val iy = ((y - mny) / cell).toLong(); val iz = ((z - mnz) / cell).toLong()
-                val key = (ix shl 42) or (iy shl 21) or iz
-                var id = index[key]
+                val pk = posKey(base + 12 * k)
+                val isPinned = pk in pinned
+                val key = if (isPinned) pk else {
+                    val ix = ((x - mnx) / cell).toLong(); val iy = ((y - mny) / cell).toLong(); val iz = ((z - mnz) / cell).toLong()
+                    (ix shl 42) or (iy shl 21) or iz
+                }
+                val table = if (isPinned) pinnedId else index
+                var id = table[key]
                 if (id == null) {
                     id = verts++
-                    index[key] = id
+                    table[key] = id
                     if (id == num.size) { sum = sum.copyOf(sum.size * 2); num = num.copyOf(num.size * 2) }
                 }
                 sum[3 * id] += x; sum[3 * id + 1] += y; sum[3 * id + 2] += z; num[id]++

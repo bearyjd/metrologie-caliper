@@ -32,6 +32,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
+import io.github.bearyjd.metrologie.session.ExportStage
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -301,9 +302,16 @@ private fun NextStepCard(c: ScreenCtx, step: NextStep) {
                 Text(stringResource(R.string.next_unverified), style = MaterialTheme.typography.bodyMedium)
                 if (c.s.export.running) {
                     // The case is made off the main thread; this stays responsive and can be cancelled or left (rotation, back).
+                    // The bar never says 100% while work goes on: sampling, then Simplifying (its own readout), then Saving (no percentage).
                     val p = c.s.export.progress
-                    Text(stringResource(R.string.next_making_case, (p * 100).toInt()), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("making_case"))
-                    if (p > 0f) LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth()) else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    val stage = c.s.export.stage
+                    val label = when (stage) {
+                        ExportStage.MAKING -> stringResource(R.string.next_making_case, (p * 100).toInt())
+                        ExportStage.SIMPLIFYING -> stringResource(R.string.next_simplifying_case, (p * 100).toInt())
+                        ExportStage.SAVING -> stringResource(R.string.next_saving_case)
+                    }
+                    Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("making_case"))
+                    if (p > 0f && stage != ExportStage.SAVING) LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth()) else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     OutlinedButton({ c.fire(UserEvent.CancelExport) }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("cancel_case")) { Text(stringResource(R.string.next_cancel_case)) }
                 } else {
                     Button({ c.seeCase() }, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("see_case")) { Text(stringResource(R.string.next_see_case)) }

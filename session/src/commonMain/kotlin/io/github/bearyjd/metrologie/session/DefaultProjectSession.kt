@@ -523,6 +523,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         doc = d
         store.openNotes.forEach { notice(NoticeLevel.INFO, "Recovery: $it") }
         fold.quarantined.forEach { notice(NoticeLevel.WARN, "Unreadable record kept but not used: ${it.message}") }
+        exportView = ExportView() // before replan: replan fills in the readiness, and a reset after it showed "no project open" on a reopened, finished project
         replan(d, persist = false)
         val pending = d.active().filter { it.confirmation == Confirmation.PROPOSED }
         for (m in pending) restoreNote(d, m)
@@ -531,7 +532,6 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             ?.let { activate(d, d.liveAssociation(it.id)!!.planItemId, 0) }
         refreshActive(d, afterConfirm = false)
         undo.clear()
-        exportView = ExportView()
         return CommandResult.Done("opened ${store.manifestSnapshot.title}")
     }
 
@@ -1158,7 +1158,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val frames = if (req.readings) d.store.fold().state.rawFrames else emptyList()
         val targets = if (req.readings) d.readingTargets() else emptyMap()
         val ctx = ExportContext("FULL", d.store.manifestSha256(), cfg.tool.appVersion ?: "dev", MeasurementPlanner.VERSION, emptyList(), ir.generatedAt.wall.toString())
-        exportView = exportView.copy(running = true, progress = 0f)
+        exportView = exportView.copy(running = true, progress = 0f, stage = ExportStage.MAKING)
         publish()
         val job = coroutineContext[Job]
         var lastPublished = 0f
@@ -1166,26 +1166,32 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             ExportSuite.generate(model, ctx, evidence, frames, ExportFormats(req.scripts, req.drawings, req.meshes, false, req.readings, policy = policy, caseSketch = SketchFeatures.current(d.features)), targets) { p ->
                 cfg.onExportProgress?.invoke(p)
                 job?.ensureActive()   // cooperative cancel
-                if (p - lastPublished >= 0.02f || p >= 1f) {
+                val stage = when {
+                    p >= 1f -> ExportStage.SAVING // the mesh is complete; the files are still to be written
+                    p > io.github.bearyjd.metrologie.export.CaseMesh.SIMPLIFY_START -> ExportStage.SIMPLIFYING
+                    else -> ExportStage.MAKING
+                }
+                if (p - lastPublished >= 0.02f || stage != exportView.stage) {
                     lastPublished = p
-                    exportView = exportView.copy(progress = p)
+                    exportView = exportView.copy(progress = p, stage = stage)
                     flow.value = flow.value.copy(export = exportView)
                 }
             }
         } catch (e: io.github.bearyjd.metrologie.export.ExportRefused) {
-            exportView = exportView.copy(refusal = e.reasons, running = false, progress = 0f)
+            exportView = exportView.copy(refusal = e.reasons, running = false, progress = 0f, stage = ExportStage.MAKING)
             return CommandResult.Rejected(e.reasons)
         } catch (e: Throwable) {
             // cancelled or failed: nothing was stored; the busy state ends and the caller gets the exception
-            exportView = exportView.copy(running = false, progress = 0f); publish()
+            exportView = exportView.copy(running = false, progress = 0f, stage = ExportStage.MAKING); publish()
             throw e
         }
         // Storing is part of the busy state (a tens-of-MB mesh is hashed and written) and is not cancelled half way.
         job?.ensureActive()
         exportStoring = true
+        exportView = exportView.copy(progress = 1f, stage = ExportStage.SAVING); publish()
         return kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
             try { storeBundle(d, model, ir, bundle).also { exportStored = it } }
-            finally { exportStoring = false; exportView = exportView.copy(running = false, progress = 0f); publish() }
+            finally { exportStoring = false; exportView = exportView.copy(running = false, progress = 0f, stage = ExportStage.MAKING); publish() }
         }
     }
 
