@@ -21,7 +21,11 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -516,7 +520,7 @@ private fun AskCard(c: ScreenCtx, step: NextStep) {
             onCapture = { c.fire(UserEvent.CaptureLive(inst.id)) },
         )
     }
-    ManualEntry(true, onTyping = {}) { c.fire(UserEvent.EnterManualReading(it)) }
+    ManualEntry(true, item.id.v, blocked) { c.fire(UserEvent.EnterManualReading(it)) }
     var more by rememberSaveable(item.id.v) { mutableStateOf(false) }
     TextButton({ more = !more }, Modifier.heightIn(min = 48.dp).testTag("details_toggle")) { Text(stringResource(if (more) R.string.details_hide else R.string.details_show)) }
     if (more) {
@@ -582,23 +586,32 @@ private fun JawMode(c: ScreenCtx, item: GuidanceItem) {
 }
 
 @Composable
-private fun ManualEntry(enabled: Boolean, onTyping: () -> Unit, onEnter: (String) -> Unit) {
+private fun ManualEntry(enabled: Boolean, itemKey: String, confirmShowing: Boolean, onEnter: (String) -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val bring = remember { BringIntoViewRequester() }
     val scope = rememberCoroutineScope()
+    val focus = remember { FocusRequester() }
+    // LF-4: a newly asked item opens the keyboard without a tap, but never while a confirm card is showing (focus is
+    // taken only when it is not); when the confirm card goes away the field takes focus for the next item.
+    LaunchedEffect(itemKey, confirmShowing, enabled) { if (enabled && !confirmShowing) runCatching { focus.requestFocus() } }
+    // The Enter button and the IME Done action are the same submit; the raw text goes through as typed.
+    val submit = { ManualEntryInput.submission(text)?.let { onEnter(it); text = "" } }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(stringResource(R.string.manual_title), style = MaterialTheme.typography.labelLarge)
         Row(Modifier.bringIntoViewRequester(bring), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                text, { text = it; onTyping() },
+                text, { text = ManualEntryInput.accept(text, it) },
                 // Keep field and Enter button visible when the keyboard opens (field and button share the row) and while typing.
-                Modifier.weight(1f).testTag("manual_field").onFocusChanged { if (it.isFocused) scope.launch { delay(300); bring.bringIntoView() } }, singleLine = true, enabled = enabled,
+                Modifier.weight(1f).testTag("manual_field").focusRequester(focus)
+                    .onFocusChanged { if (it.isFocused) scope.launch { delay(300); bring.bringIntoView() } },
+                singleLine = true, enabled = enabled,
                 label = { Text(stringResource(R.string.manual_hint)) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
             )
             Button(
-                onClick = { onEnter(text.trim()); text = "" },
-                enabled = enabled && text.isNotBlank(),
+                onClick = { submit() },
+                enabled = enabled && ManualEntryInput.submission(text) != null,
                 modifier = Modifier.heightIn(min = BigButtonHeight).testTag("manual_enter"),
             ) { Text(stringResource(R.string.manual_enter)) }
         }
