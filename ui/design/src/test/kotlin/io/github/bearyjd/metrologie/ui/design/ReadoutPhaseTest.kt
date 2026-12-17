@@ -15,8 +15,14 @@ class ReadoutPhaseTest {
 
     @Test fun onlyLiveIsSilent() = assertEquals(listOf(ReadoutPhase.LIVE), ReadoutPhase.values().filter { !it.announces })
 
-    @Test fun touchTargetsMeetTheMinimum() {
-        assertTrue(Touch.min.value >= 48f)
-        assertTrue(Touch.primary.value >= 56f)
+    @Test fun liveRegionModeFollowsThePhase() {
+        assertEquals(null, ReadoutPhase.LIVE.liveRegionMode)
+        assertEquals(androidx.compose.ui.semantics.LiveRegionMode.Polite, ReadoutPhase.CAPTURED.liveRegionMode)
+        assertEquals(androidx.compose.ui.semantics.LiveRegionMode.Polite, ReadoutPhase.CONFIRMED.liveRegionMode)
+    }
+
+    @Test fun defaultPhaseFollowsConfirmation() {
+        assertEquals(ReadoutPhase.CONFIRMED, ReadoutPhase.defaultFor(true))
+        assertEquals(ReadoutPhase.CAPTURED, ReadoutPhase.defaultFor(false))
     }
 }

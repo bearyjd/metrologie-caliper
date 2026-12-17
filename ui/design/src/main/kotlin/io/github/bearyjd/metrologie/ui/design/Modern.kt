@@ -160,16 +160,26 @@ fun StepDots(count: Int, current: Int, modifier: Modifier = Modifier) {
 }
 
 /** Which moment a readout shows. Only a capture and its confirmation are announced to TalkBack; a streaming live value never is (LF-15). */
-enum class ReadoutPhase(val announces: Boolean) { LIVE(false), CAPTURED(true), CONFIRMED(true) }
+enum class ReadoutPhase(val announces: Boolean) {
+    LIVE(false), CAPTURED(true), CONFIRMED(true);
+
+    /** The live-region mode [ReadoutDisplay] applies: null (no live region) for [LIVE], Polite otherwise. */
+    val liveRegionMode: LiveRegionMode? get() = if (announces) LiveRegionMode.Polite else null
+
+    companion object {
+        /** Phase used when the caller does not name one: a confirmed readout is CONFIRMED, anything else CAPTURED. */
+        fun defaultFor(confirmed: Boolean): ReadoutPhase = if (confirmed) CONFIRMED else CAPTURED
+    }
+}
 
 /**
  * The big number. [confirmed] switches the colour to the confirmed tone (rule G1: green only for confirmed readings) and the
  * label says so in words, so colour is never the only carrier. Announced as a polite live region only when [phase] announces (capture, confirm); a [ReadoutPhase.LIVE] value is never spoken on every update.
  */
 @Composable
-fun ReadoutDisplay(value: String, unit: String, label: String, confirmed: Boolean, modifier: Modifier = Modifier, description: String = "$label $value $unit", phase: ReadoutPhase = if (confirmed) ReadoutPhase.CONFIRMED else ReadoutPhase.CAPTURED) {
+fun ReadoutDisplay(value: String, unit: String, label: String, confirmed: Boolean, modifier: Modifier = Modifier, description: String = "$label $value $unit", phase: ReadoutPhase = ReadoutPhase.defaultFor(confirmed)) {
     val tone = if (confirmed) MetrologieTheme.colors.confirmedText else MaterialTheme.colorScheme.onSurfaceVariant
-    Column(modifier.fillMaxWidth().semantics { if (phase.announces) liveRegion = LiveRegionMode.Polite; contentDescription = description }, horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.fillMaxWidth().semantics { phase.liveRegionMode?.let { liveRegion = it }; contentDescription = description }, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Row(verticalAlignment = Alignment.Bottom) {
             if (confirmed) { GlyphIcon(Glyph.CHECK_CIRCLE, tone, size = 32.dp); Spacer(Modifier.size(Space.s)) } // glyph plus colour, never colour alone
