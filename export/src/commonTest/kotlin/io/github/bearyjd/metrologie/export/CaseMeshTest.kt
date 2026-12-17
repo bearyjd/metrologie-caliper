@@ -1,5 +1,6 @@
 package io.github.bearyjd.metrologie.export
 
+import io.github.bearyjd.metrologie.geometry.Mesh
 import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlin.test.Test
@@ -144,9 +145,83 @@ class StlParseTest {
     @Test fun simplificationCanBeAbortedAfterSamplingEnds() {
         var calls = 0
         assertFailsWith<IllegalStateException> {
-            CaseMesh.build(120.0, 70.0, 8.0, onProgress = { p -> if (p >= 1f && ++calls > 1) error("stop") })
+            CaseMesh.build(120.0, 70.0, 8.0, onProgress = { p -> if (p > CaseMesh.SIMPLIFY_START && ++calls > 1) error("stop") })
         }
         assertTrue(calls >= 2, "progress was not reported during simplification")
+    }
+
+    @Test fun progressNamesTheSimplifyStageAndOnlyReachesOneWhenDone() {
+        val seen = ArrayList<Float>()
+        val t0 = System.nanoTime()
+        CaseMesh.build(155.48, 74.25, 10.0, onProgress = { seen += it })
+        println("B1 default case on the JVM ${(System.nanoTime() - t0) / 1_000_000} ms, ${seen.size} progress calls")
+        assertTrue(seen.zipWithNext().all { (x, y) -> y >= x }, "not monotone")
+        assertEquals(1, seen.count { it >= 1f }, "1 must be sent exactly once, when the mesh is complete")
+        assertEquals(1f, seen.last())
+        assertTrue(seen.any { it < CaseMesh.SIMPLIFY_START }, "no sampling progress")
+        val simplifying = seen.filter { it > CaseMesh.SIMPLIFY_START && it < 1f }
+        assertTrue(simplifying.size >= 3, "simplification reported only ${simplifying.size} times")
+        assertTrue(simplifying.max() > 0.9f, "the simplify stage never got near its end: ${simplifying.max()}")
+    }
+
+    @Test fun buildReportsWhetherTheSimplifyBudgetWasHit() {
+        val hit = FlatSimplify.Stats()
+        CaseMesh.build(60.0, 40.0, 8.0, simplifyBudgetMs = -1, stats = hit)
+        assertTrue(hit.budgetHit, "a spent budget was not reported")
+        val ok = FlatSimplify.Stats()
+        CaseMesh.build(60.0, 40.0, 8.0, stats = ok)
+        assertTrue(!ok.budgetHit && ok.removed > 0, "a normal run reported a budget hit or removed nothing")
+    }
+
+    @Test fun aBudgetThatRunsOutMidRoundStillGivesTheSameShapeJustMoreTriangles() {
+        val dense = CaseMesh.build(155.48, 74.25, 10.0, simplify = false)
+        val full = FlatSimplify.run(dense)
+        // fake clock: the budget check is made every 4096 work items; let the first three pass, so removals are committed, then expire
+        var calls = 0
+        val stats = FlatSimplify.Stats()
+        val partial = FlatSimplify.run(dense, budgetMs = 100, stats = stats, elapsedMs = { if (++calls <= 3) 0L else 1000L })
+        assertTrue(stats.budgetHit, "the budget never expired")
+        assertTrue(stats.removed > 0, "expired before any removal: the mid-round path was not run")
+        assertTrue(partial.triangleCount < dense.triangleCount, "nothing was simplified")
+        assertTrue(partial.triangleCount > full.triangleCount, "a partial run should keep more triangles than a full one")
+        val rep = partial.validate()
+        assertTrue(rep.valid && rep.manifold, rep.problems.joinToString())
+        assertTrue(abs(dense.signedVolume() - partial.signedVolume()) / dense.signedVolume() < 1e-4)
+        assertTrue(abs(dense.surfaceArea() - partial.surfaceArea()) / dense.surfaceArea() < 1e-4)
+        // and a budget of 0 returns the dense mesh unchanged, valid
+        val none = CaseMesh.build(155.48, 74.25, 10.0, simplifyBudgetMs = 0)
+        assertEquals(dense.triangleCount, none.triangleCount)
+    }
+
+    /** Share of the surface area whose triangle normal is within [deg] of a coordinate axis (the flat faces of the case). */
+    private fun axisAlignedArea(m: io.github.bearyjd.metrologie.geometry.Mesh, deg: Double): Double {
+        val c = kotlin.math.cos(deg * kotlin.math.PI / 180)
+        var tot = 0.0; var flat = 0.0
+        for (t in 0 until m.triangleCount) {
+            val (a, b, d) = m.triangle(t)
+            val n = (m.vertex(b) - m.vertex(a)) cross (m.vertex(d) - m.vertex(a))
+            val area = n.length / 2
+            if (area <= 1e-12) continue
+            val u = n.normalized()
+            tot += area
+            if (maxOf(abs(u.x), abs(u.y), abs(u.z)) >= c) flat += area
+        }
+        return flat / tot
+    }
+
+    @Test fun previewOfTheSimplifiedCaseKeepsFlatFacesFlat() {
+        // B1: the geometry of the simplified file is as flat as the dense one; the noisy shading came from clustering the long thin triangles of
+        // the flat faces in the preview parser (measured 0.18 of the area near an axis after clustering, 0.79 for the dense mesh).
+        val dense = CaseMesh.build(155.48, 74.25, 10.0, simplify = false)
+        val slim = CaseMesh.build(155.48, 74.25, 10.0)
+        val fileDense = axisAlignedArea(dense, 1.0); val fileSlim = axisAlignedArea(slim, 1.0)
+        val pvDense = axisAlignedArea(assertNotNull(Stl.parseBinaryPreview(Stl.binary(dense))), 2.0)
+        val pvSlim = axisAlignedArea(assertNotNull(Stl.parseBinaryPreview(Stl.binary(slim))), 2.0)
+        println("B1 area within 1 deg of an axis: file dense $fileDense slim $fileSlim; preview within 2 deg: dense $pvDense slim $pvSlim")
+        assertTrue(abs(fileDense - fileSlim) < 1e-3, "file flatness differs: $fileDense vs $fileSlim")
+        assertTrue(pvSlim > pvDense - 0.1, "preview of the simplified case is noisy: $pvSlim vs dense $pvDense")
+        val p = assertNotNull(Stl.parseBinaryPreview(Stl.binary(slim)))
+        assertTrue(p.triangleCount < 40_000 && p.signedVolume() > 0.0, "preview triangles ${p.triangleCount}")
     }
 
     @Test fun simplifiedVerticesStayCloseToTheDenseSurface() {
@@ -198,5 +273,18 @@ class StlParseTest {
         assertNotNull(Stl.parseBinary(bytes)).let { assertTrue(it.validate().valid, it.validate().problems.joinToString()) }
         val p = assertNotNull(Stl.parseBinaryPreview(bytes, 12_000))
         assertTrue(p.triangleCount > 100 && p.signedVolume() > 0.0)
+    }
+
+    @Test fun theStlHeaderNamesAPartlySimplifiedRunWithinTheEightyBytes() {
+        val mesh = Mesh(doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0), intArrayOf(0, 1, 2))
+        for (hit in listOf(true, false)) {
+            val text = caseStlHeaderText(hit)
+            assertTrue(4 + text.length <= 80, "the whole text fits the 80-byte header with the bin prefix: ${4 + text.length}")
+            assertTrue("ASSUMED fit" in text && (text.endsWith("on a print") || text.endsWith("not print-verified")), "caveat kept whole: $text")
+            val bytes = Stl.binary(mesh, text)
+            val header = bytes.copyOfRange(0, 80).decodeToString()
+            assertTrue("ASSUMED fit" in header, "fit caveat kept in 80 bytes: $header")
+            assertEquals(hit, "PARTLY SIMPLIFIED (time budget hit)" in header, "partial-run note survives truncation: $header")
+        }
     }
 }

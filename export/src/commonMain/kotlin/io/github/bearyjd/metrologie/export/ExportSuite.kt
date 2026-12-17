@@ -42,6 +42,15 @@ public data class ExportContext(
     val createdWall: String,
 )
 
+/**
+ * Header text of the phone-case STL. [Stl.binary] keeps only 80 bytes ("bin " plus this text), so each text is at most 76 characters (tested) and
+ * the partial-run note comes FIRST: appended at the end it was cut off. A run cut short by the time budget has the same shape but more
+ * triangles, so its bytes differ from a full run.
+ */
+internal fun caseStlHeaderText(budgetHit: Boolean): String =
+    if (budgetHit) "PARTLY SIMPLIFIED (time budget hit), ASSUMED fit, not print-verified"
+    else "phone case, units mm, ASSUMED fit and wall, not verified on a print"
+
 /** Pure single-call export: ModelIR-derived [ExportModel] in, bytes out. No I/O, no clock, no randomness. */
 public object ExportSuite {
     private fun text(path: String, s: String, level: ExportLevel, media: String) = ExportFile(path, s.encodeToByteArray(), level, media)
@@ -111,7 +120,10 @@ public object ExportSuite {
             files += ExportFile("$stem.stl", stl(model, options.chordTolMm), ExportLevel.MESH, "model/stl")
             (PartGeometry.from(model) as? PartGeometry.Block)?.let { b ->
                 // The phone case, ready to slice: built on the device from the same sizes and constants as the OpenSCAD script (ASSUMED fit and wall).
-                files += ExportFile("${stem}_phone_case.stl", Stl.binary(CaseMesh.build(b.l, b.w, b.h, caseSketch, onProgress = onProgress), "phone case, units mm, ASSUMED fit and wall, not verified on a print"), ExportLevel.MESH, "model/stl")
+                val simplifyStats = FlatSimplify.Stats()
+                val caseMesh = CaseMesh.build(b.l, b.w, b.h, caseSketch, onProgress = onProgress, stats = simplifyStats)
+                // The time budget can cut the simplification short: same shape, more triangles, bytes differ from a full run. Say so in the file itself.
+                files += ExportFile("${stem}_phone_case.stl", Stl.binary(caseMesh, caseStlHeaderText(simplifyStats.budgetHit)), ExportLevel.MESH, "model/stl")
             }
             files += ExportFile("$stem.3mf", threeMf(model, options.chordTolMm), ExportLevel.MESH, "model/3mf")
         }

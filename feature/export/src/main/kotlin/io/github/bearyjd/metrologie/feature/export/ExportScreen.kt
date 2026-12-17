@@ -154,7 +154,8 @@ public fun ExportScreen(
                 enabled = canTrigger(state, selection) && !busy && !state.export.running,
             ) { Text(stringResource(if (busy || state.export.running) R.string.export_running else R.string.export_run)) }
             if (state.export.running) {
-                androidx.compose.material3.LinearProgressIndicator(progress = { state.export.progress }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                if (state.export.stage == io.github.bearyjd.metrologie.session.ExportStage.SAVING) androidx.compose.material3.LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+                else androidx.compose.material3.LinearProgressIndicator(progress = { state.export.progress }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
                 androidx.compose.material3.OutlinedButton(onClick = { scope.launch { send(UserEvent.CancelExport) } }, modifier = Modifier.padding(top = 8.dp)) { Text(stringResource(R.string.export_cancel)) }
             }
         }
