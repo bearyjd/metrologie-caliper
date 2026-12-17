@@ -39,7 +39,7 @@ This is not an edit of docs/BACKLOG.md. Labels follow AGENTS.md: VERIFIED, PLAUS
 | Id | Description | Effort | Friction saved | Depends on | Owner decision needed | Evidence |
 |---|---|---|---|---|---|---|
 | LF-18 | Credit-card reference as an ESTIMATED photo scale source (new vision code) | L | Fewer typed numbers for photo | LF-11 | none known | HYPOTHESIS (Partometer3D seen in search only) |
-| LF-19 | Direct Google Play and F-Droid competitor sweep | S | none; positioning | none | none | HYPOTHESIS |
+| LF-19 | Direct Google Play and F-Droid competitor sweep | S | none; positioning | none | none | Done as A4 in `docs/MARKET_STORE_SWEEP.md`; Play pages unreadable, so Play claims are PLAUSIBLE |
 | LF-20 | Long-phone exit for the assumed 150 mm caliper range | M | Unblocks long phones | caliper range known | Which caliper | VERIFIED (open question documented) |
 
 ## Would supersede, without editing
