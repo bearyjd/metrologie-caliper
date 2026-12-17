@@ -56,6 +56,30 @@ object ShareFiles {
         return File(dir, "$BOARD_PREFIX${pageName.lowercase()}-$wallMs.$extension").also { it.writeBytes(bytes) }
     }
 
+    /**
+     * Name for a shared copy of an exported file. Geometry files (`stl`, `scad`) from a PLACEHOLDER-labelled bundle get
+     * `_PLACEHOLDER` before the extension so the label survives outside the app; other files and unlabelled bundles keep
+     * their name. Only the shared copy is renamed: the bundle on disk and its manifest are unchanged.
+     */
+    fun shareName(name: String, placeholderLabelled: Boolean): String {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        val stem = name.substringBeforeLast('.')
+        if (!placeholderLabelled || ext !in setOf("stl", "scad") || name.indexOf('.') < 0 || stem.endsWith(PLACEHOLDER_SUFFIX)) return name
+        return "$stem$PLACEHOLDER_SUFFIX.${name.substringAfterLast('.')}"
+    }
+
+    const val PLACEHOLDER_SUFFIX = "_PLACEHOLDER"
+
+    /** Copies [source] to `<cache>/shares/<shareName>` (unique-ish via a timestamp directory) and returns it; older shares are pruned. */
+    fun stageForShare(cacheDir: File, source: File, placeholderLabelled: Boolean, wallMs: Long): File {
+        val shares = File(cacheDir, SHARES_DIR).also { it.mkdirs() }
+        shares.listFiles()?.forEach { if (it.isDirectory && it.name.startsWith(STAGE_PREFIX) && wallMs - it.lastModified() > SHARE_RETENTION_MS) it.deleteRecursively() }
+        val dir = File(shares, "$STAGE_PREFIX$wallMs").also { it.mkdirs() }
+        return File(dir, shareName(source.name, placeholderLabelled)).also { source.copyTo(it, overwrite = true) }
+    }
+
+    const val STAGE_PREFIX = "stage-"
+
     /** Copies [input] to [target]; deletes the partial file and rethrows on failure. */
     fun copy(input: InputStream, target: File) {
         try {

@@ -157,7 +157,10 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                 state.export.last?.exportId?.let { eid -> ShareFiles.resolveExportFile(java.io.File(vm.filesDir, "projects"), pid, eid, f.path) }
             }
             if (file == null) Toast.makeText(context, R.string.share_file_missing, Toast.LENGTH_LONG).show()
-            else context.startActivity(ShareFiles.sendIntent(context, file, ShareFiles.mimeFor(file.name), chooserFile))
+            else {
+                val staged = runCatching { ShareFiles.stageForShare(context.cacheDir, file, state.export.last?.placeholderLabelled == true, System.currentTimeMillis()) }.getOrDefault(file)
+                context.startActivity(ShareFiles.sendIntent(context, staged, ShareFiles.mimeFor(staged.name), chooserFile))
+            }
         }
 
         // The phone-case STL of the latest export, read back from disk and simplified (vertex-clustered) into a shape cue; thin features are not preserved.
