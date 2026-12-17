@@ -1139,6 +1139,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         var lastPublished = 0f
         val bundle = try {
             ExportSuite.generate(model, ctx, evidence, frames, ExportFormats(req.scripts, req.drawings, req.meshes, false, req.readings, policy = policy, caseSketch = SketchFeatures.current(d.features))) { p ->
+                cfg.onExportProgress?.invoke(p)
                 job?.ensureActive()   // cooperative cancel
                 if (p - lastPublished >= 0.02f || p >= 1f) {
                     lastPublished = p

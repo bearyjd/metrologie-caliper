@@ -155,4 +155,6 @@ public class SessionConfig(
     public val templates: TemplateCatalogue = TemplateCatalogue.default(),
     /** Where the slow export (the phone-case mesh) runs, never the caller's thread (on Android the caller is the main thread). */
     public val workDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.Default,
+    /** Test seam: called (on the work thread, may block) with each export progress value before the cancel check. Leave null in the app. */
+    public val onExportProgress: ((Float) -> Unit)? = null,
 )

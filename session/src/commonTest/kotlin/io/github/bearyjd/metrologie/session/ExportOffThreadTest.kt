@@ -3,8 +3,8 @@ package io.github.bearyjd.metrologie.session
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.CoroutineContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -50,41 +50,76 @@ class ExportOffThreadTest {
         assertNotNull(rig.state.export.last)
     }
 
+    /** Holds the first progress report of an export (on the work thread) until [release]; later exports pass straight through. */
+    private class Gate {
+        val reached = java.util.concurrent.CountDownLatch(1)
+        private val open = java.util.concurrent.CountDownLatch(1)
+        private val first = java.util.concurrent.atomic.AtomicBoolean(true)
+        val hook: (Float) -> Unit = { _ ->
+            if (first.compareAndSet(true, false)) {
+                reached.countDown()
+                check(open.await(60, java.util.concurrent.TimeUnit.SECONDS)) { "gate never released" }
+            }
+        }
+        fun release() = open.countDown()
+        suspend fun awaitReached() = withContext(Dispatchers.Default) { check(reached.await(60, java.util.concurrent.TimeUnit.SECONDS)) { "export never started" } }
+    }
+
+    private suspend fun Rig.awaitIdle() = withContext(Dispatchers.Default) {
+        val t0 = System.nanoTime()
+        while (state.export.running && System.nanoTime() - t0 < 60_000_000_000L) Thread.sleep(2)
+    }
+
     @Test fun cancelStopsARunningExportAndLeavesTheSessionUsable() = runTest {
-        val rig = Rig(this, workDispatcher = Dispatchers.Default)
+        val gate = Gate()
+        val rig = Rig(this, workDispatcher = Dispatchers.Default, onExportProgress = gate.hook)
         rig.measured()
         val pending = async { rig.session.send(UserEvent.Export()) }
-        // wait (real time) until the worker reports it is running, then cancel
-        val t0 = System.nanoTime()
-        while (!rig.state.export.running && System.nanoTime() - t0 < 20_000_000_000L && !pending.isCompleted) { Thread.sleep(2); rig.run() }
-        if (rig.state.export.running) {
-            rig.session.send(UserEvent.CancelExport)
-            val r = pending.await()
-            assertFalse(r.ok, "cancelled export is not Done: $r")
-            assertFalse(rig.state.export.running)
-            assertEquals(null, rig.state.export.last, "nothing stored for a cancelled export")
-        } else pending.await()   // finished before we could cancel (very fast machine): nothing to assert
+        rig.run()
+        gate.awaitReached()   // the export is certainly mid-generation, before storing
+        assertTrue(rig.state.export.running)
+        assertTrue(rig.session.send(UserEvent.CancelExport).ok)
+        gate.release()
+        val r = pending.await()
+        assertFalse(r.ok, "cancelled export is not Done: $r")
+        assertFalse(rig.state.export.running)
+        assertEquals(null, rig.state.export.last, "nothing stored for a cancelled export")
         // still usable: a fresh export works
         assertTrue(rig.send(UserEvent.Export()).ok)
+        assertNotNull(rig.state.export.last)
     }
 
     @Test fun leavingTheScreenDoesNotOrphanTheExportSoCancelAndTheGuardStillWork() = runTest {
-        val rig = Rig(this, workDispatcher = Dispatchers.Default)
+        val gate = Gate()
+        val rig = Rig(this, workDispatcher = Dispatchers.Default, onExportProgress = gate.hook)
         rig.measured()
         val caller = async { rig.session.send(UserEvent.Export()) }
-        val t0 = System.nanoTime()
-        while (!rig.state.export.running && System.nanoTime() - t0 < 20_000_000_000L && !caller.isCompleted) { Thread.sleep(2); rig.run() }
-        if (rig.state.export.running) {
-            caller.cancel()   // rotation / back: the caller goes away, the export keeps running
-            if (rig.state.export.running) {
-                val second = rig.session.send(UserEvent.Export())
-                assertFalse(second.ok, "a second export while one runs is refused: $second")
-                rig.session.send(UserEvent.CancelExport)   // reaches the still-running export (or is refused once it is storing)
-            }
-            val t1 = System.nanoTime()
-            while (rig.state.export.running && System.nanoTime() - t1 < 60_000_000_000L) { Thread.sleep(5); rig.run() }
-            assertFalse(rig.state.export.running, "the export ended")
-        } else caller.await()
+        rig.run()
+        gate.awaitReached()
+        caller.cancel()   // rotation / back: the caller goes away, the export keeps running
+        assertTrue(rig.state.export.running, "the export outlives its caller")
+        val second = rig.session.send(UserEvent.Export())
+        assertFalse(second.ok, "a second export while one runs is refused: $second")
+        assertTrue(rig.session.send(UserEvent.CancelExport).ok, "Cancel reaches the orphan-proof export")
+        gate.release()
+        rig.awaitIdle()
+        assertFalse(rig.state.export.running, "the export ended")
+        assertEquals(null, rig.state.export.last, "cancelled: nothing stored")
         assertTrue(rig.send(UserEvent.Export()).ok, "usable afterwards")
+    }
+
+    @Test fun anExportWhoseCallerLeftStillCompletesAndStores() = runTest {
+        val gate = Gate()
+        val rig = Rig(this, workDispatcher = Dispatchers.Default, onExportProgress = gate.hook)
+        rig.measured()
+        val caller = async { rig.session.send(UserEvent.Export()) }
+        rig.run()
+        gate.awaitReached()
+        caller.cancel()
+        gate.release()
+        rig.awaitIdle()
+        rig.run()
+        assertFalse(rig.state.export.running)
+        assertNotNull(rig.state.export.last, "the export finished and stored although its caller left")
     }
 }
