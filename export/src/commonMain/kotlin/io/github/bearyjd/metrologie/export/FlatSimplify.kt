@@ -7,14 +7,15 @@ import kotlin.math.sqrt
 /**
  * Decimation of flat regions: a vertex whose whole one-ring is planar (every ring vertex within [tolMm] of the plane through the
  * vertex, normal = area-weighted mean of its triangles) is removed and the hole re-triangulated by ear clipping from the ring
- * vertices alone. No vertex is moved or invented, so each removal changes the surface by at most [tolMm]; curved and edge regions
- * (where the one-ring is not planar) are untouched. Rounds remove vertices whose rings do not touch; stops when a round removes
+ * vertices alone. No vertex is moved or invented; each single removal changes the surface by at most [tolMm] relative to the mesh
+ * of that moment, but over several rounds removals can accumulate, so the total deviation from the input is NOT bounded by [tolMm]
+ * (the test measures it on one case); curved and edge regions (where the one-ring is not planar) are untouched. Rounds remove vertices whose rings do not touch; stops when a round removes
  * little or at [maxRounds]. Winding is kept (ring order follows the incident triangles); a vertex is skipped if its ring is not a
  * single simple cycle, ear clipping fails, or a new diagonal would duplicate an existing edge (non-manifold). Pure Kotlin.
- * [onRound] is called after each round (it may throw to abort).
+ * [onRound] is called after each round and [onTick] about every 4096 vertices within a round (either may throw to abort).
  */
 internal object FlatSimplify {
-    fun run(mesh: Mesh, tolMm: Double = 1e-3, maxRounds: Int = 64, onRound: ((Int) -> Unit)? = null): Mesh {
+    fun run(mesh: Mesh, tolMm: Double = 1e-3, maxRounds: Int = 64, onRound: ((Int) -> Unit)? = null, onTick: (() -> Unit)? = null): Mesh {
         val vx = mesh.vertices
         val nv = mesh.vertexCount
         var tris = mesh.triangles.copyOf()
@@ -33,6 +34,7 @@ internal object FlatSimplify {
             val added = ArrayList<Int>()
             var gone = 0
             for (v in 0 until nv) {
+                if (v and 4095 == 0) onTick?.invoke()
                 if (removed[v] || locked[v]) continue
                 val s = start[v]; val e = start[v + 1]
                 val deg = e - s

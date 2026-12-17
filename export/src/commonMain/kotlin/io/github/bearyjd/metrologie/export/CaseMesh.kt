@@ -79,7 +79,7 @@ public object CaseMesh {
             d
         }
         val dense = surfaceNets(fn, -2 * stepMm, -2 * stepMm, -2 * stepMm, outL + 2 * stepMm, outW + 2 * stepMm, totalH + 2 * stepMm, stepMm, prune, onProgress)
-        return if (simplify) FlatSimplify.run(dense) else dense
+        return if (simplify) FlatSimplify.run(dense, onRound = { onProgress?.invoke(1f) }, onTick = { onProgress?.invoke(1f) }) else dense
     }
 
     /**

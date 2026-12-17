@@ -141,6 +141,58 @@ class StlParseTest {
         }
     }
 
+    @Test fun simplificationCanBeAbortedAfterSamplingEnds() {
+        var calls = 0
+        assertFailsWith<IllegalStateException> {
+            CaseMesh.build(120.0, 70.0, 8.0, onProgress = { p -> if (p >= 1f && ++calls > 1) error("stop") })
+        }
+        assertTrue(calls >= 2, "progress was not reported during simplification")
+    }
+
+    @Test fun simplifiedVerticesStayCloseToTheDenseSurface() {
+        val sk = CaseSketch(9.0, listOf(CaseCutout(CutoutRole.CAMERA, -20.0, -10.0, -8.0, 5.0)))
+        val dense = CaseMesh.build(60.0, 40.0, 8.0, sk, stepMm = 0.5, simplify = false)
+        val slim = CaseMesh.build(60.0, 40.0, 8.0, sk, stepMm = 0.5)
+        assertTrue(slim.triangleCount < dense.triangleCount, "${dense.triangleCount} -> ${slim.triangleCount}")
+        var worst = 0.0
+        val dv = dense.vertices; val sv = slim.vertices; val st = slim.triangles
+        for (i in 0 until dense.vertexCount) {
+            var best = Double.MAX_VALUE
+            for (t in 0 until st.size / 3) {
+                val d = pointTriDist(dv, 3 * i, sv, 3 * st[3 * t], 3 * st[3 * t + 1], 3 * st[3 * t + 2])
+                if (d < best) best = d
+            }
+            if (best > worst) worst = best
+        }
+        println("A2 dense ${dense.triangleCount} slim ${slim.triangleCount}; max distance of dense vertices to simplified surface: $worst mm")
+        assertTrue(worst < 0.05, "max deviation $worst mm")
+    }
+
+    private fun pointTriDist(p: DoubleArray, pi: Int, v: DoubleArray, ai: Int, bi: Int, ci: Int): Double {
+        fun sub(x: DoubleArray, i: Int, y: DoubleArray, j: Int) = doubleArrayOf(x[i] - y[j], x[i + 1] - y[j + 1], x[i + 2] - y[j + 2])
+        fun dot(a: DoubleArray, b: DoubleArray) = a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+        val ab = sub(v, bi, v, ai); val ac = sub(v, ci, v, ai); val ap = sub(p, pi, v, ai)
+        val d1 = dot(ab, ap); val d2 = dot(ac, ap)
+        fun dist(w: DoubleArray, u: Double, vv: Double): Double {
+            val x = ap[0] - u * ab[0] - vv * ac[0]; val y = ap[1] - u * ab[1] - vv * ac[1]; val z = ap[2] - u * ab[2] - vv * ac[2]
+            return sqrt(x * x + y * y + z * z)
+        }
+        val w = ab
+        if (d1 <= 0 && d2 <= 0) return dist(w, 0.0, 0.0)
+        val bp = sub(p, pi, v, bi); val d3 = dot(ab, bp); val d4 = dot(ac, bp)
+        if (d3 >= 0 && d4 <= d3) return dist(w, 1.0, 0.0)
+        val vc = d1 * d4 - d3 * d2
+        if (vc <= 0 && d1 >= 0 && d3 <= 0) return dist(w, d1 / (d1 - d3), 0.0)
+        val cp = sub(p, pi, v, ci); val d5 = dot(ab, cp); val d6 = dot(ac, cp)
+        if (d6 >= 0 && d5 <= d6) return dist(w, 0.0, 1.0)
+        val vb = d5 * d2 - d1 * d6
+        if (vb <= 0 && d2 >= 0 && d6 <= 0) return dist(w, 0.0, d2 / (d2 - d6))
+        val va = d3 * d6 - d5 * d4
+        if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) { val t = (d4 - d3) / ((d4 - d3) + (d5 - d6)); return dist(w, 1 - t, t) }
+        val den = 1.0 / (va + vb + vc)
+        return dist(w, vb * den, vc * den)
+    }
+
     @Test fun simplifiedCaseStlStillLoadsInThePreviewParser() {
         val bytes = Stl.binary(CaseMesh.build(150.0, 72.0, 8.0))
         assertNotNull(Stl.parseBinary(bytes)).let { assertTrue(it.validate().valid, it.validate().problems.joinToString()) }
