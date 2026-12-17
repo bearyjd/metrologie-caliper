@@ -600,7 +600,7 @@ private fun ManualEntry(enabled: Boolean, itemKey: String, confirmShowing: Boole
         Text(stringResource(R.string.manual_title), style = MaterialTheme.typography.labelLarge)
         Row(Modifier.bringIntoViewRequester(bring), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                text, { text = ManualEntryInput.filter(it) },
+                text, { text = ManualEntryInput.accept(text, it) },
                 // Keep field and Enter button visible when the keyboard opens (field and button share the row) and while typing.
                 Modifier.weight(1f).testTag("manual_field").focusRequester(focus)
                     .onFocusChanged { if (it.isFocused) scope.launch { delay(300); bring.bringIntoView() } },
