@@ -30,39 +30,45 @@ public object Sha256 {
         0x6a09e667.toInt(), 0xbb67ae85.toInt(), 0x3c6ef372.toInt(), 0xa54ff53a.toInt(),
         0x510e527f.toInt(), 0x9b05688c.toInt(), 0x1f83d9ab.toInt(), 0x5be0cd19.toInt(),
         )
-        val bitLen = data.size.toLong() * 8
-        val padded = ByteArray(((data.size + 9 + 63) / 64) * 64)
-        data.copyInto(padded)
-        padded[data.size] = 0x80.toByte()
-        for (i in 0 until 8) padded[padded.size - 1 - i] = (bitLen ushr (8 * i)).toByte()
         val w = IntArray(64)
-        for (block in 0 until padded.size / 64) {
-            val o = block * 64
-            for (t in 0 until 16) {
-                w[t] = ((padded[o + 4 * t].toInt() and 0xff) shl 24) or ((padded[o + 4 * t + 1].toInt() and 0xff) shl 16) or
-                    ((padded[o + 4 * t + 2].toInt() and 0xff) shl 8) or (padded[o + 4 * t + 3].toInt() and 0xff)
-            }
-            for (t in 16 until 64) {
-                val s0 = w[t - 15].rotateRight(7) xor w[t - 15].rotateRight(18) xor (w[t - 15] ushr 3)
-                val s1 = w[t - 2].rotateRight(17) xor w[t - 2].rotateRight(19) xor (w[t - 2] ushr 10)
-                w[t] = w[t - 16] + s0 + w[t - 7] + s1
-            }
-            var a = h[0]; var b = h[1]; var c = h[2]; var d = h[3]
-            var e = h[4]; var f = h[5]; var g = h[6]; var hh = h[7]
-            for (t in 0 until 64) {
-                val s1 = e.rotateRight(6) xor e.rotateRight(11) xor e.rotateRight(25)
-                val ch = (e and f) xor (e.inv() and g)
-                val t1 = hh + s1 + ch + K[t] + w[t]
-                val s0 = a.rotateRight(2) xor a.rotateRight(13) xor a.rotateRight(22)
-                val maj = (a and b) xor (a and c) xor (b and c)
-                val t2 = s0 + maj
-                hh = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2
-            }
-            h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh
-        }
+        // Whole blocks straight from [data] (no padded copy of a large input); the tail with the padding goes through a small buffer.
+        val full = data.size / 64
+        for (block in 0 until full) compress(h, w, data, block * 64)
+        val rest = data.size - full * 64
+        val tail = ByteArray(if (rest + 9 <= 64) 64 else 128)
+        data.copyInto(tail, 0, full * 64, data.size)
+        tail[rest] = 0x80.toByte()
+        val bitLen = data.size.toLong() * 8
+        for (i in 0 until 8) tail[tail.size - 1 - i] = (bitLen ushr (8 * i)).toByte()
+        for (block in 0 until tail.size / 64) compress(h, w, tail, block * 64)
         val out = ByteArray(32)
         for (i in 0 until 8) for (j in 0 until 4) out[4 * i + j] = (h[i] ushr (24 - 8 * j)).toByte()
         return out
+    }
+
+    /** One 64-byte block at [o] into the state [h]; [w] is scratch. A separate small function so a runtime compiles it by call count. */
+    private fun compress(h: IntArray, w: IntArray, p: ByteArray, o: Int) {
+        for (t in 0 until 16) {
+            w[t] = ((p[o + 4 * t].toInt() and 0xff) shl 24) or ((p[o + 4 * t + 1].toInt() and 0xff) shl 16) or
+                ((p[o + 4 * t + 2].toInt() and 0xff) shl 8) or (p[o + 4 * t + 3].toInt() and 0xff)
+        }
+        for (t in 16 until 64) {
+            val s0 = w[t - 15].rotateRight(7) xor w[t - 15].rotateRight(18) xor (w[t - 15] ushr 3)
+            val s1 = w[t - 2].rotateRight(17) xor w[t - 2].rotateRight(19) xor (w[t - 2] ushr 10)
+            w[t] = w[t - 16] + s0 + w[t - 7] + s1
+        }
+        var a = h[0]; var b = h[1]; var c = h[2]; var d = h[3]
+        var e = h[4]; var f = h[5]; var g = h[6]; var hh = h[7]
+        for (t in 0 until 64) {
+            val s1 = e.rotateRight(6) xor e.rotateRight(11) xor e.rotateRight(25)
+            val ch = (e and f) xor (e.inv() and g)
+            val t1 = hh + s1 + ch + K[t] + w[t]
+            val s0 = a.rotateRight(2) xor a.rotateRight(13) xor a.rotateRight(22)
+            val maj = (a and b) xor (a and c) xor (b and c)
+            val t2 = s0 + maj
+            hh = g; g = f; f = e; e = d + t1; d = c; c = b; b = a; a = t1 + t2
+        }
+        h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh
     }
 
     /** Lower-case hex SHA-256 of [data]. */

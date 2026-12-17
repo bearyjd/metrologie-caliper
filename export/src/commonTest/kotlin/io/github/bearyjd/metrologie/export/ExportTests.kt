@@ -270,6 +270,19 @@ class MeshExportTest {
         assertEquals(0, b[84 + 48].toInt()); assertEquals(0, b[84 + 49].toInt())
     }
 
+    @Test fun binaryStlNormalsAndVerticesMatchTheMeshOnACurvedSurface() {
+        val mesh = CaseMesh.build(60.0, 40.0, 6.0, stepMm = 1.0)
+        val b = Stl.binary(mesh)
+        fun f(o: Int): Float = Float.fromBits((b[o].toInt() and 0xff) or ((b[o + 1].toInt() and 0xff) shl 8) or ((b[o + 2].toInt() and 0xff) shl 16) or ((b[o + 3].toInt() and 0xff) shl 24))
+        assertEquals(84 + 50 * mesh.triangleCount, b.size)
+        for (t in 0 until mesh.triangleCount step 37) {
+            val n = mesh.normal(t); val o = 84 + 50 * t
+            assertEquals(n.x.toFloat(), f(o)); assertEquals(n.y.toFloat(), f(o + 4)); assertEquals(n.z.toFloat(), f(o + 8))
+            val (ia, ib, ic) = mesh.triangle(t)
+            for ((k, i) in listOf(ia, ib, ic).withIndex()) { val v = mesh.vertex(i); assertEquals(v.x.toFloat(), f(o + 12 + 12 * k)); assertEquals(v.z.toFloat(), f(o + 20 + 12 * k)) }
+        }
+    }
+
     @Test fun asciiStlParsesBackToTheSameVolume() {
         val m = modelOf(GoldenProjects.cylinder())
         val s = ExportSuite.stlAscii(m)

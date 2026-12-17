@@ -47,6 +47,8 @@
     <string name="next_all_done_no_case">All sizes are determined. This part makes no phone case; use the Export tab for its files.</string>
     <string name="next_unverified">Determined is not verified: no accuracy is claimed, and the uncertainties and case fit constants are placeholders until measured.</string>
     <string name="next_see_case">See your case</string>
+    <string name="next_making_case">Making your case: %1$d%%</string>
+    <string name="next_cancel_case">Cancel</string>
     <string name="next_missing">Still needed: %1$s. The case cannot be made until it is measured.</string>
     <string name="next_measure">Measure %1$s</string>
     <string name="next_none_left">No measurement is left to ask for with this caliper. If the part is longer than the caliper opens, that size stays a rough estimate and the case cannot be made.</string>

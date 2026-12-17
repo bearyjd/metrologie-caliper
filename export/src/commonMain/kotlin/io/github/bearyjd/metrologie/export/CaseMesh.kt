@@ -20,9 +20,13 @@ public object CaseDesign {
  * Phone case as a triangle mesh built on the device (no OpenSCAD needed): the case is a signed-distance field (rounded-rectangle
  * shell minus pocket, screen opening and cut-outs) turned into a surface with naive surface nets. Resolution [stepMm] limits
  * detail: sharp inner edges are rounded by about one step. Coordinates match the OpenSCAD script: back on z = 0, corner at the origin.
+ * [onProgress] gets 0..1 while the field is sampled (it may throw to abort); [prune] = false samples every grid point (reference for tests).
  * HYPOTHESIS: [stepMm] = 0.3 is fine for FDM; not checked on a print.
  */
 public object CaseMesh {
+    /** Field sampler as a fun interface so the three doubles and the result are not boxed per sample (a plain lambda type boxes them). */
+    internal fun interface Sdf { fun at(x: Double, y: Double, z: Double): Double }
+
     private class Box(val x0: Double, val x1: Double, val y0: Double, val y1: Double, val z0: Double, val z1: Double) {
         fun sdf(x: Double, y: Double, z: Double): Double {
             val dx = abs(x - (x0 + x1) / 2) - (x1 - x0) / 2; val dy = abs(y - (y0 + y1) / 2) - (y1 - y0) / 2; val dz = abs(z - (z0 + z1) / 2) - (z1 - z0) / 2
@@ -40,7 +44,7 @@ public object CaseMesh {
 
     private fun slab(d2: Double, z: Double, z0: Double, z1: Double): Double = max(d2, max(z0 - z, z - z1))
 
-    public fun build(lengthMm: Double, widthMm: Double, thicknessMm: Double, sketch: CaseSketch? = null, stepMm: Double = 0.3): Mesh {
+    public fun build(lengthMm: Double, widthMm: Double, thicknessMm: Double, sketch: CaseSketch? = null, stepMm: Double = 0.3, onProgress: ((Float) -> Unit)? = null, prune: Boolean = true): Mesh {
         require(lengthMm > 0 && widthMm > 0 && thicknessMm > 0 && stepMm >= 0.1) { "sizes must be positive, step at least 0.1 mm" }
         sketch?.problems(lengthMm, widthMm)?.takeIf { it.isNotEmpty() }?.let { throw ExportRefused(it) }
         val fit = CaseDesign.FIT; val wall = CaseDesign.WALL; val lip = CaseDesign.LIP; val lipT = CaseDesign.LIP_T
@@ -66,55 +70,130 @@ public object CaseMesh {
                 }
             }
         }
-        val fn = { x: Double, y: Double, z: Double ->
+        val fn = Sdf { x, y, z ->
             var d = slab(rrect(x, y, cx, cy, outL, outW, corner + fit + wall), z, 0.0, totalH)
             d = max(d, -slab(rrect(x, y, cx, cy, cavL, cavW, corner + fit), z, wall, wall + thicknessMm + 2 * fit))
             d = max(d, -slab(rrect(x, y, cx, cy, cavL - 2 * lip, cavW - 2 * lip, max(0.01, corner + fit - lip)), z, wall - 0.01, totalH + 1))
             for (b in cuts) d = max(d, -b.sdf(x, y, z))
             d
         }
-        return surfaceNets(fn, -2 * stepMm, -2 * stepMm, -2 * stepMm, outL + 2 * stepMm, outW + 2 * stepMm, totalH + 2 * stepMm, stepMm)
+        return surfaceNets(fn, -2 * stepMm, -2 * stepMm, -2 * stepMm, outL + 2 * stepMm, outW + 2 * stepMm, totalH + 2 * stepMm, stepMm, prune, onProgress)
     }
 
-    /** Naive surface nets on [f] (negative inside) over the box from (x0,y0,z0) to (x1,y1,z1); the surface must not touch the box faces. */
-    internal fun surfaceNets(f: (Double, Double, Double) -> Double, x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double, h: Double): Mesh {
+    /**
+     * Naive surface nets on [f] (negative inside) over the box from (x0,y0,z0) to (x1,y1,z1); the surface must not touch the box faces.
+     * [f] must be 1-Lipschitz (a signed distance or a max/min of them; the rounded rectangle, boxes and slabs used here are).
+     * With [prune] the grid is searched top-down in blocks: the field is read at a block's centre, and a block whose centre value
+     * exceeds its half-diagonal cannot hold the surface, so none of its points is evaluated (they only get the sign). Blocks that may hold
+     * it are split down to 2x2x2 cells, whose points are evaluated exactly (a point shared with a skipped block is evaluated once, exact
+     * values win over signs). Every cell that holds a crossing lies in such a leaf, so the mesh is the one the unpruned grid gives.
+     * [onProgress] gets 0..1 after each top-level block; it may throw to abort.
+     */
+    internal fun surfaceNets(f: Sdf, x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double, h: Double, prune: Boolean = true, onProgress: ((Float) -> Unit)? = null): Mesh {
         val nx = ((x1 - x0) / h).toInt() + 2; val ny = ((y1 - y0) / h).toInt() + 2; val nz = ((z1 - z0) / h).toInt() + 2
-        val v = FloatArray(nx * ny * nz)
-        fun idx(i: Int, j: Int, k: Int) = (k * ny + j) * nx + i
-        for (k in 0 until nz) for (j in 0 until ny) for (i in 0 until nx) v[idx(i, j, k)] = f(x0 + i * h, y0 + j * h, z0 + k * h).toFloat()
-        val cell = IntArray((nx - 1) * (ny - 1) * (nz - 1)) { -1 }
-        fun cidx(i: Int, j: Int, k: Int) = (k * (ny - 1) + j) * (nx - 1) + i
-        val verts = ArrayList<Double>()
-        val corners = arrayOf(intArrayOf(0, 0, 0), intArrayOf(1, 0, 0), intArrayOf(0, 1, 0), intArrayOf(1, 1, 0), intArrayOf(0, 0, 1), intArrayOf(1, 0, 1), intArrayOf(0, 1, 1), intArrayOf(1, 1, 1))
-        val edges = arrayOf(0 to 1, 2 to 3, 4 to 5, 6 to 7, 0 to 2, 1 to 3, 4 to 6, 5 to 7, 0 to 4, 1 to 5, 2 to 6, 3 to 7)
-        var count = 0
-        for (k in 0 until nz - 1) for (j in 0 until ny - 1) for (i in 0 until nx - 1) {
-            var mask = 0
-            for (c in 0 until 8) { val q = corners[c]; if (v[idx(i + q[0], j + q[1], k + q[2])] < 0f) mask = mask or (1 shl c) }
-            if (mask == 0 || mask == 255) continue
-            var sx = 0.0; var sy = 0.0; var sz = 0.0; var n = 0
-            for ((a, b) in edges) {
-                val ia = (mask shr a) and 1; val ib = (mask shr b) and 1
-                if (ia == ib) continue
-                val qa = corners[a]; val qb = corners[b]
-                val da = v[idx(i + qa[0], j + qa[1], k + qa[2])].toDouble(); val db = v[idx(i + qb[0], j + qb[1], k + qb[2])].toDouble()
-                val t = da / (da - db)
-                sx += (qa[0] + t * (qb[0] - qa[0])); sy += (qa[1] + t * (qb[1] - qa[1])); sz += (qa[2] + t * (qb[2] - qa[2])); n++
+        val sx1 = nx; val sxy = nx * ny
+        // NaN = not read yet (counts as outside); +-SIGN = sign only, from a skipped block; anything else = exact value.
+        val v = FloatArray(nx * ny * nz); v.fill(Float.NaN)
+        val sign = 1e9f
+        // leaf blocks (cell ranges) that may hold the surface, packed as i, j, k, di, dj, dk
+        var leaves = IntArray(6 * 4096); var nl = 0
+        val half = h * 0.5
+        fun exact(i0: Int, j0: Int, k0: Int, i1: Int, j1: Int, k1: Int) {
+            for (k in k0..k1) for (j in j0..j1) { val row = k * sxy + j * sx1; for (i in i0..i1) { val a = v[row + i]; if (a.isNaN() || a >= sign || a <= -sign) v[row + i] = f.at(x0 + i * h, y0 + j * h, z0 + k * h).toFloat() } }
+        }
+        fun visit(i0: Int, j0: Int, k0: Int, size: Int) {
+            val i1 = minOf(i0 + size, nx - 1); val j1 = minOf(j0 + size, ny - 1); val k1 = minOf(k0 + size, nz - 1)
+            val di = i1 - i0; val dj = j1 - j0; val dk = k1 - k0
+            if (prune) {
+                val c = f.at(x0 + (i0 + i1) * half, y0 + (j0 + j1) * half, z0 + (k0 + k1) * half)
+                val r = half * sqrt((di * di + dj * dj + dk * dk).toDouble()) + 1e-6
+                if (abs(c) > r) {
+                    if (c < 0) for (k in k0..k1) for (j in j0..j1) { val row = k * sxy + j * sx1; for (i in i0..i1) if (v[row + i].isNaN()) v[row + i] = -sign }
+                    return
+                }
             }
-            verts += x0 + (i + sx / n) * h; verts += y0 + (j + sy / n) * h; verts += z0 + (k + sz / n) * h
-            cell[cidx(i, j, k)] = count++
+            if (size > 2 && prune) {
+                val s2 = size / 2
+                for (dz in 0..1) for (dy in 0..1) for (dx in 0..1) {
+                    val a = i0 + dx * s2; val b = j0 + dy * s2; val c = k0 + dz * s2
+                    if (a < nx - 1 && b < ny - 1 && c < nz - 1) visit(a, b, c, s2)
+                }
+                return
+            }
+            exact(i0, j0, k0, i1, j1, k1)
+            if (6 * (nl + 1) > leaves.size) leaves = leaves.copyOf(leaves.size * 2)
+            val o = 6 * nl++
+            leaves[o] = i0; leaves[o + 1] = j0; leaves[o + 2] = k0; leaves[o + 3] = di; leaves[o + 4] = dj; leaves[o + 5] = dk
         }
-        val tris = ArrayList<Int>()
-        fun quad(a: Int, b: Int, c: Int, d: Int, forward: Boolean) {
+        val top = if (prune) 16 else maxOf(nx, ny, nz)
+        val tnx = (nx - 1 + top - 1) / top; val tny = (ny - 1 + top - 1) / top; val tnz = (nz - 1 + top - 1) / top
+        var done = 0
+        for (bk in 0 until tnz) for (bj in 0 until tny) for (bi in 0 until tnx) {
+            visit(bi * top, bj * top, bk * top, top)
+            done++
+            onProgress?.invoke(done.toFloat() / (tnx * tny * tnz))
+        }
+        val ex = Extract(v, nx, ny, nz, x0, y0, z0, h)
+        for (l in 0 until nl) ex.cells(leaves, 6 * l)
+        for (l in 0 until nl) ex.quads(leaves, 6 * l)
+        return Mesh(ex.verts.copyOf(3 * ex.count), ex.tris.copyOf(ex.tn))
+    }
+
+    /**
+     * Vertex placement and quad emission over the leaf blocks. A class with one small method per leaf (rather than loops inside one big
+     * function) so that a runtime that compiles by call count (Android's ART with a debug install) reaches compiled code early.
+     */
+    private class Extract(val v: FloatArray, val nx: Int, val ny: Int, val nz: Int, val x0: Double, val y0: Double, val z0: Double, val h: Double) {
+        val sx1 = nx; val sxy = nx * ny
+        val cx1 = nx - 1; val cxy = (nx - 1) * (ny - 1)
+        val cell = IntArray((nx - 1) * (ny - 1) * (nz - 1)) { -1 }
+        var verts = DoubleArray(3 * 1024); var count = 0
+        var tris = IntArray(3 * 4096); var tn = 0
+        // corner offsets in the value grid, in the order of the original corner table
+        val co = intArrayOf(0, 1, sx1, sx1 + 1, sxy, sxy + 1, sxy + sx1, sxy + sx1 + 1)
+        val cqx = intArrayOf(0, 1, 0, 1, 0, 1, 0, 1); val cqy = intArrayOf(0, 0, 1, 1, 0, 0, 1, 1); val cqz = intArrayOf(0, 0, 0, 0, 1, 1, 1, 1)
+        val ea = intArrayOf(0, 2, 4, 6, 0, 1, 4, 5, 0, 1, 2, 3); val eb = intArrayOf(1, 3, 5, 7, 2, 3, 6, 7, 4, 5, 6, 7)
+
+        fun cells(leaves: IntArray, o: Int) {
+            val bi = leaves[o]; val bj = leaves[o + 1]; val bk = leaves[o + 2]
+            for (k in bk until bk + leaves[o + 5]) for (j in bj until bj + leaves[o + 4]) for (i in bi until bi + leaves[o + 3]) cell(i, j, k)
+        }
+
+        private fun cell(i: Int, j: Int, k: Int) {
+            val base = k * sxy + j * sx1 + i
+            var mask = 0
+            for (c in 0 until 8) if (v[base + co[c]] < 0f) mask = mask or (1 shl c)
+            if (mask == 0 || mask == 255) return
+            var sx = 0.0; var sy = 0.0; var sz = 0.0; var n = 0
+            for (e in 0 until 12) {
+                val a = ea[e]; val b = eb[e]
+                if (((mask shr a) and 1) == ((mask shr b) and 1)) continue
+                val da = v[base + co[a]].toDouble(); val db = v[base + co[b]].toDouble()
+                val t = da / (da - db)
+                sx += cqx[a] + t * (cqx[b] - cqx[a]); sy += cqy[a] + t * (cqy[b] - cqy[a]); sz += cqz[a] + t * (cqz[b] - cqz[a]); n++
+            }
+            if (3 * (count + 1) > verts.size) verts = verts.copyOf(verts.size * 2)
+            verts[3 * count] = x0 + (i + sx / n) * h; verts[3 * count + 1] = y0 + (j + sy / n) * h; verts[3 * count + 2] = z0 + (k + sz / n) * h
+            cell[k * cxy + j * cx1 + i] = count++
+        }
+
+        fun quads(leaves: IntArray, o: Int) {
+            val bi = leaves[o]; val bj = leaves[o + 1]; val bk = leaves[o + 2]
+            for (k in maxOf(1, bk) until minOf(bk + leaves[o + 5], nz - 1)) for (j in maxOf(1, bj) until minOf(bj + leaves[o + 4], ny - 1)) for (i in maxOf(1, bi) until minOf(bi + leaves[o + 3], nx - 1)) {
+                val base = k * sxy + j * sx1 + i
+                val p = v[base] < 0f
+                val cb = k * cxy + j * cx1 + i
+                if (p != (v[base + 1] < 0f)) quad(cell[cb - cx1 - cxy], cell[cb - cxy], cell[cb], cell[cb - cx1], p)
+                if (p != (v[base + sx1] < 0f)) quad(cell[cb - 1 - cxy], cell[cb - 1], cell[cb], cell[cb - cxy], p)
+                if (p != (v[base + sxy] < 0f)) quad(cell[cb - 1 - cx1], cell[cb - cx1], cell[cb], cell[cb - 1], p)
+            }
+        }
+
+        private fun quad(a: Int, b: Int, c: Int, d: Int, forward: Boolean) {
             if (a < 0 || b < 0 || c < 0 || d < 0) return
-            if (forward) { tris += a; tris += b; tris += c; tris += a; tris += c; tris += d } else { tris += a; tris += d; tris += c; tris += a; tris += c; tris += b }
+            if (tn + 6 > tris.size) tris = tris.copyOf(tris.size * 2)
+            if (forward) { tris[tn++] = a; tris[tn++] = b; tris[tn++] = c; tris[tn++] = a; tris[tn++] = c; tris[tn++] = d }
+            else { tris[tn++] = a; tris[tn++] = d; tris[tn++] = c; tris[tn++] = a; tris[tn++] = c; tris[tn++] = b }
         }
-        for (k in 1 until nz - 1) for (j in 1 until ny - 1) for (i in 1 until nx - 1) {
-            val p = v[idx(i, j, k)] < 0f
-            if (p != (v[idx(i + 1, j, k)] < 0f)) quad(cell[cidx(i, j - 1, k - 1)], cell[cidx(i, j, k - 1)], cell[cidx(i, j, k)], cell[cidx(i, j - 1, k)], p)
-            if (p != (v[idx(i, j + 1, k)] < 0f)) quad(cell[cidx(i - 1, j, k - 1)], cell[cidx(i - 1, j, k)], cell[cidx(i, j, k)], cell[cidx(i, j, k - 1)], p)
-            if (p != (v[idx(i, j, k + 1)] < 0f)) quad(cell[cidx(i - 1, j - 1, k)], cell[cidx(i, j - 1, k)], cell[cidx(i, j, k)], cell[cidx(i - 1, j, k)], p)
-        }
-        return Mesh(verts.toDoubleArray(), tris.toIntArray())
     }
 }

@@ -28,6 +28,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -292,7 +293,15 @@ private fun NextStepCard(c: ScreenCtx, step: NextStep) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.next_all_done), style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(R.string.next_unverified), style = MaterialTheme.typography.bodyMedium)
-                Button({ c.seeCase() }, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("see_case")) { Text(stringResource(R.string.next_see_case)) }
+                if (c.s.export.running) {
+                    // The case is made off the main thread; this stays responsive and can be cancelled or left (rotation, back).
+                    val p = c.s.export.progress
+                    Text(stringResource(R.string.next_making_case, (p * 100).toInt()), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("making_case"))
+                    if (p > 0f) LinearProgressIndicator(progress = { p }, modifier = Modifier.fillMaxWidth()) else LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    OutlinedButton({ c.fire(UserEvent.CancelExport) }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("cancel_case")) { Text(stringResource(R.string.next_cancel_case)) }
+                } else {
+                    Button({ c.seeCase() }, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("see_case")) { Text(stringResource(R.string.next_see_case)) }
+                }
             }
         }
         is NextStep.Missing -> Card(Modifier.fillMaxWidth().testTag("missing_card")) {

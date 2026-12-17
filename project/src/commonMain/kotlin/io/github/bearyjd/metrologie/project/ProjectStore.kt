@@ -320,8 +320,8 @@ public class ProjectStore private constructor(
 
     // ------------------------------------------------------------------ blobs
 
-    private fun describe(rel: String, role: String, mediaType: String, refs: List<String>, bytes: ByteArray = fs.readBytes(root / rel)) =
-        ManifestFile(rel, bytes.size.toLong(), Sha256.hex(bytes), role, mediaType, true, config.stamps().wall, refs)
+    private fun describe(rel: String, role: String, mediaType: String, refs: List<String>, bytes: ByteArray = fs.readBytes(root / rel), hash: String = Sha256.hex(bytes)) =
+        ManifestFile(rel, bytes.size.toLong(), hash, role, mediaType, true, config.stamps().wall, refs)
 
     private fun inferRole(path: String): Pair<String, String> {
         val ext = path.substringAfterLast('.', "")
@@ -369,7 +369,7 @@ public class ProjectStore private constructor(
         if (fs.exists(root / path)) throw ProjectException("'$path' exists on disk but is not listed in the manifest")
         val (r, m) = inferRole(path)
         fs.durableWrite(root / path, bytes)
-        files[path] = describe(path, role ?: r, mediaType ?: m, refs, bytes)
+        files[path] = describe(path, role ?: r, mediaType ?: m, refs, bytes, hash)
         checkpointLocked()
         BlobRef(path, hash, bytes.size.toLong())
     }

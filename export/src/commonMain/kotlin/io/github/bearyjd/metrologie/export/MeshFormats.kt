@@ -53,16 +53,33 @@ public object Stl {
         val header = ByteArray(80) { 0x20 }
         val text = ("bin " + headerText.filter { it.code in 0x20..0x7e }).encodeToByteArray()
         text.copyInto(header, 0, 0, minOf(text.size, 80))
-        val s = ByteSink(84 + 50 * mesh.triangleCount)
-        s.bytes(header); s.u32(mesh.triangleCount.toLong())
-        for (t in 0 until mesh.triangleCount) {
-            val (a, b, c) = mesh.triangle(t)
-            val n = mesh.normal(t)
-            s.f32(n.x.toFloat()); s.f32(n.y.toFloat()); s.f32(n.z.toFloat())
-            for (i in intArrayOf(a, b, c)) { val v = mesh.vertex(i); s.f32(v.x.toFloat()); s.f32(v.y.toFloat()); s.f32(v.z.toFloat()) }
-            s.u16(0)
-        }
-        return s.toByteArray()
+        val n = mesh.triangleCount
+        val out = ByteArray(84 + 50 * n)
+        header.copyInto(out)
+        putU32(out, 80, n)
+        val vs = mesh.vertices; val ts = mesh.triangles
+        // Written straight into the array from the index arrays (no per-triangle objects: the case mesh has ~700k triangles). Same bytes as the
+        // normal/vertex based writer: unit normal in doubles, then each float32 little-endian.
+        for (t in 0 until n) putTriangle(out, 84 + 50 * t, vs, ts, t)
+        return out
+    }
+
+    /** One 50-byte record (a small function so a runtime that compiles by call count reaches compiled code early); the attribute bytes stay 0. */
+    private fun putTriangle(out: ByteArray, o: Int, vs: DoubleArray, ts: IntArray, t: Int) {
+        val a = 3 * ts[3 * t]; val b = 3 * ts[3 * t + 1]; val c = 3 * ts[3 * t + 2]
+        val ux = vs[b] - vs[a]; val uy = vs[b + 1] - vs[a + 1]; val uz = vs[b + 2] - vs[a + 2]
+        val wx = vs[c] - vs[a]; val wy = vs[c + 1] - vs[a + 1]; val wz = vs[c + 2] - vs[a + 2]
+        var nx = uy * wz - uz * wy; var ny = uz * wx - ux * wz; var nz = ux * wy - uy * wx
+        val l = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz)
+        if (l != 0.0) { nx /= l; ny /= l; nz /= l }
+        putU32(out, o, nx.toFloat().toRawBits()); putU32(out, o + 4, ny.toFloat().toRawBits()); putU32(out, o + 8, nz.toFloat().toRawBits())
+        putU32(out, o + 12, vs[a].toFloat().toRawBits()); putU32(out, o + 16, vs[a + 1].toFloat().toRawBits()); putU32(out, o + 20, vs[a + 2].toFloat().toRawBits())
+        putU32(out, o + 24, vs[b].toFloat().toRawBits()); putU32(out, o + 28, vs[b + 1].toFloat().toRawBits()); putU32(out, o + 32, vs[b + 2].toFloat().toRawBits())
+        putU32(out, o + 36, vs[c].toFloat().toRawBits()); putU32(out, o + 40, vs[c + 1].toFloat().toRawBits()); putU32(out, o + 44, vs[c + 2].toFloat().toRawBits())
+    }
+
+    private fun putU32(out: ByteArray, o: Int, v: Int) {
+        out[o] = v.toByte(); out[o + 1] = (v ushr 8).toByte(); out[o + 2] = (v ushr 16).toByte(); out[o + 3] = (v ushr 24).toByte()
     }
 
     /**
