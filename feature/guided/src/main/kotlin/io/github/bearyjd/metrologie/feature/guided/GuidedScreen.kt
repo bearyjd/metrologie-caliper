@@ -84,6 +84,7 @@ import io.github.bearyjd.metrologie.core.model.AssumptionTestStatus
 import io.github.bearyjd.metrologie.ui.design.BigButtonHeight
 import io.github.bearyjd.metrologie.ui.design.CaptureConfirmSheet
 import io.github.bearyjd.metrologie.ui.design.ConflictCard
+import io.github.bearyjd.metrologie.ui.design.DiagramShape
 import io.github.bearyjd.metrologie.ui.design.DimensionDiagram
 import io.github.bearyjd.metrologie.ui.design.Glyph
 import io.github.bearyjd.metrologie.ui.design.GlyphIcon
@@ -489,8 +490,16 @@ private fun AskCard(c: ScreenCtx, step: NextStep) {
                 if (item.pinned) stringResource(R.string.active_pinned) else null,
             )
             if (tags.isNotEmpty()) Text(tags.joinToString(" · "), style = MaterialTheme.typography.labelMedium)
-            Text(c.plain(item.label).replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.headlineMedium)
-            Text(GuidedMapping.shortInstruction(item), style = MaterialTheme.typography.bodyLarge)
+            val optionalSpot = item.role != PlanRole.REQUIRED && GuidedMapping.isSecondPosition(item.label)
+            if (optionalSpot) {
+                Text(stringResource(R.string.ask_optional_title), style = MaterialTheme.typography.headlineMedium)
+                Text(stringResource(R.string.ask_optional_body, c.plain(item.label.replace(Regex(",\\s*second position$"), ""))), style = MaterialTheme.typography.bodyLarge)
+            } else {
+                Text(c.plain(item.label).replaceFirstChar { it.uppercase() }, style = MaterialTheme.typography.headlineMedium)
+            }
+            val plate = GuidedMapping.shapeFor(c.s.project?.templateId, c.g) is DiagramShape.Plate
+            Text(GuidedMapping.plainInstruction(GuidedMapping.shortInstruction(item), plate), style = MaterialTheme.typography.bodyLarge)
+            Text(stringResource(R.string.ask_coaching), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.testTag("coaching"))
             if (jawMismatch) JawMode(c, item)
             if (inst != null && !connected && c.offerConnect) {
                 Button(
@@ -520,14 +529,20 @@ private fun AskCard(c: ScreenCtx, step: NextStep) {
             onCapture = { c.fire(UserEvent.CaptureLive(inst.id)) },
         )
     }
+    if (item.role != PlanRole.REQUIRED) {
+        val reason = stringResource(R.string.ask_optional_skip_reason)
+        OutlinedButton({ c.fire(UserEvent.WaiveItem(item.id, reason)) }, Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("skip_optional")) {
+            Text(stringResource(R.string.ask_optional_skip))
+        }
+    }
     ManualEntry(true, item.id.v, blocked) { c.fire(UserEvent.EnterManualReading(it)) }
     var more by rememberSaveable(item.id.v) { mutableStateOf(false) }
     TextButton({ more = !more }, Modifier.heightIn(min = 48.dp).testTag("details_toggle")) { Text(stringResource(if (more) R.string.details_hide else R.string.details_show)) }
     if (more) {
         if (!jawMismatch) JawMode(c, item)
         if (item.why.isNotBlank()) {
-            if (item.contacts.isNotEmpty()) Text(stringResource(R.string.active_contacts, item.contacts.joinToString(" → ")), style = MaterialTheme.typography.bodySmall)
-            Text(item.why, style = MaterialTheme.typography.bodySmall)
+            if (item.contacts.isNotEmpty()) Text(stringResource(R.string.active_contacts, item.contacts.joinToString(" → ") { GuidedMapping.plainInstruction(it, plate = GuidedMapping.shapeFor(c.s.project?.templateId, c.g) is DiagramShape.Plate) }), style = MaterialTheme.typography.bodySmall)
+            Text(GuidedMapping.plainInstruction(item.why, plate = GuidedMapping.shapeFor(c.s.project?.templateId, c.g) is DiagramShape.Plate), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

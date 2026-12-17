@@ -20,7 +20,7 @@
     <string name="wiz_photo_needs_size">Enter length and width on the previous step to use a photo.</string>
     <string name="wiz_go_title">Ready to measure</string>
     <string name="wiz_go_body">Next you measure the phone with your caliper.</string>
-    <string name="wiz_unnamed">Phone</string>
+    <string name="wiz_unnamed">Not named yet</string>
     <string name="wiz_guess">guess</string>
     <string name="wiz_caliper_title">Connect your caliper</string>
     <string name="wiz_caliper_body">Switch the caliper on and pick it below. Calipers that type like a keyboard pair in Android settings instead.</string>

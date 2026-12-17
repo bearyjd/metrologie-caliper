@@ -103,7 +103,26 @@ object GuidedMapping {
 
     /** Plain wording for the template's own labels ("length, second position" -> "length (again, at another spot)"). Display only: the template text is hashed. */
     fun plainLabel(label: String, phoneCase: Boolean = false): String =
-        label.replace(secondPosition, " (again, at another spot)").let { if (phoneCase) it.replace(heightWord, "thickness") else it }
+        label.replace("datum edge ", "edge ").replace(secondPosition, " (again, at another spot)").let { if (phoneCase) it.replace(heightWord, "thickness") else it }
+    /** True for the extra "second position" reading of a dimension (the optional check at another spot). */
+    fun isSecondPosition(label: String): Boolean = secondPosition.containsMatchIn(label)
+
+    /**
+     * Plain wording for datum jargon in the template's instruction and label text ("datum edge B" -> "edge B"). Display only: the
+     * template text is hashed. On a plate the edges are named as the diagram letters them (B is the left edge, C the top edge); on
+     * other shapes there is no lettered diagram, so the edge is named by what the jaws touch.
+     */
+    fun plainInstruction(text: String, plate: Boolean): String {
+        var t = text.replace(Regex("opposite datum (edge )?([BC])")) { "opposite edge " + it.groupValues[2] }
+        t = if (plate) {
+            t.replace("datum edge B", "edge B (the left edge on the drawing)").replace("datum edge C", "edge C (the top edge on the drawing)")
+        } else {
+            t.replace("datum edge B", "one end").replace("datum edge C", "one side")
+        }
+        return t.replace(Regex("\\(datum [A-C]\\)"), "").replace(Regex("datum ([A-C])\\b")) { (if (it.groupValues[1] == "A") "face " else "edge ") + it.groupValues[1] }
+            .replace(Regex("\\s+([.,])"), "$1").replace("  ", " ").trim()
+    }
+
     private val heightWord = Regex("\\bheight\\b")
     private val secondPosition = Regex(",\\s*second position$")
 

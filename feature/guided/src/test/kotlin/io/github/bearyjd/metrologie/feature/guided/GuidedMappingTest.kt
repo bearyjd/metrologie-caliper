@@ -207,6 +207,25 @@ class GuidedMappingTest {
         assertEquals("height", GuidedMapping.plainLabel("height"))
     }
 
+    @Test fun datumJargonBecomesPlainEdgeNames() {
+        assertEquals("edge B to hole 1", GuidedMapping.plainLabel("datum edge B to hole 1"))
+        val plate = GuidedMapping.plainInstruction("Put the fixed jaw on datum edge B and the other jaw tip inside hole 1 on the wall nearest B.", plate = true)
+        assertEquals("Put the fixed jaw on edge B (the left edge on the drawing) and the other jaw tip inside hole 1 on the wall nearest B.", plate)
+        assertEquals(
+            "Put the fixed jaw on the long edge opposite edge C and the other jaw tip inside hole 2 on the wall nearest that edge.",
+            GuidedMapping.plainInstruction("Put the fixed jaw on the long edge opposite datum edge C and the other jaw tip inside hole 2 on the wall nearest that edge.", plate = true),
+        )
+        assertEquals("Close the outside jaws across one end and the opposite face.", GuidedMapping.plainInstruction("Close the outside jaws across datum edge B and the opposite face.", plate = false))
+        assertEquals("Close the outside jaws across the top face and the bottom face.", GuidedMapping.plainInstruction("Close the outside jaws across the top face (datum A) and the bottom face.", plate = false))
+        val all = listOf("datum edge B", "datum B", "datum edge C", "(datum A)")
+        for (plate in listOf(true, false)) for (w in all) assertEquals(false, GuidedMapping.plainInstruction("x $w y", plate).contains("datum"))
+    }
+
+    @Test fun onlyTheSecondPositionReadingIsTheOptionalSpotCheck() {
+        assertEquals(true, GuidedMapping.isSecondPosition("width, second position"))
+        assertEquals(false, GuidedMapping.isSecondPosition("width"))
+    }
+
     @Test fun suspectReadingsAreNamedByWhatTheyMeasuredAndTheSpreadIsGiven() {
         fun cap(id: String, label: String, text: String) = capture(id, CaptureStatus.CONFIRMED, "pi-$id").copy(itemLabel = label, valueText = text, valueMm = text.toDouble())
         val caps = listOf(cap("a", "height", "20.02"), cap("b", "height, second position", "19.61"), cap("c", "length", "60.00"))
