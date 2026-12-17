@@ -20,7 +20,7 @@ Labels (AGENTS.md): VERIFIED = a page was fetched and read in this sweep. PLAUSI
 | Speaking Caliper (Hackaday article, GitHub) [4][5] | Open-source Android app that reads a Bluetooth caliper or micrometer and speaks it. Article names package `com.xhbtech.speakingcaliper` and says it is on Play. Repository page shows GPL-3.0 and "2 Commits"; article recommends an iGaging Bluetooth caliper in a comment. Whether the Play listing still exists was not checked. | Article and repository page fetched | VERIFIED (article, licence on the repo page); Play availability PLAUSIBLE |
 | Hoffmann HCT Mobile App | Free, iOS and Android, live view, preset and zero, CSV | Already VERIFIED in the earlier study [see study ref 1] | VERIFIED (earlier) |
 | Mitutoyo U-WAVE Navi, U-WAVEPAK-BM | Free apps for Mitutoyo U-WAVE Bluetooth transmitters; step-by-step mode with GO/NG; CSV; Android 7.0+ for Navi. Names come from search results; the Play pages were not read. | Search result only | PLAUSIBLE |
-| Mitutoyo CZ guide to Android [6] | Not an app: a guide that logs instrument data on Android with generic tools (serial terminal, text editor, spreadsheet). Shows that vendor-neutral logging is commonly improvised. | Fetched | VERIFIED |
+| Mitutoyo CZ guide to Android [6] | Not an app: a guide that logs instrument data on Android with generic tools (serial terminal, text editor, spreadsheet). This one guide suggests, but does not show, that vendor-neutral logging is often improvised (HYPOTHESIS). | Fetched | VERIFIED for the page content only; the generalisation is HYPOTHESIS |
 | EngView mCaliper, DialRead, DIGITAL TOOLS | QC and data transfer apps from search results; DialRead's found listing was on the Apple App Store, not Play | Search result only | PLAUSIBLE |
 
 None of these apps, as described, knows which feature a number belongs to, and none generates a part. That is consistent with the earlier study.
@@ -35,24 +35,24 @@ None of these apps, as described, knows which feature a number belongs to, and n
 ### F-Droid [2]
 
 - `caliper`: one result, openScale (`com.health.openscale`, "Weight and body metrics tracker, with support for Bluetooth scales"). It matched on body-fat calipers entered by hand, not a measuring-tool integration. VERIFIED (search page fetched).
-- `digimatic`, `micrometer`, `openscad`, `3d print`, `phone case`: no results. VERIFIED.
+- `digimatic`, `micrometer`, `openscad`, `3d print`, `phone case`: no results on this search page on 2026-12-17. VERIFIED only as "that query returned that page"; not evidence that no such app exists.
 - `stl`: five results, all viewers or general CAD (`space.nish.stlviewer`, `org.andresoviedo.dddmodel2`, `sh.fieldsmith.app`, `uk.org.retallack.claymodeler`, `com.materializr.app`). None takes caliper input or makes a phone case. Summaries only; the package pages were not read. VERIFIED for the listing text.
 - A broader earlier web search for Bluetooth caliper apps on F-Droid returned only scale and wearable apps (openScale, Gadgetbridge). PLAUSIBLE.
 
 ## Reading of the evidence
 
-- VERIFIED: within the F-Droid index as searched on 2026-12-17, no Bluetooth caliper app and no phone-case or OpenSCAD generator was listed. An FOSS Android app of this kind would be unoccupied there.
+- PLAUSIBLE: the seven F-Droid queries listed in Method (one search front end, 2026-12-17) returned no Bluetooth caliper app and no phone-case or OpenSCAD generator. That is a search result, not proof of absence: `bluetooth`, `vernier`, `project box` and `enclosure` were not tried, and IzzyOnDroid and other repositories were not searched.
 - PLAUSIBLE: on Google Play, caliper apps are readout, voice or QC logging tools, often vendor-tied, and some are paid (Caliper Voice, price per the mirror). No measure-to-printable-case app was found.
 - HYPOTHESIS: the positioning "guided caliper to case with honest provenance, offline, FOSS" is not contradicted by this sweep, but the sweep is a search, not a catalogue. Play could not be enumerated.
-- Speaking Caliper is GPL-3.0 per its repository page. This project is AGPL-3.0-or-later (OQ-19/OQ-20), and GPL-3.0 code can be combined with AGPL-3.0 code, but no code is to be copied without a licence review. The repository has few commits and was not inspected for the protocol. Do not copy from it; the BLE drivers here are written from the vendor protocol documents.
+- Speaking Caliper is GPL-3.0 per its repository page. This project is AGPL-3.0-or-later (OQ-19/OQ-20), and GPL-3.0 code can be combined with AGPL-3.0 code, but no code is to be copied without a licence review. The repository has few commits and was not inspected for the protocol. Do not copy from it. For this project's own BLE drivers, `docs/LICENSING_AND_PRIVACY.md` records the permitted sources: reading and adapting the Apache-2.0 `SylvacCalipers`, and the project's own reverse engineering; this sweep did not audit how any driver was written.
 
 ## Recommendations
 
 1. Keep the positioning as a HYPOTHESIS in docs and store text; do not claim "first" or "only". Say "not found in our search on 2026-12-17".
 2. Before any store listing, redo the Play check by hand (owner or a browser-capable session): search terms in the Open questions below, record install counts and ratings from the page, and fix the date.
 3. Check whether Speaking Caliper still has a live Play listing and what protocol it assumes, as a reading of the user-facing description only; do not clone it.
-4. Treat Mitutoyo U-WAVE and Hoffmann as the compatibility baseline users will compare against (they are free); we do not need to out-feature them on capture, only on feature-aware guidance and provenance.
-5. Keep F-Droid as the natural channel for the `foss` flavour; the empty field means little discoverability risk, but also no evidence of demand.
+4. Treat Mitutoyo U-WAVE and Hoffmann as the compatibility baseline users will compare against (Hoffmann's app is free, VERIFIED in the earlier study; the Mitutoyo apps are free per search snippets only, PLAUSIBLE); we do not need to out-feature them on capture, only on feature-aware guidance and provenance.
+5. Keep F-Droid as the natural channel for the `foss` flavour; an apparently empty field (PLAUSIBLE, see above) would mean little discoverability risk, but also gives no evidence of demand.
 6. Update LF-19 as done with this doc; leave the market-size question as is (not found, not a driver).
 
 ## Open questions / unverified
