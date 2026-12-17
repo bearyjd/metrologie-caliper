@@ -73,6 +73,9 @@ internal enum class Dest(val label: Int, val glyph: Glyph) {
     val tab: Dest get() = when (this) { HOME, PROJECTS, SETTINGS -> this; GUIDED, RESULT -> PROJECTS; else -> SETTINGS }
 }
 
+/** Where closing the phone wizard (Back, outside tap, Cancel) lands: Home when it was opened from Home, else the Library it sits on. */
+internal fun phoneWizardCloseDest(openedFrom: Dest?): Dest = if (openedFrom == Dest.HOME) Dest.HOME else Dest.PROJECTS
+
 internal val Tabs = listOf(Dest.HOME, Dest.PROJECTS, Dest.SETTINGS)
 
 /** Width at which navigation moves from a bottom bar to a rail (unfolded foldable, tablet). */
@@ -85,6 +88,9 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
         var dest by rememberSaveable { mutableStateOf(Dest.HOME) }
         var confirmReplaceDraft by rememberSaveable { mutableStateOf(false) }
         var launchPhoneCase by rememberSaveable { mutableStateOf(false) }
+        // Set when the wizard was opened from Home, so closing it returns there; null when opened from the Library.
+        var phoneCaseFrom by rememberSaveable { mutableStateOf<Dest?>(null) }
+        androidx.compose.runtime.LaunchedEffect(dest) { if (dest != Dest.PROJECTS) phoneCaseFrom = null }
         // LF-6: the phone wizard's entries live here so Back, rotation and process death keep them; Cancel clears them.
         var wizardDraft by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.listSaver<WizardDraft, String>(save = { it.encode() }, restore = { WizardDraft.decode(it) })) { mutableStateOf(WizardDraft.EMPTY) }
         // Set when measuring continues the phone wizard (it keeps the step dots and, if the user chose to type, no Connect button); cleared on leaving.
@@ -227,13 +233,13 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                         if (dest == Dest.GUIDED) MeasureHeader(fromWizard = wizardRun != null, onBack = { wizardRun = null; dest = Dest.PROJECTS })
                         val body = Modifier.weight(1f).fillMaxSize()
                         if (confirmReplaceDraft) io.github.bearyjd.metrologie.feature.projects.ReplaceDraftDialog(
-                            onConfirm = { confirmReplaceDraft = false; wizardDraft = WizardDraft.EMPTY; launchPhoneCase = true; dest = Dest.PROJECTS },
+                            onConfirm = { confirmReplaceDraft = false; wizardDraft = WizardDraft.EMPTY; phoneCaseFrom = Dest.HOME; launchPhoneCase = true; dest = Dest.PROJECTS },
                             onDismiss = { confirmReplaceDraft = false },
                         )
                         when (dest) {
-                            Dest.HOME -> HomeScreen(state, draft = wizardDraft, onStart = { if (wizardDraft.isEmpty) { launchPhoneCase = true; dest = Dest.PROJECTS } else confirmReplaceDraft = true }, onResumeDraft = { launchPhoneCase = true; dest = Dest.PROJECTS }, onResumeProject = { dest = Dest.GUIDED }, onOpenLibrary = { dest = Dest.PROJECTS }, onPairCaliper = { showPairing = true }, modifier = body)
+                            Dest.HOME -> HomeScreen(state, draft = wizardDraft, onStart = { if (wizardDraft.isEmpty) { phoneCaseFrom = Dest.HOME; launchPhoneCase = true; dest = Dest.PROJECTS } else confirmReplaceDraft = true }, onResumeDraft = { phoneCaseFrom = Dest.HOME; launchPhoneCase = true; dest = Dest.PROJECTS }, onResumeProject = { dest = Dest.GUIDED }, onOpenLibrary = { dest = Dest.PROJECTS }, onPairCaliper = { showPairing = true }, modifier = body)
                             Dest.SETTINGS -> SettingsScreen(onOpen = { dest = it }, modifier = body)
-                            Dest.PROJECTS -> ProjectsScreen(state, send, draft = wizardDraft, onDraftChange = { wizardDraft = it }, bluetoothPrompt = { BluetoothPermissionBanner() }, openPhoneCase = launchPhoneCase, onPhoneCaseOpened = { launchPhoneCase = false }, onOpenGuided = { dest = Dest.GUIDED }, onWizardFinished = { wizardRun = it }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive, phoneAssist = remember { phoneAssistFor(context) })
+                            Dest.PROJECTS -> ProjectsScreen(state, send, draft = wizardDraft, onDraftChange = { wizardDraft = it }, bluetoothPrompt = { BluetoothPermissionBanner() }, openPhoneCase = launchPhoneCase, onPhoneCaseOpened = { launchPhoneCase = false }, onPhoneCaseClosed = { dest = phoneWizardCloseDest(phoneCaseFrom); phoneCaseFrom = null }, onOpenGuided = { dest = Dest.GUIDED }, onWizardFinished = { wizardRun = it }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive, phoneAssist = remember { phoneAssistFor(context) })
                             Dest.GUIDED -> GuidedScreen(state, send, modifier = body, onSeeCase = { dest = Dest.RESULT }, offerConnect = wizardRun != true)
                             Dest.CAMERA -> CameraDestination(state, body, shareBoard)
                             Dest.INSTRUMENTS -> InstrumentsScreen(state, send, modifier = body, rawLog = vm.rawLog.lines, onClearRawLog = vm.rawLog::clear)

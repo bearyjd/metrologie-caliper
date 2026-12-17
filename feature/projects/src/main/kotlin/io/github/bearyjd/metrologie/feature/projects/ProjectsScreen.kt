@@ -93,6 +93,8 @@ public fun ProjectsScreen(
     phoneAssist: PhoneAssist? = null,
     openPhoneCase: Boolean = false,
     onPhoneCaseOpened: () -> Unit = {},
+    /** Called when the wizard is closed without creating a project (Back, outside tap, Cancel); the draft handling is unchanged. */
+    onPhoneCaseClosed: () -> Unit = {},
     /** Slot for the app's non-blocking Bluetooth permission prompt, shown on the wizard's caliper step. */
     bluetoothPrompt: @Composable () -> Unit = {},
 ) {
@@ -198,10 +200,10 @@ public fun ProjectsScreen(
             onScan = { run(UserEvent.RefreshInstruments) },
             onConnect = { run(UserEvent.ConnectInstrument(it)) },
             bluetoothPrompt = bluetoothPrompt,
-            onDismiss = { showPhone = false },
+            onDismiss = { showPhone = false; onPhoneCaseClosed() },
             draft = draft,
             onDraftChange = onDraftChange,
-            onCancel = { onDraftChange(WizardDraft.EMPTY); showPhone = false },
+            onCancel = { onDraftChange(WizardDraft.EMPTY); showPhone = false; onPhoneCaseClosed() },
             onCreate = { request, sketch, typeOnly ->
                 onDraftChange(WizardDraft.EMPTY)
                 showPhone = false
