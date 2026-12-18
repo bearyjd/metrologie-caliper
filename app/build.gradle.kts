@@ -16,7 +16,30 @@ android {
         // ARCore provider is added only after Exp 19 and legal review (ADR-0002, ADR-0008).
         create("arcore") { dimension = "spatial"; applicationIdSuffix = ".arcore"; buildConfigField("String", "FLAVOUR", "\"arcore\"") }
     }
+    // Optional release signing, read ONLY from the environment (never from the repo). Skipped when absent, so the
+    // build works for everyone and in CI and the release APK stays unsigned. The owner decides the real key (not done here).
+    val releaseKeystore = System.getenv("METROLOGIE_RELEASE_KEYSTORE")
+    val releaseStorePass = System.getenv("METROLOGIE_RELEASE_STORE_PASSWORD")
+    val releaseKeyAlias = System.getenv("METROLOGIE_RELEASE_KEY_ALIAS")
+    val releaseKeyPass = System.getenv("METROLOGIE_RELEASE_KEY_PASSWORD")
+    val signRelease = !releaseKeystore.isNullOrBlank() && !releaseStorePass.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() && !releaseKeyPass.isNullOrBlank() && file(releaseKeystore).isFile
+    if (signRelease) {
+        signingConfigs.create("release") {
+            storeFile = file(releaseKeystore!!)
+            storePassword = releaseStorePass
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPass
+        }
+    }
     buildTypes {
+        // Minified (R8) and resource-shrunk release. Unsigned unless the four METROLOGIE_RELEASE_* variables are set.
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (signRelease) signingConfig = signingConfigs.getByName("release")
+        }
         // Non-debuggable, debug-signed build for on-device timing only (debug builds run slower); not a release and not distributable.
         create("profile") {
             initWith(getByName("debug"))

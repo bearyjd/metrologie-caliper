@@ -26,6 +26,7 @@ Labels per AGENTS.md. VERIFIED = read in the repo or the xr3d README today. The 
 | A1 Close wizard returns to origin | closing the phone wizard (Back, outside tap, Cancel) returns to Home when it was opened from Home (Start, Resume), and stays on Library when opened from Library; draft persistence unchanged. Rule `phoneWizardCloseDest` JVM-tested; the Compose wiring is checked on a device only (UNVERIFIED unless noted in STATUS) |
 
 Decision record: [ADR-0016](adr/0016-wizard-and-three-tab-ia.md). Status overview: [STATUS.md](STATUS.md).
+| D1 Release build type with R8 | this PR: `release` build type (R8, resource shrinking, unsigned in the repo, no keep rules needed); run end to end on a Pixel 8 Pro with the debug key signed locally: flow, preview drag (median 8 to 9 ms), Share STL sheet, Why, More, Resume all worked, no crash in logcat (DEMONSTRATED, one flow run, 3 drag runs; STATUS.md). The real release signing key and distribution are owner decisions, not made here |
 
 ## As built (VERIFIED by reading `main` at af6279f: `AppRoot.kt`, `PairingLogic.kt`, `PhoneWizard.kt`, `HomeScreens.kt`, `ProjectsScreen.kt`, `ExportScreen.kt`)
 
