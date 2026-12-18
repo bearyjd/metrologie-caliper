@@ -9,7 +9,7 @@ Evidence labels: VERIFIED / DEMONSTRATED / PLAUSIBLE / HYPOTHESIS / FUTURE. This
 - **Accepted for the box case, 2026-12-18:** an object whose outline from above is a rectangle with rounded corners.
 - **Proposed for general polygons, 2026-12-18:** the owner named any polygon as the goal; the design for it (decision 9) is not settled and is not accepted here.
 
-Docs only, plus one JVM test that pins how today's four-corner path behaves (decision 4). No code of the new flow exists when this ADR is written. Build steps F2 to F4 are listed under "Build order".
+Docs only, plus one JVM test that pins how today's four-corner path behaves (decision 4). No code of the new flow exists when this ADR is written. Build steps F2 to F4 are listed under "Build order". Since then F2 and F3 have been built as library code that the app does not call; what F3 showed is under "Consequences of F3". Neither changes the status above.
 
 ## Owner decisions (2026-12-18)
 
@@ -92,7 +92,7 @@ The owner did not type these. They are this ADR's own decisions, each with its b
 
 ## Build order
 
-Each step is its own reviewed PR. None is started when this ADR is written.
+Each step is its own reviewed PR. None is started when this ADR is written. (Later: F2 merged as PR #131; F3 built, see "Consequences of F3"; F4 not started.)
 
 | # | Step | Module | Test |
 |---|---|---|---|
@@ -132,6 +132,22 @@ Negative and costs:
 - Thickness parallax: taps on the top face of a thick object and on the table plane are at different scales (PHOTO_SKETCH_PLAN section 1, derived, not measured). The flow must say which face to tap.
 - A general polygon cannot be straightened from its own taps without knowing its true shape (decision 9). That is why only the box is accepted.
 - The tilt check adds no reading for the box (length and width are needed anyway), but it can refuse a tilted photo that the homography alone would have straightened. How often that happens is unmeasured.
+
+### Consequences of F3 (added 2026-12-18, when the generator was built)
+
+F3 is library code in `export`; the app does not call it. It was tested on the JVM with made-up outlines only. Nothing was printed, opened in a slicer or run in OpenSCAD, and general polygons stay Proposed.
+
+- **A shell, as a project choice.** F3 builds a shell around the outline because that is the generator that exists (P-3). It does not settle what the owner wants printed from an outline; that question stays open for every shape.
+- **Module boundary.** `export` may not depend on `perception/shape` (ARCHITECTURE section 5). F3 therefore has its own small input types that mirror F2's point and reading types. The mapping from F2's scaled outline is left to the session layer in F4 and is not written.
+- **Decision 7 is enforced at the generator for the readings it sees:** the height and the readings that set the scale must be accepted caliper readings, or the export refuses with a plain message. The tilt-check refusal of decision 7 is not in F3: it belongs to F2's result and the F4 flow.
+- **Corner rounding comes from the offsets, plus one more ASSUMED radius for the corners an offset leaves sharp.** A convex corner of the outline gets radius fit (0.3 mm) in the pocket and fit + wall (1.9 mm) outside; both follow from ASSUMED constants. An offset leaves the other corners sharp: a reflex corner in the pocket and in the outer wall, and a convex corner in the top opening. Those are rounded with `CaseDesign.OUTLINE_ROUND` = 0.45 mm, which is 1.5 steps of the 0.3 mm mesh. It is ASSUMED, it is not a fit value, and it was chosen for the mesh (see "Sharp corners" below), not from a print. The pocket and the outer shape are grown by that much more and shrunk back, so the pocket only gets larger and material is only added outside. The top opening is shrunk by that much more and grown back, so the rim covers more of a pointed corner: at an 18 degree corner the opening ends 5.56 mm from the tip instead of 3.16 mm (computed, not measured on a part). The tapped polygon itself is not rounded, so the pocket always holds the tapped polygon grown by the fit. A rounded corner of the object has to be tapped as several points. Per-vertex rounding (decision 9) is still open and not built.
+- **An outline too narrow for a top opening is refused.** The opening is the outline shrunk by lip - fit + 0.45 = 0.95 mm. When no part of the outline is wider than 1.9 mm nothing is left of it, and the case would be a closed box around the object. Review found that such a case was written without a warning for a thin outline lying at an angle (the smallest-side limit looks at the bounding box only); it is now refused with a plain message (JVM-tested). Still open: a wide outline with a part narrower than 1.9 mm is built, and the rim closes over that part. Whether the object can then be put in is not checked and UNVERIFIED.
+- **Side features are limited to one straight edge.** A side cut-out or a bump-out is placed on the nearest edge and cut square to it. It is refused when it would run past the end of that edge or come within fit + wall of another wall. So on an outline with a tapped rounding, an opening across the rounding cannot be made. The box path keeps its own rule and is unchanged.
+- **Byte identity.** With no outline every output equals what `main` gave before F3 (pinned SHA-256 of meshes, scripts and whole bundles). The box path still uses the rounded-rectangle code.
+- **A rectangle as an outline is not the box path.** It agrees with the box path at corner radius 0 to within one mesh step (0.3 mm) vertex to vertex, 0.02 mm on the bounding box and 0.1 % in volume. A box with rounded corners stays on the box path (decision 8).
+- **Sharp corners needed two repairs, and one limit stays open.** First: a sharp corner of the field on a grid point gives mesh vertices on one spot and triangles of zero area. The outline path joins such vertices; the box path is not touched. Second, found in review: joining was not enough. A plain triangle with corners of about 48, 62 and 70 degrees did not give a closed surface ("6 directed edge(s) used more than once") until the corners the offsets leave sharp were rounded with the 0.45 mm above; a sharp corner narrower than about a mesh step puts two sheets of the surface in one grid cell. The outline case is checked to be one closed surface before it is written, and the export refuses otherwise. What is not shown: after the rounding no outline tried at the export step (0.3 mm) fails the check, so the refusal path itself is untested, and nothing is proved for every outline. At a coarser step (0.5 mm, which the export does not use) 3 of 500 made-up outlines with a corner of a few degrees still failed: the pocket's 0.3 mm corner radius is then under one step. The check counts no shells, so it does not see a closed cavity; the narrow-outline refusal above is what covers that case.
+- **Limits are ASSUMED:** 3 to 64 points, neighbouring points at least 0.5 mm apart, sides 5 to 250 mm (of the bounding box), height 1 to 100 mm, at most 40 million grid points. None comes from data. The memory guard was not tried on a device.
+- **Time:** 521 to 603 ms on the JVM for a ten-sided outline the size of a phone (154 x 75 x 10 mm), two runs, after the corner rounding; the simplify budget was not hit. Before the rounding it was 537 to 834 ms over five runs. Two runs are too few to say the rounding costs or saves time. No device timing (UNVERIFIED; a phone is much slower).
 
 ## Revisit if
 
