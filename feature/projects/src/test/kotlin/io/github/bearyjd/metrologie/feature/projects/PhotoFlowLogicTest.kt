@@ -59,6 +59,20 @@ class PhotoFlowLogicTest {
         // a drag that starts away from every point moves nothing
         val miss = reduce(box, TapAction.BeginMove(p(1000.0, 750.0), r))
         assertEquals(box.outline, miss.outline); assertEquals(box.undo, miss.undo)
+        // ... and goes on moving nothing: the highlighted point (the last tap) stays where it is, and Undo still undoes the tap before
+        assertEquals(3, miss.selected); assertNull(miss.dragging)
+        val swiped = reduce(reduce(miss, TapAction.MoveTo(p(1000.0, 760.0))), TapAction.MoveTo(p(1000.0, 900.0)))
+        assertEquals(box.outline, swiped.outline); assertEquals(box.undo, swiped.undo); assertEquals(3, swiped.selected)
+        assertEquals(reduce(box, TapAction.Undo).outline, reduce(reduce(swiped, TapAction.EndMove), TapAction.Undo).outline)
+        // a miss after a hit lets go of the point that was held
+        val held = reduce(box, TapAction.BeginMove(p(1745.0, 1095.0), r))
+        assertEquals(2, held.dragging)
+        assertEquals(box.outline, reduce(reduce(held, TapAction.BeginMove(p(1000.0, 750.0), r)), TapAction.MoveTo(p(900.0, 700.0))).outline)
+        // once the finger is up nothing follows it
+        assertNull(reduce(s, TapAction.EndMove).dragging)
+        assertEquals(s.outline, reduce(reduce(s, TapAction.EndMove), TapAction.MoveTo(p(100.0, 100.0))).outline)
+        // a tap or Undo never leaves a point held
+        assertNull(reduce(held, TapAction.Undo).dragging); assertNull(held.tap(1000.0, 750.0).dragging)
         // a point cannot be dragged off the picture
         assertEquals(p(2000.0, 0.0), reduce(s, TapAction.MoveTo(p(2500.0, -30.0))).outline.taps[2])
     }
@@ -116,9 +130,10 @@ class PhotoFlowLogicTest {
 
     @Test fun theDraftKeepsTapsMarksAndEdgesAcrossSavedStateAndNeverAPhoto() {
         val o = box.outline.copy(marks = listOf(OutlineMark(MarkKind.STANDS_OUT, p(1650.5, 700.25), p(1750.0, 800.0), 4.5), OutlineMark(MarkKind.OPENING_BACK, p(400.0, 500.0), p(600.0, 700.0))), scaleEdge = 2)
-        val d = PhotoDraft(PHOTO_STEP_READINGS, o, "p-0007")
+        val d = PhotoDraft(PHOTO_STEP_READINGS, o, "p-0007", "photo-token-1")
         assertEquals(d, PhotoDraft.decode(d.encode()))
-        assertEquals(3, d.encode().size)
+        // step, taps, project id and the NAME of the picture: no picture data
+        assertEquals(4, d.encode().size); assertEquals("photo-token-1", d.encode()[3])
         assertEquals(PhotoDraft(PHOTO_STEP_TAP, box.outline, null), PhotoDraft.decode(PhotoDraft(PHOTO_STEP_TAP, box.outline, null).encode()))
         assertEquals(PhotoDraft.EMPTY, PhotoDraft.decode(PhotoDraft.EMPTY.encode()))
         assertTrue(PhotoDraft.EMPTY.isEmpty); assertFalse(d.isEmpty)
@@ -126,7 +141,7 @@ class PhotoFlowLogicTest {
 
     @Test fun aDraftNeverResumesPastWhatItHolds() {
         // no outline: only the photo step; no project yet: not past the tap step (the readings live in the project)
-        assertEquals(PHOTO_STEP_PHOTO, PhotoDraft.decode(listOf("3", "", "")).step)
+        assertEquals(PHOTO_STEP_PHOTO, PhotoDraft.decode(listOf("3", "", "", "")).step)
         assertEquals(PHOTO_STEP_TAP, PhotoDraft.decode(PhotoDraft(PHOTO_STEP_MAKE, box.outline, null).encode()).step)
         assertEquals(PHOTO_STEP_MAKE, PhotoDraft.decode(PhotoDraft(99, box.outline, "p1").encode()).step)
         assertEquals(PhotoDraft.forProject(box.outline, "p1"), PhotoDraft(PHOTO_STEP_READINGS, box.outline, "p1"))
@@ -135,9 +150,9 @@ class PhotoFlowLogicTest {
     @Test fun malformedSavedStateIsEmpty() {
         assertEquals(PhotoDraft.EMPTY, PhotoDraft.decode(null))
         assertEquals(PhotoDraft.EMPTY, PhotoDraft.decode(listOf("1", "x")))
-        assertEquals(PhotoDraft.EMPTY, PhotoDraft.decode(listOf("x", "", "")))
+        assertEquals(PhotoDraft.EMPTY, PhotoDraft.decode(listOf("x", "", "", "")))
         for (bad in listOf("2000|1500|-|-|1,2 3", "0|1500|-|-|1,2|", "2000|1500|-|-|NaN,2|", "2000|1500|q|-|1,2|", "2000|1500|-|-|1,2|WHAT:1,2:3,4:-", "2000|1500|-|-|1,2", "2000|1500|-|-|1,2|STANDS_OUT:1,2:3,4:Infinity"))
-            assertEquals(bad, PhotoDraft.EMPTY, PhotoDraft.decode(listOf("1", bad, "")))
+            assertEquals(bad, PhotoDraft.EMPTY, PhotoDraft.decode(listOf("1", bad, "", "")))
         assertNull(decodeOutline("2000|1500|-|-|" + List(MAX_TAPS + 1) { "1,2" }.joinToString(" ") + "|"))
     }
 
@@ -146,6 +161,59 @@ class PhotoFlowLogicTest {
         assertEquals(listOf(ResumeCard.Photo(4)), resumeCards(WizardDraft.EMPTY, project, PhotoDraft(PHOTO_STEP_READINGS, box.outline, "p1")))
         assertEquals(listOf(ResumeCard.Photo(4), ResumeCard.OpenProject("Photographed part")), resumeCards(WizardDraft.EMPTY, project, PhotoDraft(PHOTO_STEP_TAP, box.outline, null)))
         assertEquals(listOf(ResumeCard.OpenProject("Photographed part")), resumeCards(WizardDraft.EMPTY, project))
+    }
+
+    @Test fun aPictureIsShownOnlyToTheDraftItWasTakenFor() {
+        val slot = PhotoSlot<String>()
+        assertNull(slot.get(null)); assertNull(slot.get("a"))
+        slot.put("a", "picture of object A")
+        assertEquals("picture of object A", slot.get("a"))
+        // a saved project opened from the Library has no picture of its own, whatever picture is still in memory and whatever its size
+        assertNull(PhotoDraft.forProject(box.outline, "p-B").photo)
+        assertNull(slot.get(PhotoDraft.forProject(box.outline, "p-B").photo))
+        assertNull(slot.get("b"))
+        // a new photo replaces the old one: the old draft's token no longer gets a picture
+        slot.put("b", "picture of object B")
+        assertNull(slot.get("a")); assertEquals("picture of object B", slot.get("b"))
+        slot.clear(); assertNull(slot.get("b"))
+    }
+
+    @Test fun openingASavedProjectNeverReplacesUnsavedWorkWithoutAsking() {
+        // nothing in progress, or all of it already in its project: replaced without a question
+        assertEquals(PhotoOpen.REPLACE, photoOpen(PhotoDraft.EMPTY, "p2"))
+        assertEquals(PhotoOpen.REPLACE, photoOpen(PhotoDraft(PHOTO_STEP_READINGS, box.outline, "p1"), "p2"))
+        assertEquals(PhotoOpen.REPLACE, photoOpen(PhotoDraft(PHOTO_STEP_MAKE, box.outline, "p1"), "p2"))
+        // taps that never reached Next live only in the draft: ask
+        assertEquals(PhotoOpen.ASK, photoOpen(PhotoDraft(PHOTO_STEP_TAP, box.outline, null), "p2"))
+        assertEquals(PhotoOpen.ASK, photoOpen(PhotoDraft(PHOTO_STEP_TAP, empty.outline, null, "t"), "p2"))
+        // back on the tap step of another project: its points may have changed since the last save
+        assertEquals(PhotoOpen.ASK, photoOpen(PhotoDraft(PHOTO_STEP_TAP, box.outline, "p1"), "p2"))
+        assertEquals(PhotoOpen.ASK, photoOpen(PhotoDraft(PHOTO_STEP_PHOTO, box.outline, "p1"), "p2"))
+        // the draft of the project being opened is continued as it is, picture and unsaved changes included
+        assertEquals(PhotoOpen.RESUME, photoOpen(PhotoDraft(PHOTO_STEP_TAP, box.outline, "p2", "t"), "p2"))
+        assertTrue(PhotoDraft(PHOTO_STEP_TAP, box.outline, null).hasUnsavedWork); assertFalse(PhotoDraft.EMPTY.hasUnsavedWork)
+    }
+
+    @Test fun aChangedOutlineAsksForTheReadingsItMovedAndOnlyForThose() {
+        val ell = TappedOutline(2000, 1500, listOf(p(300.0, 300.0), p(1500.0, 300.0), p(1500.0, 700.0), p(800.0, 700.0), p(800.0, 1200.0), p(300.0, 1200.0)))
+        val chosen = ell.copy(scaleEdge = 5, checkEdge = 2)
+        fun needs(first: NeedState, second: NeedState) = listOf(NeedItem(NeedKind.FIRST_SIDE, first, 5), NeedItem(NeedKind.SECOND_SIDE, second, 2), NeedItem(NeedKind.HEIGHT, NeedState.DONE))
+        val done = needs(NeedState.DONE, NeedState.DONE)
+        // the finding: Back to the tap step and a nudged point drops the chosen edges, so both readings would land on the suggested edges
+        val nudged = reduce(reduce(TapEditor(chosen), TapAction.BeginMove(p(300.0, 300.0), r)), TapAction.MoveTo(p(305.0, 302.0))).outline
+        assertNull(nudged.scaleEdge)
+        assertEquals(listOf(NeedKind.FIRST_SIDE, NeedKind.SECOND_SIDE), readingsToRetake(chosen, done, nudged))
+        // a reading waiting to be confirmed is a reading too; a side without one has nothing to take again
+        assertEquals(listOf(NeedKind.SECOND_SIDE), readingsToRetake(chosen, needs(NeedState.MISSING, NeedState.NOT_CONFIRMED), nudged))
+        assertEquals(emptyList<NeedKind>(), readingsToRetake(chosen, needs(NeedState.MISSING, NeedState.MISSING), nudged))
+        // a new or a removed point renumbers the edges
+        assertEquals(2, readingsToRetake(box.outline, done, box.tap(1000.0, 1300.0).outline).size)
+        // nothing saved yet, nothing changed, or only a mark: no reading is touched
+        assertEquals(emptyList<NeedKind>(), readingsToRetake(null, done, nudged))
+        assertEquals(emptyList<NeedKind>(), readingsToRetake(chosen, done, chosen))
+        assertEquals(emptyList<NeedKind>(), readingsToRetake(chosen, done, reduce(TapEditor(chosen), TapAction.AddMark(MarkKind.OPENING_BACK, p(400.0, 500.0), p(600.0, 700.0))).outline))
+        // "another edge" for the first reading leaves the second reading where it was taken
+        assertEquals(emptyList<NeedKind>(), readingsToRetake(ell, needs(NeedState.MISSING, NeedState.DONE), withNextEdge(ell, PhotoOutline.shape(ell), first = true)))
     }
 
     @Test fun estimatesAreShownToHalfAMillimetreAndTypedNumbersMustBeAboveZero() {

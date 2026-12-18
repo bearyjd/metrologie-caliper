@@ -123,10 +123,22 @@ public fun ProjectsScreen(
     // A project opened from the list goes to the flow that made it: one with a tapped outline to "Photograph something" at its list of
     // readings, any other to the measure screen. Decided when the session shows the project as open, not from the state of the tap.
     var routeOpened by rememberSaveable { mutableStateOf<String?>(null) }
-    fun continueProject() {
+    var confirmReplacePhoto by rememberSaveable { mutableStateOf(false) }
+    fun openPhotoProject() {
         val o = state.outline; val id = state.project?.id
-        if (o != null && id != null) { onPhotoDraftChange(PhotoDraft.forProject(o.outline, id)); showPhoto = true } else onOpenGuided()
+        if (o != null && id != null) { onPhotoDraftChange(PhotoDraft.forProject(o.outline, id)); showPhoto = true }
     }
+    fun continueProject() {
+        val id = state.project?.id
+        if (state.outline == null || id == null) { onOpenGuided(); return }
+        // A draft in progress is never replaced silently: its own project continues it, and work that is in no project is asked about.
+        when (photoOpen(photoDraft, id)) {
+            PhotoOpen.RESUME -> showPhoto = true
+            PhotoOpen.REPLACE -> openPhotoProject()
+            PhotoOpen.ASK -> confirmReplacePhoto = true
+        }
+    }
+    if (confirmReplacePhoto) ReplacePhotoDraftDialog(onConfirm = { confirmReplacePhoto = false; openPhotoProject() }, onDismiss = { confirmReplacePhoto = false })
     androidx.compose.runtime.LaunchedEffect(routeOpened, state.project?.id) {
         if (routeOpened != null && state.project?.id == routeOpened) { routeOpened = null; continueProject() }
     }

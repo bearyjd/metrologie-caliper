@@ -170,6 +170,36 @@ public object PhotoOutline {
         is Classified.Poly -> c.shape
     }
 
+    /**
+     * The side readings that would not be on the edge they were taken on if [next] replaced [saved]. A reading on side A or side B
+     * is bound to an edge only through the outline, so this is what decides whether a reading may stay when the outline is saved again.
+     *
+     * Both sides when the two outlines cannot be compared edge by edge: another picture size, another number of points or corners,
+     * or another kind of shape (box, other outline, none). Otherwise a side whose edge has another number than before: the other pair
+     * of a box became the longer one in the picture, or another edge was chosen or is now suggested. A point that was only moved
+     * keeps the edges' numbers, so the readings stay; that such a point still marks the same corner of the object is not something
+     * the taps can show (the scale check is the only test of it).
+     */
+    public fun movedSides(saved: TappedOutline, next: TappedOutline): Set<NeedKind> {
+        val both = setOf(NeedKind.FIRST_SIDE, NeedKind.SECOND_SIDE)
+        if (saved.imageWidth != next.imageWidth || saved.imageHeight != next.imageHeight || saved.taps.size != next.taps.size) return both
+        val a = shape(saved); val b = shape(next)
+        if (a.vertices.size != b.vertices.size) return both
+        val before: Pair<Int, Int?>; val after: Pair<Int, Int?>
+        when {
+            a is OutlineShape.Box && b is OutlineShape.Box -> { before = a.firstEdge to a.secondEdge; after = b.firstEdge to b.secondEdge }
+            a is OutlineShape.Polygon && b is OutlineShape.Polygon -> { before = a.firstEdge to a.secondEdge; after = b.firstEdge to b.secondEdge }
+            else -> return both
+        }
+        return buildSet { if (before.first != after.first) add(NeedKind.FIRST_SIDE); if (before.second != after.second) add(NeedKind.SECOND_SIDE) }
+    }
+
+    /** Why a save is refused while a reading sits on a side that [movedSides] names. */
+    internal fun movedReason(kind: NeedKind): String {
+        val side = if (kind == NeedKind.FIRST_SIDE) "A" else "B"
+        return "The outline changed, and side $side is now another edge than the one its reading was taken on. Take the reading for side $side again."
+    }
+
     private sealed interface Classified {
         class Bad(val message: String) : Classified
         class Box(val outline: TapOutline, val box: BoxShape.Box, val firstOnPair0: Boolean, val shape: OutlineShape.Box) : Classified

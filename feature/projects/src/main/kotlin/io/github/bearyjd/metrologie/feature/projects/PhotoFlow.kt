@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -101,12 +102,10 @@ import java.io.File
 /**
  * The photo of the flow in progress. Process memory only: it is never written to the project or to disk by this flow (ADR-0018
  * decision 6, the default until OQ-44 is decided), it is dropped when the flow is finished or started over, and it does not survive
- * the process. Held outside the composition so that turning the phone does not lose it.
+ * the process. Held outside the composition so that turning the phone does not lose it, under the token of the draft it belongs to
+ * ([PhotoDraft.photo]): it is shown only to that draft, never under the points of another piece of work.
  */
-internal object PhotoMemory {
-    var bitmap: Bitmap? = null
-    fun clear() { bitmap = null }
-}
+internal val PhotoMemory = PhotoSlot<Bitmap>()
 
 private val Halo = Color(0xFF000000)
 private val Line = Color(0xFFFFD600)
@@ -135,7 +134,16 @@ internal fun PhotoFlow(
     var step by rememberSaveable { mutableIntStateOf(photoResumeStep(draft)) }
     var editor by remember { mutableStateOf(draft.outline?.let { TapEditor(it) }) }
     var projectId by rememberSaveable { mutableStateOf(draft.projectId) }
-    var picture by remember { mutableStateOf(PhotoMemory.bitmap?.takeIf { b -> draft.outline?.let { it.imageWidth == b.width && it.imageHeight == b.height } == true }) }
+    var photo by rememberSaveable { mutableStateOf(draft.photo) }
+    // Only the picture these taps were made on is shown. A picture that belongs to no draft any more is dropped here.
+    var picture by remember {
+        mutableStateOf(
+            PhotoMemory.get(draft.photo)?.takeIf { b -> draft.outline?.let { it.imageWidth == b.width && it.imageHeight == b.height } == true }
+                .also { if (it == null) PhotoMemory.clear() },
+        )
+    }
+    // Side readings that a changed outline would leave on another edge: asked about before the outline is saved.
+    var retake by remember { mutableStateOf<List<NeedKind>?>(null) }
     var capturing by rememberSaveable { mutableStateOf<Int?>(null) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -143,7 +151,7 @@ internal fun PhotoFlow(
     val partName = stringResource(R.string.photo_part_name)
     val projectGone = stringResource(R.string.photo_project_gone)
     val makeFailed = stringResource(R.string.photo_make_failed)
-    LaunchedEffect(step, editor?.outline, projectId) { onDraftChange(PhotoDraft(step, editor?.outline, projectId)) }
+    LaunchedEffect(step, editor?.outline, projectId, photo) { onDraftChange(PhotoDraft(step, editor?.outline, projectId, photo)) }
     // A resumed draft whose project is not the open one (the app was restarted, or another project was opened since): open it again.
     LaunchedEffect(Unit) {
         val id = projectId
@@ -153,8 +161,11 @@ internal fun PhotoFlow(
     fun act(block: suspend () -> Unit) { if (!busy) scope.launch { busy = true; try { block() } finally { busy = false } } }
     /** Sends [e]; a refusal is shown in the session's own words. */
     suspend fun tell(e: UserEvent): Boolean { val r = send(e); message = if (r.ok) null else resultText(r); return r.ok }
-    /** Saves [o] into the project (creating it first) and keeps the tap screen in step with what was saved. */
-    suspend fun save(o: TappedOutline): Boolean {
+    /**
+     * Saves [o] into the project (creating it first) and keeps the tap screen in step with what was saved. The session refuses a
+     * change that leaves a side reading on another edge than it was taken on, unless [retakeMoved] says to take those readings again.
+     */
+    suspend fun save(o: TappedOutline, retakeMoved: Boolean = false): Boolean {
         var id = projectId
         if (id == null) {
             val r = send(UserEvent.CreateProject(NewProjectRequest(partName, "block")))
@@ -162,7 +173,7 @@ internal fun PhotoFlow(
             if (id == null) { message = resultText(r); return false }
             projectId = id
         } else if (latest.project?.id != id && !tell(UserEvent.OpenProject(id))) return false
-        if (!tell(UserEvent.SaveTappedOutline(o))) return false
+        if (!tell(UserEvent.SaveTappedOutline(o, retakeMoved))) return false
         editor = editor?.copy(outline = o, note = null) ?: TapEditor(o)
         return true
     }
@@ -184,7 +195,7 @@ internal fun PhotoFlow(
                     when {
                         step == PHOTO_STEP_PHOTO -> PhotoStep(
                             points = editor?.outline?.taps?.size ?: 0, hasPicture = picture != null,
-                            onPicture = { bmp -> PhotoMemory.bitmap = bmp; picture = bmp; editor = TapEditor(TappedOutline(bmp.width, bmp.height, emptyList())); message = null; step = PHOTO_STEP_TAP },
+                            onPicture = { bmp -> val token = java.util.UUID.randomUUID().toString(); PhotoMemory.put(token, bmp); photo = token; picture = bmp; editor = TapEditor(TappedOutline(bmp.width, bmp.height, emptyList())); message = null; step = PHOTO_STEP_TAP },
                         )
                         step == PHOTO_STEP_TAP -> editor?.let { e -> TapStep(e, picture) { a -> editor = reduce(editor ?: e, a) } }
                         step == PHOTO_STEP_READINGS && view != null && cap != null && cap in view.evaluation.needs.indices ->
@@ -208,7 +219,19 @@ internal fun PhotoFlow(
                         step == PHOTO_STEP_PHOTO -> if (editor != null && editor!!.outline.taps.isNotEmpty()) PrimaryButton(stringResource(R.string.photo_keep), onClick = { step = PHOTO_STEP_TAP })
                         step == PHOTO_STEP_TAP -> PrimaryButton(
                             stringResource(R.string.wiz_next), enabled = !busy && shape != null && shape !is OutlineShape.Invalid,
-                            onClick = { editor?.outline?.let { o -> act { if (save(o)) step = PHOTO_STEP_READINGS } } },
+                            onClick = {
+                                editor?.outline?.let { o ->
+                                    act {
+                                        // Which readings were already taken is known only with the project open.
+                                        val id = projectId
+                                        if (id != null && latest.project?.id != id && !tell(UserEvent.OpenProject(id))) return@act
+                                        val saved = latest.outline?.takeIf { id != null && latest.project?.id == id }
+                                        val again = readingsToRetake(saved?.outline, saved?.evaluation?.needs.orEmpty(), o)
+                                        // The session refuses such a save on its own; asking first lets the user keep the readings and put the points back.
+                                        if (again.isNotEmpty()) retake = again else if (save(o)) step = PHOTO_STEP_READINGS
+                                    }
+                                }
+                            },
                         )
                         step == PHOTO_STEP_READINGS && capturing != null -> PrimaryButton(stringResource(R.string.photo_cap_back), onClick = { capturing = null; message = null })
                         step == PHOTO_STEP_READINGS -> PrimaryButton(stringResource(R.string.wiz_next), onClick = { message = null; step = PHOTO_STEP_MAKE })
@@ -230,7 +253,32 @@ internal fun PhotoFlow(
                 }
             }
         }
+        retake?.let { kinds ->
+            AlertDialog(
+                onDismissRequest = { retake = null },
+                title = { Text(stringResource(R.string.photo_retake_title)) },
+                text = {
+                    Text(stringResource(when { kinds.size > 1 -> R.string.photo_retake_both; kinds.first() == NeedKind.FIRST_SIDE -> R.string.photo_retake_a; else -> R.string.photo_retake_b }))
+                },
+                confirmButton = {
+                    TextButton(onClick = { retake = null; editor?.outline?.let { o -> act { if (save(o, retakeMoved = true)) step = PHOTO_STEP_READINGS } } }) { Text(stringResource(R.string.photo_retake_confirm)) }
+                },
+                dismissButton = { TextButton(onClick = { retake = null }) { Text(stringResource(R.string.photo_retake_keep)) } },
+            )
+        }
     }
+}
+
+/** Asked before a "Photograph something" in progress, with points or changes that are in no project, is replaced by opening a saved one. */
+@Composable
+fun ReplacePhotoDraftDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.photo_replace_title)) },
+        text = { Text(stringResource(R.string.photo_replace_body)) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.photo_replace_confirm)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.photo_replace_keep)) } },
+    )
 }
 
 // ------------------------------------------------------------------ step 1: the photo
@@ -351,9 +399,10 @@ private fun TapStep(e: TapEditor, picture: Bitmap?, onAction: (TapAction) -> Uni
                         onDragEnd = {
                             val p = dragFrom; val q = dragTo; val kind = mode.mark
                             dragFrom = null; dragTo = null
+                            if (mode == TapMode.OUTLINE) act(TapAction.EndMove)
                             if (p != null && q != null && kind != null) act(TapAction.AddMark(kind, OutlinePoint(p.x * k(), p.y * k()), OutlinePoint(q.x * k(), q.y * k())))
                         },
-                        onDragCancel = { dragFrom = null; dragTo = null },
+                        onDragCancel = { dragFrom = null; dragTo = null; if (mode == TapMode.OUTLINE) act(TapAction.EndMove) },
                     )
                 },
         ) {

@@ -321,7 +321,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         UserEvent.Undo -> withDoc { undoLast() }
         is UserEvent.SetConfirmationPolicy -> { opts = opts.copy(confirmation = e.policy); CommandResult.Done() }
         is UserEvent.SaveSketch -> withDoc { saveSketch(it, e.sketch) }
-        is UserEvent.SaveTappedOutline -> withDoc { saveTappedOutline(it, e.outline) }
+        is UserEvent.SaveTappedOutline -> withDoc { saveTappedOutline(it, e.outline, e.retakeMovedReadings) }
         is UserEvent.Export -> withDoc { export(it, e.request) }
         UserEvent.CancelExport -> CommandResult.Done()
         is UserEvent.SharePackage -> withDoc { share(it, e) }
@@ -1153,20 +1153,36 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         return OutlineView(o, eval, outlineItem(d, "L")?.id, outlineItem(d, "W")?.id, outlineItem(d, "T")?.id)
     }
 
-    private suspend fun saveTappedOutline(d: ProjectDoc, o: TappedOutline): CommandResult {
+    /** The readings (accepted or waiting to be confirmed) bound to the plan item of the first or the second side. */
+    private fun sideReadings(d: ProjectDoc, kind: NeedKind): List<Measurement> {
+        val item = outlineItem(d, if (kind == NeedKind.FIRST_SIDE) "L" else "W") ?: return emptyList()
+        return d.active().filter { d.liveAssociation(it.id)?.planItemId == item.id }
+    }
+
+    private suspend fun saveTappedOutline(d: ProjectDoc, o: TappedOutline, retakeMoved: Boolean): CommandResult {
         if (d.template.id != "block") return CommandResult.Rejected("a tapped outline can only be saved into a project made by Photograph something")
         val numbers = o.taps.flatMap { listOf(it.x, it.y) } + o.marks.flatMap { listOf(it.a.x, it.a.y, it.b.x, it.b.y) } + o.marks.mapNotNull { it.protrusionMm }
         if (numbers.any { !it.isFinite() }) return CommandResult.Rejected("a point of the outline has a value that is not a number")
         if (o.marks.size > TappedOutline.MAX_MARKS) return CommandResult.Rejected("there are more than ${TappedOutline.MAX_MARKS} marked features; remove some")
         (PhotoOutline.shape(o) as? OutlineShape.Invalid)?.let { return CommandResult.Rejected(it.message) }
-        if (TapOutlineFeatures.current(d.features) == o) return CommandResult.Done("no change")
+        val saved = TapOutlineFeatures.current(d.features)
+        if (saved == o) return CommandResult.Done("no change")
+        // A side reading belongs to the edge it was taken on. Which edge that is, is worked out from the outline, so a change that puts
+        // side A or side B on another edge may not leave a reading behind on it: the reading is taken again, or the save is refused.
+        val moved = if (saved == null) setOf(NeedKind.FIRST_SIDE, NeedKind.SECOND_SIDE) else PhotoOutline.movedSides(saved, o)
+        val stale = moved.associateWith { sideReadings(d, it) }.filterValues { it.isNotEmpty() }
+        if (stale.isNotEmpty() && !retakeMoved) return CommandResult.Rejected(stale.keys.sortedBy { it.ordinal }.map { PhotoOutline.movedReason(it) })
         // Before the first record is written: an older app must refuse to open (and so to export) a project that holds a tapped outline.
         // It would otherwise make a plain box from the three readings, without the outline and without its checks (PROJECT_FORMAT 5.2).
         d.store.requireReader(TapOutlineFeatures.MIN_READER)
+        // Nothing is deleted: the reading stays in the ledger as a rejected revision with this reason, after the outline it was taken on.
+        for (m in stale.values.flatten()) rejectCapture(d, m, "the tapped outline changed under this reading; it was taken on the outline as it was before")
+        // An undo step from before the change could put a reading back on an edge it was not taken on.
+        if (moved.isNotEmpty()) undo.clear()
         for (f in TapOutlineFeatures.revisions(o, d.features, FrameRef.Part(d.instance.id))) d.putFeature(f, userActor, "tapped outline saved")
-        replan(d, persist = false) // the export readiness now includes the outline's own reasons
+        replan(d, persist = stale.values.flatten().any { it.confirmation.isAccepted }) // the export readiness now includes the outline's own reasons
         refreshActive(d, afterConfirm = false)
-        return CommandResult.Done("outline saved")
+        return CommandResult.Done(if (stale.isEmpty()) "outline saved" else "outline saved; ${stale.values.sumOf { it.size }} reading(s) to take again")
     }
 
     // ============================================================ export, share, import

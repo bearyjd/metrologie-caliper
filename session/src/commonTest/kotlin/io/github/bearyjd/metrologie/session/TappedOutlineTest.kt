@@ -177,6 +177,41 @@ class TappedOutlineTest {
     }
 }
 
+/** Which side readings a change of the outline leaves on another edge. Pixels only. */
+class MovedSidesTest {
+    private fun p(x: Double, y: Double) = OutlinePoint(x, y)
+    private val both = setOf(NeedKind.FIRST_SIDE, NeedKind.SECOND_SIDE)
+    private fun TappedOutline.moved(i: Int, dx: Double, dy: Double) = copy(taps = taps.mapIndexed { k, t -> if (k == i) p(t.x + dx, t.y + dy) else t })
+
+    @Test fun theSameOutlineAMarkOrANudgedPointLeavesTheReadingsWhereTheyWereTaken() {
+        assertEquals(emptySet(), PhotoOutline.movedSides(Taps.sharpBox, Taps.sharpBox))
+        assertEquals(emptySet(), PhotoOutline.movedSides(Taps.sharpBox, Taps.sharpBox.copy(marks = listOf(OutlineMark(MarkKind.OPENING_BACK, p(400.0, 500.0), p(600.0, 700.0))))))
+        assertEquals(emptySet(), PhotoOutline.movedSides(Taps.sharpBox, Taps.sharpBox.moved(0, 6.0, -4.0)))
+        assertEquals(emptySet(), PhotoOutline.movedSides(Taps.ell, Taps.ell.moved(3, 5.0, 5.0)))
+        // naming the suggested edges changes nothing
+        assertEquals(emptySet(), PhotoOutline.movedSides(Taps.ell, Taps.ell.copy(scaleEdge = 0, checkEdge = 5)))
+    }
+
+    @Test fun aNearSquareBoxWhoseOtherPairBecomesTheLongerOneMovesBothSides() {
+        val wide = TappedOutline(Taps.W, Taps.H, listOf(p(500.0, 300.0), p(1500.0, 300.0), p(1500.0, 1280.0), p(500.0, 1280.0)))
+        val tall = TappedOutline(Taps.W, Taps.H, listOf(p(500.0, 300.0), p(1480.0, 300.0), p(1480.0, 1300.0), p(500.0, 1300.0)))
+        val a = assertIs<OutlineShape.Box>(PhotoOutline.shape(wide)); val b = assertIs<OutlineShape.Box>(PhotoOutline.shape(tall))
+        assertEquals(a.firstEdge, b.secondEdge, "the fixture swaps the pairs")
+        assertEquals(both, PhotoOutline.movedSides(wide, tall))
+    }
+
+    @Test fun anotherChosenEdgeMovesOnlyThatSideAndAnyOtherChangeMovesBoth() {
+        assertEquals(setOf(NeedKind.FIRST_SIDE), PhotoOutline.movedSides(Taps.ell, Taps.ell.copy(scaleEdge = 1, checkEdge = 5)))
+        assertEquals(setOf(NeedKind.SECOND_SIDE), PhotoOutline.movedSides(Taps.ell, Taps.ell.copy(scaleEdge = 0, checkEdge = 1)))
+        assertEquals(both, PhotoOutline.movedSides(Taps.ell.copy(scaleEdge = 5, checkEdge = 2), Taps.ell))
+        // a point more or less renumbers the edges; a box that is no longer one has other sides; another picture is another outline
+        assertEquals(both, PhotoOutline.movedSides(Taps.sharpBox, Taps.sharpBox.copy(taps = Taps.sharpBox.taps + p(100.0, 750.0))))
+        assertEquals(both, PhotoOutline.movedSides(Taps.sharpBox, Taps.sharpBox.moved(2, -500.0, 0.0)))
+        assertEquals(both, PhotoOutline.movedSides(Taps.sharpBox, Taps.sharpBox.copy(imageWidth = 2400)))
+        assertEquals(both, PhotoOutline.movedSides(TappedOutline(0, 0, emptyList()), Taps.sharpBox))
+    }
+}
+
 /** Taps -> session -> ledger -> export, end to end on the JVM. */
 class TappedOutlineSessionTest {
     private suspend fun Rig.project(o: TappedOutline): String {
@@ -305,6 +340,72 @@ class TappedOutlineSessionTest {
         // a second export of the same state writes no second derived record
         rig.ok(UserEvent.OpenProject(id)); rig.ok(UserEvent.Export()); rig.ok(UserEvent.CloseProject)
         assertEquals(1, rig.reopen(id).fold().state.features.count { it.id.v == "tap-outline-derived" })
+    }
+
+    @Test fun aReadingStaysOnTheEdgeItWasTakenOnOrIsTakenAgainNeverMovedToAnotherEdge() = runTest {
+        val rig = Rig(this)
+        // the user chose the left edge (6) for the first reading and the inner edge (3) for the second, and measured them
+        val chosen = Taps.ell.copy(scaleEdge = 5, checkEdge = 2)
+        val id = rig.project(chosen)
+        rig.type(NeedKind.FIRST_SIDE, "90"); rig.type(NeedKind.SECOND_SIDE, "70"); rig.type(NeedKind.HEIGHT, "12")
+        assertTrue(rig.state.outline!!.evaluation.ready, rig.state.outline!!.evaluation.problems.toString())
+        fun states() = rig.state.outline!!.evaluation.needs.map { it.state }
+        // The same points with the chosen edges dropped (what a moved point does on the tap screen): the suggestion is edges 1 and 6,
+        // so the 90 mm reading taken on edge 6 would set the scale on edge 1. Refused, and nothing changes.
+        val refused = rig.send(UserEvent.SaveTappedOutline(Taps.ell)) as CommandResult.Rejected
+        assertEquals(2, refused.reasons.size, refused.reasons.toString())
+        assertTrue(refused.reasons[0].contains("Take the reading for side A again") && refused.reasons[1].contains("Take the reading for side B again"), refused.reasons.toString())
+        assertEquals(chosen, rig.state.outline!!.outline)
+        assertEquals(listOf(NeedState.DONE, NeedState.DONE, NeedState.DONE), states())
+        // a mark, or a point nudged with the edges kept, moves no reading
+        val marked = chosen.copy(marks = listOf(OutlineMark(MarkKind.OPENING_BACK, OutlinePoint(400.0, 400.0), OutlinePoint(600.0, 600.0))))
+        rig.ok(UserEvent.SaveTappedOutline(marked))
+        rig.ok(UserEvent.SaveTappedOutline(chosen.copy(taps = chosen.taps.mapIndexed { i, t -> if (i == 3) OutlinePoint(t.x + 4, t.y + 4) else t })))
+        assertEquals(listOf(NeedState.DONE, NeedState.DONE, NeedState.DONE), states())
+        // only the side that moves is refused
+        val one = rig.send(UserEvent.SaveTappedOutline(chosen.copy(checkEdge = 0))) as CommandResult.Rejected
+        assertTrue(one.reasons.single().contains("side B"), one.reasons.toString())
+        // The user says "take them again": the two side readings are set aside in the same command, the height stays.
+        val before = rig.state.captures.filter { it.status == CaptureStatus.CONFIRMED }.map { it.measurementId.v }
+        rig.ok(UserEvent.SaveTappedOutline(Taps.ell, retakeMovedReadings = true))
+        assertEquals(Taps.ell, rig.state.outline!!.outline)
+        assertEquals(listOf(NeedState.MISSING, NeedState.MISSING, NeedState.DONE), states())
+        assertNull(rig.state.undo, "an undo could put a reading back on an edge it was not taken on")
+        assertTrue(rig.send(UserEvent.Export()) is CommandResult.Rejected)
+        // nothing was deleted: the two readings are in the ledger, rejected, with the reason
+        rig.ok(UserEvent.CloseProject)
+        val ms = rig.reopen(id).fold().state.measurements
+        val rejected = ms.filter { it.confirmation == Confirmation.REJECTED }
+        assertEquals(listOf(90.0, 70.0), rejected.map { it.value.magnitude.asDouble })
+        assertTrue(ms.any { it.id.v == before[0] } && ms.any { it.id.v == before[1] })
+        // taken again on the edges now shown, the case can be made and the file names the edges the readings are on
+        rig.ok(UserEvent.OpenProject(id))
+        rig.type(NeedKind.FIRST_SIDE, "120"); rig.type(NeedKind.SECOND_SIDE, "90")
+        assertTrue(rig.state.outline!!.evaluation.ready, rig.state.outline!!.evaluation.problems.toString())
+        rig.ok(UserEvent.Export())
+        val csv = rig.exportFile(id, "readings.csv").decodeToString()
+        assertTrue(csv.contains("outline edge 1 (sets the scale of the tapped outline)") && csv.contains("outline edge 6 (checks the scale of the tapped outline)"), csv)
+        assertFalse(csv.lines().any { it.contains("outline edge") && (it.contains(before[0]) || it.contains(before[1])) }, csv)
+    }
+
+    @Test fun aNearSquareBoxWhoseSidesSwapInThePictureDoesNotSwapItsReadings() = runTest {
+        val rig = Rig(this)
+        fun box(w: Double, h: Double) = TappedOutline(Taps.W, Taps.H, listOf(OutlinePoint(500.0, 300.0), OutlinePoint(500.0 + w, 300.0), OutlinePoint(500.0 + w, 300.0 + h), OutlinePoint(500.0, 300.0 + h)))
+        rig.project(box(1000.0, 980.0))
+        rig.type(NeedKind.FIRST_SIDE, "100"); rig.type(NeedKind.SECOND_SIDE, "98")
+        // re-tapped so that the other pair is the longer one in the picture: side A would become the side the 98 was taken on
+        val swapped = box(980.0, 1000.0)
+        assertEquals(2, (rig.send(UserEvent.SaveTappedOutline(swapped)) as CommandResult.Rejected).reasons.size)
+        assertEquals(listOf(100.0, 98.0), rig.state.outline!!.evaluation.needs.take(2).map { it.valueMm })
+        // a reading that only waits to be confirmed is bound to its edge all the same
+        rig.ok(UserEvent.SaveTappedOutline(swapped, retakeMovedReadings = true))
+        val item = rig.state.outline!!.firstItem!!
+        rig.ok(UserEvent.EnterManualReading("100", item))
+        if (rig.state.outline!!.evaluation.needs[0].state == NeedState.NOT_CONFIRMED) assertTrue(rig.send(UserEvent.SaveTappedOutline(box(1000.0, 980.0))) is CommandResult.Rejected)
+        // with no reading on a side the outline is free to change
+        rig.ok(UserEvent.SaveTappedOutline(box(1000.0, 980.0), retakeMovedReadings = true))
+        rig.ok(UserEvent.SaveTappedOutline(swapped))
+        assertEquals(swapped, rig.state.outline!!.outline)
     }
 
     @Test fun aTiltedBoxOrAWrongReadingRefusesTheExportWithTheReason() = runTest {

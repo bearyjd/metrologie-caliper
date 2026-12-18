@@ -246,4 +246,14 @@
     <string name="photo_project_gone">The saved part could not be opened again. Your points are kept; go on from the outline.</string>
     <string name="photo_resume_title">Photographed part</string>
     <string name="photo_resume_body">Continue where you left off</string>
+    <string name="photo_retake_title">Take the reading again?</string>
+    <string name="photo_retake_a">You changed the outline. Side A is now a different edge from the one its reading was taken on. If you go on, that reading is set aside and you take it again. Your other readings stay.</string>
+    <string name="photo_retake_b">You changed the outline. Side B is now a different edge from the one its reading was taken on. If you go on, that reading is set aside and you take it again. Your other readings stay.</string>
+    <string name="photo_retake_both">You changed the outline. Sides A and B are now different edges from the ones their readings were taken on. If you go on, those two readings are set aside and you take them again. The height stays.</string>
+    <string name="photo_retake_confirm">Go on, take again</string>
+    <string name="photo_retake_keep">Stay here</string>
+    <string name="photo_replace_title">Leave the part you were photographing?</string>
+    <string name="photo_replace_body">It has points or changes that are not saved in a project. If you open this project, they are lost.</string>
+    <string name="photo_replace_confirm">Open and lose them</string>
+    <string name="photo_replace_keep">Keep them</string>
 </resources>

@@ -7,6 +7,7 @@ import io.github.bearyjd.metrologie.session.NeedState
 import io.github.bearyjd.metrologie.session.OutlineMark
 import io.github.bearyjd.metrologie.session.OutlinePoint
 import io.github.bearyjd.metrologie.session.OutlineShape
+import io.github.bearyjd.metrologie.session.PhotoOutline
 import io.github.bearyjd.metrologie.session.TappedOutline
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -32,12 +33,21 @@ internal const val MIN_MARK_PX = 8.0
  * The flow's entries, kept outside the dialog so Back, rotation and process death do not lose them (as [WizardDraft] does for the
  * phone wizard). It holds the taps and the picture's pixel size, never the photo: after process death the points are still there and
  * the picture is not. Once [projectId] is set the three readings live in that project, not here.
+ *
+ * [photo] names the picture these taps were made on (a token made when the picture was taken or picked, see [PhotoSlot]); null when
+ * the draft was made from a saved project, which has no picture. It is a name only, never picture data.
  */
-data class PhotoDraft(val step: Int = PHOTO_STEP_PHOTO, val outline: TappedOutline? = null, val projectId: String? = null) {
+data class PhotoDraft(val step: Int = PHOTO_STEP_PHOTO, val outline: TappedOutline? = null, val projectId: String? = null, val photo: String? = null) {
     val isEmpty: Boolean get() = outline == null && projectId == null
 
+    /**
+     * True when replacing this draft would lose something that is in no project: taps and marks that were never saved (no project
+     * yet), or changes made on the tap step since the last save. From the list of readings on, everything is in the project.
+     */
+    val hasUnsavedWork: Boolean get() = !isEmpty && (projectId == null || step <= PHOTO_STEP_TAP)
+
     /** Flat form for the saved-state bundle. */
-    fun encode(): List<String> = listOf(step.toString(), outline?.let(::encodeOutline) ?: "", projectId ?: "")
+    fun encode(): List<String> = listOf(step.toString(), outline?.let(::encodeOutline) ?: "", projectId ?: "", photo ?: "")
 
     companion object {
         val EMPTY = PhotoDraft()
@@ -47,10 +57,10 @@ data class PhotoDraft(val step: Int = PHOTO_STEP_PHOTO, val outline: TappedOutli
 
         /** Defensive: anything malformed yields [EMPTY]. */
         fun decode(saved: List<String>?): PhotoDraft {
-            if (saved == null || saved.size != 3) return EMPTY
+            if (saved == null || saved.size != 4) return EMPTY
             val step = saved[0].toIntOrNull() ?: return EMPTY
             val outline = if (saved[1].isEmpty()) null else decodeOutline(saved[1]) ?: return EMPTY
-            val draft = PhotoDraft(step, outline, saved[2].takeIf { it.isNotEmpty() && it.length <= 200 })
+            val draft = PhotoDraft(step, outline, saved[2].takeIf { it.isNotEmpty() && it.length <= 200 }, saved[3].takeIf { it.isNotEmpty() && it.length <= 200 })
             return draft.copy(step = photoResumeStep(draft))
         }
     }
@@ -64,6 +74,47 @@ fun photoResumeStep(d: PhotoDraft): Int = when {
     d.outline == null -> PHOTO_STEP_PHOTO
     d.projectId == null -> d.step.coerceIn(PHOTO_STEP_PHOTO, PHOTO_STEP_TAP)
     else -> d.step.coerceIn(PHOTO_STEP_PHOTO, PHOTO_STEP_MAKE)
+}
+
+/** What opening a saved project that holds a tapped outline does to the draft in progress. */
+enum class PhotoOpen {
+    /** The draft is this project's own: it is continued as it is, with its picture and any change not saved yet. */
+    RESUME,
+    /** The draft is empty, or all of it is in its project: it is replaced without a question. */
+    REPLACE,
+    /** The draft holds work that is in no project: the user is asked before it is replaced. */
+    ASK,
+}
+
+/** See [PhotoOpen]. [projectId] is the project being opened. */
+fun photoOpen(current: PhotoDraft, projectId: String): PhotoOpen = when {
+    current.projectId == projectId -> PhotoOpen.RESUME
+    current.hasUnsavedWork -> PhotoOpen.ASK
+    else -> PhotoOpen.REPLACE
+}
+
+/**
+ * Holds the one picture of the flow in progress under the token of the draft it belongs to ([PhotoDraft.photo]). A picture is given
+ * out only for its own token, so a picture left over from other work is never drawn under another outline's points: two photos from
+ * one camera have the same pixel size, so the size cannot tell them apart.
+ */
+internal class PhotoSlot<T : Any> {
+    private var held: Pair<String, T>? = null
+
+    fun put(token: String, picture: T) { held = token to picture }
+    /** The picture, when it is the one named [token]; else null. */
+    fun get(token: String?): T? = held?.takeIf { token != null && it.first == token }?.second
+    fun clear() { held = null }
+}
+
+/**
+ * The side readings (side A, side B) that must be taken again if [next] is saved over [saved]: the sides the change puts on another
+ * edge ([PhotoOutline.movedSides]) that already have a reading, confirmed or not. Empty when nothing was saved yet.
+ */
+internal fun readingsToRetake(saved: TappedOutline?, needs: List<NeedItem>, next: TappedOutline): List<NeedKind> {
+    if (saved == null || saved == next) return emptyList()
+    val moved = PhotoOutline.movedSides(saved, next)
+    return needs.filter { it.kind in moved && it.state != NeedState.MISSING }.map { it.kind }
 }
 
 private fun n(v: Double) = v.toString()
@@ -110,6 +161,8 @@ internal data class TapEditor(
     val selected: Int? = outline.taps.lastIndex.takeIf { it >= 0 },
     val undo: List<Pair<TappedOutline, Int?>> = emptyList(),
     val note: TapNote? = null,
+    /** The point a drag picked up, from [TapAction.BeginMove] until the drag ends. Null when a drag began away from every point: it then moves nothing. */
+    val dragging: Int? = null,
 ) {
     val canUndo: Boolean get() = undo.isNotEmpty()
 }
@@ -121,8 +174,10 @@ internal sealed interface TapAction {
     data class Tap(val p: OutlinePoint, val hitRadius: Double) : TapAction
     /** A finger went down at [p] and started to drag: the point within [hitRadius] is picked up, if any. One Undo step for the whole drag. */
     data class BeginMove(val p: OutlinePoint, val hitRadius: Double) : TapAction
-    /** The picked-up point follows the finger. */
+    /** The picked-up point follows the finger. Nothing moves when the drag did not begin on a point. */
     data class MoveTo(val p: OutlinePoint) : TapAction
+    /** The finger went up, or the drag was taken away: no point is held any more. */
+    data object EndMove : TapAction
     data object DeleteSelected : TapAction
     data object Undo : TapAction
     /** Removes every point and mark (one Undo step). */
@@ -141,7 +196,7 @@ private fun onPicture(o: TappedOutline, p: OutlinePoint) = OutlinePoint(p.x.coer
 private fun TappedOutline.withTaps(taps: List<OutlinePoint>) = copy(taps = taps, scaleEdge = null, checkEdge = null)
 
 private fun TapEditor.pushed(next: TappedOutline, select: Int?): TapEditor =
-    copy(outline = next, selected = select, undo = (undo + (outline to selected)).takeLast(MAX_UNDO), note = null)
+    copy(outline = next, selected = select, undo = (undo + (outline to selected)).takeLast(MAX_UNDO), note = null, dragging = null)
 
 /** The tap screen's reducer. Pure: the same state and action always give the same state. No point is ever moved, merged or snapped by the app. */
 internal fun reduce(s: TapEditor, a: TapAction): TapEditor {
@@ -159,18 +214,20 @@ internal fun reduce(s: TapEditor, a: TapAction): TapEditor {
                 }
             }
         }
-        is TapAction.BeginMove -> hitPoint(o.taps, a.p, a.hitRadius)?.let { s.pushed(o, it) } ?: s.copy(note = null)
+        // A drag that begins away from every point holds no point: the highlighted one stays highlighted and is not moved.
+        is TapAction.BeginMove -> hitPoint(o.taps, a.p, a.hitRadius)?.let { s.pushed(o, it).copy(dragging = it) } ?: s.copy(note = null, dragging = null)
         is TapAction.MoveTo -> {
-            val i = s.selected?.takeIf { it in o.taps.indices } ?: return s
+            val i = s.dragging?.takeIf { it in o.taps.indices } ?: return s
             if (!a.p.x.isFinite() || !a.p.y.isFinite()) return s
             s.copy(outline = o.withTaps(o.taps.toMutableList().also { it[i] = onPicture(o, a.p) }))
         }
+        TapAction.EndMove -> if (s.dragging == null) s else s.copy(dragging = null)
         TapAction.DeleteSelected -> {
             val i = s.selected?.takeIf { it in o.taps.indices } ?: return s
             val taps = o.taps.filterIndexed { k, _ -> k != i }
             s.pushed(o.withTaps(taps), if (taps.isEmpty()) null else (i - 1).coerceAtLeast(0))
         }
-        TapAction.Undo -> s.undo.lastOrNull()?.let { (prev, sel) -> s.copy(outline = prev, selected = sel, undo = s.undo.dropLast(1), note = null) } ?: s
+        TapAction.Undo -> s.undo.lastOrNull()?.let { (prev, sel) -> s.copy(outline = prev, selected = sel, undo = s.undo.dropLast(1), note = null, dragging = null) } ?: s
         TapAction.Clear -> if (o.taps.isEmpty() && o.marks.isEmpty()) s else s.pushed(o.copy(taps = emptyList(), marks = emptyList(), scaleEdge = null, checkEdge = null), null)
         is TapAction.AddMark -> {
             val p = onPicture(o, a.a); val q = onPicture(o, a.b)
