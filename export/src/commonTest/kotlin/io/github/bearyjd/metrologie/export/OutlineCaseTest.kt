@@ -448,6 +448,66 @@ class OutlineCaseTest {
         assertTrue(b.files.any { it.path.endsWith("_outline_case.stl") })
     }
 
+    /** A strip of [len] by [w] mm lying at 45 degrees, so its bounding box is far above the smallest side allowed. */
+    private fun diagonalStrip(w: Double, len: Double = 60.0, h: Double = 3.0): CaseOutline {
+        val c = cos(PI / 4); val s = sin(PI / 4)
+        fun p(a: Double, b: Double) = doubleArrayOf(a * c - b * s, a * s + b * c)
+        return outline(*(p(-len / 2, -w / 2) + p(len / 2, -w / 2) + p(len / 2, w / 2) + p(-len / 2, w / 2)), h = h)
+    }
+
+    /** Heights at which the mesh surface crosses the vertical line through the case point (x, y), sorted. */
+    private fun surfaceHeights(m: Mesh, x: Double, y: Double): List<Double> {
+        val zs = ArrayList<Double>()
+        for (t in 0 until m.triangleCount) {
+            val (a, b, c) = m.triangle(t).let { Triple(m.vertex(it.first), m.vertex(it.second), m.vertex(it.third)) }
+            fun e(p: io.github.bearyjd.metrologie.geometry.Vec3, q: io.github.bearyjd.metrologie.geometry.Vec3) = (q.x - p.x) * (y - p.y) - (q.y - p.y) * (x - p.x)
+            val e0 = e(a, b); val e1 = e(b, c); val e2 = e(c, a)
+            if (!((e0 > 0 && e1 > 0 && e2 > 0) || (e0 < 0 && e1 < 0 && e2 < 0))) continue
+            zs += (e1 * a.z + e2 * b.z + e0 * c.z) / (e0 + e1 + e2)
+        }
+        return zs.sorted()
+    }
+
+    @Test fun anOutlineTooNarrowForATopOpeningIsRefusedAndNeverBuiltAsAClosedBox() {
+        // Found in review: the opening is the outline shrunk by lip - fit + round = 0.95 mm. A strip narrower than 1.9 mm at 45 degrees
+        // passed every check (its bounding box is about 43 mm square), the opening was empty, and the case came out with a solid lid over the pocket.
+        val limit = 2 * (CaseDesign.LIP - fit + CaseDesign.OUTLINE_ROUND)
+        assertEquals(1.9, limit, 1e-12)
+        val ctx = ExportContext("p", null, "0", createdWall = "2026-12-18T00:00:00Z")
+        val model = modelOf(GoldenProjects.block())
+        for (w in listOf(1.2, 1.6, 1.8, 1.89)) {
+            val o = diagonalStrip(w)
+            val msg = o.problems().also { assertEquals(1, it.size, "w $w: ${it.joinToString(" | ")}") }.single()
+            assertTrue("too narrow" in msg && "1.9 mm" in msg && "close over the object" in msg, msg)
+            assertTrue(assertFailsWith<ExportRefused> { CaseMesh.buildOutline(o) }.reasons.single() == msg)
+            assertFailsWith<ExportRefused> { Scripts.outlineCaseOpenScad(model, o) }
+            assertFailsWith<ExportRefused> { ExportSuite.generate(model, ctx, caseOutline = o) }
+        }
+        // The same strip along an axis was always refused, by the bounding box.
+        assertTrue(rect(60.0, 1.6, 3.0).problems().single().contains("too small to make a case for"))
+        // Just above the limit the case is built and is open on top: over the middle of the strip there is the floor and nothing else.
+        for (w in listOf(1.95, 2.0, 3.0)) {
+            val o = diagonalStrip(w)
+            assertEquals(emptyList(), o.problems(), "w $w")
+            val m = CaseMesh.buildOutline(o, simplify = false)
+            assertTrue(m.validate().let { it.valid && it.manifold && it.watertight }, "w $w: ${m.validate().problems.joinToString()}")
+            val (cx, cy) = toCase(o, 0.013, 0.007) // just off the grid and off triangle edges
+            val zs = surfaceHeights(m, cx, cy)
+            assertEquals(2, zs.size, "w $w: surfaces over the middle at $zs")
+            assertEquals(0.0, zs[0], 1e-6); assertEquals(wall, zs[1], 0.05)
+        }
+        // A coarser mesh step rounds with 1.5 steps, so its limit is higher: the check follows the step it is asked about.
+        assertTrue(diagonalStrip(2.0).problems(stepMm = 0.5).single().contains("too narrow"))
+        // A wide outline with a thin arm keeps an opening over the wide part and is built; the arm is covered by the rim (a known limit, see STATUS).
+        val armed = outline(-20.0, -10.0, 0.0, -10.0, 0.0, -0.7, 20.0, -0.7, 20.0, 0.7, 0.0, 0.7, 0.0, 10.0, -20.0, 10.0, h = 3.0)
+        assertEquals(emptyList(), armed.problems())
+        val ma = CaseMesh.buildOutline(armed, simplify = false)
+        assertTrue(ma.validate().let { it.valid && it.manifold && it.watertight }, ma.validate().problems.joinToString())
+        val (wx, wy) = toCase(armed, -10.013, 0.007); val (ax, ay) = toCase(armed, 10.013, 0.007)
+        assertEquals(2, surfaceHeights(ma, wx, wy).size) // open over the wide part
+        assertEquals(4, surfaceHeights(ma, ax, ay).size) // floor, then the rim closed over the arm
+    }
+
     @Test fun randomOutlinesGiveClosedSurfacesAtTheExportStep() {
         // Made-up outlines with a fixed seed: star-shaped polygons of 3 to 16 points and thin triangles with a corner of a few degrees.
         // Before the rounding 4 of 60 such stars failed at this step. This shows the tried outlines work; it does not prove every outline does.

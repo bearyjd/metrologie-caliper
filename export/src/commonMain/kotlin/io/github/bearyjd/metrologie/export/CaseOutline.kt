@@ -56,7 +56,10 @@ public data class CaseOutline(val vertices: List<OutlinePointMm>, val height: Ca
         public const val MAX_VERTICES: Int = 64
         /** ASSUMED: neighbouring points closer than this are refused (below it they are under two mesh steps apart). */
         public const val MIN_EDGE_MM: Double = 0.5
-        /** ASSUMED: an outline whose shorter side is under this is refused as too small to make a case for. */
+        /**
+         * ASSUMED: an outline whose shorter side is under this is refused as too small to make a case for. This looks at the bounding box
+         * only; an outline that is narrower everywhere than the top opening needs (thin and lying at an angle) is refused separately.
+         */
         public const val MIN_SIDE_MM: Double = 5.0
         /** ASSUMED: an outline longer than this is refused; it is beyond a common printer bed and most likely a unit slip. */
         public const val MAX_SIDE_MM: Double = 250.0
@@ -225,6 +228,14 @@ internal class OutlinePlan(
             val xs = DoubleArray(n) { ox - v[order[it]].x }; val ys = DoubleArray(n) { oy - v[order[it]].y }
             val outL = sx + 2 * (fit + wall); val outW = sy + 2 * (fit + wall)
             val totalH = wall + h.valueMm + 2 * fit + CaseDesign.LIP_T
+
+            // 4b. The top opening must exist. It is the outline shrunk by lip - fit and, for the rounding, by outlineRound more
+            // ([CaseMesh.buildOutline] and the script do the same). An outline with no part wider than twice that shrinks to nothing:
+            // the subtraction would remove nothing and the case would be a closed box around the object. The bounding-box check of
+            // step 3 does not see this for a thin outline lying at an angle.
+            val shrink = CaseDesign.LIP - fit + CaseMesh.outlineRound(stepMm)
+            if (OffsetShape(xs, ys, -shrink).empty)
+                return (problems + "the outline is too narrow for a case with an opening on top: no part of it is wider than ${Fmt.num(2 * shrink, 1)} mm, so the rim would close over the object completely; no case is built for it") to null
 
             // 5. Features.
             fun sd(x: Double, y: Double) = signedDistance(xs, ys, x, y)
