@@ -235,8 +235,9 @@ class OutlineFromTapsTest {
         assertEquals(NotABoxReason.SIDE_NOT_STRAIGHT, assertIs<BoxShape.NotABox>(BoxFit.classify(dent)).reason)
     }
 
-    @Test fun anHonestlyTappedBoxWithExtraTapsAlongItsSidesAndTapNoiseIsStillABox() {
-        // Taps on the true sides, each moved by up to 1, 2 or 3 px in x and in y. Synthetic noise, not a finger.
+    @Test fun aBoxWithEvenlySpacedExtraTapsAlongItsSidesAndTapNoiseIsStillABox() {
+        // Taps on the true sides, evenly spaced (at least 350 px apart here), each moved by up to 1, 2 or 3 px in x and in y.
+        // Synthetic noise, not a finger. Taps close together are another matter: see the next test.
         val len = reading("r-len", 150.0); val wid = reading("r-wid", 70.0)
         for (rot in listOf(0.0, 10.0, 35.0)) for (k in 0..3) for (noise in listOf(1.0, 2.0, 3.0)) for (seed in 1..10) for (backwards in listOf(false, true)) {
             val what = "rot=$rot taps per side=$k noise=$noise seed=$seed backwards=$backwards"
@@ -257,6 +258,59 @@ class OutlineFromTapsTest {
         for (rot in listOf(0.0, 10.0)) for (seed in 1..10) {
             val b = assertIs<BoxShape.Box>(BoxFit.classify(outline(withSideTaps.through(View(20.0, rotDeg = rot), noisePx = 2.0, seed = seed))), "rot=$rot seed=$seed")
             assertEquals(4, b.cornerTaps.count { it.rounded })
+        }
+    }
+
+    @Test fun twoTapsCloseTogetherOnASideCanKinkInwardAndTheHonestBoxIsThenRefusedNotGuessed() {
+        // Known limit, pinned so it is documented and not accidental (review of PR #131): a vertex inside a side must bend outward,
+        // with no tolerance. Two taps 35 px apart on the top side, the second 2 px low, turn the outline inward by 3.2 degrees
+        // at the first one. The answer is a refusal with the outline as tapped, never a wrong box.
+        val taps = listOf(TapPoint(500.0, 1300.0), TapPoint(1500.0, 1300.0), TapPoint(1535.0, 1302.0), TapPoint(3500.0, 1300.0), TapPoint(3500.0, 2700.0), TapPoint(500.0, 2700.0))
+        for (t in listOf(taps, taps.reversed())) {
+            val o = outline(t)
+            val not = assertIs<BoxShape.NotABox>(BoxFit.classify(o))
+            assertEquals(NotABoxReason.SIDE_NOT_STRAIGHT, not.reason); assertSame(o, not.outline); assertEquals(t, not.outline.taps)
+        }
+        // Without the close tap it is a box.
+        box(outline(taps.filterIndexed { i, _ -> i != 2 }))
+    }
+
+    @Test fun aLeftOutTapOffASideOfABoxWithRoundedCornersIsNotABox() {
+        // The side of a box with rounded corners is one edge between the ends of two roundings (the reading that takes the
+        // longest edge alone). A tap 30 px off its middle bends it by less than 3 degrees and is left out of the vertices.
+        for (between in 1..2) for (rot in listOf(0.0, 10.0)) for (off in listOf(1.5, -1.5)) for (side in listOf(0, 1)) for (backwards in listOf(false, true)) {
+            val what = "taps on a rounding=$between rot=$rot off=$off side=$side backwards=$backwards"
+            val mm = roundedMm(150.0, 70.0, 10.0, between).toMutableList()
+            val at = (between + 2) * (side + 1) - 1 // the last tap of a rounding: where straight side [side] begins
+            val a = mm[at]; val b = mm[at + 1]
+            val straight = roundedMm(150.0, 70.0, 10.0, between).through(View(20.0, rotDeg = rot)).let { if (backwards) it.reversed() else it }
+            assertEquals(4, box(outline(straight)).cornerTaps.count { it.rounded }, what)
+            // Side 0 runs along x at the top (outside is up, y smaller); side 1 runs along y at the right (outside is x larger).
+            mm.add(at + 1, if (side == 0) (a.first + b.first) / 2 to a.second - off else a.first + off to (a.second + b.second) / 2)
+            val taps = mm.through(View(20.0, rotDeg = rot)).let { if (backwards) it.reversed() else it }
+            val o = outline(taps)
+            if (side == 0) assertEquals(straight.size, o.vertices.size, "$what: the tap is left out of the vertices")
+            val not = assertIs<BoxShape.NotABox>(BoxFit.classify(o), what)
+            // With two taps on each rounding another reading of the outline fails the one-curve test, and that reason is reported first.
+            assertTrue(not.reason == NotABoxReason.SIDE_NOT_STRAIGHT || (between == 2 && not.reason == NotABoxReason.ON_ONE_CURVE), "$what: ${not.reason}")
+            assertSame(o, not.outline, what)
+        }
+    }
+
+    @Test fun aPeakTappedJustBeforeARoundingCanBeTakenIntoTheRoundingAndTheRadiusThereIsThenWrong() {
+        // Known limit, pinned so it is stated and not denied (review of PR #131). The rounding tolerances (25 and 15 percent of the
+        // radius) are wider than the 10 px straightness limit, so a tap just before a rounding and well off the side can pass as
+        // the start of a larger rounding. The outline is then a box whose ESTIMATED radius at that corner is too large.
+        val len = reading("r-len", 150.0); val wid = reading("r-wid", 70.0)
+        for ((beforePx, outPx, wrongMm) in listOf(Triple(60.0, 20.0, 11.55), Triple(80.0, 30.0, 12.65))) {
+            val taps = roundedMm(150.0, 70.0, 10.0, 1).through(View(20.0)).toMutableList()
+            val end = taps[3] // where the top side ends and the top right rounding begins
+            taps.add(3, TapPoint(end.x - beforePx, end.y - outPx))
+            val e = assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(box(outline(taps)), len, wid)).value
+            val r = assertIs<CornerRadius.FromArcTaps>(e.cornerRadius)
+            assertTrue(r.perCornerMm.count { it != null && abs(it - wrongMm) < 0.01 } == 1, "${r.perCornerMm}")
+            assertTrue(r.perCornerMm.count { it != null && abs(it - 10.0) < 0.3 } == 3, "${r.perCornerMm}")
+            assertEquals(ValueClass.ESTIMATED, r.valueClass); assertTrue(r.estimate.uncertainty.isPlaceholder)
         }
     }
 

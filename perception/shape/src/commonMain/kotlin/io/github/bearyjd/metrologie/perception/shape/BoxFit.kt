@@ -115,14 +115,29 @@ public object BoxFit {
      * about three times [PLACEHOLDER_TAP_SIGMA_PX] at that picture size. In pixels and not in degrees or percent of the side,
      * because a tap is wrong by some distance on the screen whatever the length of the side. The same figure as
      * [AMBIGUOUS_MISFIT_MARGIN_FRACTION] for want of data; not measured on a real finger. On synthetic taps (a 150 x 70 mm box
-     * at 20 px per mm, taps on its true sides each moved by up to 3 px in x and in y) no box was refused by it: none of the
-     * tap sets of the kept test (up to 3 taps along each side), and none of 200 tap sets each with 1, 3, 5 and 10 taps along
-     * each side in a throwaway run that is not kept as a test. Real taps may be worse; the answer is then a refusal
-     * ([NotABoxReason.SIDE_NOT_STRAIGHT]), not a wrong box.
+     * at 20 px per mm, taps on its true sides **evenly spaced** and each moved by up to 3 px in x and in y) no box was refused
+     * by it: none of the tap sets of the kept test (up to 3 taps along each side), and none of 200 tap sets each with 1, 3, 5
+     * and 10 taps along each side in a throwaway run that is not kept as a test. Real taps may be worse; the answer is then a
+     * refusal ([NotABoxReason.SIDE_NOT_STRAIGHT]), not a wrong box.
      *
-     * What still passes as straight: a dent or a bulge whose taps all stay within this distance of the line and bend by less
-     * than 3 degrees (0.5 mm at 20 px per mm in a 4000 px picture), and a tap kept as a vertex that bends outward and is within
-     * this distance. Where nothing was tapped nothing is known: a side with a tap at each end only is taken to be straight.
+     * Limits, all DEMONSTRATED on synthetic taps only:
+     * - Passed as straight: a dent or a bulge whose taps all stay within this distance of the line and bend by less than
+     *   3 degrees (0.5 mm at 20 px per mm in a 4000 px picture), and a tap kept as a vertex that bends outward and is within
+     *   this distance. Where nothing was tapped nothing is known: a side with a tap at each end only is taken to be straight.
+     * - **Not caught next to a rounded corner.** This limit holds between the two ends of a side as the box reading finds
+     *   them. The rounding tolerances ([ROUNDING_ENDS_TOLERANCE_PERCENT], [ROUNDING_TAP_TOLERANCE_PERCENT]) are wider, about
+     *   30 px for a 10 mm radius at 20 px per mm, so an outward peak tapped just before a rounding and farther than this
+     *   limit from the side can be read as the start of a larger rounding (the true end of the side is then one of its taps
+     *   or is left out as on a straight line). The outline is then a box and the radius estimated at that corner is too
+     *   large by up to about that tolerance: a tap 60 px before the rounding and 20 px out gave 11.55 mm for a 10 mm corner,
+     *   80 px before and 30 px out gave 12.65 mm (kept test; in the review of PR #131, 16 of 220 such tap sets). That radius
+     *   is ESTIMATED with PLACEHOLDER uncertainty and is for the user to confirm, like every tapped radius.
+     * - **Honest boxes refused.** The bend-outward rule for a vertex inside a run has no tolerance. Two taps on one side
+     *   within about 100 px of each other, or a side tap that close to a corner, can turn the outline inward by more than
+     *   3 degrees through tap error alone, and the box is then refused as [NotABoxReason.SIDE_NOT_STRAIGHT] (the outline
+     *   comes back as tapped; never a wrong box). In the review of PR #131 about 5 percent of sharp boxes and up to about
+     *   9 percent of rounded boxes with 1 to 3 randomly placed side taps and up to 3 px of noise were refused this way;
+     *   with evenly spaced taps, none.
      */
     public const val SIDE_STRAIGHTNESS_FRACTION: Double = 0.0025
 
@@ -171,9 +186,11 @@ public object BoxFit {
      * A side is a side only when it is straight: every tap made between its two ends, whether it was kept as a vertex or left
      * out of the vertices as bending too little, must lie within [SIDE_STRAIGHTNESS_FRACTION] of the line between those ends,
      * and a vertex inside a run must bend outward (the outline stays convex there). This also holds for an outline of four
-     * vertices. A dent or a peak tapped farther than that from the side is a corner the user put there and is not passed over
-     * to make a box; one that stays within that distance is not told from tap error and is passed over (the limit is stated at
-     * [SIDE_STRAIGHTNESS_FRACTION]). When no reading is left and the one that covers most of the outline failed for this, the
+     * vertices. A dent or a peak tapped farther than that from a side, between the ends of that side as this reading
+     * finds them, is a corner the user put there and that reading is dropped; one that stays within that distance is not told
+     * from tap error and is passed over. This is not a promise that every such tap makes the outline "not a box": an outward
+     * peak just before a rounded corner can be taken into the rounding, and closely spaced honest taps can be refused. Both
+     * limits are stated with numbers at [SIDE_STRAIGHTNESS_FRACTION]. When no reading is left and the one that covers most of the outline failed for this, the
      * answer is [NotABoxReason.SIDE_NOT_STRAIGHT].
      */
     public fun classify(outline: TapOutline): BoxShape {
