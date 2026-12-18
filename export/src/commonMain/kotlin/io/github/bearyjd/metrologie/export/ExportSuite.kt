@@ -66,9 +66,10 @@ public object ExportSuite {
     private fun text(path: String, s: String, level: ExportLevel, media: String) = ExportFile(path, s.encodeToByteArray(), level, media)
 
     /** The export id is a deterministic function of what is exported: `ex-` + 12 hex of SHA-256(model id, ledger heads, options, readings count). */
-    public fun exportId(model: ExportModel, options: ExportOptions = ExportOptions(), caseOutline: CaseOutline? = null): String =
+    public fun exportId(model: ExportModel, options: ExportOptions = ExportOptions(), caseOutline: CaseOutline? = null, outlineOnly: Boolean = false): String =
         // The outline is appended only when there is one, so every export without an outline keeps the id it had before outlines existed.
-        "ex-" + Sha256.hex((listOf(model.modelId, model.templateHash, model.ledgerHeads.entries.joinToString(",") { it.key + "=" + it.value }, options.toString()) + listOfNotNull(caseOutline?.toString())).joinToString("\u001f")).substring(0, 12)
+        // The same holds for "outline-only": it is appended only when set, so the ids of F3 exports do not change.
+        "ex-" + Sha256.hex((listOf(model.modelId, model.templateHash, model.ledgerHeads.entries.joinToString(",") { it.key + "=" + it.value }, options.toString()) + listOfNotNull(caseOutline?.toString(), if (outlineOnly && caseOutline != null) "outline-only" else null)).joinToString("\u001f")).substring(0, 12)
 
     public fun stl(model: ExportModel, chordTolMm: Double = 0.005): ByteArray =
         Stl.binary(PartGeometry.from(model).mesh(chordTolMm), stlHeader(model))
@@ -104,6 +105,13 @@ public object ExportSuite {
          * whole export; it never falls back to a plain shape (ADR-0018 decision 7). Null leaves every output as it was.
          */
         caseOutline: CaseOutline? = null,
+        /**
+         * With a [caseOutline]: leave out every file that describes the template part itself (`<stem>.scad`, the CadQuery and build123d
+         * scripts, the drawings, `<stem>.stl`, `<stem>.3mf`). The session sets this for a tapped outline that is not a box (ADR-0018
+         * step F4): such a project carries its three readings (two outline edges and the height) on the block template, and a block of
+         * those three numbers is not the object, so no file of it is written. Ignored without an outline.
+         */
+        outlineOnly: Boolean = false,
         /** Fraction 0..1 of the slow part (the phone-case mesh); may throw `CancellationException` to abort. Not part of the export id. */
         onProgress: ((Float) -> Unit)? = null,
     ): ExportBundle {
@@ -130,21 +138,23 @@ public object ExportSuite {
                 caseSketch = null
             }
         }
+        val partFiles = !(outlineOnly && caseOutline != null)
+        if (!partFiles) warnings += "only the case around the tapped outline was written: the project's three readings are two outline edges and the height, so the template part (a block of those numbers) is not the object and no file of it is made"
         if (options.scripts) {
-            files += text("$stem.scad", Scripts.openScad(model), ExportLevel.PARAMETRIC_SCRIPT, "text/plain")
+            if (partFiles) files += text("$stem.scad", Scripts.openScad(model), ExportLevel.PARAMETRIC_SCRIPT, "text/plain")
             if (caseOutline != null) files += text("${stem}_outline_case.scad", Scripts.outlineCaseOpenScad(model, caseOutline, outlineCuts, outlineBumps), ExportLevel.PARAMETRIC_SCRIPT, "text/plain")
             else Scripts.phoneCaseOpenScad(model, caseSketch)?.let { files += text("${stem}_phone_case.scad", it, ExportLevel.PARAMETRIC_SCRIPT, "text/plain") }
-            files += text("${stem}_cadquery.py", Scripts.cadQuery(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
-            files += text("${stem}_build123d.py", Scripts.build123d(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
+            if (partFiles) files += text("${stem}_cadquery.py", Scripts.cadQuery(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
+            if (partFiles) files += text("${stem}_build123d.py", Scripts.build123d(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
         }
-        if (options.freeCadMacro) files += text("$stem.FCMacro", Scripts.freeCadMacro(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
-        if (options.drawings) {
+        if (options.freeCadMacro && partFiles) files += text("$stem.FCMacro", Scripts.freeCadMacro(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
+        if (options.drawings && partFiles) {
             val d = Drawings.of(model)
             files += text("$stem.svg", Svg.write(d), ExportLevel.DIMENSIONED_SKETCH, "image/svg+xml")
             files += text("$stem.dxf", Dxf.write(d), ExportLevel.DIMENSIONED_SKETCH, "image/vnd.dxf")
         }
         if (options.meshes) {
-            files += ExportFile("$stem.stl", stl(model, options.chordTolMm), ExportLevel.MESH, "model/stl")
+            if (partFiles) files += ExportFile("$stem.stl", stl(model, options.chordTolMm), ExportLevel.MESH, "model/stl")
             if (caseOutline != null) {
                 val simplifyStats = FlatSimplify.Stats()
                 val mesh = CaseMesh.buildOutline(caseOutline, outlineCuts, outlineBumps, onProgress = onProgress, stats = simplifyStats)
@@ -160,13 +170,13 @@ public object ExportSuite {
                 // The time budget can cut the simplification short: same shape, more triangles, bytes differ from a full run. Say so in the file itself.
                 files += ExportFile("${stem}_phone_case.stl", Stl.binary(caseMesh, caseStlHeaderText(simplifyStats.budgetHit, caseSketch?.bumpouts?.isNotEmpty() == true)), ExportLevel.MESH, "model/stl")
             }
-            files += ExportFile("$stem.3mf", threeMf(model, options.chordTolMm), ExportLevel.MESH, "model/3mf")
+            if (partFiles) files += ExportFile("$stem.3mf", threeMf(model, options.chordTolMm), ExportLevel.MESH, "model/3mf")
         }
         if (options.readings && measurements.isNotEmpty()) {
             files += text("readings.json", MeasurementExport.json(measurements, rawFrames, options.policy, targets), ExportLevel.DATA, "application/json")
             files += text("readings.csv", MeasurementExport.csv(measurements, rawFrames, options.policy, targets), ExportLevel.DATA, "text/csv")
         }
-        val id = exportId(model, options, caseOutline)
+        val id = exportId(model, options, caseOutline, outlineOnly)
         files += ExportFile("export.json", ExportHeader.build(id, model, context, files, measurements, caseOutline).encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
         return ExportBundle(id, files, warnings)
     }

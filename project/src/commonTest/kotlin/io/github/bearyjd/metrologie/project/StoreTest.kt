@@ -240,14 +240,29 @@ class RecoveryAndTamperTest {
         val fs = fakeFs()
         val store = ProjectStore.create(fs, root, "p-guard", "guard", testConfig())
         assertEquals("1.0", store.manifestSnapshot.minReaderVersion)
-        assertEquals("1.1", store.manifestSnapshot.formatVersion)
+        assertEquals("1.2", store.manifestSnapshot.formatVersion)
         store.requireReader("1.1")
         store.requireReader("1.0")   // never lowers
         assertEquals("1.1", store.manifestSnapshot.minReaderVersion)
         val m = ProjectStore.open(fs, root, testConfig()).manifestSnapshot
         assertEquals("1.1", m.minReaderVersion)
-        assertEquals(null, Disk.versionProblem(m))                       // this reader (1.1) opens it
+        assertEquals(null, Disk.versionProblem(m))                       // this reader (1.2) opens it
         assertTrue(Disk.versionProblem(m, readerVersion = "1.0")!!.contains("requires reader 1.1"))   // a 1.0 reader refuses (PROJECT_FORMAT 5.2 rule 3)
+        assertEquals(null, Disk.versionProblem(m.copy(minReaderVersion = "1.0"), readerVersion = "1.0"))
+    }
+
+    /** Format 1.2 (tapped outline, ADR-0018): a 1.1 or 1.0 app must refuse the project instead of exporting a plain box from its readings. */
+    @Test fun aReaderOlderThanTheTappedOutlineFormatRefusesTheProject() = runTest {
+        val fs = fakeFs()
+        val store = ProjectStore.create(fs, root, "p-outline", "outline", testConfig())
+        store.requireReader("1.2")
+        val m = ProjectStore.open(fs, root, testConfig()).manifestSnapshot
+        assertEquals("1.2", m.minReaderVersion)
+        assertEquals(null, Disk.versionProblem(m))
+        assertTrue(Disk.versionProblem(m, readerVersion = "1.1")!!.contains("requires reader 1.2"))
+        assertTrue(Disk.versionProblem(m, readerVersion = "1.0")!!.contains("requires reader 1.2"))
+        // a project without an outline still opens in the older readers
+        assertEquals(null, Disk.versionProblem(m.copy(minReaderVersion = "1.1"), readerVersion = "1.1"))
         assertEquals(null, Disk.versionProblem(m.copy(minReaderVersion = "1.0"), readerVersion = "1.0"))
     }
 

@@ -97,6 +97,16 @@ public fun ProjectsScreen(
     onPhoneCaseClosed: () -> Unit = {},
     /** Slot for the app's non-blocking Bluetooth permission prompt, shown on the wizard's caliper step. */
     bluetoothPrompt: @Composable () -> Unit = {},
+    /** Saved entries of "Photograph something" (ADR-0018), owned by the caller so they outlive this screen. */
+    photoDraft: PhotoDraft = PhotoDraft.EMPTY,
+    onPhotoDraftChange: (PhotoDraft) -> Unit = {},
+    /** True asks this screen to open "Photograph something" (from Home); [onPhotoOpened] acknowledges it. */
+    openPhoto: Boolean = false,
+    onPhotoOpened: () -> Unit = {},
+    /** Called when "Photograph something" is closed without a case (Back, Start over). */
+    onPhotoClosed: () -> Unit = {},
+    /** Called when "Photograph something" made its case files: the app shows the result screen. */
+    onCaseMade: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
@@ -108,6 +118,18 @@ public fun ProjectsScreen(
     fun startFresh() { if (draft.isEmpty) beginFresh() else confirmReplace = true }
     if (confirmReplace) ReplaceDraftDialog(onConfirm = { confirmReplace = false; beginFresh() }, onDismiss = { confirmReplace = false })
     androidx.compose.runtime.LaunchedEffect(openPhoneCase) { if (openPhoneCase) { showPhone = true; onPhoneCaseOpened() } }
+    var showPhoto by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(openPhoto) { if (openPhoto) { showPhoto = true; onPhotoOpened() } }
+    // A project opened from the list goes to the flow that made it: one with a tapped outline to "Photograph something" at its list of
+    // readings, any other to the measure screen. Decided when the session shows the project as open, not from the state of the tap.
+    var routeOpened by rememberSaveable { mutableStateOf<String?>(null) }
+    fun continueProject() {
+        val o = state.outline; val id = state.project?.id
+        if (o != null && id != null) { onPhotoDraftChange(PhotoDraft.forProject(o.outline, id)); showPhoto = true } else onOpenGuided()
+    }
+    androidx.compose.runtime.LaunchedEffect(routeOpened, state.project?.id) {
+        if (routeOpened != null && state.project?.id == routeOpened) { routeOpened = null; continueProject() }
+    }
     var showShare by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<ProjectListItem?>(null) }
     var deleting by remember { mutableStateOf<ProjectListItem?>(null) }
@@ -138,6 +160,7 @@ public fun ProjectsScreen(
                     TextButton(onClick = { topMenu = true }, enabled = !busy, modifier = Modifier.semantics { contentDescription = topLabel }) { Text("\u22EE") }
                     DropdownMenu(expanded = topMenu, onDismissRequest = { topMenu = false }) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.phone_case_button)) }, onClick = { topMenu = false; startFresh() })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.photo_button)) }, onClick = { topMenu = false; showPhoto = true })
                         DropdownMenuItem(text = { Text(stringResource(R.string.projects_new_other)) }, onClick = { topMenu = false; showNew = true })
                         DropdownMenuItem(text = { Text(stringResource(R.string.projects_import)) }, onClick = {
                             topMenu = false
@@ -171,8 +194,8 @@ public fun ProjectsScreen(
             items(rows, key = { it.project.id }) { row ->
                 ProjectRowCard(
                     row, busy,
-                    onOpen = { run(UserEvent.OpenProject(row.project.id)) { if (it.ok) onOpenGuided() } },
-                    onContinue = onOpenGuided,
+                    onOpen = { run(UserEvent.OpenProject(row.project.id)) { if (it.ok) routeOpened = row.project.id } },
+                    onContinue = { continueProject() },
                     onShare = { showShare = true },
                     onClose = { run(UserEvent.CloseProject) },
                     status = state.project?.takeIf { it.id == row.project.id }?.status,
@@ -232,6 +255,14 @@ public fun ProjectsScreen(
                     }
                 }
             },
+        )
+    }
+    if (showPhoto) {
+        PhotoFlow(
+            state = state, send = send, draft = photoDraft, onDraftChange = onPhotoDraftChange,
+            onDismiss = { showPhoto = false; onPhotoClosed() },
+            onCancel = { onPhotoDraftChange(PhotoDraft.EMPTY); showPhoto = false; onPhotoClosed() },
+            onMade = { onPhotoDraftChange(PhotoDraft.EMPTY); showPhoto = false; onCaseMade() },
         )
     }
     renaming?.let { p ->

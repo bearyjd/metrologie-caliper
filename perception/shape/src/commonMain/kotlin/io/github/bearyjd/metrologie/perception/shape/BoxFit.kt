@@ -434,9 +434,16 @@ public class BoxEstimate internal constructor(
     public val basis: String,
     /** The straightened picture, when a picture was given. Its [PhoneFrame.pxPerMm] is an output resolution, not a measurement. */
     public val frame: PhoneFrame?,
+    private val rect: Rectification,
 ) {
     /** Value class of everything tap-derived in this estimate. The two readings keep their own. */
     public val valueClass: ValueClass get() = ValueClass.ESTIMATED
+
+    /**
+     * Any point of the tapped picture in the box frame, through the same straightening as [outlineMm] and [cornersMm]. Only a point
+     * in the plane of the four corners is placed correctly. ESTIMATED with the PLACEHOLDER [uncertainty], never a measurement.
+     */
+    public fun toMm(p: TapPoint): PointMm = rect.toMm(p)
 }
 
 /** A grey picture, row-major, 0..255. Held in memory only; nothing here stores it (ADR-0018 decision 6). */
@@ -509,7 +516,7 @@ public object BoxFromTaps {
             else -> CornerRadius.AssumedDefault()
         }
         return TapScaleResult.Ok(
-            BoxEstimate(box, length, width, if (lengthFirst) 0 else 1, rect.tilt, radius, o.vertices.map { rect.toMm(it) }, box.corners.map { rect.toMm(it) }, uncertainty, basis, frame),
+            BoxEstimate(box, length, width, if (lengthFirst) 0 else 1, rect.tilt, radius, o.vertices.map { rect.toMm(it) }, box.corners.map { rect.toMm(it) }, uncertainty, basis, frame, rect),
         )
     }
 

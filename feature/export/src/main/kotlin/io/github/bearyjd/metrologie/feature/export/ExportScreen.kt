@@ -182,7 +182,8 @@ public fun CaseResultScreen(
     var menu by remember { mutableStateOf(false) }
     Column(modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(R.string.export_case_result_title), style = MaterialTheme.typography.headlineSmall)
+            // A part made by "Photograph something" is not a phone: its title and its caveat say what it rests on (ADR-0018).
+            Text(stringResource(if (state.outline != null) R.string.export_case_result_title_outline else R.string.export_case_result_title), style = MaterialTheme.typography.headlineSmall)
             if (c == null) {
                 Text(stringResource(R.string.export_case_result_none))
             } else {
@@ -196,7 +197,7 @@ public fun CaseResultScreen(
                     Text(stringResource(R.string.export_case_caveat_short), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     TextButton(onClick = { why = !why }) { Text(stringResource(if (why) R.string.export_case_why_hide else R.string.export_case_why)) }
                 }
-                if (why) Text(stringResource(R.string.export_case_caveat), style = MaterialTheme.typography.bodySmall)
+                if (why) Text(stringResource(if (state.outline != null) R.string.export_case_caveat_outline else R.string.export_case_caveat), style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     c.stl?.let { f -> Button(onClick = { onShare(f) }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.export_share_stl)) } }
                     Box {

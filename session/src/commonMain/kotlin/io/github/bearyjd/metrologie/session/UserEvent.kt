@@ -107,6 +107,15 @@ public sealed interface UserEvent {
      */
     public data class SaveSketch(val sketch: CaseSketch) : UserEvent
 
+    // ---- tapped outline
+    /**
+     * Saves the outline tapped on a photo (ADR-0018 step F4) into the open project as ESTIMATED features the template does not own,
+     * decision PROPOSED: the taps and the picture's pixel size, never the photo. A second save replaces the first as new revisions;
+     * nothing is deleted. Refused when the taps do not make an outline. The three sizes are not part of it: they are caliper
+     * readings, captured like any other. The project then needs a reader of format 1.2.
+     */
+    public data class SaveTappedOutline(val outline: TappedOutline) : UserEvent
+
     // ---- export and sharing
     public data class Export(val request: ExportRequest = ExportRequest()) : UserEvent
 

@@ -1,0 +1,222 @@
+package io.github.bearyjd.metrologie.feature.projects
+
+import io.github.bearyjd.metrologie.session.MarkKind
+import io.github.bearyjd.metrologie.session.NeedItem
+import io.github.bearyjd.metrologie.session.NeedKind
+import io.github.bearyjd.metrologie.session.NeedState
+import io.github.bearyjd.metrologie.session.OutlineMark
+import io.github.bearyjd.metrologie.session.OutlinePoint
+import io.github.bearyjd.metrologie.session.OutlineShape
+import io.github.bearyjd.metrologie.session.TappedOutline
+import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+
+/** Plain, UI-framework-free logic of "Photograph something" (ADR-0018 step F4); unit tested. Everything here is pixels: nothing has a size. */
+
+internal const val PHOTO_STEP_PHOTO = 0
+internal const val PHOTO_STEP_TAP = 1
+internal const val PHOTO_STEP_READINGS = 2
+internal const val PHOTO_STEP_MAKE = 3
+internal const val PHOTO_STEPS = 4
+
+/** The most points an outline may have (the same cap as `OutlineFromTaps.MAX_VERTICES`). */
+internal const val MAX_TAPS = 64
+/** How many earlier states Undo can go back to. */
+internal const val MAX_UNDO = 40
+/** A dragged rectangle smaller than this (picture pixels) is taken for a slip of the finger and not kept. */
+internal const val MIN_MARK_PX = 8.0
+
+/**
+ * The flow's entries, kept outside the dialog so Back, rotation and process death do not lose them (as [WizardDraft] does for the
+ * phone wizard). It holds the taps and the picture's pixel size, never the photo: after process death the points are still there and
+ * the picture is not. Once [projectId] is set the three readings live in that project, not here.
+ */
+data class PhotoDraft(val step: Int = PHOTO_STEP_PHOTO, val outline: TappedOutline? = null, val projectId: String? = null) {
+    val isEmpty: Boolean get() = outline == null && projectId == null
+
+    /** Flat form for the saved-state bundle. */
+    fun encode(): List<String> = listOf(step.toString(), outline?.let(::encodeOutline) ?: "", projectId ?: "")
+
+    companion object {
+        val EMPTY = PhotoDraft()
+
+        /** The draft that continues a project which already holds a tapped outline: at its list of readings. */
+        fun forProject(outline: TappedOutline, projectId: String): PhotoDraft = PhotoDraft(PHOTO_STEP_READINGS, outline, projectId)
+
+        /** Defensive: anything malformed yields [EMPTY]. */
+        fun decode(saved: List<String>?): PhotoDraft {
+            if (saved == null || saved.size != 3) return EMPTY
+            val step = saved[0].toIntOrNull() ?: return EMPTY
+            val outline = if (saved[1].isEmpty()) null else decodeOutline(saved[1]) ?: return EMPTY
+            val draft = PhotoDraft(step, outline, saved[2].takeIf { it.isNotEmpty() && it.length <= 200 })
+            return draft.copy(step = photoResumeStep(draft))
+        }
+    }
+}
+
+/**
+ * The step a draft reopens at. Without an outline there is nothing to continue but the photo step; the readings and the last step
+ * need the project the readings are stored in.
+ */
+fun photoResumeStep(d: PhotoDraft): Int = when {
+    d.outline == null -> PHOTO_STEP_PHOTO
+    d.projectId == null -> d.step.coerceIn(PHOTO_STEP_PHOTO, PHOTO_STEP_TAP)
+    else -> d.step.coerceIn(PHOTO_STEP_PHOTO, PHOTO_STEP_MAKE)
+}
+
+private fun n(v: Double) = v.toString()
+private fun point(p: OutlinePoint) = "${n(p.x)},${n(p.y)}"
+
+internal fun encodeOutline(o: TappedOutline): String = listOf(
+    o.imageWidth.toString(), o.imageHeight.toString(), o.scaleEdge?.toString() ?: "-", o.checkEdge?.toString() ?: "-",
+    o.taps.joinToString(" ", transform = ::point),
+    o.marks.joinToString(" ") { "${it.kind.name}:${point(it.a)}:${point(it.b)}:${it.protrusionMm?.let(::n) ?: "-"}" },
+).joinToString("|")
+
+/** Null when [s] is not what [encodeOutline] writes, or holds a number that is not finite, or more points or marks than allowed. */
+internal fun decodeOutline(s: String): TappedOutline? {
+    val f = s.split('|')
+    if (f.size != 6) return null
+    val w = f[0].toIntOrNull()?.takeIf { it > 0 } ?: return null
+    val h = f[1].toIntOrNull()?.takeIf { it > 0 } ?: return null
+    fun edge(t: String): Int? = if (t == "-") null else t.toIntOrNull()
+    if ((f[2] != "-" && edge(f[2]) == null) || (f[3] != "-" && edge(f[3]) == null)) return null
+    fun pt(t: String): OutlinePoint? {
+        val xy = t.split(',')
+        val x = xy.getOrNull(0)?.toDoubleOrNull()?.takeIf { it.isFinite() }; val y = xy.getOrNull(1)?.toDoubleOrNull()?.takeIf { it.isFinite() }
+        return if (xy.size == 2 && x != null && y != null) OutlinePoint(x, y) else null
+    }
+    val taps = if (f[4].isEmpty()) emptyList() else f[4].split(' ').map { pt(it) ?: return null }
+    val marks = if (f[5].isEmpty()) emptyList() else f[5].split(' ').map { m ->
+        val p = m.split(':')
+        if (p.size != 4) return null
+        val kind = MarkKind.entries.firstOrNull { it.name == p[0] } ?: return null
+        val prot = if (p[3] == "-") null else (p[3].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null)
+        OutlineMark(kind, pt(p[1]) ?: return null, pt(p[2]) ?: return null, prot)
+    }
+    if (taps.size > MAX_TAPS || marks.size > TappedOutline.MAX_MARKS) return null
+    return TappedOutline(w, h, taps, marks, edge(f[2]), edge(f[3]))
+}
+
+/**
+ * The tap screen's state: the outline as tapped so far, the highlighted point and what Undo goes back to. [note] is a plain message
+ * about the last action that was not done (too many points and so on), or null.
+ */
+internal data class TapEditor(
+    val outline: TappedOutline,
+    /** Index into the taps of the highlighted point; a new point is added after it. Null when there is no point. */
+    val selected: Int? = outline.taps.lastIndex.takeIf { it >= 0 },
+    val undo: List<Pair<TappedOutline, Int?>> = emptyList(),
+    val note: TapNote? = null,
+) {
+    val canUndo: Boolean get() = undo.isNotEmpty()
+}
+
+internal enum class TapNote { TOO_MANY_POINTS, TOO_MANY_MARKS, MARK_TOO_SMALL }
+
+internal sealed interface TapAction {
+    /** A tap on the picture at [p]: it selects the point within [hitRadius] (picture pixels), else adds a point after the highlighted one. */
+    data class Tap(val p: OutlinePoint, val hitRadius: Double) : TapAction
+    /** A finger went down at [p] and started to drag: the point within [hitRadius] is picked up, if any. One Undo step for the whole drag. */
+    data class BeginMove(val p: OutlinePoint, val hitRadius: Double) : TapAction
+    /** The picked-up point follows the finger. */
+    data class MoveTo(val p: OutlinePoint) : TapAction
+    data object DeleteSelected : TapAction
+    data object Undo : TapAction
+    /** Removes every point and mark (one Undo step). */
+    data object Clear : TapAction
+    data class AddMark(val kind: MarkKind, val a: OutlinePoint, val b: OutlinePoint) : TapAction
+    data class DeleteMark(val index: Int) : TapAction
+}
+
+/** The tap nearest to [p] within [radius] picture pixels, or null. */
+internal fun hitPoint(taps: List<OutlinePoint>, p: OutlinePoint, radius: Double): Int? =
+    taps.indices.minByOrNull { hypot(taps[it].x - p.x, taps[it].y - p.y) }?.takeIf { hypot(taps[it].x - p.x, taps[it].y - p.y) <= radius }
+
+private fun onPicture(o: TappedOutline, p: OutlinePoint) = OutlinePoint(p.x.coerceIn(0.0, o.imageWidth.toDouble()), p.y.coerceIn(0.0, o.imageHeight.toDouble()))
+
+/** A change of the points moves the outline's edges, so an edge chosen for a reading no longer names the same edge: back to the suggestion. */
+private fun TappedOutline.withTaps(taps: List<OutlinePoint>) = copy(taps = taps, scaleEdge = null, checkEdge = null)
+
+private fun TapEditor.pushed(next: TappedOutline, select: Int?): TapEditor =
+    copy(outline = next, selected = select, undo = (undo + (outline to selected)).takeLast(MAX_UNDO), note = null)
+
+/** The tap screen's reducer. Pure: the same state and action always give the same state. No point is ever moved, merged or snapped by the app. */
+internal fun reduce(s: TapEditor, a: TapAction): TapEditor {
+    val o = s.outline
+    return when (a) {
+        is TapAction.Tap -> {
+            if (!a.p.x.isFinite() || !a.p.y.isFinite()) return s
+            val hit = hitPoint(o.taps, a.p, a.hitRadius)
+            when {
+                hit != null -> s.copy(selected = hit, note = null)
+                o.taps.size >= MAX_TAPS -> s.copy(note = TapNote.TOO_MANY_POINTS)
+                else -> {
+                    val at = (s.selected?.takeIf { it in o.taps.indices } ?: o.taps.lastIndex) + 1
+                    s.pushed(o.withTaps(o.taps.toMutableList().also { it.add(at, onPicture(o, a.p)) }), at)
+                }
+            }
+        }
+        is TapAction.BeginMove -> hitPoint(o.taps, a.p, a.hitRadius)?.let { s.pushed(o, it) } ?: s.copy(note = null)
+        is TapAction.MoveTo -> {
+            val i = s.selected?.takeIf { it in o.taps.indices } ?: return s
+            if (!a.p.x.isFinite() || !a.p.y.isFinite()) return s
+            s.copy(outline = o.withTaps(o.taps.toMutableList().also { it[i] = onPicture(o, a.p) }))
+        }
+        TapAction.DeleteSelected -> {
+            val i = s.selected?.takeIf { it in o.taps.indices } ?: return s
+            val taps = o.taps.filterIndexed { k, _ -> k != i }
+            s.pushed(o.withTaps(taps), if (taps.isEmpty()) null else (i - 1).coerceAtLeast(0))
+        }
+        TapAction.Undo -> s.undo.lastOrNull()?.let { (prev, sel) -> s.copy(outline = prev, selected = sel, undo = s.undo.dropLast(1), note = null) } ?: s
+        TapAction.Clear -> if (o.taps.isEmpty() && o.marks.isEmpty()) s else s.pushed(o.copy(taps = emptyList(), marks = emptyList(), scaleEdge = null, checkEdge = null), null)
+        is TapAction.AddMark -> {
+            val p = onPicture(o, a.a); val q = onPicture(o, a.b)
+            when {
+                abs(p.x - q.x) < MIN_MARK_PX || abs(p.y - q.y) < MIN_MARK_PX -> s.copy(note = TapNote.MARK_TOO_SMALL)
+                o.marks.size >= TappedOutline.MAX_MARKS -> s.copy(note = TapNote.TOO_MANY_MARKS)
+                else -> s.pushed(o.copy(marks = o.marks + OutlineMark(a.kind, OutlinePoint(min(p.x, q.x), min(p.y, q.y)), OutlinePoint(max(p.x, q.x), max(p.y, q.y)))), s.selected)
+            }
+        }
+        is TapAction.DeleteMark -> if (a.index in o.marks.indices) s.pushed(o.copy(marks = o.marks.filterIndexed { k, _ -> k != a.index }), s.selected) else s
+    }
+}
+
+/**
+ * The next edge to offer for a reading on an outline that is not a box, going round the outline and skipping [other] (the edge the
+ * other reading is on). The same edge comes back when there is no other choice.
+ */
+internal fun nextEdge(current: Int, other: Int?, edgeCount: Int): Int {
+    if (edgeCount <= 0) return current
+    var e = current
+    repeat(edgeCount) { e = (e + 1) % edgeCount; if (e != other) return e }
+    return current
+}
+
+/** The outline with another edge for the first ([first] true) or the second reading. A box has fixed sides and is returned unchanged. */
+internal fun withNextEdge(o: TappedOutline, shape: OutlineShape, first: Boolean): TappedOutline {
+    val p = shape as? OutlineShape.Polygon ?: return o
+    val count = p.vertices.size
+    return if (first) o.copy(scaleEdge = nextEdge(p.firstEdge, p.secondEdge, count), checkEdge = p.secondEdge)
+    else o.copy(scaleEdge = p.firstEdge, checkEdge = nextEdge(p.secondEdge ?: p.firstEdge, p.firstEdge, count))
+}
+
+/**
+ * A tap-derived length for display, rounded to half a millimetre: a tap cannot carry more, and display resolution is not accuracy.
+ * Never used for a caliper reading, which is shown as it was read.
+ */
+internal fun estimateText(mm: Double): String {
+    val half = Math.round(mm * 2) / 2.0
+    return if (half == Math.floor(half)) half.toLong().toString() else half.toString()
+}
+
+/** The number a user typed for "how far it stands out", in millimetres; comma or point. Null when blank, not a number, or not above zero. */
+internal fun typedMm(text: String): Double? = text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+
+/** How many lines of the list still need something. */
+internal fun openNeeds(needs: List<NeedItem>): Int = needs.count { it.state != NeedState.DONE }
+
+/** Side letter shown on the picture and in the list for the two side readings: text, so colour is not the only channel. */
+internal fun sideLetter(kind: NeedKind): String? = when (kind) { NeedKind.FIRST_SIDE -> "A"; NeedKind.SECOND_SIDE -> "B"; else -> null }

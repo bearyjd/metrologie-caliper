@@ -62,4 +62,6 @@
     <string name="export_level_provenance">Provenance record</string>
     <string name="export_file_share">Share</string>
     <string name="export_file_share_description">Share %1$s</string>
+    <string name="export_case_result_title_outline">Your case</string>
+    <string name="export_case_caveat_outline">Never printed. The outline, its corner rounding and the marked features were tapped on a photo: estimates with PLACEHOLDER uncertainty, not measurements. Only the caliper readings are measured. The fit constants (wall, clearance) are assumed. Check the printed case against the object before relying on the fit.</string>
 </resources>

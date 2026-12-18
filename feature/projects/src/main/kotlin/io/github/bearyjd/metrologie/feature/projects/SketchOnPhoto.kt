@@ -70,8 +70,11 @@ private class Cut(val role: CutRole, val r: EdgeSnap.Rect) { var protrusion by m
 private class Analysed(val frame: PhoneFrame, val radiusMm: Double, val radiusUnsure: Boolean)
 
 /** Decodes [file] to grey, longest side at most [maxSide]. */
-private fun decodeGray(file: File, maxSide: Int): Triple<ByteArray, Int, Int> {
-    val bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+private fun decodeGray(file: File, maxSide: Int): Triple<ByteArray, Int, Int> = decodeGray(ImageDecoder.createSource(file), maxSide)
+
+/** Decodes a picture to grey in memory, longest side at most [maxSide] (EXIF orientation is applied by the decoder; nothing is written anywhere). */
+internal fun decodeGray(source: ImageDecoder.Source, maxSide: Int): Triple<ByteArray, Int, Int> {
+    val bmp = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         val long = maxOf(info.size.width, info.size.height)
         if (long > maxSide) { val k = maxSide.toFloat() / long; decoder.setTargetSize((info.size.width * k).toInt().coerceAtLeast(1), (info.size.height * k).toInt().coerceAtLeast(1)) }
@@ -91,7 +94,7 @@ private fun straighten(raw: Raw, corners: List<Offset>, lengthMm: Double, widthM
     else Analysed(frame, 8.0, true)
 }
 
-private fun toBitmap(g: ByteArray, w: Int, h: Int): Bitmap {
+internal fun toBitmap(g: ByteArray, w: Int, h: Int): Bitmap {
     val px = IntArray(w * h) { i -> val v = g[i].toInt() and 0xFF; (0xFF shl 24) or (v shl 16) or (v shl 8) or v }
     return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
 }

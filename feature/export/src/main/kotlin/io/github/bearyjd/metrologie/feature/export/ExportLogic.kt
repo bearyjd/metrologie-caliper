@@ -79,10 +79,12 @@ internal data class CaseShare(val stl: ExportFileView?, val scad: ExportFileView
 }
 
 internal const val CASE_FILE_MARKER = "_phone_case."
+/** The case built around a tapped outline that is not a box (ADR-0018); a bundle holds this or the phone case, never both. */
+internal const val OUTLINE_CASE_FILE_MARKER = "_outline_case."
 
 /** Finds `<stem>_phone_case.stl` and `<stem>_phone_case.scad` among the files of [last]; null when the bundle has neither. */
 internal fun caseShare(last: ExportSummary?): CaseShare? {
     val files = last?.files ?: return null
-    fun find(ext: String) = files.firstOrNull { val n = fileName(it.path); CASE_FILE_MARKER in n && n.endsWith(".$ext") }
+    fun find(ext: String) = files.firstOrNull { val n = fileName(it.path); (CASE_FILE_MARKER in n || OUTLINE_CASE_FILE_MARKER in n) && n.endsWith(".$ext") }
     return CaseShare(find("stl"), find("scad")).takeIf { it.any }
 }

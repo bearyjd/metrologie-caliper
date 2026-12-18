@@ -354,6 +354,23 @@ class OutlineCaseTest {
         assertEquals(full, Scripts.outlineCaseOpenScad(model, ell, listOf(CaseCutout(CutoutRole.CAMERA, -25.0, -15.0, -15.0, -8.0), CaseCutout(CutoutRole.BUTTON, -5.0, -20.0, 5.0, -18.0)), listOf(CaseBumpout(BumpoutKind.EDGE, -25.0, 15.0, -15.0, 20.0, 4.5))))
     }
 
+    @Test fun outlineOnlyLeavesOutEveryFileOfTheTemplatePartAndSaysSo() {
+        val model = modelOf(GoldenProjects.block())
+        val ctx = ExportContext("p", null, "0", createdWall = "2026-12-18T00:00:00Z")
+        val both = ExportSuite.generate(model, ctx, caseOutline = ell)
+        val only = ExportSuite.generate(model, ctx, caseOutline = ell, outlineOnly = true)
+        val stem = model.stem
+        assertEquals(setOf("${stem}_outline_case.scad", "${stem}_outline_case.stl", "export.json"), only.files.map { it.path }.toSet())
+        assertTrue(only.warnings.single().contains("only the case around the tapped outline"), only.warnings.toString())
+        // the case itself is the same file; only the id (and so the header) differs
+        assertTrue(both.file("${stem}_outline_case.stl").bytes.contentEquals(only.file("${stem}_outline_case.stl").bytes))
+        assertTrue(only.exportId != both.exportId && only.exportId == ExportSuite.exportId(model, ExportOptions(), ell, outlineOnly = true))
+        // without an outline the flag changes nothing: not the files and not the id
+        val plain = ExportSuite.generate(model, ctx); val flagged = ExportSuite.generate(model, ctx, outlineOnly = true)
+        assertEquals(plain.exportId, flagged.exportId)
+        assertEquals(plain.files.map { it.path to it.sha256 }, flagged.files.map { it.path to it.sha256 })
+    }
+
     @Test fun anExportWithAnOutlineWritesTheOutlineCaseLabelsItAndNeverFallsBack() {
         val model = modelOf(GoldenProjects.block())
         val ctx = ExportContext("p", null, "0", createdWall = "2026-12-18T00:00:00Z")
