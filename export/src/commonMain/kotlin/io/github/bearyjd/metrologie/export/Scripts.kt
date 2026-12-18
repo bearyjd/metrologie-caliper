@@ -76,7 +76,13 @@ public object Scripts {
         if (sketch == null) sb.append("corner = 8;    // ASSUMED: phone corner radius (not measured; check against the phone)\n\n")
         else {
             sb.append("corner = ${Fmt.num(sketch.cornerRadiusMm)};    // ESTIMATED from a photo (not measured)\n")
-            sb.append("cut_margin = 1.0;  // ASSUMED: extra room around every cut-out\n\n")
+            sb.append("cut_margin = 1.0;  // ASSUMED: extra room around every cut-out\n")
+            if (sketch.bumpouts.isNotEmpty()) sb.append("bump_clear = ${Fmt.num(CaseDesign.BUMP_CLEARANCE)};  // ASSUMED, not verified by a print: room around the plug and past its end, on top of the typed protrusion\n")
+            sb.append("\n")
+        }
+        if (sketch != null && sketch.bumpouts.isNotEmpty()) {
+            sb.append("// BUMP-OUT (ESTIMATED): the footprint was sketched on a photo; the protrusion is a number the user TYPED from a caliper reading (not a captured reading); the clearance is ASSUMED.\n")
+            sb.append("// The pocket is assumed to span the whole phone thickness (the plug is taken to be no taller than the phone). Nothing has been printed: fit, print orientation and supports are untested.\n\n")
         }
         sb.append("\$fn = 64;\n\n")
         sb.append("module rrect(x, y, h, r) {\n")
@@ -87,15 +93,58 @@ public object Scripts {
         sb.append("cav_l = L + 2 * fit;\n")
         sb.append("cav_w = W + 2 * fit;\n")
         sb.append("total_h = wall + H + 2 * fit + lip_t;\n\n")
-        sb.append("difference() {\n")
-        sb.append("    rrect(cav_l + 2 * wall, cav_w + 2 * wall, total_h, corner + fit + wall);\n")
-        sb.append("    // pocket for the phone\n")
-        sb.append("    translate([wall, wall, wall]) rrect(cav_l, cav_w, H + 2 * fit, corner + fit);\n")
+        val bumps = sketch?.bumpouts.orEmpty()
+        if (bumps.isEmpty()) {
+            sb.append("difference() {\n")
+            sb.append("    rrect(cav_l + 2 * wall, cav_w + 2 * wall, total_h, corner + fit + wall);\n")
+            sb.append("    // pocket for the phone\n")
+            sb.append("    translate([wall, wall, wall]) rrect(cav_l, cav_w, H + 2 * fit, corner + fit);\n")
+        } else sb.append(bumpoutHead(bumps, block))
         sb.append("    // screen opening, smaller than the pocket by the lip\n")
         sb.append("    translate([wall + lip, wall + lip, wall - 0.01])\n")
         sb.append("        rrect(cav_l - 2 * lip, cav_w - 2 * lip, total_h + 1, max(0.01, corner + fit - lip));\n")
         if (sketch != null && sketch.cutouts.isNotEmpty()) sb.append(cutoutScad(sketch, block))
         sb.append("}\n")
+        return sb.toString()
+    }
+
+    /**
+     * The opening of the case `difference()` when there is a bump-out (ADR-0017, EDGE): the outer shape gets a bulge box in the nearest side wall,
+     * the phone pocket gets a pocket box. Same placement rule and numbers as [CaseMesh]; picture x and y are mirrored through the centre.
+     */
+    private fun bumpoutHead(bumps: List<CaseBumpout>, b: PartGeometry.Block): String {
+        val sb = StringBuilder()
+        sb.append("out_l = cav_l + 2 * wall; out_w = cav_w + 2 * wall;\n\n")
+        val bulge = StringBuilder(); val pocket = StringBuilder()
+        for (k in bumps) {
+            val p = Fmt.num(k.protrusionMm)
+            val xa = "out_l / 2 - ${Fmt.num(k.x1)} - bump_clear"; val xb = "out_l / 2 - ${Fmt.num(k.x0)} + bump_clear"
+            val ya = "out_w / 2 - ${Fmt.num(k.y1)} - bump_clear"; val yb = "out_w / 2 - ${Fmt.num(k.y0)} + bump_clear"
+            val reach = "$p + bump_clear"
+            bulge.append("        // bump-out, edge, protrusion typed: $p mm (ESTIMATED)\n")
+            pocket.append("        // bump-out pocket, edge, protrusion typed: $p mm (ESTIMATED)\n")
+            when (nearestSide((k.x0 + k.x1) / 2, (k.y0 + k.y1) / 2, b.l, b.w)) {
+                Side.LEFT -> {
+                    bulge.append("        translate([out_l - 1, $ya - wall, 0]) cube([1 + $reach, ($yb) - ($ya) + 2 * wall, total_h]);\n")
+                    pocket.append("        translate([out_l - wall - 1, $ya, wall]) cube([1 + $reach, ($yb) - ($ya), H + 2 * fit]);\n")
+                }
+                Side.RIGHT -> {
+                    bulge.append("        translate([-($reach), $ya - wall, 0]) cube([1 + $reach, ($yb) - ($ya) + 2 * wall, total_h]);\n")
+                    pocket.append("        translate([wall - ($reach), $ya, wall]) cube([1 + $reach, ($yb) - ($ya), H + 2 * fit]);\n")
+                }
+                Side.TOP -> {
+                    bulge.append("        translate([$xa - wall, out_w - 1, 0]) cube([($xb) - ($xa) + 2 * wall, 1 + $reach, total_h]);\n")
+                    pocket.append("        translate([$xa, out_w - wall - 1, wall]) cube([($xb) - ($xa), 1 + $reach, H + 2 * fit]);\n")
+                }
+                Side.BOTTOM -> {
+                    bulge.append("        translate([$xa - wall, -($reach), 0]) cube([($xb) - ($xa) + 2 * wall, 1 + $reach, total_h]);\n")
+                    pocket.append("        translate([$xa, wall - ($reach), wall]) cube([($xb) - ($xa), 1 + $reach, H + 2 * fit]);\n")
+                }
+            }
+        }
+        sb.append("difference() {\n")
+        sb.append("    union() {\n        rrect(out_l, out_w, total_h, corner + fit + wall);\n").append(bulge).append("    }\n")
+        sb.append("    union() {\n        // pocket for the phone\n        translate([wall, wall, wall]) rrect(cav_l, cav_w, H + 2 * fit, corner + fit);\n").append(pocket).append("    }\n")
         return sb.toString()
     }
 

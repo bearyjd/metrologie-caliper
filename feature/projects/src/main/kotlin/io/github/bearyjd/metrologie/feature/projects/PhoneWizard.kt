@@ -131,11 +131,11 @@ internal fun PhoneWizard(
                             PairingAction.NONE -> PrimaryButton(stringResource(R.string.wiz_connect), onClick = {}, enabled = false)
                         }
                     } else if (step == STEP_PHOTO) {
-                        PrimaryButton(stringResource(if (photoButton(sketch != null) == PhotoButton.DONE) R.string.wiz_done else R.string.wiz_skip), onClick = { goTo(nextStep(step, connected)) })
+                        PrimaryButton(stringResource(if (photoButton(sketch != null) == PhotoButton.DONE) R.string.wiz_done else R.string.wiz_skip), onClick = { goTo(nextStep(step, connected)) }, enabled = sketchComplete(sketch))
                     } else if (step < WIZARD_STEPS - 1) {
                         PrimaryButton(stringResource(if (step == STEP_SIZE && l.isBlank() && w.isBlank() && t.isBlank()) R.string.wiz_skip else R.string.wiz_next), onClick = { goTo(nextStep(step, connected)) }, enabled = problem == null)
                     } else {
-                        PrimaryButton(stringResource(R.string.wiz_start_measuring), onClick = { request?.let { onCreate(it, sketch, typeOnlyChosen && !connected) } }, enabled = request != null)
+                        PrimaryButton(stringResource(R.string.wiz_start_measuring), onClick = { request?.let { onCreate(it, sketch, typeOnlyChosen && !connected) } }, enabled = request != null && sketchComplete(sketch))
                     }
                     if (step > 0) SecondaryButton(stringResource(R.string.wiz_back), onClick = { goTo(previousStep(step, connected)) })
                     Spacer(Modifier.height(Space.xs))

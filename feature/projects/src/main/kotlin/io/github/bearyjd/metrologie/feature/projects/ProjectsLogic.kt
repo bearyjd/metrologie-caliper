@@ -2,6 +2,7 @@ package io.github.bearyjd.metrologie.feature.projects
 
 import io.github.bearyjd.metrologie.core.model.ExportProfile
 import io.github.bearyjd.metrologie.session.CommandResult
+import io.github.bearyjd.metrologie.export.CaseBumpout
 import io.github.bearyjd.metrologie.export.CaseCutout
 import io.github.bearyjd.metrologie.export.CaseSketch
 import io.github.bearyjd.metrologie.session.NewProjectRequest
@@ -106,7 +107,24 @@ internal fun phoneCaseRequest(name: String, l: String, w: String, t: String): Ne
  * The saved sketch for the wizard: cut-out corners are put in order (a drag can run either way) and the radius is passed as read.
  * ESTIMATED from pixels; whether it fits the measured phone is checked at export, not here.
  */
-internal fun caseSketchOf(radiusMm: Double, cutouts: List<CaseCutout>): CaseSketch = CaseSketch(
+internal fun caseSketchOf(radiusMm: Double, cutouts: List<CaseCutout>, bumpouts: List<CaseBumpout> = emptyList()): CaseSketch = CaseSketch(
     radiusMm,
     cutouts.map { CaseCutout(it.role, minOf(it.x0, it.x1), minOf(it.y0, it.y1), maxOf(it.x0, it.x1), maxOf(it.y0, it.y1)) },
+    bumpouts.map { CaseBumpout(it.kind, minOf(it.x0, it.x1), minOf(it.y0, it.y1), maxOf(it.x0, it.x1), maxOf(it.y0, it.y1), it.protrusionMm) },
 )
+
+/**
+ * The protrusion the user typed for a bump-out (ADR-0017), in millimetres; comma or point. Null when blank or not a plain finite number.
+ * It stays what was typed: the app never turns it into a measurement. A bump-out whose text gives null is saved as NaN so the save is
+ * refused and reported, never silently left out of the case.
+ */
+internal fun typedProtrusionMm(text: String): Double? = text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+
+/**
+ * False while the session would refuse to save the sketch (a bump-out with no number, a protrusion outside range, an overlap, ...). The wizard keeps Done disabled then,
+ * because creating the project would otherwise clear the draft and lose the sketch when the save is refused.
+ */
+internal fun sketchComplete(sketch: CaseSketch?): Boolean = sketch == null || sketch.problems(SANE_PHONE_MM, SANE_PHONE_MM, dimensionFree = true).isEmpty()
+
+/** Same bound the session uses when saving a sketch (dimension-free), so the wizard gates on exactly what the save would refuse. */
+private const val SANE_PHONE_MM = 1000.0

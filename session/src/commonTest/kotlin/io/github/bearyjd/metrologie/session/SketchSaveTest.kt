@@ -3,6 +3,8 @@ package io.github.bearyjd.metrologie.session
 import io.github.bearyjd.metrologie.core.model.FeatureDecision
 import io.github.bearyjd.metrologie.core.model.FeatureOrigin
 import io.github.bearyjd.metrologie.core.model.ValueClass
+import io.github.bearyjd.metrologie.export.BumpoutKind
+import io.github.bearyjd.metrologie.export.CaseBumpout
 import io.github.bearyjd.metrologie.export.CaseCutout
 import io.github.bearyjd.metrologie.export.CaseSketch
 import io.github.bearyjd.metrologie.export.CutoutRole
@@ -68,5 +70,63 @@ class SketchSaveTest {
         val far = CaseSketch(400.0, listOf(CaseCutout(CutoutRole.PORT, 390.0, 0.0, 410.0, 10.0)))
         rig.ok(UserEvent.SaveSketch(far))
         assertEquals(far, rig.state.sketch)
+    }
+
+    private val plug = CaseBumpout(BumpoutKind.EDGE, -5.0, 20.0, 5.0, 25.0, 4.5)
+
+    @Test fun aBumpoutSurvivesReopenIsLabelledEstimatedAndRaisesTheMinimumReader() = runTest {
+        val rig = Rig(this)
+        val id = rig.createPlate()
+        rig.ok(UserEvent.SaveSketch(CaseSketch(9.0, listOf(cam))))
+        assertEquals("1.0", rig.reopen(id).manifestSnapshot.minReaderVersion, "no bump-out: any 1.x reader may open it")
+        val sk = CaseSketch(9.0, listOf(cam), listOf(plug))
+        rig.ok(UserEvent.SaveSketch(sk))
+        assertEquals(sk, rig.state.sketch)
+        rig.ok(UserEvent.CloseProject)
+        val store = rig.reopen(id)
+        assertEquals(emptyList(), store.verify().map { it.message })
+        assertEquals("1.1", store.manifestSnapshot.minReaderVersion)
+        val f = store.fold().state.features.single { it.id.v == "sketch-bumpout-1" }
+        assertEquals(ValueClass.ESTIMATED, f.valueClass)
+        assertEquals(FeatureDecision.PROPOSED, f.decision)
+        assertTrue(f.basis.contains("typed by the user") && f.basis.contains("not captured as a reading") && f.basis.contains("PLACEHOLDER"), f.basis)
+        assertEquals("bumpout:EDGE:protrusion-mm:4.5", f.templateRole)
+        rig.ok(UserEvent.OpenProject(id))
+        assertEquals(sk, rig.state.sketch)
+    }
+
+    @Test fun removingTheBumpoutKeepsARejectedRevisionAndTheReaderGuard() = runTest {
+        val rig = Rig(this)
+        val id = rig.createPlate()
+        rig.ok(UserEvent.SaveSketch(CaseSketch(9.0, listOf(cam), listOf(plug))))
+        rig.ok(UserEvent.SaveSketch(CaseSketch(9.0, listOf(cam))))
+        assertEquals(emptyList(), rig.state.sketch!!.bumpouts)
+        rig.ok(UserEvent.CloseProject)
+        val store = rig.reopen(id)
+        val revs = store.fold().state.features.filter { it.id.v == "sketch-bumpout-1" }.sortedBy { it.revision }
+        assertEquals(listOf(FeatureDecision.PROPOSED, FeatureDecision.REJECTED), revs.map { it.decision })
+        assertEquals("1.1", store.manifestSnapshot.minReaderVersion, "the guard is never lowered: the history still holds the bump-out")
+    }
+
+    @Test fun badBumpoutsAreRejectedAtSaveTimeButEdgePlacementIsLeftToExport() = runTest {
+        val rig = Rig(this)
+        rig.createPlate()
+        assertFalse(rig.send(UserEvent.SaveSketch(CaseSketch(9.0, emptyList(), listOf(plug.copy(protrusionMm = 40.0))))).ok)
+        assertNull(rig.state.sketch)
+        rig.ok(UserEvent.SaveSketch(CaseSketch(9.0, emptyList(), listOf(plug.copy(y0 = 0.0, y1 = 5.0)))))   // not at an edge of the (unknown) phone: export decides
+        assertEquals(1, rig.state.sketch!!.bumpouts.size)
+    }
+
+    @Test fun unreadableBumpoutRecordIsRefusedNotDropped() {
+        val frame = io.github.bearyjd.metrologie.core.model.FrameRef.Part("p")
+        val bump = CaseBumpout(BumpoutKind.EDGE, 30.0, -5.0, 35.0, 5.0, 4.5)
+        val fs = SketchFeatures.revisions(CaseSketch(8.0, emptyList(), listOf(bump)), emptyList(), frame)
+        assertEquals(listOf(bump), SketchFeatures.current(fs)!!.bumpouts)
+        for (role in listOf("bumpout:BACK2:protrusion-mm:5", "bumpout:EDGE:protrusion-mm:abc", "bumpout:EDGE:other:5")) {
+            val damaged = fs.map { if (it.id.v.startsWith(SketchFeatures.BUMPOUT_PREFIX)) it.copy(templateRole = role) else it }
+            val cur = SketchFeatures.current(damaged)!!
+            assertEquals(1, cur.bumpouts.size, role)
+            assertTrue(cur.problems(150.0, 70.0).isNotEmpty(), role)
+        }
     }
 }

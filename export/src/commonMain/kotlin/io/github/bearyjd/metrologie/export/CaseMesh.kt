@@ -14,6 +14,13 @@ public object CaseDesign {
     public const val LIP_T: Double = 1.2
     public const val DEFAULT_CORNER: Double = 8.0
     public const val CUT_MARGIN: Double = 1.0
+
+    /**
+     * ASSUMED, not verified by a print (ADR-0017): room left around an attached plug on every side and past its end, on top of the typed
+     * protrusion. Chosen as twice [FIT]: the plug sits on a phone that already has [FIT] of play in its pocket, and the case is printed
+     * with FDM tolerances of a few tenths of a millimetre. A test print decides the real value.
+     */
+    public const val BUMP_CLEARANCE: Double = 0.6
 }
 
 /**
@@ -81,14 +88,32 @@ public object CaseMesh {
                 }
             }
         }
+        // Bump-outs (ADR-0017, EDGE): a bulge box added to the outer shape and a pocket box added to the cavity, in the side wall nearest the footprint.
+        // The bulge ends exactly protrusion + clearance past the plain outer wall; the pocket is one wall thickness inside that. z of the pocket = the phone cavity.
+        val bulges = ArrayList<Box>(); val pockets = ArrayList<Box>()
+        var padLo = 0.0; var padHi = 0.0; var padFront = 0.0; var padBack = 0.0 // grid growth at x = 0, x = outL, y = 0, y = outW
+        sketch?.bumpouts?.forEach { b ->
+            val reach = b.protrusionMm + CaseDesign.BUMP_CLEARANCE; val c = CaseDesign.BUMP_CLEARANCE
+            val xa = cx - b.x1 - c; val xb = cx - b.x0 + c; val ya = cy - b.y1 - c; val yb = cy - b.y0 + c
+            val zc0 = wall; val zc1 = wall + thicknessMm + 2 * fit
+            when (nearestSide((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, lengthMm, widthMm)) {
+                Side.LEFT -> { bulges += Box(outL - 1, outL + reach, ya - wall, yb + wall, 0.0, totalH); pockets += Box(outL - wall - 1, outL - wall + reach, ya, yb, zc0, zc1); padHi = max(padHi, reach) }
+                Side.RIGHT -> { bulges += Box(-reach, 1.0, ya - wall, yb + wall, 0.0, totalH); pockets += Box(wall - reach, wall + 1, ya, yb, zc0, zc1); padLo = max(padLo, reach) }
+                Side.TOP -> { bulges += Box(xa - wall, xb + wall, outW - 1, outW + reach, 0.0, totalH); pockets += Box(xa, xb, outW - wall - 1, outW - wall + reach, zc0, zc1); padBack = max(padBack, reach) }
+                Side.BOTTOM -> { bulges += Box(xa - wall, xb + wall, -reach, 1.0, 0.0, totalH); pockets += Box(xa, xb, wall - reach, wall + 1, zc0, zc1); padFront = max(padFront, reach) }
+            }
+        }
         val fn = Sdf { x, y, z ->
             var d = slab(rrect(x, y, cx, cy, outL, outW, corner + fit + wall), z, 0.0, totalH)
-            d = max(d, -slab(rrect(x, y, cx, cy, cavL, cavW, corner + fit), z, wall, wall + thicknessMm + 2 * fit))
+            for (b in bulges) d = min(d, b.sdf(x, y, z))
+            var cav = slab(rrect(x, y, cx, cy, cavL, cavW, corner + fit), z, wall, wall + thicknessMm + 2 * fit)
+            for (b in pockets) cav = min(cav, b.sdf(x, y, z))
+            d = max(d, -cav)
             d = max(d, -slab(rrect(x, y, cx, cy, cavL - 2 * lip, cavW - 2 * lip, max(0.01, corner + fit - lip)), z, wall - 0.01, totalH + 1))
             for (b in cuts) d = max(d, -b.sdf(x, y, z))
             d
         }
-        val dense = surfaceNets(fn, -2 * stepMm, -2 * stepMm, -2 * stepMm, outL + 2 * stepMm, outW + 2 * stepMm, totalH + 2 * stepMm, stepMm, prune,
+        val dense = surfaceNets(fn, -2 * stepMm - padLo, -2 * stepMm - padFront, -2 * stepMm, outL + 2 * stepMm + padHi, outW + 2 * stepMm + padBack, totalH + 2 * stepMm, stepMm, prune,
             if (!simplify || onProgress == null) onProgress else { p -> onProgress(p * SIMPLIFY_START) })
         if (!simplify) return dense
         val slim = FlatSimplify.run(dense, budgetMs = simplifyBudgetMs, stats = stats, onProgress = onProgress?.let { cb -> { q -> cb(SIMPLIFY_START + (SIMPLIFY_DONE - SIMPLIFY_START) * q) } })

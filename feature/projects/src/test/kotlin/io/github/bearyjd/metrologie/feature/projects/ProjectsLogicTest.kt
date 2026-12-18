@@ -117,4 +117,27 @@ class SketchHandOffTest {
         assertNull(sketchAfterMove(sketch, STEP_GO, previousStep(STEP_GO, true)))
         assertNull(sketchAfterMove(sketch, STEP_SIZE, nextStep(STEP_SIZE, true)))
     }
+
+    @Test fun ordersABumpoutAndKeepsTheTypedProtrusionAsGiven() {
+        val s = caseSketchOf(8.0, emptyList(), listOf(io.github.bearyjd.metrologie.export.CaseBumpout(io.github.bearyjd.metrologie.export.BumpoutKind.EDGE, 5.0, 35.0, -5.0, 30.0, 4.5)))
+        val b = s.bumpouts.single()
+        org.junit.Assert.assertEquals(listOf(-5.0, 30.0, 5.0, 35.0, 4.5), listOf(b.x0, b.y0, b.x1, b.y1, b.protrusionMm))
+    }
+
+    @Test fun sketchIsIncompleteWhileABumpoutHasNoNumber() {
+        val ok = io.github.bearyjd.metrologie.export.CaseBumpout(io.github.bearyjd.metrologie.export.BumpoutKind.EDGE, 0.0, 0.0, 1.0, 1.0, 4.5)
+        org.junit.Assert.assertTrue(sketchComplete(null))
+        org.junit.Assert.assertTrue(sketchComplete(io.github.bearyjd.metrologie.export.CaseSketch(5.0, emptyList(), listOf(ok))))
+        org.junit.Assert.assertFalse(sketchComplete(io.github.bearyjd.metrologie.export.CaseSketch(5.0, emptyList(), listOf(ok, ok.copy(protrusionMm = Double.NaN)))))
+        org.junit.Assert.assertFalse(sketchComplete(io.github.bearyjd.metrologie.export.CaseSketch(5.0, emptyList(), listOf(ok.copy(protrusionMm = 45.0)))))
+        org.junit.Assert.assertFalse(sketchComplete(io.github.bearyjd.metrologie.export.CaseSketch(5.0, emptyList(), listOf(ok.copy(protrusionMm = 0.2)))))
+        val cut = io.github.bearyjd.metrologie.export.CaseCutout(io.github.bearyjd.metrologie.export.CutoutRole.PORT, 0.0, 0.0, 1.0, 1.0)
+        org.junit.Assert.assertFalse(sketchComplete(io.github.bearyjd.metrologie.export.CaseSketch(5.0, listOf(cut), listOf(ok))))
+    }
+
+    @Test fun typedProtrusionAcceptsPointOrCommaAndNothingElse() {
+        org.junit.Assert.assertEquals(4.5, typedProtrusionMm("4.5")!!, 0.0)
+        org.junit.Assert.assertEquals(4.5, typedProtrusionMm(" 4,5 ")!!, 0.0)
+        for (bad in listOf("", " ", "abc", "NaN", "Infinity", "4 mm")) org.junit.Assert.assertNull(bad, typedProtrusionMm(bad))
+    }
 }

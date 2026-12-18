@@ -77,7 +77,12 @@
     <string name="sketch_button">Button</string>
     <string name="sketch_port">Port</string>
     <string name="sketch_speaker">Speaker</string>
-    <string name="sketch_drag_hint">Pick Camera, Button, Port or Speaker, then drag a box on the photo. Green is the phone outline; red boxes snap to nearby edges.</string>
+    <string name="sketch_bumpout">Bump-out</string>
+    <string name="sketch_bumpout_protrusion">How far the plug stands out (mm)</string>
+    <string name="sketch_bumpout_hint">Bump-out: for a plug that is attached to the phone and stands out of its short end (the end with the charging port). Draw the plug as seen from the back, touching that end. Type how far it stands out from the end of the phone, for example from a caliper depth reading. You type this number; the app does not measure it. The case wall bulges outward around the plug and has room for it inside. Nothing has been printed yet, so the fit is untested.</string>
+    <string name="sketch_bumpout_missing">Type how far the plug stands out, or delete this bump-out. The sketch cannot be saved without it.</string>
+    <string name="sketch_bumpout_typed">%1$s mm, as you typed it (not measured)</string>
+    <string name="sketch_drag_hint">Pick Camera, Button, Port, Speaker or Bump-out, then drag a box on the photo. Green is the phone outline; red boxes snap to nearby edges.</string>
     <string name="sketch_cut_row">%1$s: %2$s x %3$s mm at (%4$s, %5$s)</string>
     <string name="sketch_tap_corners">Tap the four corners of the phone, going around (%1$d of 4)</string>
     <string name="sketch_redo">Start the corners again</string>
