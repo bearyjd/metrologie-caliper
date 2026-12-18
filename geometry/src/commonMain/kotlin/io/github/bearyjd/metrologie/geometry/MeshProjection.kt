@@ -28,6 +28,36 @@ public data class OrbitCamera(val yawDeg: Double, val pitchDeg: Double) {
  */
 public class ProjectedMesh(public val xy: DoubleArray, public val light: DoubleArray, public val fitRadiusMm: Double) {
     public val count: Int get() = light.size
+
+    /**
+     * Writes the triangles as screen-pixel vertices (3 per triangle, x then y, y flipped to point down) into [out], which
+     * must hold at least `6 * count` floats, and returns the number of floats written. No allocation: the preview reuses
+     * one buffer for every frame.
+     */
+    public fun toScreen(scale: Float, centreX: Float, centreY: Float, out: FloatArray): Int {
+        require(out.size >= 6 * count) { "out too small" }
+        for (i in 0 until count) {
+            for (k in 0 until 3) {
+                out[6 * i + 2 * k] = centreX + xy[6 * i + 2 * k].toFloat() * scale
+                out[6 * i + 2 * k + 1] = centreY - xy[6 * i + 2 * k + 1].toFloat() * scale
+            }
+        }
+        return 6 * count
+    }
+
+    /**
+     * Writes one packed ARGB colour per vertex (3 per triangle, flat shading) into [out] (at least `3 * count` ints):
+     * the base colour channels (0..255) scaled by each triangle's brightness, fully opaque.
+     */
+    public fun shadeArgb(baseR: Int, baseG: Int, baseB: Int, out: IntArray): Int {
+        require(out.size >= 3 * count) { "out too small" }
+        for (i in 0 until count) {
+            val l = light[i].coerceIn(0.0, 1.0)
+            val c = (0xFF shl 24) or ((baseR * l + 0.5).toInt() shl 16) or ((baseG * l + 0.5).toInt() shl 8) or (baseB * l + 0.5).toInt()
+            out[3 * i] = c; out[3 * i + 1] = c; out[3 * i + 2] = c
+        }
+        return 3 * count
+    }
 }
 
 /**
