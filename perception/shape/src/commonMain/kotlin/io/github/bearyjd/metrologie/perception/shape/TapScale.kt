@@ -151,6 +151,12 @@ public object OutlineScale {
      * with it and never averaged in. The photo is ASSUMED to be from straight above: that cannot be tested for an unknown shape, and
      * the check only catches a tilt or a wrong reading large enough to show between these two edges. Disagreement above
      * [MAX_CHECK_DISAGREEMENT_PERCENT] refuses. The origin of the result is the centre of the outline's bounding box.
+     *
+     * With [checkEdge] null an edge is suggested ([suggestCheckEdge]) and the answer is [TapScaleResult.NeedsReading] naming it.
+     * A [checkReading] given without its [checkEdge] is **not used**: nothing says which edge it was taken on, so it cannot
+     * check anything; the [TapScaleResult.NeedsReading] message then says so. The two readings must be two different
+     * measurements ([sameMeasurement]): the scale reading given again as the check reading would check nothing and is answered
+     * with [TapScaleResult.NeedsReading] for the check edge.
      */
     public fun fromStraightAbove(outline: TapOutline, scaleEdge: Int, scaleReading: CaliperReading?, checkEdge: Int?, checkReading: CaliperReading?): TapScaleResult<ScaledOutline> {
         val n = outline.edgeCount
@@ -162,8 +168,20 @@ public object OutlineScale {
         if (sinBetween(outline, scaleEdge, check) < sin(MIN_CHECK_ANGLE_DEG * PI / 180)) {
             return TapScaleResult.Refused(ScaleRefusal.CHECK_EDGE_TOO_PARALLEL, "Edge ${check + 1} runs almost the same way as edge ${scaleEdge + 1}, so it cannot check the scale. Pick an edge that goes across.")
         }
-        needs(if (checkEdge == null) null else checkReading, edgeWanted(outline, check), "edge ${check + 1}")?.let { return it }
+        if (checkEdge == null && checkReading != null) {
+            return TapScaleResult.NeedsReading(
+                edgeWanted(outline, check),
+                "A second reading was given without saying which edge it was taken on, so it was not used. Measure edge ${check + 1} with the caliper, or say which edge that reading belongs to.",
+            )
+        }
+        needs(checkReading, edgeWanted(outline, check), "edge ${check + 1}")?.let { return it }
         scaleReading!!; checkReading!!
+        if (sameMeasurement(scaleReading, checkReading)) {
+            return TapScaleResult.NeedsReading(
+                edgeWanted(outline, check),
+                "The reading for edge ${check + 1} is the same measurement as the one for edge ${scaleEdge + 1} (reading ${scaleReading.id}), so it checks nothing. Measure edge ${check + 1} with the caliper as a reading of its own.",
+            )
+        }
         val mmPerPx = scaleReading.valueMm / outline.edgeLengthPx(scaleEdge)
         val disagreement = abs(outline.edgeLengthPx(check) * mmPerPx - checkReading.valueMm) / checkReading.valueMm * 100
         if (disagreement > MAX_CHECK_DISAGREEMENT_PERCENT) {
@@ -244,11 +262,21 @@ internal class Rectification private constructor(
     }
 
     companion object {
-        /** [corners]: four points clockwise on screen. [first] is the size along sides 0 and 2, [second] along sides 1 and 3. */
+        /**
+         * [corners]: four points clockwise on screen. [first] is the size along sides 0 and 2, [second] along sides 1 and 3.
+         * They must be two different measurements ([sameMeasurement]); one reading given for both is answered with
+         * [TapScaleResult.NeedsReading] for the second side, never a size.
+         */
         fun of(corners: List<TapPoint>, first: CaliperReading?, second: CaliperReading?, firstWanted: ReadingWanted, secondWanted: ReadingWanted, firstName: String, secondName: String): TapScaleResult<Rectification> {
             needs(first, firstWanted, firstName)?.let { return it }
             needs(second, secondWanted, secondName)?.let { return it }
             first!!; second!!
+            if (sameMeasurement(first, second)) {
+                return TapScaleResult.NeedsReading(
+                    secondWanted,
+                    "The same measurement (reading ${first.id}) was given for both sizes. One reading cannot be two sides, even when they look equal. Measure $secondName with the caliper as a reading of its own.",
+                )
+            }
             val turns = (0 until 4).map { cross(corners[it], corners[(it + 1) % 4], corners[(it + 2) % 4]) }
             if (!turns.all { it > 0 }) return TapScaleResult.Refused(ScaleRefusal.CANNOT_STRAIGHTEN, "The four corners do not make a four-sided shape without dents. Tap them again in order.")
             val tilt = TiltCheck.onRawTaps(corners, first.valueMm, second.valueMm)
@@ -290,6 +318,14 @@ internal fun needs(reading: CaliperReading?, wanted: ReadingWanted, name: String
     !(reading.valueMm.isFinite() && reading.valueMm > 0) -> TapScaleResult.NeedsReading(wanted, "The reading for $name is not a length above zero. Measure it again.")
     else -> null
 }
+
+/**
+ * True when [a] and [b] are one measurement given twice. A reading is identified by its [CaliperReading.id], the id it has in the
+ * session; value, confirmation and source are not compared, because two different measurements may rightly have the same value
+ * (the two sides of a square). The caller must give each measurement its own id: two readings passed with one id are taken to be
+ * the same measurement whatever their values, since nothing else here could tell them apart.
+ */
+internal fun sameMeasurement(a: CaliperReading, b: CaliperReading): Boolean = a.id == b.id
 
 /**
  * PLACEHOLDER uncertainty for a tap-derived length: an ASSUMED tap error of [PLACEHOLDER_TAP_SIGMA_PX] pixels turned into millimetres.

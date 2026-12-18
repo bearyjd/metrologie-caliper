@@ -162,7 +162,86 @@ class OutlineFromTapsTest {
         assertIs<BoxShape.NotABox>(BoxFit.classify(triangle))
     }
 
+    /** A 150 x 70 mm box with one more tap on its top side at [xMm], [offMm] outside the side (negative: inside, a dent). */
+    private fun bentTopMm(offMm: Double, xMm: Double = 0.0) = listOf(-75.0 to -35.0, xMm to -35.0 - offMm, 75.0 to -35.0, 75.0 to 35.0, -75.0 to 35.0)
+
+    @Test fun aDentOrAPeakTappedInTheMiddleOfASideIsACornerAndNotABox() {
+        // Found in review of PR #131: a run of edges within 8 degrees of the side direction was merged into one side without
+        // looking at the vertices inside it, so these pentagons came back as boxes with the tapped corner inside or outside the box.
+        for (rot in listOf(0.0, 10.0)) for (off in listOf(-12.0, -8.0, -5.0, -3.0, -2.5, 2.5, 3.0, 5.0, 8.0, 12.0)) for (x in listOf(0.0, -40.0)) {
+            for ((noise, seed) in listOf(0.0 to 7, 2.0 to 1, 2.0 to 2, 2.0 to 3)) {
+                val what = "rot=$rot off=$off x=$x noise=$noise seed=$seed"
+                val o = outline(bentTopMm(off, x).through(View(20.0, rotDeg = rot), noisePx = noise, seed = seed))
+                assertEquals(5, o.vertices.size, "$what: the tapped corner bends by more than the straight-line tolerance, so it is a vertex")
+                val not = assertIs<BoxShape.NotABox>(BoxFit.classify(o), what)
+                assertSame(o, not.outline, "$what: the polygon comes back unchanged")
+                assertEquals(o.taps, not.outline.vertices, what)
+                assertTrue(not.message.isNotBlank() && not.message == not.reason.message, what)
+                // Up to 8 mm the two halves are both within the side-direction tolerance, so the run is found and refused as bent.
+                if (abs(off) <= 8.0 && x == 0.0) assertEquals(NotABoxReason.SIDE_NOT_STRAIGHT, not.reason, what)
+            }
+        }
+    }
+
+    @Test fun aVertexInsideASideIsPassedOverOnlyWithinTheStatedDistanceAndNeverWhenItIsADent() {
+        assertEquals(0.0025, BoxFit.SIDE_STRAIGHTNESS_FRACTION)
+        val c = rectMm(150.0, 70.0).through(View(20.0))
+        // 100 px along the 3000 px top side from its left end; y down, so minus is outside the box.
+        fun withTap(offPx: Double) = outline(listOf(c[0], TapPoint(c[0].x + 100.0, c[0].y - offPx), c[1], c[2], c[3]))
+        val near = withTap(6.0) // bends 3.6 degrees: kept as a vertex; 5.8 px from the line between the side's ends, limit 10 px
+        assertEquals(5, near.vertices.size)
+        val b = box(near)
+        assertTrue(b.cornerTaps.none { it.rounded }); assertEquals(c[0], b.corners[0])
+        val far = assertIs<BoxShape.NotABox>(BoxFit.classify(withTap(14.0))) // 13.5 px from the line
+        assertEquals(NotABoxReason.SIDE_NOT_STRAIGHT, far.reason)
+        val dent = assertIs<BoxShape.NotABox>(BoxFit.classify(withTap(-6.0))) // the same distance, but inward
+        assertEquals(NotABoxReason.SIDE_NOT_STRAIGHT, dent.reason); assertEquals(5, dent.outline.vertices.size)
+    }
+
     // ---- no size without confirmed readings ----
+
+    @Test fun oneReadingGivenForBothSidesIsNotTwoMeasurements() {
+        // A near-square box: the same reading passed twice would pass the tilt check and come back as a "measured" width.
+        val square = box(outline(rectMm(70.0, 70.5).through(View(20.0, rotDeg = 10.0))))
+        val r = reading("r-1", 70.0)
+        val same = assertIs<TapScaleResult.NeedsReading>(BoxFromTaps.estimate(square, r, r))
+        assertEquals(square.sideEdges[1], same.wanted.edge); assertTrue(same.wanted.overallSize)
+        assertTrue("r-1" in same.message && "same measurement" in same.message, same.message)
+        // Identity is the reading's id, not the object and not the value.
+        assertIs<TapScaleResult.NeedsReading>(BoxFromTaps.estimate(square, r, r.copy()))
+        assertIs<TapScaleResult.NeedsReading>(BoxFromTaps.estimate(square, r, reading("r-1", 70.5)), "one id is one measurement, whatever value is passed with it")
+        // Two different measurements may have the same value.
+        val e = assertIs<TapScaleResult.Ok<BoxEstimate>>(BoxFromTaps.estimate(square, r, reading("r-2", 70.0))).value
+        assertEquals(setOf("r-1", "r-2"), setOf(e.length.id, e.width.id)); assertEquals(70.0, e.width.valueMm)
+        // On a box that is not square the same reading twice is still "a reading is missing", not "the readings disagree".
+        val b = box(outline(rectMm(150.0, 70.0).through(View(20.0))))
+        assertEquals(b.sideEdges[1], assertIs<TapScaleResult.NeedsReading>(BoxFromTaps.estimate(b, reading("r-len", 150.0), reading("r-len", 150.0))).wanted.edge)
+
+        // The four-reference-corner path uses the same rule.
+        val house = outline(listOf(-35.0 to -35.0, 0.0 to -55.0, 35.0 to -35.0, 35.0 to 35.0, -35.0 to 35.0).through(View(20.0)))
+        val ref = listOf(0, 2, 3, 4)
+        val w = assertIs<TapScaleResult.NeedsReading>(OutlineScale.fromReferenceRectangle(house, ref, r, r)).wanted
+        assertEquals(2, w.fromVertex); assertEquals(3, w.toVertex)
+        assertIs<TapScaleResult.Ok<ScaledOutline>>(OutlineScale.fromReferenceRectangle(house, ref, r, reading("r-2", 70.0)))
+    }
+
+    @Test fun theScaleReadingGivenAgainAsTheCheckChecksNothing() {
+        // An L whose edges 1 (first) and 6 (last) are both 80 mm and square to each other.
+        val o = outline(listOf(-40.0 to -40.0, 40.0 to -40.0, 40.0 to 0.0, 0.0 to 0.0, 0.0 to 40.0, -40.0 to 40.0).through(View(20.0, rotDeg = 15.0)))
+        val a = reading("a", 80.0)
+        val same = assertIs<TapScaleResult.NeedsReading>(OutlineScale.fromStraightAbove(o, 0, a, 5, a))
+        assertEquals(5, same.wanted.edge); assertTrue("checks nothing" in same.message && "reading a" in same.message, same.message)
+        assertIs<TapScaleResult.NeedsReading>(OutlineScale.fromStraightAbove(o, 0, a, 5, a.copy()))
+        val ok = assertIs<TapScaleResult.Ok<ScaledOutline>>(OutlineScale.fromStraightAbove(o, 0, a, 5, reading("b", 80.0))).value
+        assertEquals(listOf("a", "b"), ok.readingIds, "two different measurements with the same value are accepted")
+
+        // A check reading with no edge named is not used and the answer says so; it is never matched to a suggested edge.
+        val noEdge = assertIs<TapScaleResult.NeedsReading>(OutlineScale.fromStraightAbove(o, 0, a, null, reading("b", 80.0)))
+        assertEquals(OutlineScale.suggestCheckEdge(o, 0), noEdge.wanted.edge); assertTrue("was not used" in noEdge.message, noEdge.message)
+        assertEquals(noEdge, OutlineScale.fromStraightAbove(o, 0, a, null, reading("b", 999.0)), "the unused reading's value plays no part")
+        val none = assertIs<TapScaleResult.NeedsReading>(OutlineScale.fromStraightAbove(o, 0, a, null, null))
+        assertEquals(noEdge.wanted, none.wanted); assertTrue("was not used" !in none.message, none.message)
+    }
 
     @Test fun withoutConfirmedCaliperReadingsThereIsNoSizeOnlyTheNameOfWhatToMeasure() {
         val b = box(outline(rectMm(150.0, 70.0).through(View(20.0, rotDeg = 10.0))))

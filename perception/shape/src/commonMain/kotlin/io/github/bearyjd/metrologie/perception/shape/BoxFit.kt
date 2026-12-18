@@ -27,6 +27,7 @@ public data class CornerTaps(
 public enum class NotABoxReason(public val message: String) {
     NOT_FOUR_STRAIGHT_SIDES("The outline does not have four straight sides with a corner between each pair, so it is kept as tapped."),
     CORNERS_NOT_SQUARE("The four corners are not close to right angles. Either the object is not a box, or the photo was taken at a slant. The outline is kept as tapped."),
+    SIDE_NOT_STRAIGHT("A point tapped between the two ends of a side is off the straight line between them (a dent, a peak or a bend), so that side is not straight. The outline is not read as a box and is kept as tapped."),
     CORNER_NOT_A_ROUNDING("A corner is tapped as a straight cut, or its points do not lie on a rounding. For a rounded corner, tap where each straight side ends and at least one point on the rounding between them. The outline is kept as tapped."),
     ON_ONE_CURVE("The points fit one curve (a half circle, a circle or an oval) at least as closely as they fit straight sides with rounded corners, so they do not show a straight side there. The outline is not read as a box and is kept as tapped."),
     SIDES_UNCLEAR("The rounding is so large that the taps do not show which edges are the straight sides: the outline can be read as a box in more than one way. The outline is kept as tapped."),
@@ -99,6 +100,18 @@ public object BoxFit {
      */
     public const val AMBIGUOUS_MISFIT_MARGIN_FRACTION: Double = 0.0025
 
+    /**
+     * ASSUMED: when a run of neighbouring edges is read as one straight side, each vertex inside the run lies within this fraction
+     * of the picture's longer side of the straight line from the run's first vertex to its last (10 px in a 4000 px picture).
+     * Farther off, or bending inward by any amount, the vertex is a corner the user tapped and the run is not one side.
+     * Why this number: [OutlineFromTaps.build] has already left out every tap where the outline bends by less than
+     * [OutlineFromTaps.STRAIGHT_LINE_DEG], so a vertex that reaches this test was kept as a corner; it is passed over only when
+     * it is no farther from the line than a tap can be wrong, about three times [PLACEHOLDER_TAP_SIGMA_PX] at that picture size.
+     * In pixels and not in degrees or percent of the side, because a tap is wrong by some distance on the screen whatever the
+     * length of the side. The same figure as [AMBIGUOUS_MISFIT_MARGIN_FRACTION] for want of data; not measured on a real finger.
+     */
+    public const val SIDE_STRAIGHTNESS_FRACTION: Double = 0.0025
+
     /** ASSUMED: two readings differ when a corner of one is farther than this fraction of the picture's longer side from every corner of the other. */
     public const val DIFFERENT_CORNER_FRACTION: Double = 0.005
 
@@ -140,6 +153,11 @@ public object BoxFit {
      * A run of neighbouring edges in the side direction is tried both as one side and as its longest edge alone with the others
      * as part of the corners, so a first short chord of a rounding that happens to lie within [SIDE_DIRECTION_TOLERANCE_DEG] of
      * the side does not tilt the side.
+     *
+     * A run is one side only when it is straight: every vertex inside it must bend outward (the outline stays convex there) and
+     * lie within [SIDE_STRAIGHTNESS_FRACTION] of the line from the run's first vertex to its last. A vertex tapped as a dent or
+     * a peak in the middle of a side is a corner the user put there; it is never dropped to make a box. When no reading is left
+     * and the one that covers most of the outline failed for this, the answer is [NotABoxReason.SIDE_NOT_STRAIGHT].
      */
     public fun classify(outline: TapOutline): BoxShape {
         val v = outline.vertices; val n = v.size
@@ -152,7 +170,14 @@ public object BoxFit {
         val withCorners = readings.filter { it.box != null }
         // Why the outline is not a box comes from the reading that got furthest.
         val longest = withCorners.maxByOrNull { it.sidesPx }
-            ?: return BoxShape.NotABox(outline, if (readings.any { it.onOneCurve }) NotABoxReason.ON_ONE_CURVE else NotABoxReason.CORNER_NOT_A_ROUNDING)
+            ?: return BoxShape.NotABox(
+                outline,
+                when {
+                    readings.any { it.onOneCurve } -> NotABoxReason.ON_ONE_CURVE
+                    readings.maxByOrNull { it.sidesPx }?.bentSide == true -> NotABoxReason.SIDE_NOT_STRAIGHT
+                    else -> NotABoxReason.CORNER_NOT_A_ROUNDING
+                },
+            )
         val rectangles = withCorners.filter { rectangleFault(it.box!!.corners) == null }
         if (rectangles.isEmpty()) return BoxShape.NotABox(outline, rectangleFault(longest.box!!.corners) ?: NotABoxReason.NOT_FOUR_STRAIGHT_SIDES)
         val best = rectangles.minWithOrNull(compareBy<Candidate> { it.misfitPx }.thenByDescending { it.sidesPx })!!
@@ -181,10 +206,11 @@ public object BoxFit {
 
     /**
      * One reading of the outline as four straight sides. [box] is null when a corner between two sides is not a rounding, or when
-     * the taps lie on one curve at least as closely as on this reading ([onOneCurve]). [misfitPx] is the largest
+     * the taps lie on one curve at least as closely as on this reading ([onOneCurve]), or when a run of edges read as one side has
+     * a vertex inside it that is a dent or is off the straight line ([bentSide]). [misfitPx] is the largest
      * [roundingMisfitPx] over the corners, 0 when every corner is one tap.
      */
-    private class Candidate(val box: BoxShape.Box?, val sidesPx: Double, val misfitPx: Double = Double.MAX_VALUE, val onOneCurve: Boolean = false)
+    private class Candidate(val box: BoxShape.Box?, val sidesPx: Double, val misfitPx: Double = Double.MAX_VALUE, val onOneCurve: Boolean = false, val bentSide: Boolean = false)
 
 
     /**
@@ -200,6 +226,8 @@ public object BoxFit {
         val kind = IntArray(n) { val d = offLineDeg(direction(it), base); if (d <= SIDE_DIRECTION_TOLERANCE_DEG) 0 else if (90.0 - d <= SIDE_DIRECTION_TOLERANCE_DEG) 1 else 2 }
         val first = (0 until n).firstOrNull { kind[it] != 2 && kind[(it + n - 1) % n] != kind[it] } ?: return null
         val sides = ArrayList<Side>()
+        val straightPx = SIDE_STRAIGHTNESS_FRACTION * max(outline.imageWidth, outline.imageHeight)
+        var bent = false
         var i = 0
         while (i < n) {
             val e = (first + i) % n
@@ -208,12 +236,21 @@ public object BoxFit {
             while (i + len < n && kind[(first + i + len) % n] == kind[e]) len++
             val run = (0 until len).map { (e + it) % n }
             val longest = run.maxByOrNull { outline.edgeLengthPx(it) } ?: e
+            if (wholeRuns) {
+                // A vertex inside the run is passed over only when the side is straight there: no dent, and on the line within tap error.
+                val a = v[e]; val b = v[(e + len) % n]; val chord = dist(a, b)
+                for (m in 1 until len) {
+                    val q = v[(e + m) % n]
+                    if (cross(v[(e + m + n - 1) % n], q, v[(e + m + 1) % n]) <= 0 || chord <= 0.0 || abs(cross(a, b, q)) / chord > straightPx) bent = true
+                }
+            }
             sides += if (wholeRuns) Side(e, (e + len) % n, kind[e], longest, run.sumOf { outline.edgeLengthPx(it) })
             else Side(longest, (longest + 1) % n, kind[e], longest, outline.edgeLengthPx(longest))
             i += len
         }
         if (sides.size != 4 || (0 until 4).any { sides[it].kind == sides[(it + 1) % 4].kind }) return null
         val sidesPx = sides.sumOf { it.lengthPx }
+        if (bent) return Candidate(null, sidesPx, bentSide = true)
         val corners = ArrayList<TapPoint>(); val taps = ArrayList<CornerTaps>()
         var misfit = 0.0
         val cornerMisfit = DoubleArray(4)
@@ -372,7 +409,9 @@ public class GrayPicture(public val gray: ByteArray, public val width: Int, publ
 public object BoxFromTaps {
     /**
      * [firstSide] is the box's overall outside size along sides 0 and 2 of [box], [secondSide] along sides 1 and 3. Both must be
-     * confirmed caliper readings; otherwise the answer is [TapScaleResult.NeedsReading] naming the side, never a size. The tilt check
+     * confirmed caliper readings and two different measurements (one reading given for both sides, compared by its id, is not a
+     * second reading, however square the box looks); otherwise the answer is [TapScaleResult.NeedsReading] naming the side, never
+     * a size. The tilt check
      * on the raw corners runs before any straightening and refuses beyond its gates. With a [picture] (which must be the one that
      * was tapped) the straightened view is made as [PhoneFrame.fromCorners] makes it.
      *
