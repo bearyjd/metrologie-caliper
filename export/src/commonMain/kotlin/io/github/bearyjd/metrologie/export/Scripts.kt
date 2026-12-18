@@ -179,6 +179,78 @@ public object Scripts {
         return sb.toString()
     }
 
+    // ------------------------------------------------------------------ Case from a tapped outline (OpenSCAD)
+
+    /**
+     * A case around a polygon outline (ADR-0018 step F3), the script twin of [CaseMesh.buildOutline]: the outline as a `polygon()`
+     * and the same three offsets through `offset(r = ...)`. Outline coordinates are written with three decimals (arithmetic, not
+     * accuracy), so the script and the mesh can differ by up to 0.0005 mm per coordinate. Refuses like the mesh. Not run in OpenSCAD.
+     */
+    public fun outlineCaseOpenScad(m: ExportModel, outline: CaseOutline, cutouts: List<CaseCutout> = emptyList(), bumpouts: List<CaseBumpout> = emptyList()): String {
+        val plan = OutlinePlan.of(outline, cutouts, bumpouts)
+        val height = outline.height ?: throw ExportRefused(listOf("the object's height is missing"))
+        fun n3(v: Double) = Fmt.num(v, 3)
+        val sb = StringBuilder()
+        sb.append(banner(m, "//")).append("\n\n")
+        sb.append("// CASE FROM A TAPPED OUTLINE: a shell around the outline, built like the phone case.\n")
+        sb.append("// The outline was tapped on a photo: ESTIMATED with PLACEHOLDER uncertainty, never measured. No tap accuracy has been measured.\n")
+        sb.append("// Its millimetre scale comes from confirmed caliper reading(s): ${Fmt.oneLine(outline.scaleReadings.joinToString(", ") { it.id })}.\n")
+        if (outline.basis.isNotBlank()) sb.append("// Basis: ${Fmt.oneLine(outline.basis)}\n")
+        sb.append("// The digits of the outline are arithmetic, not accuracy. Nothing has been printed: fit is untested; adjust fit and print again.\n\n")
+        sb.append("// ---- outline (millimetres, case coordinates: back on z = 0, looked at from +z; both picture axes are negated): ESTIMATED from taps on a photo ----\n")
+        sb.append("outline = [\n")
+        for (i in 0 until plan.n) sb.append("    [${n3(plan.xs[i])}, ${n3(plan.ys[i])}]").append(if (i < plan.n - 1) ",\n" else "\n")
+        sb.append("];\n")
+        sb.append("H = ${Fmt.num(height.valueMm)};  // object height: confirmed caliper reading ${Fmt.oneLine(height.id)}\n\n")
+        sb.append("// ---- design constants: ASSUMED, not measured; edit freely ----\n")
+        sb.append("fit = ${Fmt.num(CaseDesign.FIT)};     // ASSUMED: gap on each side between object and case\n")
+        sb.append("wall = ${Fmt.num(CaseDesign.WALL)};    // ASSUMED: wall and back thickness\n")
+        sb.append("lip = ${Fmt.num(CaseDesign.LIP)};     // ASSUMED: how far the rim folds over the object's top edge\n")
+        sb.append("lip_t = ${Fmt.num(CaseDesign.LIP_T)};   // ASSUMED: thickness of that rim\n")
+        if (cutouts.isNotEmpty()) sb.append("cut_margin = ${Fmt.num(CaseDesign.CUT_MARGIN)};  // ASSUMED: extra room around every cut-out\n")
+        if (bumpouts.isNotEmpty()) sb.append("bump_clear = ${Fmt.num(CaseDesign.BUMP_CLEARANCE)};  // ASSUMED, not verified by a print: room around the plug and past its end, on top of the typed protrusion\n")
+        sb.append("// Corner rounding comes from the offsets (ASSUMED, it follows from the constants): a convex corner of the outline gets radius fit in the\n")
+        sb.append("// pocket and fit + wall outside; a reflex corner stays sharp. The outline's own corners are not rounded.\n\n")
+        sb.append("\$fn = 64;\n\n")
+        sb.append("total_h = wall + H + 2 * fit + lip_t;\n\n")
+        sb.append("// the outline grown by d (shrunk when d is negative)\n")
+        sb.append("module grown(d) { offset(r = d) polygon(outline); }\n")
+        if (plan.notches.isNotEmpty() || plan.bumps.isNotEmpty()) {
+            sb.append("// a box on one straight edge of the outline: (ax, ay) is the edge's start, t runs along the edge, n points out of the object\n")
+            sb.append("module on_edge(ax, ay, deg, t0, t1, n0, n1, z0, zh) {\n")
+            sb.append("    translate([ax, ay, z0]) rotate([0, 0, deg]) translate([t0, -n1, 0]) cube([t1 - t0, n1 - n0, zh]);\n")
+            sb.append("}\n")
+        }
+        sb.append("\ndifference() {\n")
+        sb.append("    union() {\n        linear_extrude(total_h) grown(fit + wall);\n")
+        for (f in plan.bumps) {
+            val p = Fmt.num(f.protrusionMm)
+            sb.append("        // bump-out on edge ${f.edge + 1}, protrusion typed: $p mm (ESTIMATED); footprint ESTIMATED, clearance ASSUMED\n")
+            sb.append("        on_edge(${n3(f.ax)}, ${n3(f.ay)}, ${n3(f.angleDeg)}, ${n3(f.s0)} - bump_clear - wall, ${n3(f.s1)} + bump_clear + wall, fit + wall - 1, fit + wall + $p + bump_clear, 0, total_h);\n")
+        }
+        sb.append("    }\n")
+        sb.append("    union() {\n        // pocket for the object\n        translate([0, 0, wall]) linear_extrude(H + 2 * fit) grown(fit);\n")
+        for (f in plan.bumps) {
+            val p = Fmt.num(f.protrusionMm)
+            sb.append("        // bump-out pocket on edge ${f.edge + 1}, protrusion typed: $p mm (ESTIMATED)\n")
+            sb.append("        on_edge(${n3(f.ax)}, ${n3(f.ay)}, ${n3(f.angleDeg)}, ${n3(f.s0)} - bump_clear, ${n3(f.s1)} + bump_clear, fit - 1, fit + $p + bump_clear, wall, H + 2 * fit);\n")
+        }
+        sb.append("    }\n")
+        sb.append("    // top opening, smaller than the pocket by the lip\n")
+        sb.append("    translate([0, 0, wall - 0.01]) linear_extrude(total_h + 1) grown(fit - lip);\n")
+        if (plan.holes.isNotEmpty() || plan.notches.isNotEmpty()) sb.append("    // cut-outs sketched on the photo (ESTIMATED); every margin is ASSUMED\n")
+        for (c in plan.holes) {
+            sb.append("    // ${c.label} (ESTIMATED): a hole through the floor\n")
+            sb.append("    translate([${n3(c.x0)} - cut_margin, ${n3(c.y0)} - cut_margin, -1]) cube([${n3(c.x1 - c.x0)} + 2 * cut_margin, ${n3(c.y1 - c.y0)} + 2 * cut_margin, wall + 2]);\n")
+        }
+        for (f in plan.notches) {
+            sb.append("    // ${f.label} (ESTIMATED): a notch through the nearest straight edge (edge ${f.edge + 1}), cut square to that edge, open to the rim\n")
+            sb.append("    on_edge(${n3(f.ax)}, ${n3(f.ay)}, ${n3(f.angleDeg)}, ${n3(f.s0)} - cut_margin, ${n3(f.s1)} + cut_margin, -1, fit + wall + 1, wall, total_h);\n")
+        }
+        sb.append("}\n")
+        return sb.toString()
+    }
+
     // ------------------------------------------------------------------ CadQuery
 
     public fun cadQuery(m: ExportModel): String {

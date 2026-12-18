@@ -47,19 +47,28 @@ public data class ExportContext(
  * the partial-run note comes FIRST: appended at the end it was cut off. A run cut short by the time budget has the same shape but more
  * triangles, so its bytes differ from a full run.
  */
-internal fun caseStlHeaderText(budgetHit: Boolean, bumpout: Boolean = false): String =
-    if (bumpout && budgetHit) "PARTLY SIMPLIFIED; BUMP-OUT ESTIMATED, margin ASSUMED; not print-verified"
+internal fun caseStlHeaderText(budgetHit: Boolean, bumpout: Boolean = false, outline: Boolean = false): String =
+    if (outline) outlineStlHeaderText(budgetHit, bumpout)
+    else if (bumpout && budgetHit) "PARTLY SIMPLIFIED; BUMP-OUT ESTIMATED, margin ASSUMED; not print-verified"
     else if (bumpout) "BUMP-OUT ESTIMATED, margin ASSUMED; phone case mm; not print-verified"
     else if (budgetHit) "PARTLY SIMPLIFIED (time budget hit), ASSUMED fit, not print-verified"
     else "phone case, units mm, ASSUMED fit and wall, not verified on a print"
+
+/** The same for a case built from a tapped outline (ADR-0018 step F3): the outline is ESTIMATED and that note comes first, after a partial-run note. */
+private fun outlineStlHeaderText(budgetHit: Boolean, bumpout: Boolean): String =
+    if (bumpout && budgetHit) "PARTLY SIMPLIFIED; OUTLINE+BUMP-OUT ESTIMATED, fit ASSUMED; not printed"
+    else if (bumpout) "OUTLINE+BUMP-OUT ESTIMATED from taps, fit ASSUMED; mm; not print-verified"
+    else if (budgetHit) "PARTLY SIMPLIFIED; OUTLINE ESTIMATED from taps, fit ASSUMED; not printed"
+    else "OUTLINE ESTIMATED from taps, fit ASSUMED; case mm; not print-verified"
 
 /** Pure single-call export: ModelIR-derived [ExportModel] in, bytes out. No I/O, no clock, no randomness. */
 public object ExportSuite {
     private fun text(path: String, s: String, level: ExportLevel, media: String) = ExportFile(path, s.encodeToByteArray(), level, media)
 
     /** The export id is a deterministic function of what is exported: `ex-` + 12 hex of SHA-256(model id, ledger heads, options, readings count). */
-    public fun exportId(model: ExportModel, options: ExportOptions = ExportOptions()): String =
-        "ex-" + Sha256.hex(listOf(model.modelId, model.templateHash, model.ledgerHeads.entries.joinToString(",") { it.key + "=" + it.value }, options.toString()).joinToString("\u001f")).substring(0, 12)
+    public fun exportId(model: ExportModel, options: ExportOptions = ExportOptions(), caseOutline: CaseOutline? = null): String =
+        // The outline is appended only when there is one, so every export without an outline keeps the id it had before outlines existed.
+        "ex-" + Sha256.hex((listOf(model.modelId, model.templateHash, model.ledgerHeads.entries.joinToString(",") { it.key + "=" + it.value }, options.toString()) + listOfNotNull(caseOutline?.toString())).joinToString("\u001f")).substring(0, 12)
 
     public fun stl(model: ExportModel, chordTolMm: Double = 0.005): ByteArray =
         Stl.binary(PartGeometry.from(model).mesh(chordTolMm), stlHeader(model))
@@ -88,6 +97,13 @@ public object ExportSuite {
         options: ExportOptions = ExportOptions(),
         /** Which feature each reading was taken for (from live associations); empty leaves the feature columns blank. */
         targets: Map<MeasurementId, ReadingTarget> = emptyMap(),
+        /**
+         * A tapped outline (ADR-0018 step F3). When given, the case files are built around this polygon (`<stem>_outline_case.scad` and
+         * `.stl`) instead of the rounded-rectangle phone case, with the cut-outs and bump-outs of [ExportOptions.caseSketch] (its corner
+         * radius is not used: the outline has its own corners). Any problem with the outline, its readings or a feature refuses the
+         * whole export; it never falls back to a plain shape (ADR-0018 decision 7). Null leaves every output as it was.
+         */
+        caseOutline: CaseOutline? = null,
         /** Fraction 0..1 of the slow part (the phone-case mesh); may throw `CancellationException` to abort. Not part of the export id. */
         onProgress: ((Float) -> Unit)? = null,
     ): ExportBundle {
@@ -99,7 +115,9 @@ public object ExportSuite {
         // A sketch that does not fit the measured block is left out of the case files (with a warning); it must not block every other output.
         val block = PartGeometry.from(model) as? PartGeometry.Block
         var caseSketch = options.caseSketch
-        if (caseSketch != null && block != null) {
+        val outlineCuts = caseSketch?.cutouts.orEmpty(); val outlineBumps = caseSketch?.bumpouts.orEmpty()
+        if (caseOutline != null) caseOutline.problems(outlineCuts, outlineBumps).takeIf { it.isNotEmpty() }?.let { throw ExportRefused(it) }
+        else if (caseSketch != null && block != null) {
             val problems = caseSketch.problems(block.l, block.w)
             // A case without its bump-out would not fit the plug, so it is never exported silently as a plain case.
             if (problems.isNotEmpty() && caseSketch.bumpouts.isNotEmpty()) throw ExportRefused(problems)
@@ -110,7 +128,8 @@ public object ExportSuite {
         }
         if (options.scripts) {
             files += text("$stem.scad", Scripts.openScad(model), ExportLevel.PARAMETRIC_SCRIPT, "text/plain")
-            Scripts.phoneCaseOpenScad(model, caseSketch)?.let { files += text("${stem}_phone_case.scad", it, ExportLevel.PARAMETRIC_SCRIPT, "text/plain") }
+            if (caseOutline != null) files += text("${stem}_outline_case.scad", Scripts.outlineCaseOpenScad(model, caseOutline, outlineCuts, outlineBumps), ExportLevel.PARAMETRIC_SCRIPT, "text/plain")
+            else Scripts.phoneCaseOpenScad(model, caseSketch)?.let { files += text("${stem}_phone_case.scad", it, ExportLevel.PARAMETRIC_SCRIPT, "text/plain") }
             files += text("${stem}_cadquery.py", Scripts.cadQuery(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
             files += text("${stem}_build123d.py", Scripts.build123d(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
         }
@@ -122,7 +141,14 @@ public object ExportSuite {
         }
         if (options.meshes) {
             files += ExportFile("$stem.stl", stl(model, options.chordTolMm), ExportLevel.MESH, "model/stl")
-            (PartGeometry.from(model) as? PartGeometry.Block)?.let { b ->
+            if (caseOutline != null) {
+                val simplifyStats = FlatSimplify.Stats()
+                val mesh = CaseMesh.buildOutline(caseOutline, outlineCuts, outlineBumps, onProgress = onProgress, stats = simplifyStats)
+                // Surface nets can give a surface that is not a clean closed one where two walls nearly meet. Such a file is not written.
+                val report = mesh.validate()
+                if (!report.valid) throw ExportRefused(listOf("the case for this outline did not come out as one closed surface (${report.problems.joinToString("; ")}); parts of the outline are probably too close together, so move them apart"))
+                files += ExportFile("${stem}_outline_case.stl", Stl.binary(mesh, caseStlHeaderText(simplifyStats.budgetHit, outlineBumps.isNotEmpty(), outline = true)), ExportLevel.MESH, "model/stl")
+            } else (PartGeometry.from(model) as? PartGeometry.Block)?.let { b ->
                 // The phone case, ready to slice: built on the device from the same sizes and constants as the OpenSCAD script (ASSUMED fit and wall).
                 val simplifyStats = FlatSimplify.Stats()
                 val caseMesh = CaseMesh.build(b.l, b.w, b.h, caseSketch, onProgress = onProgress, stats = simplifyStats)
@@ -135,8 +161,8 @@ public object ExportSuite {
             files += text("readings.json", MeasurementExport.json(measurements, rawFrames, options.policy, targets), ExportLevel.DATA, "application/json")
             files += text("readings.csv", MeasurementExport.csv(measurements, rawFrames, options.policy, targets), ExportLevel.DATA, "text/csv")
         }
-        val id = exportId(model, options)
-        files += ExportFile("export.json", ExportHeader.build(id, model, context, files, measurements).encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
+        val id = exportId(model, options, caseOutline)
+        files += ExportFile("export.json", ExportHeader.build(id, model, context, files, measurements, caseOutline).encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
         return ExportBundle(id, files, warnings)
     }
 }
@@ -148,9 +174,11 @@ public object ExportHeader {
 
     public fun build(
         exportId: String, model: ExportModel, context: ExportContext, files: List<ExportFile>, measurements: List<Measurement> = emptyList(),
+        /** A tapped outline the case files were built from; adds a `caseOutline` entry and makes the export a PLACEHOLDER one. Null adds nothing. */
+        caseOutline: CaseOutline? = null,
     ): String {
         val readingsPlaceholder = measurements.any { it.uncertainty.isPlaceholder }
-        val placeholder = model.hasPlaceholder || readingsPlaceholder
+        val placeholder = model.hasPlaceholder || readingsPlaceholder || caseOutline != null
         val instruments = (model.params.mapNotNull { it.instrument }.flatMap { it.split("; ") }).distinct().sorted()
         val header = linkedMapOf<String, Any?>(
             "format" to FORMAT,
@@ -180,6 +208,12 @@ public object ExportHeader {
             "files" to files.filter { it.path != "export.json" }.map {
                 linkedMapOf<String, Any?>("path" to it.path, "size" to it.bytes.size, "sha256" to it.sha256, "role" to "export", "level" to it.level, "mediaType" to it.mediaType)
             },
+        )
+        if (caseOutline != null) header["caseOutline"] = linkedMapOf<String, Any?>(
+            "valueClass" to "ESTIMATED", "uncertainty" to "PLACEHOLDER", "source" to "taps on a photo",
+            "statement" to "The outline was tapped on a photo. It is an unmeasured estimate; only the listed caliper readings are measurements. Fit and wall are ASSUMED. Nothing has been printed.",
+            "vertexCount" to caseOutline.vertices.size, "scaleReadingIds" to caseOutline.scaleReadings.map { it.id }, "heightReadingId" to caseOutline.height?.id,
+            "basis" to caseOutline.basis,
         )
         return JsonOut.write(header)
     }

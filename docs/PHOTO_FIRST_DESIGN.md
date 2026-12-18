@@ -1,6 +1,6 @@
 # Photo-first design: photograph the object, add a few caliper readings, get a printable design
 
-Date: 2026-12-18. Status: **decided by [ADR-0018](adr/0018-tap-the-outline-photo-first-design.md) for the box case (Accepted) and proposed for general polygons; step F2 (outline from taps) is built as library code with synthetic tests only (section 6a), nothing else is built and nothing is in the app.** The owner described tapping the outline as the input and said "any polygon, but start with the box" (section 1a). Scope A in section 5 is the author's choice of first step, not an owner decision. Evidence labels: VERIFIED / DEMONSTRATED / PLAUSIBLE / HYPOTHESIS / FUTURE. Related: ADR-0013 (photo-assisted template proposals, status Proposed), ADR-0015 (photo-sketched case features), ADR-0017 (bump-out), ADR-0018 (tap the outline), [PHOTO_ASSISTED_TEMPLATES.md](PHOTO_ASSISTED_TEMPLATES.md), [PHOTO_SKETCH_PLAN.md](PHOTO_SKETCH_PLAN.md), [PHONE_CASE_PLAN.md](PHONE_CASE_PLAN.md). Nothing here has been printed or tested on a real photo. No accuracy claim is made.
+Date: 2026-12-18. Status: **decided by [ADR-0018](adr/0018-tap-the-outline-photo-first-design.md) for the box case (Accepted) and proposed for general polygons; steps F2 (outline from taps, section 6a) and F3 (case generator from a polygon outline, STATUS.md "F3") are built as library code with synthetic tests only; nothing else is built and nothing is in the app.** The owner described tapping the outline as the input and said "any polygon, but start with the box" (section 1a). Scope A in section 5 is the author's choice of first step, not an owner decision. Evidence labels: VERIFIED / DEMONSTRATED / PLAUSIBLE / HYPOTHESIS / FUTURE. Related: ADR-0013 (photo-assisted template proposals, status Proposed), ADR-0015 (photo-sketched case features), ADR-0017 (bump-out), ADR-0018 (tap the outline), [PHOTO_ASSISTED_TEMPLATES.md](PHOTO_ASSISTED_TEMPLATES.md), [PHOTO_SKETCH_PLAN.md](PHOTO_SKETCH_PLAN.md), [PHONE_CASE_PLAN.md](PHONE_CASE_PLAN.md). Nothing here has been printed or tested on a real photo. No accuracy claim is made.
 
 ## 1. The owner's goal (2026-12-18)
 
@@ -47,7 +47,7 @@ Where sections 3 to 6 below differ from the first proposal, they have been updat
 | Case generator from length, width, thickness and a sketch (CaseMesh, signed-distance field) | Built, runs on the device. Fit constants are ASSUMED; nothing printed. |
 | Bump-out for an attached plug (ADR-0017) | EDGE kind built and merged (PR #128). JVM tests only; no device run, nothing printed. |
 | Four corner taps on the photo, straighten by homography, then read the corner radius (`SketchOnPhoto.kt`, `PhoneFrame`) | Built for the phone sketch (VERIFIED by reading, 2026-12-18). Synthetic images only. Its scale comes from the typed phone sizes (ASSUMED), which the new flow does not allow (section 3a). |
-| Polygon outline (more than four tap points); a generator that takes a polygon outline | Not built (STATUS.md; read of `CaseSketch.kt`). |
+| Polygon outline (more than four tap points); a generator that takes a polygon outline | Built as library code in F2 (`perception/shape`) and F3 (`export`), JVM tests on synthetic input only; no screen, not called by the app (STATUS.md). |
 | Photo-assisted template proposals: a ranked list of at most three templates from one photo of a part on a printed board (ADR-0013, PHOTO_ASSISTED_TEMPLATES.md) | Design only. ADR status Proposed. No `TemplateProposer` in the code (grep, 2026-12-18). |
 
 So the phone-case path already has a photo step with four corner taps. What the owner describes generalises it: the owner taps the outline, the app computes what it can, the caliper completes, the design follows.
@@ -118,7 +118,7 @@ Not stated by the owner and not assumed: whether a tapped outline, box or not, s
 |---|---|---|---|---|
 | F1 | ADR-0018 and these docs | docs | review | merged (PR #130) |
 | F2 | Polygon outline from taps in pure Kotlin: validation (too few points, repeated points, self-crossing, zero area), tilt check on the raw taps of the four-corner box, straighten onto the confirmed length by width, rounded-corner estimate | `perception/shape` | JVM: synthetic taps with known truth; raw taps of a tilted view trip the check and taps from straight above pass it; a wrong reading trips the scale comparison; each refusal has its message; when the check passes, the straightened box equals `PhoneFrame.fromCorners` for the same taps and readings | built as library code, synthetic tests only, not wired into the app (section 6a) |
-| F3 | Generator from a polygon outline | `export` | JVM: the box path is **byte-identical** to today's output; closed, manifold mesh; refusals | not started |
+| F3 | Generator from a polygon outline | `export` | JVM: the box path is **byte-identical** to today's output; closed, manifold mesh; refusals | built as library code, not called by the app (STATUS.md "F3") |
 | F4 | Wizard flow "Photograph something", the needs-a-reading list, persistence, device check | `feature/projects`, `session`, `project` | reducer and session tests; export refused while a reading is missing or unconfirmed; reopen restores the taps; a run on the attached device with exactly what was looked at written down | not started |
 
 The box with rounded corners is the accepted target of F2 to F4. General polygons are Proposed in ADR-0018 (decision 9): F2 and F3 carry the polygon data type and its validation, but curved edges, per-vertex rounding and straightening a non-rectangular outline are open.
@@ -164,7 +164,7 @@ On the owner's objects, three photo conditions (bright, dim, glossy surface) by 
 
 ## Recommendations
 
-1. F2 is built as library code (section 6a). Build F3 and F4 next, box only, as ADR-0018 lists them.
+1. F2 and F3 are built as library code (section 6a; STATUS.md "F3"). Build F4 next, box only, as ADR-0018 lists it.
 2. In F4, run the box flow on a real photo on the device and write down what was seen: the sketch code has never met a real photo.
 3. Run the experiment of section 7 right after F4; set the check gate and the margins from its data.
 4. Print the plain phone case, a bump-out test piece and one tapped box before widening to polygons, so the fit constants have data.
