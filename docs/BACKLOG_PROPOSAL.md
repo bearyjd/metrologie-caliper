@@ -9,7 +9,7 @@ The rows below are left as proposed. What has been done since, with the evidence
 | Item | State | PR | Evidence |
 |---|---|---|---|
 | LF-1 think-aloud test | **Not done** (needs people) | none | script in THINK_ALOUD_SCRIPT.md |
-| LF-2 result screen, pinned Share STL | Done | #108 | DEMONSTRATED on a Pixel 8 Pro (Share STL visible without scrolling, caveat line, More button); the Why expander, the More menu (Share OpenSCAD, Go to full bundle) and the PLACEHOLDER marker in the shared file name were **looked at on a Pixel 8 Pro on 2026-12-18** (non-debuggable build, one look each: the share sheet read ir-0004_phone_case_PLACEHOLDER.stl; the sheet was cancelled, nothing was sent; the Share OpenSCAD and bundle entries were not tapped) |
+| LF-2 result screen, pinned Share STL | Done | #108 | DEMONSTRATED on a Pixel 8 Pro (Share STL visible without scrolling, caveat line, More button); the Why expander, the More menu (Share OpenSCAD, Go to full bundle) and the PLACEHOLDER marker in the shared file name were **looked at on a Pixel 8 Pro on 2026-12-18** (non-debuggable build, one look each: the share sheet read ir-0004_phone_case_PLACEHOLDER.stl; the sheet was cancelled, nothing was sent; the Share OpenSCAD sheet named ir-0004_phone_case_PLACEHOLDER.scad and was also cancelled; Go to full bundle opened the Export tab) |
 | LF-3 Bluetooth in context | Done | #109 | DEMONSTRATED on a Pixel 8 Pro (no Home banner, permission only on the caliper step) |
 | LF-4 typed-entry polish | Done | #110 | DEMONSTRATED on a Pixel 8 Pro (auto-focus, Enter submits) |
 | LF-5 wording pass | Done | #111 | DEMONSTRATED on a Pixel 8 Pro; read-aloud test with real people still depends on LF-1 |
