@@ -47,17 +47,17 @@ Labels per AGENTS.md. DEMONSTRATED = ran in this repo's tests or on the owner's 
 
 ## Photo-first design by tapping the outline (F1, docs only, 2026-12-18)
 
-[ADR-0018](adr/0018-tap-the-outline-photo-first-design.md) records the owner's decisions of 2026-12-18 and [PHOTO_FIRST_DESIGN.md](PHOTO_FIRST_DESIGN.md) holds the plan. **No code was changed and nothing of this flow is built.**
+[ADR-0018](adr/0018-tap-the-outline-photo-first-design.md) records the owner's decisions of 2026-12-18 and, separately, the project's own decisions; [PHOTO_FIRST_DESIGN.md](PHOTO_FIRST_DESIGN.md) holds the plan. **No app code was changed and nothing of this flow is built** (one JVM test was added that pins how today's four-corner path behaves).
 
 | Item | State | Evidence |
 |---|---|---|
-| Owner decisions: tapping the corners and outline on a photo is the primary input; the app computes what it can; the caliper finishes; any polygon is the goal, the box with rounded corners first; scope A | Recorded (ADR-0018: Accepted for the box, Proposed for general polygons) | VERIFIED as a record of what the owner typed in the session; not a test result |
-| AR as a source of size | Excluded | DEMONSTRATED only as a failed attempt (ARCore scale spike, 2026-12-13, results doc); not a statement about what ARCore can do in good conditions |
-| Scale rule: only confirmed caliper readings, one edge chosen by the owner plus a second as a check; export refuses on a missing or unconfirmed reading | Decided, not built | no code; the check gate value is ASSUMED until an experiment |
+| Owner decisions (ADR-0018 O-1 to O-4): the owner taps the corners and outline on a photo; the app computes what it can; the caliper finishes; any polygon is the goal, the box first | Recorded (ADR-0018: Accepted for the box, Proposed for general polygons) | VERIFIED as a record of what the owner typed in the session; not a test result |
+| Project decisions, not owner statements (ADR-0018 P-1 to P-3): AR is not a source of size; detection is only an optional helper; the first step is the box on the existing shell generator (option A of PHOTO_FIRST_DESIGN section 5) | Decided by the ADR; the owner has not ruled on any of them | AR: DEMONSTRATED only as a failed attempt (ARCore scale spike, 2026-12-13, results doc), not a statement about what ARCore can do in good conditions. Detection and option A: the author's judgement, no data |
+| Scale rule for the box: the four taps are straightened onto the confirmed caliper length by width (both readings are inputs); a tilt check is computed on the raw taps before straightening; export refuses on a missing or unconfirmed reading or a failed check | Decided, not built | no code for the check; its gate values are ASSUMED until an experiment. That today's four-corner path accepts any convex quadrilateral with any readings and has no tilt check is DEMONSTRATED in `PhoneFrameTest` (JVM) |
 | Tap-derived values (outline, radius, feature positions) | Will be ESTIMATED with PLACEHOLDER uncertainty, never MEASURED | rule only; tap accuracy on a real photo is UNVERIFIED |
 | F2 polygon outline from taps (`perception/shape`), F3 generator from a polygon outline (`export`, box path byte-identical), F4 wizard flow "Photograph something", needs-a-reading list, persistence, device check | **Not started** | none |
 | That the flow gives a usable design | - | HYPOTHESIS: no real photo processed, nothing printed, no accuracy or fit claim |
-| Photo kept in the project (OQ-44), template priority beyond boxy objects (OQ-21), what a non-box outline should produce | Pending with the owner; default for OQ-44 is to discard the photo and keep the tapped points and derived numbers | not guessed |
+| Photo kept in the project (OQ-44), template priority beyond boxy objects (OQ-21), what a tapped outline should produce (shell, the object's shape, or both; box included), whether AR is wanted as a place to tap | Pending with the owner; default for OQ-44 is to discard the photo and keep the tapped points and derived numbers | not guessed |
 
 ## Release build with R8 (D1)
 

@@ -1,6 +1,6 @@
 # Photo-first design: photograph the object, add a few caliper readings, get a printable design
 
-Date: 2026-12-18. Status: **decided by [ADR-0018](adr/0018-tap-the-outline-photo-first-design.md) for the box case (Accepted) and proposed for general polygons; not built.** The owner chose tapping the outline as the primary input and scope A starting with the box (section 1a). Evidence labels: VERIFIED / DEMONSTRATED / PLAUSIBLE / HYPOTHESIS / FUTURE. Related: ADR-0013 (photo-assisted template proposals, status Proposed), ADR-0015 (photo-sketched case features), ADR-0017 (bump-out), ADR-0018 (tap the outline), [PHOTO_ASSISTED_TEMPLATES.md](PHOTO_ASSISTED_TEMPLATES.md), [PHOTO_SKETCH_PLAN.md](PHOTO_SKETCH_PLAN.md), [PHONE_CASE_PLAN.md](PHONE_CASE_PLAN.md). Nothing here has been printed or tested on a real photo. No accuracy claim is made.
+Date: 2026-12-18. Status: **decided by [ADR-0018](adr/0018-tap-the-outline-photo-first-design.md) for the box case (Accepted) and proposed for general polygons; not built.** The owner described tapping the outline as the input and said "any polygon, but start with the box" (section 1a). Scope A in section 5 is the author's choice of first step, not an owner decision. Evidence labels: VERIFIED / DEMONSTRATED / PLAUSIBLE / HYPOTHESIS / FUTURE. Related: ADR-0013 (photo-assisted template proposals, status Proposed), ADR-0015 (photo-sketched case features), ADR-0017 (bump-out), ADR-0018 (tap the outline), [PHOTO_ASSISTED_TEMPLATES.md](PHOTO_ASSISTED_TEMPLATES.md), [PHOTO_SKETCH_PLAN.md](PHOTO_SKETCH_PLAN.md), [PHONE_CASE_PLAN.md](PHONE_CASE_PLAN.md). Nothing here has been printed or tested on a real photo. No accuracy claim is made.
 
 ## 1. The owner's goal (2026-12-18)
 
@@ -13,15 +13,27 @@ Read as a flow when first proposed (step 2 was later changed by the owner to tap
 3. **Questions, only the ones that matter.** The app lists what the photo cannot give and asks for those caliper readings, one at a time (thickness, depths, hole diameters, how far something stands out).
 4. **Design.** The app builds the model from the confirmed numbers and exports STL and OpenSCAD with the usual labels.
 
-## 1a. Owner decisions since the proposal (2026-12-18, recorded in ADR-0018)
+## 1a. Owner decisions since the proposal, and what the project added (2026-12-18, recorded in ADR-0018)
 
 The owner, in the same session: "in my mind i would tap on all the corners / outlines of a photo / ar mode and then you would compute what you could and then i would finish with exact measurements from the caliper", and then "any polygon, but start with the box."
 
-- **Tapping the outline on a photo is the primary input.** Automatic detection is an optional helper: it may suggest an outline or snap a tap, the suggestion stays PROPOSED until accepted, and the flow works without it.
-- **The app computes what it can** from the taps; all of it is ESTIMATED with PLACEHOLDER uncertainty.
-- **The caliper finishes:** scale and every fit-critical size come from confirmed caliper readings.
-- **Any polygon is the goal; the box with rounded corners comes first.** Scope A (section 5) is chosen, starting with the box.
-- **AR is not a source of size** (ARCore scale attempt of 2026-12-13 failed; results doc). ADR-0018 O-5 states how this is recorded.
+What the owner said (ADR-0018 O-1 to O-4):
+
+- **The owner taps the corners and the outline on a photo.**
+- **The app computes what it can** from the taps.
+- **The caliper finishes** with exact measurements.
+- **Any polygon is the goal; the box comes first.**
+
+What the project added (ADR-0018 P-1 to P-3 and its decisions). These are not owner statements and the owner can overrule them:
+
+- Automatic detection is an optional helper: it may suggest an outline or snap a tap, the suggestion stays PROPOSED until accepted, and the flow works without it (P-2).
+- Everything computed from taps is ESTIMATED with PLACEHOLDER uncertainty; scale and every fit-critical size come from confirmed caliper readings.
+- AR is not a source of size (P-1). Basis: the ARCore scale attempt of 2026-12-13 failed (results doc) and STATUS.md records AR as dropped. The owner's sentence mentions "ar mode" as a place to tap and does not exclude AR.
+- The first build step is the box on the existing generator, which makes a shell (P-3; option A in section 5).
+
+Not said by the owner:
+
+- What is to be printed from a tapped outline (a shell, the object's own shape, or both), for the box or for any other shape.
 - Still open, not guessed: OQ-44 (keep the photo; default is to discard it after use and keep only the tapped points and derived numbers) and OQ-21 (template priority beyond boxy objects).
 
 Where sections 3 to 6 below differ from the first proposal, they have been updated to this.
@@ -56,12 +68,15 @@ Rule that follows: **the taps on the photo propose; every dimension that decides
 
 ## 3a. Scale rule (ADR-0018 decision 4)
 
-- The owner chooses **one edge** of the tapped outline and measures it with the caliper. That **confirmed** reading sets millimetres per pixel.
-- A **second confirmed reading** on a different edge is the **check**: the app compares it with what the first reading predicts for that edge. Beyond a gate the app says so and offers to re-tap or retake the photo from straight above. It does not average and does not choose silently.
-- The gate value is not fixed yet (today's `PhoneFrame.MAX_SKEW_PERCENT` of 3 percent is a HYPOTHESIS); F2 states its value as ASSUMED until the experiment in section 7 has run.
+- For the box, scale comes from **two confirmed caliper readings, length and width**. The four corner taps are mapped onto a rectangle of that length by that width (homography, as `PhoneFrame.fromCorners` does today). Both readings are inputs; neither is a check. The box needs both anyway.
+- An earlier draft said one reading sets millimetres per pixel and a second checks it. That does not hold: any convex quadrilateral can be mapped onto a rectangle of any length and width, so after straightening a second reading has nothing to be compared with; and in a tilted photo one reading cannot give one scale without the camera's intrinsics, which are not used.
+- The **tilt check is computed on the raw taps, before straightening**, from two numbers: (a) the percent difference in pixel length between opposite sides of the tapped quadrilateral, and (b) the percent difference between the scale along the long sides (pixels per confirmed length) and along the short sides (pixels per confirmed width). From straight above both are zero up to tap error. Beyond a gate the app says so and offers to re-tap or retake the photo from straight above. It does not average and does not choose silently.
+- The check guards what the homography does not correct (thickness parallax, guessed corner points on a rounded outline, a mistyped or swapped reading). It cannot see an error that keeps the taps a rectangle of the right proportions, and it does not correct lens distortion. That these effects matter is a HYPOTHESIS.
+- The gate values are not fixed. `PhoneFrame.MAX_SKEW_PERCENT` (3 percent, HYPOTHESIS) is used today only by the automatic-outline path (`PhoneFrame.build`); the tap path has no tilt check today. F2 states its gates as ASSUMED until the experiment in section 7 has run.
 - Typed guesses, priors, template defaults, AR, depth and online lookups never set the scale.
-- For the box the two edges are length and width. The generated box uses the caliper's length, width and thickness; the taps give only the corner radius and where features sit.
-- Missing or unconfirmed scale or check reading: export refuses with a plain message (section 8).
+- The generated box uses the caliper's length, width and thickness; the taps give only the corner radius and where features sit.
+- Missing or unconfirmed length or width reading, or a tilt check beyond its gate: export refuses with a plain message (section 8).
+- For a general polygon the scale rule is open (ADR-0018 decisions 4 and 9).
 
 ## 4. Flow (tap the outline first)
 
@@ -69,10 +84,11 @@ Rule that follows: **the taps on the photo propose; every dimension that decides
 Photo from above (taken or picked; processed in memory)
       -> owner taps the outline: for the box, four corners, then the corner rounding
          (optional helper: detected outline or edge snap, PROPOSED until accepted)
-      -> app computes what it can: straightened outline, radius, feature positions (ESTIMATED, PLACEHOLDER)
-      -> app lists "needs a reading": one edge for scale, a second edge as the check,
+      -> app lists "needs a reading": for the box, length and width (they set the scale),
          thickness, protrusion, hole sizes ...
       -> owner measures each (caliper data button or typed), one question per screen, each confirmed
+      -> tilt check on the raw taps against length and width; beyond the gate: re-tap or retake
+      -> app computes what it can: straightened outline, radius, feature positions (ESTIMATED, PLACEHOLDER)
       -> model built from confirmed readings plus ESTIMATED shape
       -> preview, then STL and OpenSCAD, labelled ESTIMATED / MEASURED / ASSUMED
 ```
@@ -82,7 +98,7 @@ Photo from above (taken or picked; processed in memory)
 - Anything a detector suggests stays PROPOSED until the user accepts, edits or rejects it. Nothing is silently applied (ADR-0013 item 1).
 - Tapping does not depend on the photo being machine-readable (glossy, low contrast). If the photo is unusable even for tapping, the fallback is typing numbers, as today.
 
-## 5. Scope: A chosen by the owner, starting with the box (2026-12-18)
+## 5. Scope: the box first (owner, 2026-12-18); option A as the first step is the author's choice
 
 The case generator is already generic: it takes a length, width, thickness, a corner radius, cut-outs and now bump-outs. That fits **phones, devices and other boxy objects that go inside a printed shell or sleeve**. It does not fit parts with arbitrary 3D shape.
 
@@ -92,16 +108,16 @@ The case generator is already generic: it takes a length, width, thickness, a co
 | B. Plates and brackets with holes (ADR-0013's plate templates) | Needs a plate/bracket generator and templates | Large | Medium; touches the template priority question (OQ-21) |
 | C. Any object | Needs reconstruction beyond one photo plus a few numbers | Not scoped | High; learned CAD models are research-grade and mostly non-commercial licence (FEATURE_RECOGNITION) |
 
-**Chosen by the owner on 2026-12-18: A, starting with the box with rounded corners; any polygon outline is the goal after it** (ADR-0018, O-4). B still waits for the owner's answer on template priority (OQ-21) and is not guessed. C is FUTURE.
+**The owner said on 2026-12-18: "any polygon, but start with the box."** (ADR-0018, O-4). The owner did not choose among A, B and C and did not say "shell". Building the box on the existing generator, which is option A and makes a shell, is the author's choice of first step because it reuses what is built (ADR-0018 P-3); it is a recommendation, not an owner decision. B still waits for the owner's answer on template priority (OQ-21) and is not guessed. C is FUTURE.
 
-Not stated by the owner and not assumed: whether a non-box outline should become a shell around the object, the object's own shape, or both (ADR-0018 open questions).
+Not stated by the owner and not assumed: whether a tapped outline, box or not, should become a shell around the object, the object's own shape, or both (ADR-0018 open questions).
 
 ## 6. Build order F1 to F4 (ADR-0018; each its own reviewed PR)
 
 | # | Step | Module | Test | State |
 |---|---|---|---|---|
 | F1 | ADR-0018 and these docs | docs | review | this change |
-| F2 | Polygon outline from taps in pure Kotlin: validation (too few points, repeated points, self-crossing, zero area), straighten for the four-corner box, scale from one confirmed reading, check against a second, rounded-corner estimate | `perception/shape` | JVM: synthetic taps with known truth; tilted taps trip the check; each refusal has its message; the box result matches the existing four-corner path | not started |
+| F2 | Polygon outline from taps in pure Kotlin: validation (too few points, repeated points, self-crossing, zero area), tilt check on the raw taps of the four-corner box, straighten onto the confirmed length by width, rounded-corner estimate | `perception/shape` | JVM: synthetic taps with known truth; raw taps of a tilted view trip the check and taps from straight above pass it; a wrong reading trips the scale comparison; each refusal has its message; when the check passes, the straightened box equals `PhoneFrame.fromCorners` for the same taps and readings | not started |
 | F3 | Generator from a polygon outline | `export` | JVM: the box path is **byte-identical** to today's output; closed, manifold mesh; refusals | not started |
 | F4 | Wizard flow "Photograph something", the needs-a-reading list, persistence, device check | `feature/projects`, `session`, `project` | reducer and session tests; export refused while a reading is missing or unconfirmed; reopen restores the taps; a run on the attached device with exactly what was looked at written down | not started |
 
@@ -118,7 +134,7 @@ On the owner's objects, three photo conditions (bright, dim, glossy surface) by 
 - Taps, photo and detector output are ESTIMATED, `PLACEHOLDER` uncertainty, never MEASURED. Caliper readings keep raw values and provenance. "Determined" is not "verified".
 - Offline, pure Kotlin, all flavours. No network, no GMS or ML Kit in `foss`; no analytics. The photo stays on the device and is processed in memory; whether to keep it in the project is OQ-44 (pending; default: discard the photo after use, keep only the tapped points and derived numbers). Share-export strips EXIF.
 - Scale comes only from confirmed caliper readings (section 3a, ADR-0015 item 1).
-- A model with a missing or unconfirmed reading is refused at export with a plain message.
+- A model with a missing or unconfirmed reading, or with a tilt check beyond its gate, is refused at export with a plain message.
 - No accuracy or fit claim until a print and Exp 20 have run. Nothing has been printed.
 
 ## Recommendations
@@ -133,10 +149,10 @@ On the owner's objects, three photo conditions (bright, dim, glossy surface) by 
 
 - Whether to keep the reference photo inside the project (OQ-44). Owner decision; default is to discard it.
 - Template priority beyond boxy objects, including plates and brackets (scope B, OQ-21). Owner decision.
-- What a non-box outline should produce: a shell around the object, the object's shape, or both. Not stated by the owner.
+- What a tapped outline should produce, for the box or any other shape: a shell around the object, the object's shape, or both. Not stated by the owner; option A for the first step is the author's choice.
 - Which objects, besides the phone, the owner wants to print first. This sets the first feature kinds after the bump-out.
-- Whether an AR view is wanted as a place to tap only (no size from it). Nothing is built or planned.
-- Tap accuracy, the check gate, lens distortion and thickness parallax on real photos: UNVERIFIED; only synthetic images have been used.
+- Whether an AR view is wanted as a place to tap only (no size from it). Nothing is built or planned. That AR gives no size is a project decision (ADR-0018 P-1), not an owner statement.
+- Tap accuracy, the tilt-check gates, lens distortion and thickness parallax on real photos: UNVERIFIED; only synthetic images have been used.
 - How well the optional outline detector works on real photos of glossy or dark objects: UNVERIFIED.
 - Whether a side photo can estimate protrusion at all: HYPOTHESIS, untested.
 - The general polygon design (ADR-0018 decision 9) is Proposed, not accepted.
