@@ -119,3 +119,9 @@ internal fun caseSketchOf(radiusMm: Double, cutouts: List<CaseCutout>, bumpouts:
  * refused and reported, never silently left out of the case.
  */
 internal fun typedProtrusionMm(text: String): Double? = text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
+
+/**
+ * False while a bump-out has no usable protrusion (its text was blank or not a number, so it is NaN). The wizard keeps Done disabled then,
+ * because creating the project would otherwise clear the draft and lose the sketch when the save is refused.
+ */
+internal fun sketchComplete(sketch: CaseSketch?): Boolean = sketch == null || sketch.bumpouts.all { it.protrusionMm.isFinite() }

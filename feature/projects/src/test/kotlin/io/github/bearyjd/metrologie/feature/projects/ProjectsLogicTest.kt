@@ -124,6 +124,13 @@ class SketchHandOffTest {
         org.junit.Assert.assertEquals(listOf(-5.0, 30.0, 5.0, 35.0, 4.5), listOf(b.x0, b.y0, b.x1, b.y1, b.protrusionMm))
     }
 
+    @Test fun sketchIsIncompleteWhileABumpoutHasNoNumber() {
+        val ok = io.github.bearyjd.metrologie.export.CaseBumpout(io.github.bearyjd.metrologie.export.BumpoutKind.EDGE, 0.0, 0.0, 1.0, 1.0, 4.5)
+        org.junit.Assert.assertTrue(sketchComplete(null))
+        org.junit.Assert.assertTrue(sketchComplete(io.github.bearyjd.metrologie.export.CaseSketch(5.0, emptyList(), listOf(ok))))
+        org.junit.Assert.assertFalse(sketchComplete(io.github.bearyjd.metrologie.export.CaseSketch(5.0, emptyList(), listOf(ok, ok.copy(protrusionMm = Double.NaN)))))
+    }
+
     @Test fun typedProtrusionAcceptsPointOrCommaAndNothingElse() {
         org.junit.Assert.assertEquals(4.5, typedProtrusionMm("4.5")!!, 0.0)
         org.junit.Assert.assertEquals(4.5, typedProtrusionMm(" 4,5 ")!!, 0.0)
