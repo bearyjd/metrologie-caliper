@@ -91,6 +91,22 @@ class PhoneFrameTest {
         }
     }
 
+    /**
+     * Pins the fact ADR-0018 decision 4 rests on: the four-corner path has no tilt check. Any convex quadrilateral maps onto a
+     * rectangle of whatever length and width are passed in, so after straightening no reading is left to be compared with the taps.
+     * A tilt check therefore has to look at the raw taps (F2); this test shows today's path does not have one.
+     */
+    @Test fun cornerTapsAcceptAnyConvexQuadAndAnyReadingsWithNoTiltCheck() {
+        val g = photo(150.0, 70.0, 2.0, 0.0)
+        // A strong keystone: the far edge is 60 % of the near edge. No photo from straight above gives this for a rectangle.
+        val keystone = listOf(190.0 to 140.0, 370.0 to 140.0, 430.0 to 280.0, 130.0 to 280.0)
+        for ((len, wid) in listOf(150.0 to 70.0, 150.0 to 140.0, 90.0 to 80.0, 300.0 to 20.0)) {
+            val f = assertNotNull(PhoneFrame.fromCorners(g, w, h, keystone, len, wid), "$len x $wid")
+            assertTrue(f.skewPercent == 0.0, "skew is a constant on this path, not a check: ${f.skewPercent}")
+            assertTrue(f.lengthMm == len && f.widthMm == wid && f.pxPerMm == 4.0, "the frame's size and scale are the inputs, nothing is derived from the taps")
+        }
+    }
+
     @Test fun badCornerTapsAreRefused() {
         val g = photo(150.0, 70.0, 2.0, 0.0)
         val c = cornersOf(150.0, 70.0, 2.0, 0.0)
