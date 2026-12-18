@@ -224,6 +224,31 @@ class StlParseTest {
         assertTrue(p.triangleCount < 40_000 && p.signedVolume() > 0.0, "preview triangles ${p.triangleCount}")
     }
 
+    @Test fun previewOfABudgetTruncatedCaseLooksLikeTheFile() {
+        // C1: on the device the 12 s budget was hit, so the file is partly simplified (flat faces of long thin triangles beside dense leftovers).
+        // The preview used to average corners of different faces, so most of that area was no longer flat (0.32 within 2 degrees of an axis at
+        // 225k triangles; 0.75 to 0.79 for the dense case). Fake clock: the first [passes] budget checks pass, then the budget expires.
+        val dense = CaseMesh.build(155.48, 74.25, 10.0, simplify = false)
+        val pvDense = axisAlignedArea(assertNotNull(Stl.parseBinaryPreview(Stl.binary(dense))), 2.0)
+        fun box(m: io.github.bearyjd.metrologie.geometry.Mesh): DoubleArray {
+            val r = doubleArrayOf(1e300, 1e300, 1e300, -1e300, -1e300, -1e300)
+            for (i in 0 until m.vertexCount) for (k in 0..2) { val v = m.vertices[3 * i + k]; r[k] = minOf(r[k], v); r[k + 3] = maxOf(r[k + 3], v) }
+            return r
+        }
+        for (passes in intArrayOf(10, 320, 640)) {
+            var calls = 0
+            val partial = FlatSimplify.run(dense, budgetMs = 100, elapsedMs = { if (++calls <= passes) 0L else 1000L })
+            assertTrue(partial.triangleCount in 1 until dense.triangleCount, "not partly simplified: ${partial.triangleCount}")
+            val p = assertNotNull(Stl.parseBinaryPreview(Stl.binary(partial)))
+            val pv = axisAlignedArea(p, 2.0)
+            println("C1 truncated ($passes passes): file ${partial.triangleCount} tris, preview ${p.triangleCount} tris; share within 1 deg of an axis: file ${axisAlignedArea(partial, 1.0)}; preview within 2 deg $pv (dense preview $pvDense)")
+            assertTrue(pv > pvDense - 0.05 && pv > 0.9, "preview of the truncated case is noisy: $pv (dense preview $pvDense)")
+            assertTrue(p.triangleCount <= 30_000, "preview triangles ${p.triangleCount}")
+            val a = box(partial); val b = box(p)
+            for (k in 0..5) assertTrue(abs(a[k] - b[k]) < 0.01, "bounding box axis $k: file ${a[k]} preview ${b[k]}")
+        }
+    }
+
     @Test fun simplifiedVerticesStayCloseToTheDenseSurface() {
         val sk = CaseSketch(9.0, listOf(CaseCutout(CutoutRole.CAMERA, -20.0, -10.0, -8.0, 5.0)))
         val dense = CaseMesh.build(60.0, 40.0, 8.0, sk, stepMm = 0.5, simplify = false)
