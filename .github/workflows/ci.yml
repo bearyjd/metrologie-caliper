@@ -32,7 +32,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0"
 
       - name: Unit tests, architecture checks, lint
-        run: ./gradlew --no-daemon check :app:assembleFossDebug
+        run: ./gradlew --no-daemon check :app:assembleFossDebug :app:assembleFossRelease
 
       - name: Verify the APK requests no internet, network-state or location permission
         run: |
