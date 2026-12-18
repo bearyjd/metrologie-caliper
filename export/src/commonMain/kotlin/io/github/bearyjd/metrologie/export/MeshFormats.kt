@@ -175,30 +175,44 @@ public object Stl {
             }
             if (longest > longEdge2) for (k in 0 until 3) pinned += posKey(base + 12 * k)
         }
-        // Pass 3: cluster the rest.
-        val index = HashMap<Long, Int>()
+        // Pass 3: cluster the rest. Corners are clustered per face class (+-x, +-y, +-z within 5 degrees of the triangle's normal, or other): a flat
+        // face is only averaged with corners of parallel faces facing the same way, so it stays on its plane and walls are not tilted by the floor
+        // beside them or by the opposite side of a thin wall. The price is small gaps along edges between classes (at most about a cell).
+        val indexByClass = Array(7) { HashMap<Long, Int>() }
         val pinnedId = HashMap<Long, Int>()
         var sum = DoubleArray(3 * 1024); var num = IntArray(1024); var verts = 0
         var tris = IntArray(3 * 1024); var m = 0
         val ids = IntArray(3)
+        val px = DoubleArray(3); val py = DoubleArray(3); val pz = DoubleArray(3)
+        val cosAxis = kotlin.math.cos(5.0 * kotlin.math.PI / 180)
         for (t in 0 until count) {
             val base = 84 + 50 * t + 12
+            for (k in 0 until 3) { px[k] = f32(base + 12 * k).toDouble(); py[k] = f32(base + 12 * k + 4).toDouble(); pz[k] = f32(base + 12 * k + 8).toDouble() }
+            val ux = px[1] - px[0]; val uy = py[1] - py[0]; val uz = pz[1] - pz[0]
+            val vx = px[2] - px[0]; val vy = py[2] - py[0]; val vz = pz[2] - pz[0]
+            val nx = uy * vz - uz * vy; val ny = uz * vx - ux * vz; val nz = ux * vy - uy * vx
+            val nl = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz)
+            var cls = -1
+            if (nl > 0.0) {
+                if (kotlin.math.abs(nx) >= cosAxis * nl) cls = if (nx > 0) 0 else 1
+                else if (kotlin.math.abs(ny) >= cosAxis * nl) cls = if (ny > 0) 2 else 3
+                else if (kotlin.math.abs(nz) >= cosAxis * nl) cls = if (nz > 0) 4 else 5
+            }
             for (k in 0 until 3) {
-                val x = f32(base + 12 * k).toDouble(); val y = f32(base + 12 * k + 4).toDouble(); val z = f32(base + 12 * k + 8).toDouble()
                 val pk = posKey(base + 12 * k)
                 val isPinned = pk in pinned
                 val key = if (isPinned) pk else {
-                    val ix = ((x - mnx) / cell).toLong(); val iy = ((y - mny) / cell).toLong(); val iz = ((z - mnz) / cell).toLong()
+                    val ix = ((px[k] - mnx) / cell).toLong(); val iy = ((py[k] - mny) / cell).toLong(); val iz = ((pz[k] - mnz) / cell).toLong()
                     (ix shl 42) or (iy shl 21) or iz
                 }
-                val table = if (isPinned) pinnedId else index
+                val table = if (isPinned) pinnedId else indexByClass[if (cls < 0) 6 else cls]
                 var id = table[key]
                 if (id == null) {
                     id = verts++
                     table[key] = id
                     if (id == num.size) { sum = sum.copyOf(sum.size * 2); num = num.copyOf(num.size * 2) }
                 }
-                sum[3 * id] += x; sum[3 * id + 1] += y; sum[3 * id + 2] += z; num[id]++
+                sum[3 * id] += px[k]; sum[3 * id + 1] += py[k]; sum[3 * id + 2] += pz[k]; num[id]++
                 ids[k] = id
             }
             if (ids[0] == ids[1] || ids[1] == ids[2] || ids[0] == ids[2]) continue
@@ -207,6 +221,14 @@ public object Stl {
         }
         val out = DoubleArray(3 * verts)
         for (i in 0 until verts) { out[3 * i] = sum[3 * i] / num[i]; out[3 * i + 1] = sum[3 * i + 1] / num[i]; out[3 * i + 2] = sum[3 * i + 2] / num[i] }
+        // Clustering pulls the extremes inward by up to a cell; stretch each axis back so the preview has exactly the file's bounding box.
+        val lo = DoubleArray(3) { Double.MAX_VALUE }; val hi = DoubleArray(3) { -Double.MAX_VALUE }
+        for (i in 0 until verts) for (a in 0 until 3) { lo[a] = minOf(lo[a], out[3 * i + a]); hi[a] = maxOf(hi[a], out[3 * i + a]) }
+        val fmn = doubleArrayOf(mnx, mny, mnz); val fmx = doubleArrayOf(mxx, mxy, mxz)
+        for (a in 0 until 3) if (hi[a] - lo[a] > 0.0) {
+            val sc = (fmx[a] - fmn[a]) / (hi[a] - lo[a])
+            for (i in 0 until verts) out[3 * i + a] = fmn[a] + (out[3 * i + a] - lo[a]) * sc
+        }
         return Mesh(out, tris.copyOf(3 * m))
     }
 
