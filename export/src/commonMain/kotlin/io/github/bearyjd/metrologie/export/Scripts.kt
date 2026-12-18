@@ -183,7 +183,7 @@ public object Scripts {
 
     /**
      * A case around a polygon outline (ADR-0018 step F3), the script twin of [CaseMesh.buildOutline]: the outline as a `polygon()`
-     * and the same three offsets through `offset(r = ...)`. Outline coordinates are written with three decimals (arithmetic, not
+     * and the same three offsets, each with its sharp corners rounded by [CaseDesign.OUTLINE_ROUND], through pairs of `offset(r = ...)`. Outline coordinates are written with three decimals (arithmetic, not
      * accuracy), so the script and the mesh can differ by up to 0.0005 mm per coordinate. Refuses like the mesh. Not run in OpenSCAD.
      */
     public fun outlineCaseOpenScad(m: ExportModel, outline: CaseOutline, cutouts: List<CaseCutout> = emptyList(), bumpouts: List<CaseBumpout> = emptyList()): String {
@@ -209,12 +209,16 @@ public object Scripts {
         sb.append("lip_t = ${Fmt.num(CaseDesign.LIP_T)};   // ASSUMED: thickness of that rim\n")
         if (cutouts.isNotEmpty()) sb.append("cut_margin = ${Fmt.num(CaseDesign.CUT_MARGIN)};  // ASSUMED: extra room around every cut-out\n")
         if (bumpouts.isNotEmpty()) sb.append("bump_clear = ${Fmt.num(CaseDesign.BUMP_CLEARANCE)};  // ASSUMED, not verified by a print: room around the plug and past its end, on top of the typed protrusion\n")
+        sb.append("round = ${Fmt.num(CaseDesign.OUTLINE_ROUND)};  // ASSUMED, not a fit value: radius for the corners an offset would leave sharp; 1.5 times the 0.3 mm step of the app's mesh\n")
         sb.append("// Corner rounding comes from the offsets (ASSUMED, it follows from the constants): a convex corner of the outline gets radius fit in the\n")
-        sb.append("// pocket and fit + wall outside; a reflex corner stays sharp. The outline's own corners are not rounded.\n\n")
+        sb.append("// pocket and fit + wall outside, and radius round in the top opening; a reflex corner gets radius round in the pocket and outside.\n")
+        sb.append("// The outline's own corners are not rounded: the pocket always holds the outline grown by fit.\n\n")
         sb.append("\$fn = 64;\n\n")
         sb.append("total_h = wall + H + 2 * fit + lip_t;\n\n")
-        sb.append("// the outline grown by d (shrunk when d is negative)\n")
-        sb.append("module grown(d) { offset(r = d) polygon(outline); }\n")
+        sb.append("// the outline grown by d, reflex corners rounded with round (grown by round more, then shrunk back)\n")
+        sb.append("module grown(d) { offset(r = -round) offset(r = d + round) polygon(outline); }\n")
+        sb.append("// the outline shrunk by d, convex corners rounded with round (shrunk by round more, then grown back)\n")
+        sb.append("module shrunk(d) { offset(r = round) offset(r = -d - round) polygon(outline); }\n")
         if (plan.notches.isNotEmpty() || plan.bumps.isNotEmpty()) {
             sb.append("// a box on one straight edge of the outline: (ax, ay) is the edge's start, t runs along the edge, n points out of the object\n")
             sb.append("module on_edge(ax, ay, deg, t0, t1, n0, n1, z0, zh) {\n")
@@ -237,7 +241,7 @@ public object Scripts {
         }
         sb.append("    }\n")
         sb.append("    // top opening, smaller than the pocket by the lip\n")
-        sb.append("    translate([0, 0, wall - 0.01]) linear_extrude(total_h + 1) grown(fit - lip);\n")
+        sb.append("    translate([0, 0, wall - 0.01]) linear_extrude(total_h + 1) shrunk(lip - fit);\n")
         if (plan.holes.isNotEmpty() || plan.notches.isNotEmpty()) sb.append("    // cut-outs sketched on the photo (ESTIMATED); every margin is ASSUMED\n")
         for (c in plan.holes) {
             sb.append("    // ${c.label} (ESTIMATED): a hole through the floor\n")

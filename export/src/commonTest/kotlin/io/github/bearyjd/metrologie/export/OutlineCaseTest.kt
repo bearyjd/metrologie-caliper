@@ -330,8 +330,12 @@ class OutlineCaseTest {
     @Test fun theScriptWritesThePolygonTheOffsetsAndTheLabels() {
         val model = modelOf(GoldenProjects.block())
         val plain = Scripts.outlineCaseOpenScad(model, ell)
-        assertTrue("outline = [\n" in plain && "polygon(outline)" in plain && "module grown(d) { offset(r = d) polygon(outline); }" in plain, plain)
-        for (s in listOf("linear_extrude(total_h) grown(fit + wall);", "linear_extrude(H + 2 * fit) grown(fit);", "linear_extrude(total_h + 1) grown(fit - lip);")) assertTrue(s in plain, "$s missing in\n$plain")
+        assertTrue("outline = [\n" in plain && "polygon(outline)" in plain, plain)
+        // every offset goes past its target by round and back, which rounds the corners a single offset leaves sharp (as the mesh does)
+        assertTrue("module grown(d) { offset(r = -round) offset(r = d + round) polygon(outline); }" in plain && "module shrunk(d) { offset(r = round) offset(r = -d - round) polygon(outline); }" in plain, plain)
+        assertTrue(plain.lines().single { it.startsWith("round = ") }.let { it.startsWith("round = 0.45;") && "ASSUMED" in it }, plain)
+        assertEquals(CaseDesign.OUTLINE_ROUND, CaseMesh.outlineRound(0.3), 0.0, "the script's radius is the one the mesh uses at the export's step")
+        for (s in listOf("linear_extrude(total_h) grown(fit + wall);", "linear_extrude(H + 2 * fit) grown(fit);", "linear_extrude(total_h + 1) shrunk(lip - fit);")) assertTrue(s in plain, "$s missing in\n$plain")
         assertTrue("ESTIMATED with PLACEHOLDER uncertainty, never measured" in plain && "confirmed caliper reading(s): m-len." in plain && "Nothing has been printed" in plain, plain)
         assertTrue("H = 8;  // object height: confirmed caliper reading m-h" in plain && "Basis: test outline" in plain, plain)
         for (c in listOf("fit = 0.3;", "wall = 1.6;", "lip = 0.8;", "lip_t = 1.2;")) assertTrue(plain.lines().single { it.startsWith(c) }.contains("// ASSUMED"), c)
@@ -369,6 +373,155 @@ class OutlineCaseTest {
         val badCut = CaseSketch(9.0, listOf(CaseCutout(CutoutRole.CAMERA, 10.0, 5.0, 20.0, 15.0)))
         val e = assertFailsWith<ExportRefused> { ExportSuite.generate(model, ctx, options = ExportOptions(caseSketch = badCut), caseOutline = ell) }
         assertTrue(e.reasons.single().contains("centred outside the outline"))
+    }
+
+    @Test fun policyRefuseRefusesAnOutlineEvenWhenTheModelHasNoPlaceholder() {
+        // The cylinder fixture has no PLACEHOLDER parameter, so only the outline (always PLACEHOLDER) can be the reason.
+        val model = modelOf(GoldenProjects.cylinder(), PlaceholderPolicy.REFUSE)
+        assertTrue(!model.hasPlaceholder)
+        val ctx = ExportContext("p", null, "0", createdWall = "2026-12-18T00:00:00Z")
+        val refuse = ExportOptions(policy = PlaceholderPolicy.REFUSE)
+        ExportSuite.generate(model, ctx, options = refuse) // without an outline the same export is allowed
+        val e = assertFailsWith<ExportRefused> { ExportSuite.generate(model, ctx, options = refuse, caseOutline = ell) }
+        assertTrue(e.reasons.single().let { "outline" in it && "PLACEHOLDER" in it && "policy REFUSE" in it }, e.reasons.toString())
+        // also with every script and mesh switched off: nothing derived from the outline is written, not even its header entry
+        assertFailsWith<ExportRefused> { ExportSuite.generate(model, ctx, options = refuse.copy(scripts = false, meshes = false, drawings = false), caseOutline = ell) }
+        // a model with placeholders and an outline: both reasons are given
+        val both = assertFailsWith<ExportRefused> { ExportSuite.generate(modelOf(GoldenProjects.block()), ctx, options = refuse, caseOutline = ell) }
+        assertEquals(if (modelOf(GoldenProjects.block()).hasPlaceholder) 2 else 1, both.reasons.size, both.reasons.toString())
+        // LABEL (the default) still exports and labels
+        assertTrue("\"placeholderUncertainty\": true" in ExportSuite.generate(model, ctx, options = ExportOptions(meshes = false), caseOutline = ell).file("export.json").bytes.decodeToString())
+    }
+
+    @Test fun theHeaderHoldsTheReadingsAndThePointsTheCaseWasBuiltFromEvenWithoutScriptsOrAReadingsFile() {
+        val model = modelOf(GoldenProjects.block())
+        val ctx = ExportContext("p", null, "0", createdWall = "2026-12-18T00:00:00Z")
+        val o = CaseOutline(
+            listOf(OutlinePointMm(-20.125, -10.5), OutlinePointMm(20.0, -10.0), OutlinePointMm(18.25, 12.0), OutlinePointMm(-19.0, 11.375)),
+            reading("m-h", 9.87, s = ValueSource.MANUAL_ENTRY), listOf(reading("m-len", 40.03), reading("m-wid", 21.5)), "two sides from readings",
+        )
+        val b = ExportSuite.generate(model, ctx, measurements = emptyList(), options = ExportOptions(scripts = false, drawings = false), caseOutline = o)
+        assertTrue(b.files.none { it.path.endsWith(".scad") || it.path.startsWith("readings") }, b.files.map { it.path }.toString())
+        assertTrue(b.files.any { it.path.endsWith("_outline_case.stl") })
+        val header = b.file("export.json").bytes.decodeToString()
+        val entry = header.substring(header.indexOf("\"caseOutline\""))
+        // ids as before
+        assertTrue("\"heightReadingId\": \"m-h\"" in entry && "\"vertexCount\": 4" in entry, entry)
+        // the height the case was built with, and what made the reading usable
+        val height = entry.substring(entry.indexOf("\"heightReading\": {"), entry.indexOf("\"scaleReadings\""))
+        assertTrue("\"id\": \"m-h\"" in height && "\"valueMm\": 9.87" in height && "\"confirmation\": \"CONFIRMED_BY_USER\"" in height && "\"source\": \"MANUAL_ENTRY\"" in height, height)
+        val scales = entry.substring(entry.indexOf("\"scaleReadings\""), entry.indexOf("\"verticesStatement\""))
+        assertTrue("\"valueMm\": 40.03" in scales && "\"id\": \"m-wid\"" in scales && "\"valueMm\": 21.5" in scales && "\"source\": \"INSTRUMENT\"" in scales, scales)
+        // the tapped points, in the order and axes they were given, labelled as estimates
+        val pts = Regex("""\[(-?[0-9.]+), (-?[0-9.]+)]""").findAll(entry.substring(entry.indexOf("\"verticesMm\""))).map { OutlinePointMm(it.groupValues[1].toDouble(), it.groupValues[2].toDouble()) }.toList()
+        assertEquals(o.vertices, pts)
+        assertTrue("ESTIMATED from taps with PLACEHOLDER uncertainty; not measurements" in entry, entry)
+        // the header builder is public: a value that is not a number is written as null, not thrown
+        val odd = ExportHeader.build("ex-x", model, ctx, emptyList(), caseOutline = o.copy(vertices = o.vertices + OutlinePointMm(Double.NaN, 1.0)))
+        assertTrue("[null, 1]" in odd, odd.substring(odd.indexOf("\"verticesMm\"")))
+    }
+
+    // The triangle from the review of this step: three ordinary corners (about 48, 62 and 70 degrees), nothing close together.
+    private val reviewTriangle = outline(19.1417, -3.0204, -14.0971, 20.3903, -9.6797, -17.2870)
+    // An arrowhead: three pointed corners of about 19 degrees and a reflex corner whose notch is about 56 degrees wide.
+    private val arrow = outline(30.0, 0.0, -20.0, 8.0, -5.0, 0.0, -20.0, -8.0)
+
+    @Test fun pointedCornersGiveAClosedSurface() {
+        // Before the sharp corners of the offsets were rounded this triangle gave "6 directed edge(s) used more than once" at every height tried.
+        for (h in listOf(2.0, 5.0, 8.0, 10.0)) {
+            val o = reviewTriangle.copy(height = reading("m-h", h))
+            for (simplify in listOf(false, true)) {
+                val rep = CaseMesh.buildOutline(o, simplify = simplify).validate()
+                assertTrue(rep.valid && rep.manifold && rep.watertight, "triangle h $h simplify $simplify: ${rep.problems.joinToString()}")
+            }
+        }
+        val m = CaseMesh.buildOutline(arrow, simplify = false)
+        assertTrue(m.validate().let { it.valid && it.manifold && it.watertight }, m.validate().problems.joinToString())
+        // The pocket still holds the outline grown by the fit: rounding only ever makes the pocket larger.
+        val zMid = wall + fit + arrow.height!!.valueMm / 2
+        var cavity = 0
+        var y = -9.03
+        while (y < 9.1) { var x = -21.07; while (x < 31.0) { if (sd(arrow, x, y) < fit - 0.35) { cavity++; val (cx, cy) = toCase(arrow, x, y); assertTrue(!insideMaterial(m, cx, cy, zMid), "material in the pocket at picture ($x, $y)") }; x += 0.75 }; y += 0.75 }
+        assertTrue(cavity > 200, "probes $cavity")
+        // And the whole export of such an outline goes through.
+        val b = ExportSuite.generate(modelOf(GoldenProjects.block()), ExportContext("p", null, "0", createdWall = "2026-12-18T00:00:00Z"), options = ExportOptions(scripts = false, drawings = false), caseOutline = reviewTriangle)
+        assertTrue(b.files.any { it.path.endsWith("_outline_case.stl") })
+    }
+
+    @Test fun randomOutlinesGiveClosedSurfacesAtTheExportStep() {
+        // Made-up outlines with a fixed seed: star-shaped polygons of 3 to 16 points and thin triangles with a corner of a few degrees.
+        // Before the rounding 4 of 60 such stars failed at this step. This shows the tried outlines work; it does not prove every outline does.
+        val rnd = kotlin.random.Random(20261218)
+        val outlines = ArrayList<CaseOutline>()
+        repeat(16) {
+            val n = rnd.nextInt(3, 17)
+            outlines += CaseOutline((0 until n).map { i -> val a = 2 * PI * (i + rnd.nextDouble(0.1, 0.9)) / n; val r = rnd.nextDouble(8.0, 35.0); OutlinePointMm(r * cos(a), r * sin(a)) }, reading("m-h", rnd.nextDouble(2.0, 10.0)), scale)
+        }
+        repeat(8) {
+            val len = rnd.nextDouble(20.0, 80.0); val half = rnd.nextDouble(3.0, 12.0); val rot = rnd.nextDouble(0.0, 2 * PI); val skew = rnd.nextDouble(-1.0, 1.0)
+            outlines += CaseOutline(listOf(len / 2 to 0.0, -len / 2 to half * (1 + skew), -len / 2 to -half * (1 - skew)).map { (x, y) -> OutlinePointMm(x * cos(rot) - y * sin(rot), x * sin(rot) + y * cos(rot)) }, reading("m-h", rnd.nextDouble(2.0, 10.0)), scale)
+        }
+        var built = 0
+        for ((k, o) in outlines.withIndex()) {
+            if (o.problems().isNotEmpty()) continue
+            built++
+            val rep = CaseMesh.buildOutline(o, simplify = false).validate()
+            assertTrue(rep.valid && rep.manifold && rep.watertight, "outline $k (${o.vertices.joinToString(" ") { "${it.x},${it.y}" }}): ${rep.problems.joinToString()}")
+        }
+        assertTrue(built >= 20, "only $built of ${outlines.size} outlines were buildable")
+    }
+
+    @Test fun anOffsetShapeMeasuresTheExactDistanceToTheGrownOrShrunkPolygon() {
+        // The arrowhead in case-like coordinates, anticlockwise. Checked against brute force: the nearest point of a 0.1 mm lattice that is
+        // on the other side of "polygon distance <= level". The lattice can only overstate the distance, by up to a lattice diagonal (0.15 mm)
+        // on open ground and by up to 0.1 / (2 sin 9.1 deg) = 0.32 mm where the nearest part of the set is the inside of an 18 degree tip.
+        val xs = doubleArrayOf(30.0, -20.0, -5.0, -20.0); val ys = doubleArrayOf(0.0, 8.0, 0.0, -8.0)
+        assertTrue((0 until 4).sumOf { xs[it] * ys[(it + 1) % 4] - xs[(it + 1) % 4] * ys[it] } > 0, "anticlockwise")
+        val g = 0.1; val x0 = -26.0; val y0 = -14.0; val nx = 620; val ny = 280
+        val p = DoubleArray(nx * ny) { OutlinePlan.signedDistance(xs, ys, x0 + (it % nx) * g, y0 + (it / nx) * g) }
+        val rnd = kotlin.random.Random(5)
+        for (level in listOf(0.75, 2.35, -0.95, -2.0)) {
+            val shape = OffsetShape(xs, ys, level)
+            assertTrue(!shape.empty)
+            var worst = 0.0
+            repeat(150) {
+                val qx = rnd.nextDouble(-22.0, 32.0); val qy = rnd.nextDouble(-10.0, 10.0)
+                val pq = OutlinePlan.signedDistance(xs, ys, qx, qy)
+                val inside = pq <= level
+                var best = Double.MAX_VALUE
+                for (k in p.indices) if ((p[k] <= level) != inside) { val dx = x0 + (k % nx) * g - qx; val dy = y0 + (k / nx) * g - qy; val d2 = dx * dx + dy * dy; if (d2 < best) best = d2 }
+                val brute = kotlin.math.sqrt(best) * (if (inside) -1 else 1)
+                val got = shape.sd(qx, qy, pq)
+                worst = maxOf(worst, abs(got - brute))
+                assertTrue(abs(got) <= abs(brute) + 1e-9 && abs(brute) - abs(got) < 0.35 && (got <= 0) == inside, "level $level at ($qx, $qy): $got against brute force $brute")
+                // never nearer than the plain offset says (1-Lipschitz), and equal to it far from any corner
+                assertTrue(abs(got) >= abs(pq - level) - 1e-9, "level $level at ($qx, $qy): $got against ${pq - level}")
+            }
+            assertTrue(worst > 0.0 && worst < 0.35)
+        }
+        // What the rounding does at the 18.2 degree tip at (30, 0), on its axis. The opening shrunk by 0.5 has its sharp corner 0.5 / sin(9.09 deg)
+        // = 3.16 mm from the tip; shrunk by 0.95 and grown back by 0.45 it ends at 0.95 / sin(9.09 deg) - 0.45 = 5.56 mm.
+        val opening = OffsetShape(xs, ys, -0.95)
+        fun rounded(d: Double) = opening.sd(30.0 - d, 0.0, OutlinePlan.signedDistance(xs, ys, 30.0 - d, 0.0)) - 0.45
+        fun plain(d: Double) = OutlinePlan.signedDistance(xs, ys, 30.0 - d, 0.0) + 0.5
+        val half = kotlin.math.atan2(8.0, 50.0); val end = 0.95 / sin(half) - 0.45
+        assertEquals(5.56, end, 0.01)
+        assertTrue(plain(4.5) < 0 && rounded(4.5) > 0, "between the two ends the plain opening is open and the rounded one is closed")
+        assertEquals(end - 4.5, rounded(4.5), 1e-9)
+        assertEquals(0.0, rounded(end), 1e-9)
+        assertTrue(rounded(7.0) < 0)
+        // Away from corners the rounded offset is the plain one.
+        val mx = (30.0 - 20.0) / 2; val my = 4.0 // middle of the edge from (30, 0) to (-20, 8)
+        val nxn = 8.0 / kotlin.math.sqrt(2564.0); val nyn = 50.0 / kotlin.math.sqrt(2564.0)
+        for (d in listOf(-1.5, -0.5, 0.2, 1.0)) {
+            val qx = mx + nxn * d; val qy = my + nyn * d; val pq = OutlinePlan.signedDistance(xs, ys, qx, qy)
+            assertEquals(d, pq, 1e-9)
+            assertEquals(pq + 0.5, opening.sd(qx, qy, pq) - 0.45, 1e-9)
+            assertEquals(pq - 1.9, OffsetShape(xs, ys, 2.35).sd(qx, qy, pq) + 0.45, 1e-9)
+        }
+        // A polygon shrunk away is empty, and says so.
+        val gone = OffsetShape(xs, ys, -9.0)
+        assertTrue(gone.empty && gone.sd(0.0, 0.0, OutlinePlan.signedDistance(xs, ys, 0.0, 0.0)) == OffsetShape.EMPTY)
     }
 
     @Test fun generationTimeForATenSidedOutlineOnTheJvm() {

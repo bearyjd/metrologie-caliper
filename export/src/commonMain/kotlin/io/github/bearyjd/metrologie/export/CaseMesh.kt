@@ -21,6 +21,14 @@ public object CaseDesign {
      * with FDM tolerances of a few tenths of a millimetre. A test print decides the real value.
      */
     public const val BUMP_CLEARANCE: Double = 0.6
+
+    /**
+     * Outline case only: radius given to the corners that the three offsets of the outline would leave sharp (reflex corners of the outer
+     * shape and the pocket, convex corners of the top opening). Not a fit value: it is 1.5 times the 0.3 mm mesh step, chosen so that no
+     * part of the case is narrower than the mesher can turn into a closed surface. ASSUMED sufficient; DEMONSTRATED only on the made-up
+     * outlines of the tests, not proved.
+     */
+    public const val OUTLINE_ROUND: Double = 0.45
 }
 
 /**
@@ -121,6 +129,12 @@ public object CaseMesh {
         return slim
     }
 
+    /**
+     * Radius that rounds the sharp corners of an outline case's three offsets, for a mesh of step [stepMm]: [CaseDesign.OUTLINE_ROUND] at
+     * the default step, 1.5 steps when the step is coarser.
+     */
+    internal fun outlineRound(stepMm: Double): Double = max(CaseDesign.OUTLINE_ROUND, 1.5 * stepMm)
+
     /** A box on a straight edge of an outline: origin ([ax], [ay]), t along the unit direction ([tx], [ty]), n along the outward normal (ty, -tx). A rotated box, so still an exact distance. */
     private class EdgeBox(val ax: Double, val ay: Double, val tx: Double, val ty: Double, t0: Double, t1: Double, n0: Double, n1: Double, z0: Double, z1: Double) {
         private val box = Box(t0, t1, n0, n1, z0, z1)
@@ -130,8 +144,12 @@ public object CaseMesh {
     /**
      * A case around a polygon outline (ADR-0018 step F3), the same shell as [build] with the rounded rectangle replaced by the exact
      * signed distance to the polygon: outer shape = polygon grown by fit + wall, pocket = grown by fit, top opening = shrunk by lip - fit.
-     * Growing rounds convex corners (radius fit in the pocket, fit + wall outside, ASSUMED) and keeps reflex corners sharp; shrinking does
-     * the opposite. Camera cut-outs go through the floor; other cut-outs and a bump-out sit on the nearest outline edge, cut square to
+     * Growing rounds convex corners (radius fit in the pocket, fit + wall outside, ASSUMED) and would keep reflex corners sharp; shrinking
+     * does the opposite. A sharp corner narrower than about a mesh step is where surface nets gave a surface that was not closed (two
+     * sheets in one cell; seen on a plain triangle), so the corners an offset leaves sharp are rounded with [outlineRound] ([OffsetShape]):
+     * the outer shape and the pocket are grown by that much more and shrunk back (their reflex corners get that radius; material is added
+     * outside and the pocket only gets larger, so it still holds the polygon grown by the fit), and the top opening is shrunk by that much
+     * more and grown back (its convex corners get that radius, so the lip covers slightly more of a pointed corner). Camera cut-outs go through the floor; other cut-outs and a bump-out sit on the nearest outline edge, cut square to
      * it ([OutlinePlan]). Refuses with [ExportRefused] for anything [CaseOutline.problems] lists. Everything about the outline is ESTIMATED;
      * no fit is claimed and nothing has been printed. The parameters after [bumpouts] are those of [build].
      */
@@ -148,14 +166,30 @@ public object CaseMesh {
         val bulges = plan.bumps.map { EdgeBox(it.ax, it.ay, it.tx, it.ty, it.s0 - c - wall, it.s1 + c + wall, fit + wall - 1, fit + wall + it.protrusionMm + c, 0.0, totalH) }
         val pockets = plan.bumps.map { EdgeBox(it.ax, it.ay, it.tx, it.ty, it.s0 - c, it.s1 + c, fit - 1, fit + it.protrusionMm + c, wall, wall + h + 2 * fit) }
         val xs = plan.xs; val ys = plan.ys
+        // Each offset is taken past its target by r and then back, which rounds the corners the plain offset leaves sharp (see the KDoc).
+        val r = outlineRound(stepMm)
+        val outer = OffsetShape(xs, ys, fit + wall + r); val pocket = OffsetShape(xs, ys, fit + r); val opening = OffsetShape(xs, ys, -(lip - fit) - r)
+        // The three outline fields depend on x and y only, and a grid column is asked for at every z, so they are kept per column. Only points
+        // that are exactly grid points are kept (the same doubles the mesher passes); anything else is computed. Values are the same either way.
+        val gx0 = plan.minX - 2 * stepMm; val gy0 = plan.minY - 2 * stepMm
+        val cnx = ((plan.maxX + 2 * stepMm - gx0) / stepMm).toInt() + 2; val cny = ((plan.maxY + 2 * stepMm - gy0) / stepMm).toInt() + 2
+        val cOuter = DoubleArray(cnx * cny); cOuter.fill(Double.NaN); val cPocket = DoubleArray(cnx * cny); val cOpening = DoubleArray(cnx * cny)
         val fn = Sdf { x, y, z ->
-            val p = OutlinePlan.signedDistance(xs, ys, x, y)
-            var d = slab(p - (fit + wall), z, 0.0, totalH)
+            val i = ((x - gx0) / stepMm + 0.5).toInt(); val j = ((y - gy0) / stepMm + 0.5).toInt()
+            val at = if (i in 0 until cnx && j in 0 until cny && gx0 + i * stepMm == x && gy0 + j * stepMm == y) j * cnx + i else -1
+            val fOuter: Double; val fPocket: Double; val fOpening: Double
+            if (at >= 0 && !cOuter[at].isNaN()) { fOuter = cOuter[at]; fPocket = cPocket[at]; fOpening = cOpening[at] }
+            else {
+                val p = OutlinePlan.signedDistance(xs, ys, x, y)
+                fOuter = outer.sd(x, y, p) + r; fPocket = pocket.sd(x, y, p) + r; fOpening = opening.sd(x, y, p) - r
+                if (at >= 0) { cOuter[at] = fOuter; cPocket[at] = fPocket; cOpening[at] = fOpening }
+            }
+            var d = slab(fOuter, z, 0.0, totalH)
             for (b in bulges) d = min(d, b.sdf(x, y, z))
-            var cav = slab(p - fit, z, wall, wall + h + 2 * fit)
+            var cav = slab(fPocket, z, wall, wall + h + 2 * fit)
             for (b in pockets) cav = min(cav, b.sdf(x, y, z))
             d = max(d, -cav)
-            d = max(d, -slab(p + (lip - fit), z, wall - 0.01, totalH + 1))
+            d = max(d, -slab(fOpening, z, wall - 0.01, totalH + 1))
             for (b in holes) d = max(d, -b.sdf(x, y, z))
             for (b in notches) d = max(d, -b.sdf(x, y, z))
             d

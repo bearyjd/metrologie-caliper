@@ -6,9 +6,12 @@ import io.github.bearyjd.metrologie.core.model.canBeMeasured
 import io.github.bearyjd.metrologie.core.model.isAccepted
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.acos
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -37,7 +40,8 @@ public data class CaseReading(val id: String, val valueMm: Double, val confirmat
  * back to a guess. [basis] is free text for the labels (for example the basis of the scaled outline).
  *
  * Corners: the case's corners come from the offsets alone. A convex corner of the outline gets radius [CaseDesign.FIT] in the pocket
- * and FIT + [CaseDesign.WALL] outside (ASSUMED, they follow from the ASSUMED constants); a reflex corner stays sharp. The outline's own
+ * and FIT + [CaseDesign.WALL] outside (ASSUMED, they follow from the ASSUMED constants). The corners an offset would leave sharp (a
+ * reflex corner in the pocket and outside, a convex corner in the top opening) get radius [CaseDesign.OUTLINE_ROUND]. The outline's own
  * corners are not rounded, so the pocket always holds the tapped polygon grown by the fit; an object with rounded corners is tapped
  * with several points along the rounding.
  */
@@ -330,5 +334,135 @@ internal class OutlinePlan(
 
         /** sin of 1 degree: neighbouring edges that turn back on each other within this are refused as doubling back. */
         private const val SPIKE_SIN: Double = 0.01745
+    }
+}
+
+/**
+ * The polygon grown by [level] (shrunk when it is negative), that is the set of points whose signed distance to the polygon is at
+ * most [level], with an exact signed distance of its own ([sd]). The plain polygon distance minus a constant is the right SET but not
+ * the distance to it (a shrunk convex corner is farther away than that says), so a second offset cannot be taken from it. This class
+ * builds the boundary of the offset set, straight pieces parallel to the edges and arcs around the corners, and measures to those.
+ * [CaseMesh.buildOutline] needs it to round the corners an offset leaves sharp: grow then shrink, or shrink then grow.
+ *
+ * How the boundary is found: every edge moved out by [level] and every circle of radius |level| around a vertex is cut at the places
+ * where another edge or vertex is exactly |level| away, and a piece is kept when its middle has polygon distance [level]. Exact up to
+ * rounding (a piece is kept when its middle is within 1e-7 mm of the level). The vertices must be anticlockwise, as [OutlinePlan] stores them.
+ */
+internal class OffsetShape(private val xs: DoubleArray, private val ys: DoubleArray, val level: Double) {
+    // straight pieces: ax, ay, bx, by
+    private var seg = DoubleArray(0); private var ns = 0
+    // arcs: centre x, y, then the unit directions of the two ends (anticlockwise from the first to the second, less than half a turn)
+    private var arc = DoubleArray(0); private var na = 0
+    private val r = abs(level)
+
+    /** True when the offset set is empty (a polygon shrunk away); [sd] is then a large positive number everywhere. */
+    val empty: Boolean get() = ns == 0 && na == 0
+
+    init {
+        require(level != 0.0) { "an offset of 0 is the polygon itself" }
+        val n = xs.size
+        val segs = ArrayList<Double>(); val arcs = ArrayList<Double>()
+        val tol = 1e-9; val onLevel = 1e-7
+        fun keep(x: Double, y: Double) = abs(OutlinePlan.signedDistance(xs, ys, x, y) - level) < onLevel
+        val cuts = ArrayList<Double>()
+        for (i in 0 until n) {
+            val k = (i + 1) % n
+            val len = sqrt((xs[k] - xs[i]) * (xs[k] - xs[i]) + (ys[k] - ys[i]) * (ys[k] - ys[i]))
+            val tx = (xs[k] - xs[i]) / len; val ty = (ys[k] - ys[i]) / len
+            val ax = xs[i] + ty * level; val ay = ys[i] - tx * level // the edge moved along its outward normal (ty, -tx)
+            cuts.clear(); cuts += 0.0; cuts += len
+            for (m in 0 until n) {
+                // circle of radius r around vertex m
+                val s = (xs[m] - ax) * tx + (ys[m] - ay) * ty; val d = (xs[m] - ax) * ty - (ys[m] - ay) * tx
+                if (abs(d) <= r + tol) { val w = sqrt(max(0.0, r * r - d * d)); cuts += s - w; cuts += s + w }
+                // the two lines at distance r from edge m
+                if (m == i) continue
+                val q = (m + 1) % n
+                val ml = sqrt((xs[q] - xs[m]) * (xs[q] - xs[m]) + (ys[q] - ys[m]) * (ys[q] - ys[m]))
+                val nx = (ys[q] - ys[m]) / ml; val ny = -(xs[q] - xs[m]) / ml
+                val den = tx * nx + ty * ny
+                if (abs(den) < 1e-12) continue
+                val off = (ax - xs[m]) * nx + (ay - ys[m]) * ny
+                cuts += (r - off) / den; cuts += (-r - off) / den
+            }
+            cuts.sort()
+            var open = Double.NaN // start of the run of kept pieces
+            var last = 0.0
+            for (c in cuts) {
+                val t = min(len, max(0.0, c))
+                if (t - last > tol) {
+                    val mid = (last + t) / 2
+                    if (keep(ax + tx * mid, ay + ty * mid)) { if (open.isNaN()) open = last }
+                    else if (!open.isNaN()) { segs += ax + tx * open; segs += ay + ty * open; segs += ax + tx * last; segs += ay + ty * last; open = Double.NaN }
+                    last = t
+                }
+            }
+            if (!open.isNaN()) { segs += ax + tx * open; segs += ay + ty * open; segs += ax + tx * last; segs += ay + ty * last }
+        }
+        for (m in 0 until n) {
+            cuts.clear()
+            fun cut(a: Double) { var b = a % (2 * PI); if (b < 0) b += 2 * PI; cuts += b }
+            for (q in 0 until n) {
+                if (q != m) {
+                    val dx = xs[q] - xs[m]; val dy = ys[q] - ys[m]; val dist = sqrt(dx * dx + dy * dy)
+                    if (dist > tol && dist <= 2 * r + tol) { val mid = atan2(dy, dx); val half = acos(min(1.0, dist / (2 * r))); cut(mid - half); cut(mid + half) }
+                }
+                val q1 = (q + 1) % n
+                val ql = sqrt((xs[q1] - xs[q]) * (xs[q1] - xs[q]) + (ys[q1] - ys[q]) * (ys[q1] - ys[q]))
+                val nx = (ys[q1] - ys[q]) / ql; val ny = -(xs[q1] - xs[q]) / ql
+                val off = (xs[m] - xs[q]) * nx + (ys[m] - ys[q]) * ny
+                val dir = atan2(ny, nx)
+                for (side in doubleArrayOf(r, -r)) {
+                    val e = side - off
+                    if (abs(e) <= r + tol) { val half = acos(max(-1.0, min(1.0, e / r))); cut(dir - half); cut(dir + half) }
+                }
+            }
+            if (cuts.isEmpty()) continue
+            cuts.sort()
+            cuts += cuts[0] + 2 * PI
+            for (c in 0 until cuts.size - 1) {
+                val a0 = cuts[c]; val a1 = cuts[c + 1]
+                if (a1 - a0 < tol) continue
+                val mid = (a0 + a1) / 2
+                if (!keep(xs[m] + r * cos(mid), ys[m] + r * sin(mid))) continue
+                // pieces of at most a quarter turn, so "between the two ends" is two cross products
+                val parts = ((a1 - a0) / (PI / 2)).toInt() + 1
+                for (p in 0 until parts) {
+                    val b0 = a0 + (a1 - a0) * p / parts; val b1 = a0 + (a1 - a0) * (p + 1) / parts
+                    arcs += xs[m]; arcs += ys[m]; arcs += cos(b0); arcs += sin(b0); arcs += cos(b1); arcs += sin(b1)
+                }
+            }
+        }
+        seg = segs.toDoubleArray(); ns = seg.size / 4
+        arc = arcs.toDoubleArray(); na = arc.size / 6
+    }
+
+    /** Signed distance to the offset set, negative inside; [p] is the polygon's own signed distance at the point. 1-Lipschitz. */
+    fun sd(px: Double, py: Double, p: Double): Double {
+        if (empty) return EMPTY
+        var best = Double.MAX_VALUE
+        var o = 0
+        for (i in 0 until ns) {
+            val ax = seg[o]; val ay = seg[o + 1]; val ex = seg[o + 2] - ax; val ey = seg[o + 3] - ay; o += 4
+            val wx = px - ax; val wy = py - ay
+            val u = max(0.0, min(1.0, (wx * ex + wy * ey) / (ex * ex + ey * ey)))
+            val bx = wx - ex * u; val by = wy - ey * u
+            val d2 = bx * bx + by * by
+            if (d2 < best) best = d2
+        }
+        o = 0
+        for (i in 0 until na) {
+            val dx = px - arc[o]; val dy = py - arc[o + 1]; val ux = arc[o + 2]; val uy = arc[o + 3]; val vx = arc[o + 4]; val vy = arc[o + 5]; o += 6
+            val d2 = if (ux * dy - uy * dx >= 0 && dx * vy - dy * vx >= 0) { val d = sqrt(dx * dx + dy * dy) - r; d * d }
+            else { val ax = dx - r * ux; val ay = dy - r * uy; val bx = dx - r * vx; val by = dy - r * vy; min(ax * ax + ay * ay, bx * bx + by * by) }
+            if (d2 < best) best = d2
+        }
+        val d = sqrt(best)
+        return if (p <= level) -d else d
+    }
+
+    companion object {
+        /** Distance reported for an empty set: far outside anything the case generator builds. */
+        const val EMPTY: Double = 1e6
     }
 }

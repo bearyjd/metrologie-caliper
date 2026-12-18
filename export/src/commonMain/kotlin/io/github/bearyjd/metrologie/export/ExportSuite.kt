@@ -107,8 +107,12 @@ public object ExportSuite {
         /** Fraction 0..1 of the slow part (the phone-case mesh); may throw `CancellationException` to abort. Not part of the export id. */
         onProgress: ((Float) -> Unit)? = null,
     ): ExportBundle {
-        if (options.policy == PlaceholderPolicy.REFUSE && model.hasPlaceholder)
-            throw ExportRefused(listOf("parameters " + model.placeholderParams.joinToString(", ") { it.name } + " rest on PLACEHOLDER uncertainty (policy REFUSE)"))
+        // A tapped outline is always PLACEHOLDER (ADR-0018), so policy REFUSE refuses it whatever the model's parameters are.
+        if (options.policy == PlaceholderPolicy.REFUSE && (model.hasPlaceholder || caseOutline != null))
+            throw ExportRefused(listOfNotNull(
+                if (model.hasPlaceholder) "parameters " + model.placeholderParams.joinToString(", ") { it.name } + " rest on PLACEHOLDER uncertainty (policy REFUSE)" else null,
+                if (caseOutline != null) "the outline was tapped on a photo and rests on PLACEHOLDER uncertainty, so no case is built from it (policy REFUSE)" else null,
+            ))
         val files = ArrayList<ExportFile>()
         val warnings = ArrayList<String>()
         val stem = model.stem
@@ -144,9 +148,10 @@ public object ExportSuite {
             if (caseOutline != null) {
                 val simplifyStats = FlatSimplify.Stats()
                 val mesh = CaseMesh.buildOutline(caseOutline, outlineCuts, outlineBumps, onProgress = onProgress, stats = simplifyStats)
-                // Surface nets can give a surface that is not a clean closed one where two walls nearly meet. Such a file is not written.
+                // Surface nets can give a surface that is not a clean closed one where a part of the case is narrower than about a mesh step
+                // (CaseMesh.buildOutline rounds the corners where this was seen). Such a file is not written. The cause is not known here, so none is named.
                 val report = mesh.validate()
-                if (!report.valid) throw ExportRefused(listOf("the case for this outline did not come out as one closed surface (${report.problems.joinToString("; ")}); parts of the outline are probably too close together, so move them apart"))
+                if (!report.valid) throw ExportRefused(listOf("the case for this outline did not come out as one closed surface (${report.problems.joinToString("; ")}), so no file was written. This is a limit of the app's mesh builder, not a fault in the readings; a very pointed corner or a very narrow part of the outline can cause it"))
                 files += ExportFile("${stem}_outline_case.stl", Stl.binary(mesh, caseStlHeaderText(simplifyStats.budgetHit, outlineBumps.isNotEmpty(), outline = true)), ExportLevel.MESH, "model/stl")
             } else (PartGeometry.from(model) as? PartGeometry.Block)?.let { b ->
                 // The phone case, ready to slice: built on the device from the same sizes and constants as the OpenSCAD script (ASSUMED fit and wall).
@@ -174,7 +179,11 @@ public object ExportHeader {
 
     public fun build(
         exportId: String, model: ExportModel, context: ExportContext, files: List<ExportFile>, measurements: List<Measurement> = emptyList(),
-        /** A tapped outline the case files were built from; adds a `caseOutline` entry and makes the export a PLACEHOLDER one. Null adds nothing. */
+        /**
+         * A tapped outline the case files were built from; adds a `caseOutline` entry and makes the export a PLACEHOLDER one. The entry
+         * holds the outline's points and the readings with their values as the generator got them, so the bundle says what the case was
+         * built from even without the script and without a readings file. Null adds nothing.
+         */
         caseOutline: CaseOutline? = null,
     ): String {
         val readingsPlaceholder = measurements.any { it.uncertainty.isPlaceholder }
@@ -214,7 +223,19 @@ public object ExportHeader {
             "statement" to "The outline was tapped on a photo. It is an unmeasured estimate; only the listed caliper readings are measurements. Fit and wall are ASSUMED. Nothing has been printed.",
             "vertexCount" to caseOutline.vertices.size, "scaleReadingIds" to caseOutline.scaleReadings.map { it.id }, "heightReadingId" to caseOutline.height?.id,
             "basis" to caseOutline.basis,
+            // What the case was built from, as given to the generator (the digits are arithmetic, not accuracy).
+            "heightReading" to caseOutline.height?.let { outlineReading(it) },
+            "scaleReadings" to caseOutline.scaleReadings.map { outlineReading(it) },
+            "verticesStatement" to "Outline points in millimetres, picture axes (x to the right, y down) about the object's centre, in the order given. ESTIMATED from taps with PLACEHOLDER uncertainty; not measurements.",
+            "verticesMm" to caseOutline.vertices.map { JsonOut.Raw("[" + mm(it.x) + ", " + mm(it.y) + "]") },
         )
         return JsonOut.write(header)
     }
+
+    /** A reading the outline case used: its value and what made it usable (accepted, from the instrument or typed from it). No uncertainty is known here, so none is written. */
+    private fun outlineReading(r: CaseReading): Map<String, Any?> =
+        linkedMapOf("id" to r.id, "valueMm" to JsonOut.Raw(mm(r.valueMm)), "confirmation" to r.confirmation, "source" to r.source)
+
+    /** A value that is not a number is written as null (this builder is public and may be handed an outline that [ExportSuite.generate] would refuse). */
+    private fun mm(v: Double): String = if (v.isFinite() && kotlin.math.abs(v) < 1e12) Fmt.num(v, 9) else "null"
 }
