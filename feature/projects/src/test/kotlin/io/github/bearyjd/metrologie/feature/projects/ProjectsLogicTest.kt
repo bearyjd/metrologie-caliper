@@ -129,6 +129,10 @@ class SketchHandOffTest {
         org.junit.Assert.assertTrue(sketchComplete(null))
         org.junit.Assert.assertTrue(sketchComplete(io.github.bearyjd.metrologie.export.CaseSketch(5.0, emptyList(), listOf(ok))))
         org.junit.Assert.assertFalse(sketchComplete(io.github.bearyjd.metrologie.export.CaseSketch(5.0, emptyList(), listOf(ok, ok.copy(protrusionMm = Double.NaN)))))
+        org.junit.Assert.assertFalse(sketchComplete(io.github.bearyjd.metrologie.export.CaseSketch(5.0, emptyList(), listOf(ok.copy(protrusionMm = 45.0)))))
+        org.junit.Assert.assertFalse(sketchComplete(io.github.bearyjd.metrologie.export.CaseSketch(5.0, emptyList(), listOf(ok.copy(protrusionMm = 0.2)))))
+        val cut = io.github.bearyjd.metrologie.export.CaseCutout(io.github.bearyjd.metrologie.export.CutoutRole.PORT, 0.0, 0.0, 1.0, 1.0)
+        org.junit.Assert.assertFalse(sketchComplete(io.github.bearyjd.metrologie.export.CaseSketch(5.0, listOf(cut), listOf(ok))))
     }
 
     @Test fun typedProtrusionAcceptsPointOrCommaAndNothingElse() {

@@ -91,7 +91,7 @@ internal object SketchFeatures {
         valueClass = ValueClass.ESTIMATED, basis = BUMPOUT_BASIS,
     )
 
-    /** The current sketch, or null when none was saved. Unreadable records are skipped, not guessed. */
+    /** The current sketch, or null when none was saved. Unreadable cut-out records are skipped, not guessed; an unreadable bump-out comes back with no number so the export refuses it. */
     fun current(features: List<Feature>): CaseSketch? {
         val latest = latestById(features)
         val radius = latest[CORNER_ID]?.takeIf { it.decision != FeatureDecision.REJECTED }
@@ -107,12 +107,15 @@ internal object SketchFeatures {
         val bumps = latest.values
             .filter { it.id.v.startsWith(BUMPOUT_PREFIX) && it.decision != FeatureDecision.REJECTED }
             .sortedBy { it.id.v.removePrefix(BUMPOUT_PREFIX).toIntOrNull() ?: Int.MAX_VALUE }
-            .mapNotNull { f ->
-                val parts = f.templateRole?.removePrefix(BUMPOUT_ROLE_PREFIX)?.split(':') ?: return@mapNotNull null
-                val kind = BumpoutKind.entries.firstOrNull { it.name == parts.getOrNull(0) } ?: return@mapNotNull null
-                val prot = parts.getOrNull(2)?.toDoubleOrNull()?.takeIf { parts.getOrNull(1) == "protrusion-mm" } ?: return@mapNotNull null
-                val pts = (f.geometry as? FeatureGeometry.Outline2D)?.pointsMm?.takeIf { it.size == 4 } ?: return@mapNotNull null
-                CaseBumpout(kind, pts[0].x, pts[0].y, pts[2].x, pts[2].y, prot)
+            .map { f ->
+                // A record that cannot be read is NOT dropped: the case would then be exported plain, without the pocket the plug needs
+                // (ADR-0017). It comes back as a bump-out with no number, which CaseSketch.problems() refuses.
+                val parts = f.templateRole?.removePrefix(BUMPOUT_ROLE_PREFIX)?.split(':')
+                val kind = BumpoutKind.entries.firstOrNull { it.name == parts?.getOrNull(0) }
+                val prot = parts?.getOrNull(2)?.toDoubleOrNull()?.takeIf { parts.getOrNull(1) == "protrusion-mm" }
+                val pts = (f.geometry as? FeatureGeometry.Outline2D)?.pointsMm?.takeIf { it.size == 4 }
+                if (kind == null || prot == null || pts == null) CaseBumpout(kind ?: BumpoutKind.EDGE, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN)
+                else CaseBumpout(kind, pts[0].x, pts[0].y, pts[2].x, pts[2].y, prot)
             }
         return CaseSketch(radius, cuts, bumps)
     }

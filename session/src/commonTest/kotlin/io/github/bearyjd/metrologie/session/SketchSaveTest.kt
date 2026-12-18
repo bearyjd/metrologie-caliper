@@ -116,4 +116,17 @@ class SketchSaveTest {
         rig.ok(UserEvent.SaveSketch(CaseSketch(9.0, emptyList(), listOf(plug.copy(y0 = 0.0, y1 = 5.0)))))   // not at an edge of the (unknown) phone: export decides
         assertEquals(1, rig.state.sketch!!.bumpouts.size)
     }
+
+    @Test fun unreadableBumpoutRecordIsRefusedNotDropped() {
+        val frame = io.github.bearyjd.metrologie.core.model.FrameRef.Part("p")
+        val bump = CaseBumpout(BumpoutKind.EDGE, 30.0, -5.0, 35.0, 5.0, 4.5)
+        val fs = SketchFeatures.revisions(CaseSketch(8.0, emptyList(), listOf(bump)), emptyList(), frame)
+        assertEquals(listOf(bump), SketchFeatures.current(fs)!!.bumpouts)
+        for (role in listOf("bumpout:BACK2:protrusion-mm:5", "bumpout:EDGE:protrusion-mm:abc", "bumpout:EDGE:other:5")) {
+            val damaged = fs.map { if (it.id.v.startsWith(SketchFeatures.BUMPOUT_PREFIX)) it.copy(templateRole = role) else it }
+            val cur = SketchFeatures.current(damaged)!!
+            assertEquals(1, cur.bumpouts.size, role)
+            assertTrue(cur.problems(150.0, 70.0).isNotEmpty(), role)
+        }
+    }
 }

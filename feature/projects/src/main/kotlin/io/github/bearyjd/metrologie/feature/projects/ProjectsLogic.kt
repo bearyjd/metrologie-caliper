@@ -121,7 +121,10 @@ internal fun caseSketchOf(radiusMm: Double, cutouts: List<CaseCutout>, bumpouts:
 internal fun typedProtrusionMm(text: String): Double? = text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() }
 
 /**
- * False while a bump-out has no usable protrusion (its text was blank or not a number, so it is NaN). The wizard keeps Done disabled then,
+ * False while the session would refuse to save the sketch (a bump-out with no number, a protrusion outside range, an overlap, ...). The wizard keeps Done disabled then,
  * because creating the project would otherwise clear the draft and lose the sketch when the save is refused.
  */
-internal fun sketchComplete(sketch: CaseSketch?): Boolean = sketch == null || sketch.bumpouts.all { it.protrusionMm.isFinite() }
+internal fun sketchComplete(sketch: CaseSketch?): Boolean = sketch == null || sketch.problems(SANE_PHONE_MM, SANE_PHONE_MM, dimensionFree = true).isEmpty()
+
+/** Same bound the session uses when saving a sketch (dimension-free), so the wizard gates on exactly what the save would refuse. */
+private const val SANE_PHONE_MM = 1000.0
