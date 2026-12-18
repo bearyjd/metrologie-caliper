@@ -6,9 +6,13 @@ import io.github.bearyjd.metrologie.core.model.ValueClass
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.max
 import kotlin.math.sqrt
 
-/** The taps at one corner of a box. A corner tapped as one point has [tangentIn] equal to [tangentOut] and no [arcPoints]. */
+/**
+ * The taps at one corner of a box. A corner tapped as one point has [tangentIn] equal to [tangentOut] and no [arcPoints]; a rounded
+ * corner has two different ends and at least one tap in [arcPoints] ([BoxFit.classify] accepts no other kind).
+ */
 public data class CornerTaps(
     /** Where the straight side before the corner ends. */
     val tangentIn: TapPoint,
@@ -23,6 +27,8 @@ public data class CornerTaps(
 public enum class NotABoxReason(public val message: String) {
     NOT_FOUR_STRAIGHT_SIDES("The outline does not have four straight sides with a corner between each pair, so it is kept as tapped."),
     CORNERS_NOT_SQUARE("The four corners are not close to right angles. Either the object is not a box, or the photo was taken at a slant. The outline is kept as tapped."),
+    CORNER_NOT_A_ROUNDING("A corner is tapped as a straight cut, or its points do not lie on a rounding. For a rounded corner, tap where each straight side ends and at least one point on the rounding between them. The outline is kept as tapped."),
+    SIDES_UNCLEAR("The rounding is so large that the taps do not show which edges are the straight sides: the outline can be read as a box in more than one way. The outline is kept as tapped."),
     OPPOSITE_SIDES_UNEQUAL("Opposite sides are not close to the same length. Either the object is not a box, or the photo was taken at a slant. The outline is kept as tapped."),
 }
 
@@ -64,41 +70,112 @@ public object BoxFit {
     public const val OPPOSITE_SIDES_TOLERANCE_PERCENT: Double = 10.0
 
     /**
-     * ASSUMED: with more than four vertices, an edge within this many degrees of the longest edge's direction, or of the direction
-     * square to it, is part of a straight side; every other edge is part of a corner's rounding. The first chord of an evenly
-     * tapped quarter arc with k taps between its ends is 45 / (k + 1) degrees off the side, so up to four taps between the two
-     * ends of a rounding are told apart from the side; with more, the first of them is read as the end of the side.
+     * ASSUMED: with more than four vertices, an edge within this many degrees of the side direction, or of the direction square to
+     * it, can be part of a straight side; every other edge is part of a corner. The first chord of an evenly tapped quarter arc
+     * with k taps between its ends is 45 / (k + 1) degrees off the side, so with more than four taps on a rounding (or fewer and
+     * tap noise) its first chord is within this tolerance; [classify] then also tries the longest edge alone as the side.
      */
     public const val SIDE_DIRECTION_TOLERANCE_DEG: Double = 8.0
 
     /**
-     * How a rounded corner is tapped (settled here as ADR-0018 decision 8 asks): tap the two points where the straight sides end,
-     * with any number of points on the rounding between them. A sharp corner is one tap.
+     * ASSUMED: at a rounded corner the two distances from the corner (where the sides would meet) to the ends of the straight sides
+     * are within this percent of each other. For a quarter circle they are equal: both are the radius.
+     */
+    public const val ROUNDING_ENDS_TOLERANCE_PERCENT: Double = 25.0
+
+    /**
+     * ASSUMED: each tap on a rounding lies within this percent of the radius from the arc's centre. The middle of a straight cut
+     * between the two ends is 29.3 percent of the radius short (1 - 1 / sqrt 2), so a cut with a tap near its middle is not read
+     * as a rounding. A tap about halfway between the cut and the arc is on the boundary.
+     */
+    public const val ROUNDING_TAP_TOLERANCE_PERCENT: Double = 15.0
+
+    /**
+     * ASSUMED: a second reading of the outline as four sides with corners, with a corner somewhere else
+     * ([DIFFERENT_CORNER_FRACTION]), makes the outline unclear when its corner taps are off their quarter circles by no more than
+     * this fraction of the picture's longer side beyond the chosen reading's. In pixels and not in percent of the radius, because
+     * a tap is wrong by some distance on the screen whatever the size of the rounding.
+     */
+    public const val AMBIGUOUS_MISFIT_MARGIN_FRACTION: Double = 0.0025
+
+    /** ASSUMED: two readings differ when a corner of one is farther than this fraction of the picture's longer side from every corner of the other. */
+    public const val DIFFERENT_CORNER_FRACTION: Double = 0.005
+
+    /**
+     * How a rounded corner is tapped (settled here as ADR-0018 decision 8 asks): tap the two points where the straight sides end
+     * and **at least one point on the rounding between them**. A sharp corner is one tap.
+     *
+     * Two taps at a corner with nothing between them are a straight cut (a chamfer), not a rounding: the taps do not say the edge
+     * is curved, so no radius is made from them. Such an outline is [BoxShape.NotABox] with
+     * [NotABoxReason.CORNER_NOT_A_ROUNDING] and is kept as tapped. The same answer is given when the taps between the two ends do
+     * not lie on a quarter circle that touches both sides.
+     *
+     * Which edges are the straight sides is not taken from the longest edge (on a box with large rounding a chord of the rounding
+     * can be the longest edge). Every edge direction is tried, and a reading of the outline counts only if each of its corners is
+     * one tap or passes the rounding test above. Of the readings that are rectangles, the one whose corner taps lie closest, in
+     * pixels, to quarter circles is used. A box whose rounding takes up most of each side is close to a circle; its chords then
+     * also pass as the "sides" of a box turned on its corner, and the taps fit that reading worse. When a reading with other
+     * corners fits about as well ([AMBIGUOUS_MISFIT_MARGIN_FRACTION]), the answer is [NotABoxReason.SIDES_UNCLEAR] and not a
+     * guess.
+     *
+     * A run of neighbouring edges in the side direction is tried both as one side and as its longest edge alone with the others
+     * as part of the corners, so a first short chord of a rounding that happens to lie within [SIDE_DIRECTION_TOLERANCE_DEG] of
+     * the side does not tilt the side.
      */
     public fun classify(outline: TapOutline): BoxShape {
         val v = outline.vertices; val n = v.size
-        val box = if (n == 4) BoxShape.Box(outline, v, listOf(0, 1, 2, 3), v.map { CornerTaps(it, it, emptyList()) })
-        else roundedCandidate(outline) ?: return BoxShape.NotABox(outline, NotABoxReason.NOT_FOUR_STRAIGHT_SIDES)
-        val c = box.corners
-        for (i in 0 until 4) {
-            val p = c[(i + 3) % 4]; val q = c[i]; val r = c[(i + 1) % 4]
-            if (cross(p, q, r) <= 0) return BoxShape.NotABox(outline, NotABoxReason.NOT_FOUR_STRAIGHT_SIDES)
-            if (abs(bendDeg(p, q, r) - 90.0) > CORNER_ANGLE_TOLERANCE_DEG) return BoxShape.NotABox(outline, NotABoxReason.CORNERS_NOT_SQUARE)
+        if (n == 4) {
+            val box = BoxShape.Box(outline, v, listOf(0, 1, 2, 3), v.map { CornerTaps(it, it, emptyList()) })
+            return rectangleFault(box.corners)?.let { BoxShape.NotABox(outline, it) } ?: box
         }
-        if ((TiltCheck.oppositeSidesPercent(c) ?: Double.MAX_VALUE) > OPPOSITE_SIDES_TOLERANCE_PERCENT) return BoxShape.NotABox(outline, NotABoxReason.OPPOSITE_SIDES_UNEQUAL)
-        return box
+        val readings = (0 until n).flatMap { e -> listOfNotNull(candidate(outline, e, wholeRuns = true), candidate(outline, e, wholeRuns = false)) }
+        if (readings.isEmpty()) return BoxShape.NotABox(outline, NotABoxReason.NOT_FOUR_STRAIGHT_SIDES)
+        val withCorners = readings.filter { it.box != null }
+        // Why the outline is not a box comes from the reading that got furthest.
+        val longest = withCorners.maxByOrNull { it.sidesPx } ?: return BoxShape.NotABox(outline, NotABoxReason.CORNER_NOT_A_ROUNDING)
+        val rectangles = withCorners.filter { rectangleFault(it.box!!.corners) == null }
+        if (rectangles.isEmpty()) return BoxShape.NotABox(outline, rectangleFault(longest.box!!.corners) ?: NotABoxReason.NOT_FOUR_STRAIGHT_SIDES)
+        val best = rectangles.minWithOrNull(compareBy<Candidate> { it.misfitPx }.thenByDescending { it.sidesPx })!!
+        val longSide = max(outline.imageWidth, outline.imageHeight)
+        val rival = withCorners.any { other ->
+            other.misfitPx - best.misfitPx <= AMBIGUOUS_MISFIT_MARGIN_FRACTION * longSide &&
+                other.box!!.corners.any { c -> best.box!!.corners.none { dist(c, it) <= DIFFERENT_CORNER_FRACTION * longSide } }
+        }
+        return if (rival) BoxShape.NotABox(outline, NotABoxReason.SIDES_UNCLEAR) else best.box!!
     }
 
-    private class Side(val startVertex: Int, val endVertex: Int, val kind: Int, val longestEdge: Int)
+    /** Angle between two lines, 0 to 90 degrees. */
+    private fun offLineDeg(a: Double, b: Double): Double { var d = abs(a - b) % 180.0; if (d > 90.0) d = 180.0 - d; return d }
 
-    private fun roundedCandidate(outline: TapOutline): BoxShape.Box? {
+    private fun rectangleFault(c: List<TapPoint>): NotABoxReason? {
+        for (i in 0 until 4) {
+            val p = c[(i + 3) % 4]; val q = c[i]; val r = c[(i + 1) % 4]
+            if (cross(p, q, r) <= 0) return NotABoxReason.NOT_FOUR_STRAIGHT_SIDES
+            if (abs(bendDeg(p, q, r) - 90.0) > CORNER_ANGLE_TOLERANCE_DEG) return NotABoxReason.CORNERS_NOT_SQUARE
+        }
+        if ((TiltCheck.oppositeSidesPercent(c) ?: Double.MAX_VALUE) > OPPOSITE_SIDES_TOLERANCE_PERCENT) return NotABoxReason.OPPOSITE_SIDES_UNEQUAL
+        return null
+    }
+
+    private class Side(val startVertex: Int, val endVertex: Int, val kind: Int, val longestEdge: Int, val lengthPx: Double)
+
+    /**
+     * One reading of the outline as four straight sides. [box] is null when a corner between two sides is not a rounding. [misfitPx]
+     * is the largest [roundingMisfitPx] over the corners, 0 when every corner is one tap.
+     */
+    private class Candidate(val box: BoxShape.Box?, val sidesPx: Double, val misfitPx: Double = Double.MAX_VALUE)
+
+    /**
+     * The outline read with edge [baseEdge] lying along a side. Null when that does not give four sides that alternate in direction.
+     * [wholeRuns]: a run of neighbouring edges in a side direction is one side from its first vertex to its last; otherwise only the
+     * run's longest edge is the side and the rest belong to the corners.
+     */
+    private fun candidate(outline: TapOutline, baseEdge: Int, wholeRuns: Boolean): Candidate? {
         val v = outline.vertices; val n = v.size
-        val longest = (0 until n).maxByOrNull { outline.edgeLengthPx(it) } ?: return null
         fun direction(e: Int) = atan2(outline.edgeEnd(e).y - outline.edgeStart(e).y, outline.edgeEnd(e).x - outline.edgeStart(e).x) * 180 / PI
-        fun offLine(a: Double, b: Double): Double { var d = abs(a - b) % 180.0; if (d > 90.0) d = 180.0 - d; return d }
-        val base = direction(longest)
-        // 0: along the longest edge, 1: square to it, 2: part of a rounding.
-        val kind = IntArray(n) { val d = offLine(direction(it), base); if (d <= SIDE_DIRECTION_TOLERANCE_DEG) 0 else if (90.0 - d <= SIDE_DIRECTION_TOLERANCE_DEG) 1 else 2 }
+        val base = direction(baseEdge)
+        // 0: along the base edge, 1: square to it, 2: part of a corner.
+        val kind = IntArray(n) { val d = offLineDeg(direction(it), base); if (d <= SIDE_DIRECTION_TOLERANCE_DEG) 0 else if (90.0 - d <= SIDE_DIRECTION_TOLERANCE_DEG) 1 else 2 }
         val first = (0 until n).firstOrNull { kind[it] != 2 && kind[(it + n - 1) % n] != kind[it] } ?: return null
         val sides = ArrayList<Side>()
         var i = 0
@@ -108,11 +185,15 @@ public object BoxFit {
             var len = 1
             while (i + len < n && kind[(first + i + len) % n] == kind[e]) len++
             val run = (0 until len).map { (e + it) % n }
-            sides += Side(e, (e + len) % n, kind[e], run.maxByOrNull { outline.edgeLengthPx(it) } ?: e)
+            val longest = run.maxByOrNull { outline.edgeLengthPx(it) } ?: e
+            sides += if (wholeRuns) Side(e, (e + len) % n, kind[e], longest, run.sumOf { outline.edgeLengthPx(it) })
+            else Side(longest, (longest + 1) % n, kind[e], longest, outline.edgeLengthPx(longest))
             i += len
         }
         if (sides.size != 4 || (0 until 4).any { sides[it].kind == sides[(it + 1) % 4].kind }) return null
+        val sidesPx = sides.sumOf { it.lengthPx }
         val corners = ArrayList<TapPoint>(); val taps = ArrayList<CornerTaps>()
+        var misfit = 0.0
         for (k in 0 until 4) {
             val before = sides[(k + 3) % 4]; val after = sides[k] // corner k is where side k - 1 meets side k
             val a0 = v[before.startVertex]; val a1 = v[before.endVertex]; val b0 = v[after.startVertex]; val b1 = v[after.endVertex]
@@ -121,10 +202,33 @@ public object BoxFit {
             if (dot(a0, a1, corner) < -1e-6 || dot(b1, b0, corner) < -1e-6) return null
             val arc = ArrayList<TapPoint>()
             var j = before.endVertex
-            while (j != after.startVertex) { j = (j + 1) % n; if (j != after.startVertex) arc += v[j] }
+            while (j != after.startVertex) {
+                if (cross(v[(j + n - 1) % n], v[j], v[(j + 1) % n]) <= 0) return Candidate(null, sidesPx) // a rounding only bulges outward
+                j = (j + 1) % n; if (j != after.startVertex) arc += v[j]
+            }
+            if (before.endVertex != after.startVertex) {
+                if (cross(v[(j + n - 1) % n], v[j], v[(j + 1) % n]) <= 0) return Candidate(null, sidesPx)
+                misfit = max(misfit, roundingMisfitPx(corner, a1, b0, arc) ?: return Candidate(null, sidesPx))
+            }
             corners += corner; taps += CornerTaps(a1, b0, arc)
         }
-        return BoxShape.Box(outline, corners, sides.map { it.longestEdge }, taps)
+        return Candidate(BoxShape.Box(outline, corners, sides.map { it.longestEdge }, taps), sidesPx, misfit)
+    }
+
+    /**
+     * How far the taps from [endIn] over [arc] to [endOut] are from a quarter circle touching both sides that meet at [corner], in
+     * pixels: the larger of half the difference of the two end distances and the largest distance of a rounding tap from the circle. Null when they cannot be a rounding: beyond the two tolerances, or no tap on the rounding at all (the two
+     * ends are then joined by a straight line and nothing says it is curved).
+     */
+    private fun roundingMisfitPx(corner: TapPoint, endIn: TapPoint, endOut: TapPoint, arc: List<TapPoint>): Double? {
+        if (arc.isEmpty()) return null
+        val a = dist(corner, endIn); val b = dist(corner, endOut)
+        if (a <= 0.0 || b <= 0.0 || percentDifference(a, b) > ROUNDING_ENDS_TOLERANCE_PERCENT) return null
+        val r = (a + b) / 2
+        val centre = TapPoint(endIn.x + endOut.x - corner.x, endIn.y + endOut.y - corner.y)
+        val offCircle = arc.maxOf { abs(dist(it, centre) - r) }
+        if (offCircle > r * ROUNDING_TAP_TOLERANCE_PERCENT / 100) return null
+        return max(offCircle, abs(a - b) / 2)
     }
 
     /** (b - a) . (p - b): positive when p lies beyond b on the line from a. */
@@ -145,14 +249,25 @@ public sealed interface CornerRadius {
     public val valueClass: ValueClass
     public val basis: String
 
-    /** From the taps at the ends of the straight sides (and on the rounding). ESTIMATED, PLACEHOLDER uncertainty. */
+    /**
+     * From the taps at the ends of the straight sides and on the rounding. ESTIMATED, PLACEHOLDER uncertainty.
+     *
+     * [estimate] is one number, the mean over the corners tapped as a rounding, because the case generator takes one radius. It is
+     * evidence only for those corners. A corner tapped as one point was tapped as sharp: [perCornerMm] is null there, and using
+     * [valueMm] on such a corner is an assumption the taps do not support (the basis text says so when [sharpCorners] is not 0).
+     */
     public data class FromArcTaps(
         val estimate: TapEstimate,
         /** How many of the four corners were tapped as a rounding. The others were tapped as one point and say nothing. */
         val cornersUsed: Int,
         /** Largest minus smallest per-corner radius, mm; 0 with one corner. Large means the corners disagree. */
         val spreadMm: Double,
+        /** The radius at each corner of the box, mm, in corner order; null where the corner was tapped as one point (sharp). */
+        val perCornerMm: List<Double?>,
     ) : CornerRadius {
+        /** How many corners were tapped as one point. Not 0 means the outline as tapped has both sharp and rounded corners. */
+        public val sharpCorners: Int get() = perCornerMm.count { it == null }
+
         override val valueMm: Double get() = estimate.valueMm
         override val valueClass: ValueClass get() = ValueClass.ESTIMATED
         override val basis: String get() = estimate.basis
@@ -221,7 +336,8 @@ public object BoxFromTaps {
      * on the raw corners runs before any straightening and refuses beyond its gates. With a [picture] (which must be the one that
      * was tapped) the straightened view is made as [PhoneFrame.fromCorners] makes it.
      *
-     * Corner radius: from taps on the rounding when at least one corner has them; otherwise, with a picture, proposed from the
+     * Corner radius: from taps on the rounding when at least one corner has them (see [CornerRadius.FromArcTaps] for a box with
+     * both sharp and rounded corners); otherwise, with a picture, proposed from the
      * automatic outline fit on the straightened view; otherwise an ASSUMED default.
      */
     public fun estimate(box: BoxShape.Box, firstSide: CaliperReading?, secondSide: CaliperReading?, picture: GrayPicture? = null, outputPxPerMm: Double = 4.0): TapScaleResult<BoxEstimate> {
@@ -244,14 +360,18 @@ public object BoxFromTaps {
             PhoneFrame.straightenOrdered(picture.gray, picture.width, picture.height, rect.ordered.map { it.x to it.y }, rect.longMm, rect.shortMm, outputPxPerMm)
         } else null
 
-        val perCorner = box.cornerTaps.mapIndexedNotNull { k, t -> if (t.rounded) radiusAt(rect, box.corners[k], t) else null }
+        val eachCorner = box.cornerTaps.mapIndexed { k, t -> if (t.rounded) radiusAt(rect, box.corners[k], t) else null }
+        val perCorner = eachCorner.filterNotNull()
+        val sharp = eachCorner.size - perCorner.size
         val radius: CornerRadius = when {
             perCorner.isNotEmpty() -> CornerRadius.FromArcTaps(
                 TapEstimate(
                     perCorner.average(), uncertainty,
-                    "ESTIMATED from taps where the straight sides end at ${perCorner.size} of 4 corners, not measured; scale from $readings; one radius for all corners; PLACEHOLDER uncertainty",
+                    "ESTIMATED from taps where the straight sides end and on the rounding at ${perCorner.size} of 4 corners, not measured; scale from $readings; " +
+                        (if (sharp == 0) "one radius, the mean over the corners" else "one radius, the mean over those corners; the other $sharp were tapped as one point (sharp), so using this radius on them is ASSUMED and not shown by the taps") +
+                        "; PLACEHOLDER uncertainty",
                 ),
-                perCorner.size, perCorner.max() - perCorner.min(),
+                perCorner.size, perCorner.max() - perCorner.min(), eachCorner,
             )
             frame != null -> PhoneOutline.fit(frame.gray, frame.width, frame.height)?.takeIf { !it.touchesBorder }?.let {
                 CornerRadius.FromPictureDetection(

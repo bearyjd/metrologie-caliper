@@ -248,28 +248,116 @@ class OutlineFromTapsTest {
 
     @Test fun roundedCornersTappedAtTheEndsOfTheSidesGiveAnEstimatedRadius() {
         val len = reading("r-len", 150.0); val wid = reading("r-wid", 70.0)
-        for (between in 0..4) for (rot in listOf(0.0, 40.0, 115.0)) {
+        for (between in 1..4) for (rot in listOf(0.0, 40.0, 115.0)) {
             val exact = box(outline(roundedMm(150.0, 70.0, 10.0, between).through(View(20.0, rotDeg = rot))))
             assertEquals(4, exact.cornerTaps.count { it.rounded }); assertTrue(exact.cornerTaps.all { it.arcPoints.size == between })
             val e = assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(exact, len, wid), "between=$between rot=$rot").value
             val r = assertIs<CornerRadius.FromArcTaps>(e.cornerRadius)
             assertTrue(abs(r.valueMm - 10.0) < 1e-6, "between=$between rot=$rot r=${r.valueMm}")
             assertEquals(4, r.cornersUsed); assertTrue(r.spreadMm < 1e-6)
+            assertEquals(0, r.sharpCorners); assertTrue(r.perCornerMm.size == 4 && r.perCornerMm.all { abs(it!! - 10.0) < 1e-6 } && "ASSUMED" !in r.basis, r.basis)
             assertEquals(ValueClass.ESTIMATED, r.valueClass); assertEquals(ValueClass.ESTIMATED, r.estimate.valueClass)
             assertTrue(r.estimate.uncertainty.isPlaceholder && "r-len" in r.basis && "r-wid" in r.basis && "not measured" in r.basis, r.basis)
             assertEquals(4 * (between + 2), e.outlineMm.size)
 
             // 3 px of tap noise at 20 px per mm is 0.15 mm per coordinate; the mean over the corners stays within 0.5 mm here.
-            // Only up to two taps on each rounding: with more, this much noise can turn the first short chord into part of the side.
-            if (between > 2) continue
+            // With three or four taps on a rounding this much noise can put the first short chord within 8 degrees of the side; the
+            // chord is still not taken into the side.
             val noisy = box(outline(roundedMm(150.0, 70.0, 10.0, between).through(View(20.0, rotDeg = rot), noisePx = 3.0, seed = between + 3)))
             val rn = assertIs<CornerRadius.FromArcTaps>(assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(noisy, len, wid)).value.cornerRadius)
             assertTrue(abs(rn.valueMm - 10.0) < 0.5, "noisy between=$between rot=$rot r=${rn.valueMm}")
         }
-        // Only one corner tapped as a rounding: that corner alone gives the radius and the result says so.
-        val mixed = listOf(-75.0 to -35.0, 75.0 to -35.0, 75.0 to 27.0, 67.0 to 35.0, -75.0 to 35.0).through(View(20.0, rotDeg = 12.0))
-        val one = assertIs<CornerRadius.FromArcTaps>(assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(box(outline(mixed)), len, wid)).value.cornerRadius)
-        assertEquals(1, one.cornersUsed); assertTrue(abs(one.valueMm - 8.0) < 1e-6 && "1 of 4" in one.basis, "${one.valueMm} ${one.basis}")
+        // Five to eight taps on each rounding: the first chord is then within 8 degrees of the side. It is not taken into the side.
+        for (between in 5..8) for (rot in listOf(0.0, 40.0)) {
+            val many = box(outline(roundedMm(150.0, 70.0, 10.0, between).through(View(20.0, rotDeg = rot))))
+            assertTrue(many.cornerTaps.all { it.arcPoints.size == between }, "between=$between rot=$rot ${many.cornerTaps.map { it.arcPoints.size }}")
+            val r = assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(many, len, wid)).value.cornerRadius
+            assertTrue(abs(r.valueMm - 10.0) < 1e-6, "between=$between rot=$rot r=${r.valueMm}")
+        }
+        // Only one corner tapped as a rounding (8 mm, one tap on it): that corner alone gives the radius, and the result says the
+        // other three were tapped sharp, so the radius is not evidence about them.
+        val q = 8.0 * (1 - sqrt(0.5))
+        val mixed = listOf(-75.0 to -35.0, 75.0 to -35.0, 75.0 to 27.0, 75.0 - q to 35.0 - q, 67.0 to 35.0, -75.0 to 35.0).through(View(20.0, rotDeg = 12.0))
+        val mixedBox = box(outline(mixed))
+        assertEquals(listOf(false, false, true, false), mixedBox.cornerTaps.map { it.rounded })
+        val one = assertIs<CornerRadius.FromArcTaps>(assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(mixedBox, len, wid)).value.cornerRadius)
+        assertEquals(1, one.cornersUsed); assertEquals(3, one.sharpCorners)
+        assertEquals(listOf(true, true, false, true), one.perCornerMm.map { it == null }, "no radius is reported for a corner tapped as one point")
+        assertTrue(abs(one.valueMm - 8.0) < 1e-6 && abs(one.perCornerMm[2]!! - 8.0) < 1e-6, "${one.valueMm}")
+        assertTrue("1 of 4" in one.basis && "other 3 were tapped as one point (sharp)" in one.basis && "ASSUMED" in one.basis, one.basis)
+    }
+
+    @Test fun aStraightCutAcrossACornerIsNotARoundingAndTheOutlineIsKeptAsTapped() {
+        for (rot in listOf(0.0, 12.0, 100.0)) {
+            val v = View(20.0, rotDeg = rot)
+            fun notARounding(mm: List<Pair<Double, Double>>, why: String) {
+                val o = outline(mm.through(v))
+                val n = assertIs<BoxShape.NotABox>(BoxFit.classify(o), "$why rot=$rot")
+                assertEquals(NotABoxReason.CORNER_NOT_A_ROUNDING, n.reason, "$why rot=$rot"); assertSame(o, n.outline); assertEquals(mm.size, n.outline.vertices.size)
+            }
+            notARounding(listOf(-75.0 to -35.0, 75.0 to -35.0, 75.0 to 27.0, 67.0 to 35.0, -75.0 to 35.0), "a rectangle with one corner cut straight (8 mm legs)")
+            for ((l, w, r) in listOf(Triple(150.0, 70.0, 10.0), Triple(40.0, 40.0, 14.0), Triple(60.0, 50.0, 20.0), Triple(40.0, 40.0, 5.0))) {
+                notARounding(roundedMm(l, w, r, between = 0), "two taps a corner with nothing between them, $l x $w cut $r")
+            }
+            // A tap near the middle of the cut, 1 mm outside it (far enough not to be dropped as on a straight line): still a cut. A
+            // rounding of 8 mm would pass 2.34 mm outside the middle of the cut; this tap is 17 % of the radius short of it.
+            notARounding(listOf(-75.0 to -35.0, 75.0 to -35.0, 75.0 to 27.0, 71.7 to 31.7, 67.0 to 35.0, -75.0 to 35.0), "a cut with a tap near its middle")
+            // The ends of the "rounding" are 4 mm and 12 mm from the corner: not a quarter circle.
+            notARounding(listOf(-75.0 to -35.0, 75.0 to -35.0, 75.0 to 31.0, 72.0 to 33.5, 63.0 to 35.0, -75.0 to 35.0), "lopsided corner")
+            // A notch: the corner goes inward.
+            notARounding(listOf(-75.0 to -35.0, 75.0 to -35.0, 75.0 to 27.0, 69.0 to 29.0, 67.0 to 35.0, -75.0 to 35.0), "corner tapped inward")
+        }
+    }
+
+    @Test fun largeRoundingOnANearSquareBoxIsNotReadAsABoxTurnedOnItsChords() {
+        // On some of these a chord of the rounding is longer than the straight part of any side (40 x 40 with 16 mm corners and one
+        // tap on each rounding: chords of 12.2 mm against 8 mm of straight), so the longest outline edge is not a side.
+        var chordWasLongest = 0
+        for ((l, w, r) in listOf(Triple(40.0, 40.0, 14.0), Triple(40.0, 40.0, 16.0), Triple(60.0, 50.0, 20.0), Triple(44.0, 40.0, 19.0))) {
+            for (between in 1..3) for (rot in listOf(0.0, 30.0, 45.0, 100.0)) {
+                val view = View(20.0, rotDeg = rot)
+                val mm = roundedMm(l, w, r, between)
+                val o = outline(mm.through(view))
+                val longest = (0 until o.edgeCount).maxByOrNull { o.edgeLengthPx(it) }!!
+                val b = box(o)
+                val what = "$l x $w r=$r between=$between rot=$rot"
+                if (longest !in b.sideEdges) chordWasLongest++
+                val truth = rectMm(l, w).through(view)
+                assertTrue(b.corners.all { c -> truth.any { dist(c, it) < 1e-6 } }, "$what corners ${b.corners} against $truth")
+                assertEquals(4, b.cornerTaps.count { it.rounded }); assertTrue(b.cornerTaps.all { it.arcPoints.size == between }, what)
+                val e = assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(b, reading("r-len", l), reading("r-wid", w)), what).value
+                assertTrue(e.tilt.twoScalesPercent < 1e-6, "$what ${e.tilt}")
+                val radius = assertIs<CornerRadius.FromArcTaps>(e.cornerRadius)
+                assertTrue(abs(radius.valueMm - r) < 1e-6 && radius.spreadMm < 1e-6, "$what radius ${radius.valueMm}")
+            }
+            // With tap noise the same boxes are still read the right way round. A short straight gives a poor side direction, so
+            // the corners are less well fixed and the estimate may be refused by the tilt check: a refusal, not a wrong size.
+            for (seed in 1..6) {
+                val view = View(20.0, rotDeg = 20.0 * seed)
+                val truth = rectMm(l, w).through(view)
+                val straightMm = minOf(l, w) - 2 * r
+                // 3 px of noise only with at least 8 mm of straight on each side; less than that is a known limit (STATUS.md "F2").
+                for (noise in if (straightMm >= 8.0) listOf(1.0, 3.0) else listOf(1.0)) {
+                    val what = "$l x $w r=$r seed=$seed noise=$noise"
+                    val b = box(outline(roundedMm(l, w, r, 2).through(view, noisePx = noise, seed = seed)))
+                    assertTrue(b.corners.all { c -> truth.any { dist(c, it) < (if (straightMm >= 8.0) 15.0 * noise else 40.0) } }, "$what corners ${b.corners} against $truth")
+                    when (val e = estimate(b, reading("r-len", l), reading("r-wid", w))) {
+                        is TapScaleResult.Ok -> assertTrue(abs(e.value.cornerRadius.valueMm - r) < (if (straightMm >= 8.0) 0.4 * noise else 1.0), "$what radius ${e.value.cornerRadius.valueMm}")
+                        is TapScaleResult.Refused -> {
+                            assertTrue(e.reason == ScaleRefusal.OPPOSITE_SIDES_DIFFER || e.reason == ScaleRefusal.READINGS_AND_TAPS_DISAGREE, "$what ${e.reason}")
+                            assertTrue(noise > 1.0 || straightMm < 8.0, "$what: refused with ${e.reason}")
+                        }
+                        is TapScaleResult.NeedsReading -> throw AssertionError("$what: both readings were given")
+                    }
+                }
+            }
+        }
+        // A 40 x 40 box with 19 mm corners is a circle but for 2 mm of straight on each side. Exact taps are read correctly (above
+        // for 44 x 40); a rounding with no straight at all leaves nothing to say which way the box lies, and that is said.
+        val circle = outline(List(16) { 20 * cos(it * PI / 8) to 20 * sin(it * PI / 8) }.through(View(20.0, rotDeg = 5.0)))
+        val unclear = assertIs<BoxShape.NotABox>(BoxFit.classify(circle))
+        assertEquals(NotABoxReason.SIDES_UNCLEAR, unclear.reason); assertSame(circle, unclear.outline)
+        assertTrue(chordWasLongest >= 8, "the case this test is for must occur: $chordWasLongest")
     }
 
     // ---- the straightened picture ----
