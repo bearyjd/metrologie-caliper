@@ -33,6 +33,13 @@ public class PhoneFrame(
         public const val MAX_SKEW_PERCENT: Double = 3.0
 
         /**
+         * ASSUMED cap on the straightened picture made from four corners, in pixels (one byte each): 16 million, the size of a
+         * 4000 x 4000 photo. A straightened view of part of a photo needs no more pixels than the photo has, and a larger request
+         * (a mistyped resolution or size) would otherwise fail on memory or overflow the array size. Not a measured limit.
+         */
+        public const val MAX_OUTPUT_PIXELS: Int = 16_000_000
+
+        /**
          * Rotates the photo so the phone is upright and sets the scale from [lengthMm] x [widthMm]. Null when the readings are not
          * positive, the phone is cut off by the picture border, or the two scales disagree by more than [MAX_SKEW_PERCENT].
          */
@@ -59,7 +66,8 @@ public class PhoneFrame(
          * Straightens the photo from four corner taps (the user's own outline of the phone) and the caliper's [lengthMm] x [widthMm].
          * [corners] are picture pixels in the order tapped, going around the phone from any corner in either direction. A homography
          * absorbs tilt and perspective for the phone's top face. Null when the four points are not a convex quadrilateral or the
-         * readings are not positive. [pxPerMm] is the output resolution, not a measurement.
+         * readings are not positive, or [pxPerMm] is not a finite number above zero, or the straightened picture would have more
+         * than [MAX_OUTPUT_PIXELS] pixels. [pxPerMm] is the output resolution, not a measurement.
          */
         public fun fromCorners(gray: ByteArray, w: Int, h: Int, corners: List<Pair<Double, Double>>, lengthMm: Double, widthMm: Double, pxPerMm: Double = 4.0): PhoneFrame? {
             require(gray.size == w * h)
@@ -71,9 +79,21 @@ public class PhoneFrame(
             if (signs[0] < 0) q = listOf(q[0], q[3], q[2], q[1]) // make the order clockwise on screen (y down) so the view is not mirrored
             fun d(a: Pair<Double, Double>, b: Pair<Double, Double>) = sqrt((a.first - b.first) * (a.first - b.first) + (a.second - b.second) * (a.second - b.second))
             if (d(q[0], q[1]) < d(q[1], q[2])) q = listOf(q[1], q[2], q[3], q[0]) // first edge is a long edge
-            val long = maxOf(lengthMm, widthMm); val short = minOf(lengthMm, widthMm)
+            return straightenOrdered(gray, w, h, q, maxOf(lengthMm, widthMm), minOf(lengthMm, widthMm), pxPerMm)
+        }
+
+        /**
+         * The resampling half of [fromCorners]: [q] is already clockwise on screen and its first edge q[0] to q[1] is the one that
+         * carries [long]; the next edge carries [short]. No ordering and no check of the corners happens here (BoxFromTaps does both
+         * before it calls). Null, and nothing allocated, when [pxPerMm] is not a finite number above zero or the output would have
+         * no pixels or more than [MAX_OUTPUT_PIXELS].
+         */
+        internal fun straightenOrdered(gray: ByteArray, w: Int, h: Int, q: List<Pair<Double, Double>>, long: Double, short: Double, pxPerMm: Double): PhoneFrame? {
             val pad = 8.0
-            val ow = ceil((long + 2 * pad) * pxPerMm).toInt(); val oh = ceil((short + 2 * pad) * pxPerMm).toInt()
+            if (!(pxPerMm > 0 && pxPerMm.isFinite())) return null
+            val wide = ceil((long + 2 * pad) * pxPerMm); val high = ceil((short + 2 * pad) * pxPerMm)
+            if (!(wide >= 1 && high >= 1 && wide * high <= MAX_OUTPUT_PIXELS)) return null // also false for NaN and infinity
+            val ow = wide.toInt(); val oh = high.toInt()
             // Output (phone-frame pixels) -> source picture: solve the 8 unknowns of H from the four corner pairs.
             val ox = doubleArrayOf(ow / 2.0 - long / 2 * pxPerMm, ow / 2.0 + long / 2 * pxPerMm, ow / 2.0 + long / 2 * pxPerMm, ow / 2.0 - long / 2 * pxPerMm)
             val oy = doubleArrayOf(oh / 2.0 - short / 2 * pxPerMm, oh / 2.0 - short / 2 * pxPerMm, oh / 2.0 + short / 2 * pxPerMm, oh / 2.0 + short / 2 * pxPerMm)
@@ -89,7 +109,7 @@ public class PhoneFrame(
         }
 
         /** Direct linear solve of the 8-parameter homography mapping (x, y) -> (u, v) for four point pairs; null if singular. */
-        private fun solveHomography(x: DoubleArray, y: DoubleArray, u: DoubleArray, v: DoubleArray): DoubleArray? {
+        internal fun solveHomography(x: DoubleArray, y: DoubleArray, u: DoubleArray, v: DoubleArray): DoubleArray? {
             val a = Array(8) { DoubleArray(9) }
             for (i in 0 until 4) {
                 a[2 * i] = doubleArrayOf(x[i], y[i], 1.0, 0.0, 0.0, 0.0, -u[i] * x[i], -u[i] * y[i], u[i])
