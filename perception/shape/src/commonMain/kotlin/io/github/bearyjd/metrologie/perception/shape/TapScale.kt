@@ -52,6 +52,7 @@ public enum class ScaleRefusal {
     OPPOSITE_SIDES_DIFFER,
     READINGS_AND_TAPS_DISAGREE,
     CANNOT_STRAIGHTEN,
+    NOT_A_CLASSIFIED_BOX,
 }
 
 /** Result of anything that needs confirmed readings. There is no variant that carries a size without them. */
@@ -87,20 +88,23 @@ public data class TiltCheck(val oppositeSidesPercent: Double, val twoScalesPerce
         /** ASSUMED gate for (a), 3 percent: the same number for want of data. Whether taps on a real photo can meet it is UNVERIFIED. */
         public const val MAX_OPPOSITE_SIDES_PERCENT: Double = 3.0
 
-        /** Number (a) alone; null unless [corners] are four points. */
+        /** Number (a) alone; null unless [corners] are four points with a finite length above zero between each two neighbours. */
         public fun oppositeSidesPercent(corners: List<TapPoint>): Double? {
             if (corners.size != 4) return null
             val s = DoubleArray(4) { dist(corners[it], corners[(it + 1) % 4]) }
+            if (s.any { !(it > 0 && it.isFinite()) }) return null
             return max(percentDifference(s[0], s[2]), percentDifference(s[1], s[3]))
         }
 
         /**
          * [corners] in order round the quadrilateral; [firstSideMm] is the confirmed size along sides 0 and 2, [secondSideMm] along
-         * sides 1 and 3. Null unless there are four corners and both sizes are positive.
+         * sides 1 and 3. Null unless there are four corners with a finite length above zero between each two neighbours and both
+         * sizes are positive: four points on one spot have no tilt to report, not a tilt of "not a number".
          */
         public fun onRawTaps(corners: List<TapPoint>, firstSideMm: Double, secondSideMm: Double): TiltCheck? {
             if (corners.size != 4 || !(firstSideMm > 0 && secondSideMm > 0 && firstSideMm.isFinite() && secondSideMm.isFinite())) return null
             val s = DoubleArray(4) { dist(corners[it], corners[(it + 1) % 4]) }
+            if (s.any { !(it > 0 && it.isFinite()) }) return null
             val scaleFirst = (s[0] + s[2]) / 2 / firstSideMm; val scaleSecond = (s[1] + s[3]) / 2 / secondSideMm
             return TiltCheck(max(percentDifference(s[0], s[2]), percentDifference(s[1], s[3])), percentDifference(scaleFirst, scaleSecond), sqrt(scaleFirst * scaleSecond))
         }

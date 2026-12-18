@@ -52,6 +52,21 @@ public class TapOutline internal constructor(
     public fun edgeEnd(edge: Int): TapPoint = vertices[(edge + 1) % vertices.size]
     public fun edgeLengthPx(edge: Int): Double = dist(edgeStart(edge), edgeEnd(edge))
     public val areaPx: Double get() = abs(signedArea2(vertices)) / 2
+
+    /**
+     * Every tap that was made between vertex [fromVertex] and vertex [toVertex] going round the outline in vertex order, both ends
+     * left out: the vertices in between and the taps left out of the vertices ([droppedTaps]). A tap left out as lying "on a
+     * straight line" bent the outline by less than [OutlineFromTaps.STRAIGHT_LINE_DEG], which on a long edge can still be far
+     * from the edge, so whoever calls an edge straight has to look at these.
+     */
+    internal fun tapsBetween(fromVertex: Int, toVertex: Int): List<TapPoint> {
+        val from = tapIndexOfVertex[fromVertex]; val to = tapIndexOfVertex[toVertex]
+        val step = if (reversed) taps.size - 1 else 1
+        val between = ArrayList<TapPoint>()
+        var i = (from + step) % taps.size
+        while (i != to && i != from) { between += taps[i]; i = (i + step) % taps.size }
+        return between
+    }
 }
 
 public sealed interface OutlineResult {
@@ -100,6 +115,11 @@ public object OutlineFromTaps {
      * Validates [taps] (picture pixels, in the order tapped, going round the object in either direction) and builds the outline.
      * Neighbouring taps on the same spot are merged and taps on a straight line between their neighbours are left out of the
      * vertices; both are listed in [TapOutline.droppedTaps] and stay in [TapOutline.taps].
+     *
+     * "On a straight line" is a test of the bend only ([STRAIGHT_LINE_DEG]), not of distance: a tap in the middle of a 3000 px
+     * edge can be about 39 px off it and still bend by less than 3 degrees, and of many taps along a shallow curve all but one
+     * can be left out one after the other. The outline's vertices therefore do not show that an edge is straight;
+     * [BoxFit.classify] tests every tap between a side's ends against the side ([TapOutline.tapsBetween]).
      */
     public fun build(taps: List<TapPoint>, imageWidth: Int, imageHeight: Int): OutlineResult {
         if (imageWidth <= 0 || imageHeight <= 0) return refuse(OutlineRefusal.BAD_PICTURE_SIZE)

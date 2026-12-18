@@ -198,6 +198,68 @@ class OutlineFromTapsTest {
         assertEquals(NotABoxReason.SIDE_NOT_STRAIGHT, dent.reason); assertEquals(5, dent.outline.vertices.size)
     }
 
+    /**
+     * A 150 x 70 mm box tapped clockwise from its top left corner with [k] more taps spread evenly along side [side] (0: top), on a
+     * shallow curve from one corner to the next that is [offMm] outside the side at its middle (negative: inside; 0: on the side).
+     */
+    private fun bulgedSideMm(k: Int, offMm: Double, side: Int = 0): List<Pair<Double, Double>> {
+        val c = rectMm(150.0, 70.0)
+        return c.flatMapIndexed { i, a ->
+            if (i != side) return@flatMapIndexed listOf(a)
+            val b = c[(i + 1) % 4]; val dx = b.first - a.first; val dy = b.second - a.second; val len = sqrt(dx * dx + dy * dy)
+            listOf(a) + (1..k).map { j -> val t = j / (k + 1.0); val o = offMm * 4 * t * (1 - t); a.first + dx * t + dy / len * o to a.second + dy * t - dx / len * o }
+        }
+    }
+
+    @Test fun tapsLeftOutOfTheVerticesStillHaveToLieOnTheSide() {
+        // Found in review of PR #131 (head 2a87c10): the outline builder leaves out a tap that bends by less than 3 degrees, which in
+        // the middle of a 3000 px side can be 39 px off it, and of many taps along a shallow bulge it leaves out all but one. The box
+        // test saw only the vertices that were left, so these came back as boxes.
+        val cases = listOf(1 to 1.9, 1 to 1.5, 1 to 1.0, 3 to 1.0, 20 to 1.0, 40 to 1.0, 20 to 2.0, 40 to 2.0) // 1.9 mm is 38 px, 2 mm is 40 px
+        for (rot in listOf(0.0, 10.0)) for ((k, mm) in cases) for (off in listOf(mm, -mm)) for (side in listOf(0, 1)) for (backwards in listOf(false, true)) {
+            for ((noise, seed) in listOf(0.0 to 7, 2.0 to 1, 2.0 to 2)) {
+                val what = "rot=$rot taps=$k off=$off side=$side backwards=$backwards noise=$noise seed=$seed"
+                val taps = bulgedSideMm(k, off, side).through(View(20.0, rotDeg = rot), noisePx = noise, seed = seed).let { if (backwards) it.reversed() else it }
+                val o = outline(taps)
+                if (noise == 0.0 && k == 1 && side == 0) assertEquals(4, o.vertices.size, "$what: the tap bends the long side by less than 3 degrees and is left out of the vertices")
+                val not = assertIs<BoxShape.NotABox>(BoxFit.classify(o), what)
+                // With noise on taps 34 px apart the edges zigzag and the outline can fail an earlier test; it is never a box.
+                if (noise == 0.0 || k <= 3) assertEquals(NotABoxReason.SIDE_NOT_STRAIGHT, not.reason, what)
+                assertSame(o, not.outline, what); assertEquals(taps, not.outline.taps, "$what: every tap is still there")
+            }
+        }
+        // The one-tap dent of 38 px without noise, spelled out: four vertices, the fifth tap left out, and still not a box.
+        val dent = outline(bulgedSideMm(1, -1.9).through(View(20.0)))
+        assertEquals(listOf(DroppedTap(1, DroppedTapReason.ON_A_STRAIGHT_LINE)), dent.droppedTaps)
+        assertEquals(listOf(dent.taps[1]), dent.tapsBetween(0, 1)); assertEquals(emptyList(), dent.tapsBetween(1, 2))
+        assertEquals(NotABoxReason.SIDE_NOT_STRAIGHT, assertIs<BoxShape.NotABox>(BoxFit.classify(dent)).reason)
+    }
+
+    @Test fun anHonestlyTappedBoxWithExtraTapsAlongItsSidesAndTapNoiseIsStillABox() {
+        // Taps on the true sides, each moved by up to 1, 2 or 3 px in x and in y. Synthetic noise, not a finger.
+        val len = reading("r-len", 150.0); val wid = reading("r-wid", 70.0)
+        for (rot in listOf(0.0, 10.0, 35.0)) for (k in 0..3) for (noise in listOf(1.0, 2.0, 3.0)) for (seed in 1..10) for (backwards in listOf(false, true)) {
+            val what = "rot=$rot taps per side=$k noise=$noise seed=$seed backwards=$backwards"
+            val mm = (0 until 4).fold(rectMm(150.0, 70.0)) { acc, side -> bulgedSideMm(k, 0.0, side).let { one -> acc.flatMap { p -> if (p == rectMm(150.0, 70.0)[side]) one.subList(side, side + k + 1) else listOf(p) } } }
+            assertEquals(4 + 4 * k, mm.size)
+            val o = outline(mm.through(View(20.0, rotDeg = rot), noisePx = noise, seed = seed).let { if (backwards) it.reversed() else it })
+            val b = assertIs<BoxShape.Box>(BoxFit.classify(o), "$what: ${(BoxFit.classify(o) as? BoxShape.NotABox)?.reason}")
+            assertTrue(b.cornerTaps.none { it.rounded }, what)
+            val e = assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(b, len, wid), what).value
+            assertEquals(150.0, e.length.valueMm); assertEquals(70.0, e.width.valueMm)
+        }
+        // Rounded corners with one tap on each rounding and two more taps along each straight part.
+        val rounded = roundedMm(150.0, 70.0, 10.0, 1)
+        val withSideTaps = rounded.flatMapIndexed { i, p ->
+            val q = rounded[(i + 1) % rounded.size]
+            if (i % 3 == 2) listOf(p, (2 * p.first + q.first) / 3 to (2 * p.second + q.second) / 3, (p.first + 2 * q.first) / 3 to (p.second + 2 * q.second) / 3) else listOf(p)
+        }
+        for (rot in listOf(0.0, 10.0)) for (seed in 1..10) {
+            val b = assertIs<BoxShape.Box>(BoxFit.classify(outline(withSideTaps.through(View(20.0, rotDeg = rot), noisePx = 2.0, seed = seed))), "rot=$rot seed=$seed")
+            assertEquals(4, b.cornerTaps.count { it.rounded })
+        }
+    }
+
     // ---- no size without confirmed readings ----
 
     @Test fun oneReadingGivenForBothSidesIsNotTwoMeasurements() {
@@ -551,6 +613,58 @@ class OutlineFromTapsTest {
         // A picture of another size than the one tapped is not used.
         val other = assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(box(outline(base, pw, ph)), len, wid, GrayPicture(ByteArray(100), 10, 10))).value
         assertNull(other.frame)
+    }
+
+    @Test fun anOutputResolutionThatCannotBeUsedGivesNoStraightenedPictureAndNoCrash() {
+        val g = photo(150.0, 70.0, 10.0, 2.0, 25.0)
+        val taps = rectMm(150.0, 70.0).through(View(2.0, rotDeg = 25.0, cx = pw / 2.0, cy = ph / 2.0))
+        val b = box(outline(taps, pw, ph)); val len = reading("r-len", 150.0); val wid = reading("r-wid", 70.0)
+        fun est(res: Double) = assertIs<TapScaleResult.Ok<BoxEstimate>>(if (b.sidePx(0) >= b.sidePx(1)) BoxFromTaps.estimate(b, len, wid, GrayPicture(g, pw, ph), res) else BoxFromTaps.estimate(b, wid, len, GrayPicture(g, pw, ph), res), "res=$res").value
+        // 1e5 px per mm asks for 1.4e14 pixels; 9.75 asks for 1619 x 839 and is fine; 1000 asks for 166000 x 86000.
+        for (bad in listOf(Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, Double.NaN, 1e5, 1000.0, 0.0, -4.0, Double.MIN_VALUE)) {
+            val e = est(bad)
+            assertNull(e.frame, "res=$bad"); assertIs<CornerRadius.AssumedDefault>(e.cornerRadius, "res=$bad: nothing is detected without a straightened picture")
+            assertEquals(150.0, e.length.valueMm); assertEquals(4, e.cornersMm.size)
+            assertNull(PhoneFrame.fromCorners(g, pw, ph, taps.map { it.x to it.y }, 150.0, 70.0, bad), "res=$bad")
+        }
+        val fine = assertNotNull(est(9.75).frame)
+        assertTrue(fine.width.toLong() * fine.height <= PhoneFrame.MAX_OUTPUT_PIXELS); assertEquals(16_000_000, PhoneFrame.MAX_OUTPUT_PIXELS)
+        // Just under and just over the cap: 166 x 86 mm with the margin, so 16e6 pixels is at about 33.48 px per mm.
+        assertNotNull(PhoneFrame.fromCorners(g, pw, ph, taps.map { it.x to it.y }, 150.0, 70.0, 33.4))
+        assertNull(PhoneFrame.fromCorners(g, pw, ph, taps.map { it.x to it.y }, 150.0, 70.0, 33.6))
+        // A reading so large that the picture would be over the cap at the default resolution is no crash either.
+        assertNull(PhoneFrame.fromCorners(g, pw, ph, taps.map { it.x to it.y }, 1e9, 70.0))
+    }
+
+    @Test fun aBoxThatClassifyDidNotMakeIsRefusedAndNotComputedFrom() {
+        val o = outline(roundedMm(150.0, 70.0, 10.0, 2).through(View(20.0, rotDeg = 10.0)))
+        val b = box(o); val len = reading("r-len", 150.0); val wid = reading("r-wid", 70.0)
+        assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(b, len, wid))
+        assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(b.copy(), len, wid), "an equal box is the same box")
+        val moved = b.corners.toMutableList().also { it[0] = TapPoint(it[0].x + 300.0, it[0].y) }
+        val forged = listOf(
+            "three corners" to BoxShape.Box(o, b.corners.take(3), b.sideEdges, b.cornerTaps),
+            "one side edge" to BoxShape.Box(o, b.corners, listOf(0), b.cornerTaps),
+            "side edge out of range" to BoxShape.Box(o, b.corners, listOf(0, 99, 6, 9), b.cornerTaps),
+            "no corner taps" to BoxShape.Box(o, b.corners, b.sideEdges, emptyList()),
+            "a corner moved" to b.copy(corners = moved),
+            "nothing at all" to BoxShape.Box(o, emptyList(), emptyList(), emptyList()),
+        )
+        for ((what, box) in forged) for ((f, s) in listOf(len to wid, null to null)) {
+            val r = assertIs<TapScaleResult.Refused>(BoxFromTaps.estimate(box, f, s), what)
+            assertEquals(ScaleRefusal.NOT_A_CLASSIFIED_BOX, r.reason, what); assertTrue(r.message.isNotBlank())
+        }
+        // A box laid over an outline that is not a box is refused the same way.
+        val l = outline(lMm.through(View(20.0)))
+        assertEquals(ScaleRefusal.NOT_A_CLASSIFIED_BOX, assertIs<TapScaleResult.Refused>(BoxFromTaps.estimate(BoxShape.Box(l, b.corners, b.sideEdges, b.cornerTaps), len, wid)).reason)
+    }
+
+    @Test fun fourPointsOnOneSpotHaveNoTiltNumbers() {
+        val p = TapPoint(100.0, 100.0); val q = TapPoint(200.0, 100.0)
+        assertNull(TiltCheck.oppositeSidesPercent(listOf(p, p, p, p))); assertNull(TiltCheck.onRawTaps(listOf(p, p, p, p), 150.0, 70.0))
+        assertNull(TiltCheck.oppositeSidesPercent(listOf(p, p, q, q)), "two sides of no length"); assertNull(TiltCheck.onRawTaps(listOf(p, p, q, q), 150.0, 70.0))
+        val c = rectMm(150.0, 70.0).through(View(20.0))
+        assertEquals(0.0, assertNotNull(TiltCheck.oppositeSidesPercent(c)), 1e-9); assertTrue(assertNotNull(TiltCheck.onRawTaps(c, 150.0, 70.0)).passes)
     }
 
     @Test fun withoutArcTapsTheRadiusIsProposedFromThePictureAndNeverApplied() {

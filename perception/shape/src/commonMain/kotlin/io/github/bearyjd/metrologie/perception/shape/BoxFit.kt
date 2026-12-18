@@ -42,8 +42,12 @@ public sealed interface BoxShape {
      * [corners]: the four corners clockwise on screen, in picture pixels. For a corner tapped as its rounding this is where the two
      * straight sides would meet, a point that was not tapped. Side k runs from corner k to corner k + 1. [sideEdges] gives, for each
      * side, the outline edge that lies along it. [cornerTaps] k holds the taps at corner k.
+     *
+     * Only [BoxFit.classify] makes one (the constructor is internal). [BoxFromTaps.estimate] does not rely on that: it refuses a
+     * box that is not the one [BoxFit.classify] gives for its outline.
      */
-    public data class Box(
+    @ConsistentCopyVisibility
+    public data class Box internal constructor(
         override val outline: TapOutline,
         val corners: List<TapPoint>,
         val sideEdges: List<Int>,
@@ -101,14 +105,24 @@ public object BoxFit {
     public const val AMBIGUOUS_MISFIT_MARGIN_FRACTION: Double = 0.0025
 
     /**
-     * ASSUMED: when a run of neighbouring edges is read as one straight side, each vertex inside the run lies within this fraction
-     * of the picture's longer side of the straight line from the run's first vertex to its last (10 px in a 4000 px picture).
-     * Farther off, or bending inward by any amount, the vertex is a corner the user tapped and the run is not one side.
-     * Why this number: [OutlineFromTaps.build] has already left out every tap where the outline bends by less than
-     * [OutlineFromTaps.STRAIGHT_LINE_DEG], so a vertex that reaches this test was kept as a corner; it is passed over only when
-     * it is no farther from the line than a tap can be wrong, about three times [PLACEHOLDER_TAP_SIGMA_PX] at that picture size.
-     * In pixels and not in degrees or percent of the side, because a tap is wrong by some distance on the screen whatever the
-     * length of the side. The same figure as [AMBIGUOUS_MISFIT_MARGIN_FRACTION] for want of data; not measured on a real finger.
+     * ASSUMED: a side is straight when **every tap made between its two ends** lies within this fraction of the picture's longer
+     * side of the straight line between those ends (10 px in a 4000 px picture). That covers the vertices inside a run of edges
+     * read as one side and the taps [OutlineFromTaps.build] left out of the vertices: that step looks only at the bend (under
+     * [OutlineFromTaps.STRAIGHT_LINE_DEG]), and a tap in the middle of a 3000 px side can be about 39 px off it and still be left
+     * out, as can all but one of many taps along a shallow bulge. A vertex inside a run must also bend outward, by any amount.
+     *
+     * Why this number: a tap on a straight side is off the line by its own error and by that of the two ends, so the limit is
+     * about three times [PLACEHOLDER_TAP_SIGMA_PX] at that picture size. In pixels and not in degrees or percent of the side,
+     * because a tap is wrong by some distance on the screen whatever the length of the side. The same figure as
+     * [AMBIGUOUS_MISFIT_MARGIN_FRACTION] for want of data; not measured on a real finger. On synthetic taps (a 150 x 70 mm box
+     * at 20 px per mm, taps on its true sides each moved by up to 3 px in x and in y) no box was refused by it: none of the
+     * tap sets of the kept test (up to 3 taps along each side), and none of 200 tap sets each with 1, 3, 5 and 10 taps along
+     * each side in a throwaway run that is not kept as a test. Real taps may be worse; the answer is then a refusal
+     * ([NotABoxReason.SIDE_NOT_STRAIGHT]), not a wrong box.
+     *
+     * What still passes as straight: a dent or a bulge whose taps all stay within this distance of the line and bend by less
+     * than 3 degrees (0.5 mm at 20 px per mm in a 4000 px picture), and a tap kept as a vertex that bends outward and is within
+     * this distance. Where nothing was tapped nothing is known: a side with a tap at each end only is taken to be straight.
      */
     public const val SIDE_STRAIGHTNESS_FRACTION: Double = 0.0025
 
@@ -154,16 +168,20 @@ public object BoxFit {
      * as part of the corners, so a first short chord of a rounding that happens to lie within [SIDE_DIRECTION_TOLERANCE_DEG] of
      * the side does not tilt the side.
      *
-     * A run is one side only when it is straight: every vertex inside it must bend outward (the outline stays convex there) and
-     * lie within [SIDE_STRAIGHTNESS_FRACTION] of the line from the run's first vertex to its last. A vertex tapped as a dent or
-     * a peak in the middle of a side is a corner the user put there; it is never dropped to make a box. When no reading is left
-     * and the one that covers most of the outline failed for this, the answer is [NotABoxReason.SIDE_NOT_STRAIGHT].
+     * A side is a side only when it is straight: every tap made between its two ends, whether it was kept as a vertex or left
+     * out of the vertices as bending too little, must lie within [SIDE_STRAIGHTNESS_FRACTION] of the line between those ends,
+     * and a vertex inside a run must bend outward (the outline stays convex there). This also holds for an outline of four
+     * vertices. A dent or a peak tapped farther than that from the side is a corner the user put there and is not passed over
+     * to make a box; one that stays within that distance is not told from tap error and is passed over (the limit is stated at
+     * [SIDE_STRAIGHTNESS_FRACTION]). When no reading is left and the one that covers most of the outline failed for this, the
+     * answer is [NotABoxReason.SIDE_NOT_STRAIGHT].
      */
     public fun classify(outline: TapOutline): BoxShape {
         val v = outline.vertices; val n = v.size
         if (n == 4) {
             val box = BoxShape.Box(outline, v, listOf(0, 1, 2, 3), v.map { CornerTaps(it, it, emptyList()) })
-            return rectangleFault(box.corners)?.let { BoxShape.NotABox(outline, it) } ?: box
+            val fault = rectangleFault(box.corners) ?: if ((0 until 4).any { !straightBetween(outline, it, (it + 1) % 4) }) NotABoxReason.SIDE_NOT_STRAIGHT else null
+            return fault?.let { BoxShape.NotABox(outline, it) } ?: box
         }
         val readings = (0 until n).flatMap { e -> listOfNotNull(candidate(outline, e, wholeRuns = true), candidate(outline, e, wholeRuns = false)) }
         if (readings.isEmpty()) return BoxShape.NotABox(outline, NotABoxReason.NOT_FOUR_STRAIGHT_SIDES)
@@ -191,6 +209,13 @@ public object BoxFit {
 
     /** Angle between two lines, 0 to 90 degrees. */
     private fun offLineDeg(a: Double, b: Double): Double { var d = abs(a - b) % 180.0; if (d > 90.0) d = 180.0 - d; return d }
+
+    /** True when every tap made between the two vertices is within [SIDE_STRAIGHTNESS_FRACTION] of the line through them. */
+    private fun straightBetween(outline: TapOutline, fromVertex: Int, toVertex: Int): Boolean {
+        val a = outline.vertices[fromVertex]; val b = outline.vertices[toVertex]; val chord = dist(a, b)
+        val limit = SIDE_STRAIGHTNESS_FRACTION * max(outline.imageWidth, outline.imageHeight)
+        return outline.tapsBetween(fromVertex, toVertex).all { chord > 0.0 && abs(cross(a, b, it)) / chord <= limit }
+    }
 
     private fun rectangleFault(c: List<TapPoint>): NotABoxReason? {
         for (i in 0 until 4) {
@@ -226,7 +251,6 @@ public object BoxFit {
         val kind = IntArray(n) { val d = offLineDeg(direction(it), base); if (d <= SIDE_DIRECTION_TOLERANCE_DEG) 0 else if (90.0 - d <= SIDE_DIRECTION_TOLERANCE_DEG) 1 else 2 }
         val first = (0 until n).firstOrNull { kind[it] != 2 && kind[(it + n - 1) % n] != kind[it] } ?: return null
         val sides = ArrayList<Side>()
-        val straightPx = SIDE_STRAIGHTNESS_FRACTION * max(outline.imageWidth, outline.imageHeight)
         var bent = false
         var i = 0
         while (i < n) {
@@ -236,14 +260,9 @@ public object BoxFit {
             while (i + len < n && kind[(first + i + len) % n] == kind[e]) len++
             val run = (0 until len).map { (e + it) % n }
             val longest = run.maxByOrNull { outline.edgeLengthPx(it) } ?: e
-            if (wholeRuns) {
-                // A vertex inside the run is passed over only when the side is straight there: no dent, and on the line within tap error.
-                val a = v[e]; val b = v[(e + len) % n]; val chord = dist(a, b)
-                for (m in 1 until len) {
-                    val q = v[(e + m) % n]
-                    if (cross(v[(e + m + n - 1) % n], q, v[(e + m + 1) % n]) <= 0 || chord <= 0.0 || abs(cross(a, b, q)) / chord > straightPx) bent = true
-                }
-            }
+            // A vertex inside the run is passed over only when it is no dent; every tap between the side's ends must be on the line within tap error.
+            if (wholeRuns) for (m in 1 until len) if (cross(v[(e + m + n - 1) % n], v[(e + m) % n], v[(e + m + 1) % n]) <= 0) bent = true
+            if (!(if (wholeRuns) straightBetween(outline, e, (e + len) % n) else straightBetween(outline, longest, (longest + 1) % n))) bent = true
             sides += if (wholeRuns) Side(e, (e + len) % n, kind[e], longest, run.sumOf { outline.edgeLengthPx(it) })
             else Side(longest, (longest + 1) % n, kind[e], longest, outline.edgeLengthPx(longest))
             i += len
@@ -413,7 +432,12 @@ public object BoxFromTaps {
      * second reading, however square the box looks); otherwise the answer is [TapScaleResult.NeedsReading] naming the side, never
      * a size. The tilt check
      * on the raw corners runs before any straightening and refuses beyond its gates. With a [picture] (which must be the one that
-     * was tapped) the straightened view is made as [PhoneFrame.fromCorners] makes it.
+     * was tapped) the straightened view is made as [PhoneFrame.fromCorners] makes it. There is no straightened view
+     * ([BoxEstimate.frame] is null, and so no radius is detected from it) when the picture is not the size of the outline's or
+     * [outputPxPerMm] is not a finite number above zero or asks for more than [PhoneFrame.MAX_OUTPUT_PIXELS] pixels.
+     *
+     * [box] must be what [BoxFit.classify] gives for its outline. Anything else (a copy with other corners, sides or corner
+     * taps) is refused with [ScaleRefusal.NOT_A_CLASSIFIED_BOX]: nothing is computed from a box that was not checked.
      *
      * Corner radius: from taps on the rounding when at least one corner has them (see [CornerRadius.FromArcTaps] for a box with
      * both sharp and rounded corners); otherwise, with a picture, proposed from the
@@ -421,6 +445,9 @@ public object BoxFromTaps {
      */
     public fun estimate(box: BoxShape.Box, firstSide: CaliperReading?, secondSide: CaliperReading?, picture: GrayPicture? = null, outputPxPerMm: Double = 4.0): TapScaleResult<BoxEstimate> {
         val o = box.outline
+        if (BoxFit.classify(o) != box) {
+            return TapScaleResult.Refused(ScaleRefusal.NOT_A_CLASSIFIED_BOX, "This is not the box that was found in the tapped outline. Check the outline again before measuring.")
+        }
         fun wanted(side: Int): ReadingWanted { val e = box.sideEdges[side]; return ReadingWanted(e, (e + 1) % o.edgeCount, e, true) }
         val rect = when (val r = Rectification.of(box.corners, firstSide, secondSide, wanted(0), wanted(1), "the outside of the box along edge ${box.sideEdges[0] + 1}", "the outside of the box along edge ${box.sideEdges[1] + 1}")) {
             is TapScaleResult.NeedsReading -> return r
@@ -435,7 +462,7 @@ public object BoxFromTaps {
         val basis = "ESTIMATED from ${o.vertices.size} taps on a photo, not measured; four corners straightened onto $readings; " +
             "tilt check on the raw taps: opposite sides ${one(rect.tilt.oppositeSidesPercent)} %, two scales ${one(rect.tilt.twoScalesPercent)} %; PLACEHOLDER uncertainty"
 
-        val frame = if (picture != null && picture.width == o.imageWidth && picture.height == o.imageHeight && picture.gray.size == picture.width * picture.height && outputPxPerMm > 0) {
+        val frame = if (picture != null && picture.width == o.imageWidth && picture.height == o.imageHeight && picture.gray.size == picture.width * picture.height) {
             PhoneFrame.straightenOrdered(picture.gray, picture.width, picture.height, rect.ordered.map { it.x to it.y }, rect.longMm, rect.shortMm, outputPxPerMm)
         } else null
 
