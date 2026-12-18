@@ -28,6 +28,7 @@ public enum class NotABoxReason(public val message: String) {
     NOT_FOUR_STRAIGHT_SIDES("The outline does not have four straight sides with a corner between each pair, so it is kept as tapped."),
     CORNERS_NOT_SQUARE("The four corners are not close to right angles. Either the object is not a box, or the photo was taken at a slant. The outline is kept as tapped."),
     CORNER_NOT_A_ROUNDING("A corner is tapped as a straight cut, or its points do not lie on a rounding. For a rounded corner, tap where each straight side ends and at least one point on the rounding between them. The outline is kept as tapped."),
+    ON_ONE_CURVE("The points fit one curve (a half circle, a circle or an oval) at least as closely as they fit straight sides with rounded corners, so they do not show a straight side there. The outline is not read as a box and is kept as tapped."),
     SIDES_UNCLEAR("The rounding is so large that the taps do not show which edges are the straight sides: the outline can be read as a box in more than one way. The outline is kept as tapped."),
     OPPOSITE_SIDES_UNEQUAL("Opposite sides are not close to the same length. Either the object is not a box, or the photo was taken at a slant. The outline is kept as tapped."),
 }
@@ -107,8 +108,10 @@ public object BoxFit {
      *
      * Two taps at a corner with nothing between them are a straight cut (a chamfer), not a rounding: the taps do not say the edge
      * is curved, so no radius is made from them. Such an outline is [BoxShape.NotABox] with
-     * [NotABoxReason.CORNER_NOT_A_ROUNDING] and is kept as tapped. The same answer is given when the taps between the two ends do
-     * not lie on a quarter circle that touches both sides.
+     * [NotABoxReason.CORNER_NOT_A_ROUNDING] and is kept as tapped. The same answer is given when the taps between the two ends
+     * are farther from a quarter circle that touches both sides than [ROUNDING_ENDS_TOLERANCE_PERCENT] and
+     * [ROUNDING_TAP_TOLERANCE_PERCENT] allow. Those two are wide, so passing them does not by itself make a corner a rounding
+     * (see the one-curve check below).
      *
      * Which edges are the straight sides is not taken from the longest edge (on a box with large rounding a chord of the rounding
      * can be the longest edge). Every edge direction is tried, and a reading of the outline counts only if each of its corners is
@@ -117,6 +120,22 @@ public object BoxFit {
      * also pass as the "sides" of a box turned on its corner, and the taps fit that reading worse. When a reading with other
      * corners fits about as well ([AMBIGUOUS_MISFIT_MARGIN_FRACTION]), the answer is [NotABoxReason.SIDES_UNCLEAR] and not a
      * guess.
+     *
+     * A straight edge between two taps does not show that the object's edge is straight there: any two neighbouring taps on a
+     * curve are joined by one. With the loose rounding tolerances above, the middle chord of a half circle can pass as a side
+     * with a rounding at each end, and four chords of an oval as the sides of a box turned on its corner. So a reading is
+     * dropped when **one curve lies at least as close to the taps as the reading does**, both in pixels, largest distance:
+     * - a side with a rounding at each end, when one circle fitted to the taps of both roundings and the side is no farther
+     *   from them than those two roundings are from their quarter circles (a half-round end, a stadium, a circle);
+     * - a reading with all four corners rounded, when one ellipse fitted to all the taps is no farther from them than the
+     *   roundings are from their quarter circles (an oval, a circle).
+     * When no reading is left for that reason the answer is [NotABoxReason.ON_ONE_CURVE]. Taps placed exactly on a box are never
+     * dropped by this (the box then fits exactly and the curve does not), and taps placed exactly on a half circle, a stadium
+     * or an ellipse are never a box, however many there are. No new tolerance is involved. With tap error the two fits are
+     * compared as they come, so a box whose straight part is short against its rounding, or whose roundings carry many closely
+     * spaced taps, can come back as [NotABoxReason.ON_ONE_CURVE]: a refusal, not a wrong box. A curved end that is not part of
+     * a circle (half an oval) on an otherwise straight-sided outline is not caught by the circle and can still pass the
+     * rounding tolerances.
      *
      * A run of neighbouring edges in the side direction is tried both as one side and as its longest edge alone with the others
      * as part of the corners, so a first short chord of a rounding that happens to lie within [SIDE_DIRECTION_TOLERANCE_DEG] of
@@ -132,7 +151,8 @@ public object BoxFit {
         if (readings.isEmpty()) return BoxShape.NotABox(outline, NotABoxReason.NOT_FOUR_STRAIGHT_SIDES)
         val withCorners = readings.filter { it.box != null }
         // Why the outline is not a box comes from the reading that got furthest.
-        val longest = withCorners.maxByOrNull { it.sidesPx } ?: return BoxShape.NotABox(outline, NotABoxReason.CORNER_NOT_A_ROUNDING)
+        val longest = withCorners.maxByOrNull { it.sidesPx }
+            ?: return BoxShape.NotABox(outline, if (readings.any { it.onOneCurve }) NotABoxReason.ON_ONE_CURVE else NotABoxReason.CORNER_NOT_A_ROUNDING)
         val rectangles = withCorners.filter { rectangleFault(it.box!!.corners) == null }
         if (rectangles.isEmpty()) return BoxShape.NotABox(outline, rectangleFault(longest.box!!.corners) ?: NotABoxReason.NOT_FOUR_STRAIGHT_SIDES)
         val best = rectangles.minWithOrNull(compareBy<Candidate> { it.misfitPx }.thenByDescending { it.sidesPx })!!
@@ -160,10 +180,12 @@ public object BoxFit {
     private class Side(val startVertex: Int, val endVertex: Int, val kind: Int, val longestEdge: Int, val lengthPx: Double)
 
     /**
-     * One reading of the outline as four straight sides. [box] is null when a corner between two sides is not a rounding. [misfitPx]
-     * is the largest [roundingMisfitPx] over the corners, 0 when every corner is one tap.
+     * One reading of the outline as four straight sides. [box] is null when a corner between two sides is not a rounding, or when
+     * the taps lie on one curve at least as closely as on this reading ([onOneCurve]). [misfitPx] is the largest
+     * [roundingMisfitPx] over the corners, 0 when every corner is one tap.
      */
-    private class Candidate(val box: BoxShape.Box?, val sidesPx: Double, val misfitPx: Double = Double.MAX_VALUE)
+    private class Candidate(val box: BoxShape.Box?, val sidesPx: Double, val misfitPx: Double = Double.MAX_VALUE, val onOneCurve: Boolean = false)
+
 
     /**
      * The outline read with edge [baseEdge] lying along a side. Null when that does not give four sides that alternate in direction.
@@ -194,6 +216,7 @@ public object BoxFit {
         val sidesPx = sides.sumOf { it.lengthPx }
         val corners = ArrayList<TapPoint>(); val taps = ArrayList<CornerTaps>()
         var misfit = 0.0
+        val cornerMisfit = DoubleArray(4)
         for (k in 0 until 4) {
             val before = sides[(k + 3) % 4]; val after = sides[k] // corner k is where side k - 1 meets side k
             val a0 = v[before.startVertex]; val a1 = v[before.endVertex]; val b0 = v[after.startVertex]; val b1 = v[after.endVertex]
@@ -208,9 +231,25 @@ public object BoxFit {
             }
             if (before.endVertex != after.startVertex) {
                 if (cross(v[(j + n - 1) % n], v[j], v[(j + 1) % n]) <= 0) return Candidate(null, sidesPx)
-                misfit = max(misfit, roundingMisfitPx(corner, a1, b0, arc) ?: return Candidate(null, sidesPx))
+                cornerMisfit[k] = roundingMisfitPx(corner, a1, b0, arc) ?: return Candidate(null, sidesPx)
+                misfit = max(misfit, cornerMisfit[k])
             }
             corners += corner; taps += CornerTaps(a1, b0, arc)
+        }
+        // Do the taps show straight sides, or does one curve explain them at least as well?
+        for (k in 0 until 4) {
+            val next = (k + 1) % 4
+            if (!taps[k].rounded || !taps[next].rounded) continue
+            // Side k with the rounding at each end of it: from the end of side k - 1 to the start of side k + 1.
+            val points = ArrayList<TapPoint>()
+            var j = sides[(k + 3) % 4].endVertex
+            while (true) { points += v[j]; if (j == sides[next].startVertex) break; j = (j + 1) % n }
+            val circle = CurveFit.circleMisfitPx(points) ?: continue
+            if (circle <= max(cornerMisfit[k], cornerMisfit[next])) return Candidate(null, sidesPx, onOneCurve = true)
+        }
+        if (taps.all { it.rounded }) {
+            val ellipse = CurveFit.ellipseMisfitPx(v)
+            if (ellipse != null && ellipse <= misfit) return Candidate(null, sidesPx, onOneCurve = true)
         }
         return Candidate(BoxShape.Box(outline, corners, sides.map { it.longestEdge }, taps), sidesPx, misfit)
     }
@@ -275,7 +314,8 @@ public sealed interface CornerRadius {
 
     /**
      * From the automatic outline fit ([PhoneOutline]) on the straightened picture. A detection: it stays [Confirmation.PROPOSED]
-     * until the user accepts it (ADR-0018 decision 2); nothing detected is applied silently.
+     * until the user accepts it (ADR-0018 decision 2); nothing detected is applied silently. Its PLACEHOLDER uncertainty is the
+     * detection's own ([detectionPlaceholder], model "outline-detect-0"), not the tap error: this value was not tapped.
      */
     public data class FromPictureDetection(
         val estimate: TapEstimate,
@@ -376,8 +416,9 @@ public object BoxFromTaps {
             frame != null -> PhoneOutline.fit(frame.gray, frame.width, frame.height)?.takeIf { !it.touchesBorder }?.let {
                 CornerRadius.FromPictureDetection(
                     TapEstimate(
-                        it.cornerRadiusPx / frame.pxPerMm, uncertainty,
-                        "ESTIMATED by automatic outline detection in the straightened picture, not tapped and not measured; PROPOSED until accepted; scale from $readings; PLACEHOLDER uncertainty",
+                        it.cornerRadiusPx / frame.pxPerMm, detectionPlaceholder(frame.pxPerMm),
+                        "ESTIMATED by automatic outline detection in the straightened picture, not tapped and not measured; PROPOSED until accepted; scale from $readings; " +
+                            "PLACEHOLDER uncertainty for the detection (an assumed outline error, not the tap error)",
                     ),
                     it.radiusEstimatesAgree,
                 )

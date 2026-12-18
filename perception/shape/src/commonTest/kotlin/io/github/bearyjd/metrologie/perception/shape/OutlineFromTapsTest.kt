@@ -339,7 +339,14 @@ class OutlineFromTapsTest {
                 // 3 px of noise only with at least 8 mm of straight on each side; less than that is a known limit (STATUS.md "F2").
                 for (noise in if (straightMm >= 8.0) listOf(1.0, 3.0) else listOf(1.0)) {
                     val what = "$l x $w r=$r seed=$seed noise=$noise"
-                    val b = box(outline(roundedMm(l, w, r, 2).through(view, noisePx = noise, seed = seed)))
+                    val shape = BoxFit.classify(outline(roundedMm(l, w, r, 2).through(view, noisePx = noise, seed = seed)))
+                    if (shape is BoxShape.NotABox && straightMm < 8.0) {
+                        // 2 mm of straight between 19 mm roundings is 0.2 mm from one circle: with tap error the taps may fit
+                        // that circle as well as the box, and then no straight side is shown. A refusal, not a wrong box.
+                        assertTrue(shape.reason == NotABoxReason.ON_ONE_CURVE || shape.reason == NotABoxReason.SIDES_UNCLEAR, "$what ${shape.reason}")
+                        continue
+                    }
+                    val b = assertIs<BoxShape.Box>(shape, what)
                     assertTrue(b.corners.all { c -> truth.any { dist(c, it) < (if (straightMm >= 8.0) 15.0 * noise else 40.0) } }, "$what corners ${b.corners} against $truth")
                     when (val e = estimate(b, reading("r-len", l), reading("r-wid", w))) {
                         is TapScaleResult.Ok -> assertTrue(abs(e.value.cornerRadius.valueMm - r) < (if (straightMm >= 8.0) 0.4 * noise else 1.0), "$what radius ${e.value.cornerRadius.valueMm}")
@@ -356,8 +363,75 @@ class OutlineFromTapsTest {
         // for 44 x 40); a rounding with no straight at all leaves nothing to say which way the box lies, and that is said.
         val circle = outline(List(16) { 20 * cos(it * PI / 8) to 20 * sin(it * PI / 8) }.through(View(20.0, rotDeg = 5.0)))
         val unclear = assertIs<BoxShape.NotABox>(BoxFit.classify(circle))
-        assertEquals(NotABoxReason.SIDES_UNCLEAR, unclear.reason); assertSame(circle, unclear.outline)
+        assertEquals(NotABoxReason.ON_ONE_CURVE, unclear.reason); assertSame(circle, unclear.outline)
         assertTrue(chordWasLongest >= 8, "the case this test is for must occur: $chordWasLongest")
+    }
+
+    /** [k] taps evenly on a half circle of radius [r] centred at ([cx], 0), from angle [fromDeg] clockwise on screen, both ends included. */
+    private fun halfCircleMm(cx: Double, r: Double, fromDeg: Double, k: Int) = (0 until k).map { val a = (fromDeg + 180.0 * it / (k - 1)) * PI / 180; cx + r * cos(a) to r * sin(a) }
+
+    /** A 50 mm straight body with two sharp corners and a half-round end of 20 mm radius carrying [k] taps. */
+    private fun dShapeMm(k: Int) = listOf(-50.0 to 20.0, -50.0 to -20.0) + halfCircleMm(0.0, 20.0, -90.0, k)
+
+    /** Two half circles of 20 mm radius, [k] taps each, joined by 40 mm of straight. */
+    private fun stadiumMm(k: Int) = halfCircleMm(20.0, 20.0, -90.0, k) + halfCircleMm(-20.0, 20.0, 90.0, k)
+
+    private fun ellipseMm(n: Int, a: Double, b: Double, phase: Double = 0.0) = List(n) { val t = 2 * PI * (it + phase) / n; a / 2 * cos(t) to b / 2 * sin(t) }
+
+    @Test fun aHalfRoundEndIsNotTwoRoundedCornersWhateverTheNumberOfTaps() {
+        // With an even number of taps on a half circle its middle chord is square to the straight sides, and the two arcs either
+        // side of it pass the rounding tolerances (8 taps: ends 22.6 % apart against 25 %). Found in review of PR #131: this came
+        // back as a box with a 17.25 mm radius and a straight end the object does not have, and only for some tap counts.
+        var middleChordReadings = 0
+        for (k in 5..24) for (rot in listOf(0.0, 17.0, 45.0, 200.0)) for ((name, mm) in listOf("D" to dShapeMm(k), "stadium" to stadiumMm(k))) {
+            val o = outline(mm.through(View(20.0, rotDeg = rot)))
+            val n = assertIs<BoxShape.NotABox>(BoxFit.classify(o), "$name k=$k rot=$rot")
+            assertSame(o, n.outline)
+            if (n.reason == NotABoxReason.ON_ONE_CURVE) middleChordReadings++
+        }
+        assertEquals(NotABoxReason.ON_ONE_CURVE, assertIs<BoxShape.NotABox>(BoxFit.classify(outline(dShapeMm(8).through(View(20.0))))).reason, "the case from the review")
+        assertEquals(NotABoxReason.ON_ONE_CURVE, assertIs<BoxShape.NotABox>(BoxFit.classify(outline(stadiumMm(10).through(View(20.0))))).reason)
+        assertTrue(middleChordReadings >= 100, "the case this test is for must occur: $middleChordReadings")
+        // With made-up tap noise the answer is still never a box. (Which reason is given can change: noise can also dent the arc.)
+        for (k in listOf(8, 10, 14, 20)) for (noise in listOf(1.0, 2.0, 3.0)) for (seed in 1..25) for ((name, mm) in listOf("D" to dShapeMm(k), "stadium" to stadiumMm(k))) {
+            val o = OutlineFromTaps.build(mm.through(View(20.0, rotDeg = 14.4 * seed), noisePx = noise, seed = seed), w, h)
+            if (o is OutlineResult.Ok) assertIs<BoxShape.NotABox>(BoxFit.classify(o.outline), "$name k=$k noise=$noise seed=$seed")
+        }
+    }
+
+    @Test fun anOvalIsNotABoxTurnedOnItsCorner() {
+        // Four chords of an evenly tapped ellipse can be square to each other, and the arcs between them pass the rounding
+        // tolerances. Found in review of PR #131: 16 taps on a 96 x 60 mm ellipse came back as a box on its corner, and the
+        // estimate then blamed the readings (READINGS_AND_TAPS_DISAGREE) for what was a wrong reading of the shape.
+        var onOneCurve = 0
+        for (n in listOf(12, 14, 16, 18, 20, 24, 28, 32, 40)) for (ratio in listOf(1.0, 1.2, 1.4, 1.6, 1.8, 2.0, 2.5)) for (phase in listOf(0.0, 0.5)) for (rot in listOf(0.0, 23.0)) {
+            val o = outline(ellipseMm(n, 60.0 * ratio, 60.0, phase).through(View(20.0, rotDeg = rot)))
+            val shape = assertIs<BoxShape.NotABox>(BoxFit.classify(o), "ellipse n=$n ratio=$ratio phase=$phase rot=$rot")
+            assertSame(o, shape.outline)
+            if (shape.reason == NotABoxReason.ON_ONE_CURVE) onOneCurve++
+        }
+        for ((n, ratio) in listOf(16 to 1.6, 20 to 2.0)) { // the two cases from the review
+            assertEquals(NotABoxReason.ON_ONE_CURVE, assertIs<BoxShape.NotABox>(BoxFit.classify(outline(ellipseMm(n, 60.0 * ratio, 60.0).through(View(20.0))))).reason, "n=$n ratio=$ratio")
+        }
+        assertTrue(onOneCurve >= 100, "the case this test is for must occur: $onOneCurve")
+        for ((n, ratio) in listOf(16 to 1.6, 20 to 2.0, 24 to 1.3, 32 to 1.6)) for (noise in listOf(1.0, 2.0, 3.0)) for (seed in 1..25) {
+            val o = OutlineFromTaps.build(ellipseMm(n, 60.0 * ratio, 60.0).through(View(20.0, rotDeg = 14.4 * seed), noisePx = noise, seed = seed), w, h)
+            if (o is OutlineResult.Ok) assertIs<BoxShape.NotABox>(BoxFit.classify(o.outline), "ellipse n=$n ratio=$ratio noise=$noise seed=$seed")
+        }
+    }
+
+    @Test fun oneCurveFitsAreExactOnTheirOwnCurveAndFarFromABox() {
+        val v = View(20.0, rotDeg = 31.0)
+        assertTrue(CurveFit.circleMisfitPx(halfCircleMm(0.0, 20.0, -90.0, 8).through(v))!! < 1e-6)
+        assertTrue(CurveFit.ellipseMisfitPx(ellipseMm(16, 96.0, 60.0).through(v))!! < 1e-6)
+        assertNull(CurveFit.circleMisfitPx(halfCircleMm(0.0, 20.0, -90.0, 3).through(v)), "three points always lie on a circle")
+        assertNull(CurveFit.ellipseMisfitPx(ellipseMm(7, 96.0, 60.0).through(v)), "too few points to say anything")
+        assertNull(CurveFit.circleMisfitPx(List(5) { it * 10.0 to it * 5.0 }.through(v)), "points on a line")
+        // A 150 x 70 mm box with 10 mm corners: its taps are more than a millimetre (20 px) from any one ellipse, and one short
+        // side with its two roundings as far from any one circle.
+        val phone = roundedMm(150.0, 70.0, 10.0, 2).through(v)
+        assertTrue(CurveFit.ellipseMisfitPx(phone)!! > 20.0)
+        assertTrue(CurveFit.circleMisfitPx(phone.subList(4, 12))!! > 20.0)
     }
 
     // ---- the straightened picture ----
@@ -407,7 +481,17 @@ class OutlineFromTapsTest {
         val r = assertIs<CornerRadius.FromPictureDetection>(e.cornerRadius)
         assertEquals(Confirmation.PROPOSED, r.confirmation); assertEquals(ValueClass.ESTIMATED, r.valueClass)
         assertTrue(abs(r.valueMm - 10.0) < 2.0, "synthetic picture, radius ${r.valueMm} mm")
-        assertTrue("PROPOSED" in r.basis && "not measured" in r.basis && r.estimate.uncertainty.isPlaceholder, r.basis)
+        assertTrue("PROPOSED" in r.basis && "not measured" in r.basis && "not tapped" in r.basis && r.estimate.uncertainty.isPlaceholder, r.basis)
+        // The value was detected, not tapped: its placeholder uncertainty is the detection's own, in the detector's picture
+        // (the straightened one), and is not the tap term that the tap-derived positions carry.
+        val u = r.estimate.uncertainty; val frame = assertNotNull(e.frame)
+        assertEquals("outline-detect-0", u.modelVersion); assertEquals(UncertaintyBasis.PLACEHOLDER, u.basis)
+        assertEquals(1, u.terms.size); assertTrue("automatic outline detection" in u.terms[0].name && "tap" !in u.terms[0].name, u.terms[0].name)
+        assertTrue(abs(u.standard - PLACEHOLDER_OUTLINE_SIGMA_PX / (sqrt(2.0) - 1.0) / frame.pxPerMm) < 1e-12, "${u.standard}")
+        assertEquals("tap-0", e.uncertainty.modelVersion); assertTrue("tap position" in e.uncertainty.terms[0].name)
+        // A radius from taps on the rounding keeps the tap term.
+        val tapped = assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(box(outline(roundedMm(150.0, 70.0, 10.0, 2).through(View(20.0)))), reading("r-len", 150.0), reading("r-wid", 70.0))).value
+        assertEquals("tap-0", assertIs<CornerRadius.FromArcTaps>(tapped.cornerRadius).estimate.uncertainty.modelVersion)
     }
 
     // ---- general polygon (Proposed in ADR-0018, not accepted) ----

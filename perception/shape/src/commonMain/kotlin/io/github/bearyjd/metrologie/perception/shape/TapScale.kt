@@ -300,6 +300,22 @@ internal fun tapPlaceholder(pxPerMm: Double): Uncertainty =
 
 public const val PLACEHOLDER_TAP_SIGMA_PX: Double = 3.0
 
+/**
+ * PLACEHOLDER uncertainty for a corner radius found by the automatic outline fit ([PhoneOutline]) in a straightened picture of
+ * [framePxPerMm] pixels per millimetre (the fit's own picture, not the tapped one). Kept apart from [tapPlaceholder] because the
+ * value was detected, not tapped. ASSUMED: the detected outline is off by [PLACEHOLDER_OUTLINE_SIGMA_PX] pixel of that picture
+ * at a corner; the fit takes the radius as the corner gap over (sqrt 2 - 1), so the radius is off by that much more. A stand-in,
+ * not a measured detection error: the accuracy of that radius is a HYPOTHESIS (see [PhoneOutlineFit]).
+ */
+internal fun detectionPlaceholder(framePxPerMm: Double): Uncertainty =
+    Uncertainty.placeholder(
+        PLACEHOLDER_OUTLINE_SIGMA_PX / (sqrt(2.0) - 1.0) / framePxPerMm,
+        "corner radius from automatic outline detection, assumed outline error ${one(PLACEHOLDER_OUTLINE_SIGMA_PX)} px in the straightened picture, not measured",
+        "outline-detect-0",
+    )
+
+public const val PLACEHOLDER_OUTLINE_SIGMA_PX: Double = 1.0
+
 internal fun percentDifference(a: Double, b: Double): Double = abs(a - b) / ((a + b) / 2) * 100
 internal fun one(x: Double): String = (round(x * 10) / 10).toString()
 internal fun two(x: Double): String = (round(x * 100) / 100).toString()
