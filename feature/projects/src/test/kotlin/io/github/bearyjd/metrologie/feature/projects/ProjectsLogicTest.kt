@@ -117,4 +117,16 @@ class SketchHandOffTest {
         assertNull(sketchAfterMove(sketch, STEP_GO, previousStep(STEP_GO, true)))
         assertNull(sketchAfterMove(sketch, STEP_SIZE, nextStep(STEP_SIZE, true)))
     }
+
+    @Test fun ordersABumpoutAndKeepsTheTypedProtrusionAsGiven() {
+        val s = caseSketchOf(8.0, emptyList(), listOf(io.github.bearyjd.metrologie.export.CaseBumpout(io.github.bearyjd.metrologie.export.BumpoutKind.EDGE, 5.0, 35.0, -5.0, 30.0, 4.5)))
+        val b = s.bumpouts.single()
+        org.junit.Assert.assertEquals(listOf(-5.0, 30.0, 5.0, 35.0, 4.5), listOf(b.x0, b.y0, b.x1, b.y1, b.protrusionMm))
+    }
+
+    @Test fun typedProtrusionAcceptsPointOrCommaAndNothingElse() {
+        org.junit.Assert.assertEquals(4.5, typedProtrusionMm("4.5")!!, 0.0)
+        org.junit.Assert.assertEquals(4.5, typedProtrusionMm(" 4,5 ")!!, 0.0)
+        for (bad in listOf("", " ", "abc", "NaN", "Infinity", "4 mm")) org.junit.Assert.assertNull(bad, typedProtrusionMm(bad))
+    }
 }

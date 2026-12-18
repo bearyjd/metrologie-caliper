@@ -236,6 +236,21 @@ class RecoveryAndTamperTest {
         assertTrue(e.problems.single() is Problem.UnsupportedFormat)
     }
 
+    @Test fun requireReaderRaisesTheGuardOnceAndAnOlderReaderRefusesToOpen() = runTest {
+        val fs = fakeFs()
+        val store = ProjectStore.create(fs, root, "p-guard", "guard", testConfig())
+        assertEquals("1.0", store.manifestSnapshot.minReaderVersion)
+        assertEquals("1.1", store.manifestSnapshot.formatVersion)
+        store.requireReader("1.1")
+        store.requireReader("1.0")   // never lowers
+        assertEquals("1.1", store.manifestSnapshot.minReaderVersion)
+        val m = ProjectStore.open(fs, root, testConfig()).manifestSnapshot
+        assertEquals("1.1", m.minReaderVersion)
+        assertEquals(null, Disk.versionProblem(m))                       // this reader (1.1) opens it
+        assertTrue(Disk.versionProblem(m, readerVersion = "1.0")!!.contains("requires reader 1.1"))   // a 1.0 reader refuses (PROJECT_FORMAT 5.2 rule 3)
+        assertEquals(null, Disk.versionProblem(m.copy(minReaderVersion = "1.0"), readerVersion = "1.0"))
+    }
+
     @Test fun interruptedRawSegmentIsSealedOnOpenAndOpenIsReportedNotSilent() = runTest {
         val fs = fakeFs()
         val store = ProjectStore.create(fs, root, "p-raw", "raw", testConfig())

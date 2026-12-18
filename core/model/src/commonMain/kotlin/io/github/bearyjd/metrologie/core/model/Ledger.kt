@@ -12,8 +12,14 @@ public object ModelJson {
     /** Entity schema version written on every ledger line (`v`). */
     public const val ENTITY_SCHEMA_VERSION: Int = 1
 
-    /** Format version written to manifests. */
-    public const val FORMAT_VERSION: String = "1.0"
+    /**
+     * Format version written to manifests and the version of this reader. 1.1 (MINOR, additive; PROJECT_FORMAT 5.1): case bump-outs
+     * (ADR-0017) are stored as features. A project gets `minReaderVersion` 1.1 only when it holds one, so every other project still opens in a 1.0 reader.
+     */
+    public const val FORMAT_VERSION: String = "1.1"
+
+    /** The `minReaderVersion` of a project that needs nothing newer than the first format. */
+    public const val BASE_MIN_READER: String = "1.0"
 
     public val json: Json = Json {
         ignoreUnknownKeys = true
@@ -135,7 +141,7 @@ public data class ProjectManifest(
     val format: String = FORMAT_ID,
     val formatVersion: String = ModelJson.FORMAT_VERSION,
     val kind: String = "project",
-    val minReaderVersion: String = ModelJson.FORMAT_VERSION,
+    val minReaderVersion: String = ModelJson.BASE_MIN_READER,
     val projectId: String,
     val title: String,
     @Serializable(with = InstantSerializer::class) val createdAt: Instant,

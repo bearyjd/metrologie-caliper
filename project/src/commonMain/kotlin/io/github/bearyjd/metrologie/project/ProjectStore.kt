@@ -407,6 +407,17 @@ public class ProjectStore private constructor(
     /** Marks the project as containing simulated data (I-14). Takes effect at the next checkpoint. */
     public suspend fun markSynthetic(): Unit = mutex.withLock { manifest = manifest.copy(synthetic = true); checkpointLocked() }
 
+    /**
+     * Raises `minReaderVersion` to at least [version] (`MAJOR.MINOR`) so that an older app refuses to open the project (PROJECT_FORMAT 5.2 rule 3)
+     * instead of exporting it without data it does not understand. Never lowers it. Takes effect at once (manifest checkpoint).
+     */
+    public suspend fun requireReader(version: String): Unit = mutex.withLock {
+        writable()
+        val want = Disk.version(version) ?: throw ProjectException("malformed reader version '$version'")
+        val have = Disk.version(manifest.minReaderVersion) ?: throw ProjectException("malformed minReaderVersion '${manifest.minReaderVersion}'")
+        if (Disk.compare(want, have) > 0) { manifest = manifest.copy(minReaderVersion = version); checkpointLocked() }
+    }
+
     /** Changes the part title (manifest only; the ledgers are untouched) and records a `renamed` event. */
     public suspend fun rename(title: String): Unit = mutex.withLock {
         writable()

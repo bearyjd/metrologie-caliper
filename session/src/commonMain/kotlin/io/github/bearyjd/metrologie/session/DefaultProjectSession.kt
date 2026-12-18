@@ -1114,9 +1114,11 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     private suspend fun saveSketch(d: ProjectDoc, sketch: io.github.bearyjd.metrologie.export.CaseSketch): CommandResult {
         // The sketch is often drawn before the phone is measured, so only dimension-free sanity is checked here
         // (finite numbers, size, count). Whether it fits the measured block is checked again at export, which refuses.
-        val problems = sketch.problems(SANE_PHONE_MM, SANE_PHONE_MM)
+        val problems = sketch.problems(SANE_PHONE_MM, SANE_PHONE_MM, dimensionFree = true)
         if (problems.isNotEmpty()) return CommandResult.Rejected(problems)
         if (SketchFeatures.current(d.features) == sketch) return CommandResult.Done("no change")
+        // Before the first bump-out is written: an older app must refuse to open (and so to export) a project that holds one (ADR-0017, PROJECT_FORMAT 5.2).
+        if (sketch.bumpouts.isNotEmpty()) d.store.requireReader(SketchFeatures.BUMPOUT_MIN_READER)
         for (f in SketchFeatures.revisions(sketch, d.features, FrameRef.Part(d.instance.id))) d.putFeature(f, userActor, "photo sketch saved")
         refreshActive(d, afterConfirm = false)
         return CommandResult.Done("sketch saved")

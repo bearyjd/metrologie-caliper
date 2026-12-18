@@ -18,9 +18,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,10 +45,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import io.github.bearyjd.metrologie.export.BumpoutKind
+import io.github.bearyjd.metrologie.export.CaseBumpout
 import io.github.bearyjd.metrologie.export.CaseCutout
 import io.github.bearyjd.metrologie.export.CaseSketch
 import io.github.bearyjd.metrologie.export.CutoutRole
@@ -59,8 +64,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
-private enum class CutRole(val label: Int) { CAMERA(R.string.sketch_camera), BUTTON(R.string.sketch_button), PORT(R.string.sketch_port), SPEAKER(R.string.sketch_speaker) }
-private class Cut(val role: CutRole, val r: EdgeSnap.Rect)
+private enum class CutRole(val label: Int) { CAMERA(R.string.sketch_camera), BUTTON(R.string.sketch_button), PORT(R.string.sketch_port), SPEAKER(R.string.sketch_speaker), BUMPOUT(R.string.sketch_bumpout) }
+/** [protrusion] is the text the user typed for a bump-out (ADR-0017); unused for the other roles. */
+private class Cut(val role: CutRole, val r: EdgeSnap.Rect) { var protrusion by mutableStateOf("") }
 private class Analysed(val frame: PhoneFrame, val radiusMm: Double, val radiusUnsure: Boolean)
 
 /** Decodes [file] to grey, longest side at most [maxSide]. */
@@ -147,7 +153,11 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (C
     // The wizard's pinned button reads Done once an outline exists and Skip before (photoButton).
     // The sketch itself goes up too, so the wizard can save it into the project (ESTIMATED, PROPOSED, no uncertainty; ADR-0015).
     val current = analysed?.let { a ->
-        caseSketchOf(a.radiusMm, cuts.map { c -> CaseCutout(CutoutRole.valueOf(c.role.name), a.frame.xMm(c.r.x0), a.frame.yMm(c.r.y0), a.frame.xMm(c.r.x1), a.frame.yMm(c.r.y1)) })
+        caseSketchOf(
+            a.radiusMm,
+            cuts.filter { it.role != CutRole.BUMPOUT }.map { c -> CaseCutout(CutoutRole.valueOf(c.role.name), a.frame.xMm(c.r.x0), a.frame.yMm(c.r.y0), a.frame.xMm(c.r.x1), a.frame.yMm(c.r.y1)) },
+            cuts.filter { it.role == CutRole.BUMPOUT }.map { c -> CaseBumpout(BumpoutKind.EDGE, a.frame.xMm(c.r.x0), a.frame.yMm(c.r.y0), a.frame.xMm(c.r.x1), a.frame.yMm(c.r.y1), typedProtrusionMm(c.protrusion) ?: Double.NaN) },
+        )
     }
     LaunchedEffect(current) { onSketchChange(current) }
     run {
@@ -237,7 +247,21 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (C
                             )
                             TextButton(onClick = { cuts.removeAt(i) }) { Text(stringResource(R.string.sketch_delete)) }
                         }
+                        if (c.role == CutRole.BUMPOUT) {
+                            // The number is what the user typed from a caliper depth reading; it is shown back as typed and never called measured.
+                            OutlinedTextField(
+                                value = c.protrusion, onValueChange = { c.protrusion = it.take(8) }, singleLine = true,
+                                label = { Text(stringResource(R.string.sketch_bumpout_protrusion)) },
+                                supportingText = { Text(stringResource(if (typedProtrusionMm(c.protrusion) == null) R.string.sketch_bumpout_missing else R.string.sketch_bumpout_typed, c.protrusion.trim())) },
+                                isError = typedProtrusionMm(c.protrusion) == null,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                     }
+                    if (cuts.any { it.role == CutRole.BUMPOUT }) Text(stringResource(R.string.sketch_bumpout_hint), style = MaterialTheme.typography.bodySmall)
+                    // The same checks the export makes, against the sizes typed so far (a guess until measured): said now, in plain words, not only at export.
+                    current?.problems(lengthMm, widthMm)?.filter { it.startsWith("bump-out") && "not a number" !in it }?.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 }
             val done = analysed
             if (done != null) TextButton(onClick = {
@@ -245,7 +269,7 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (C
                 val text = buildString {
                     append("phone ${fmt(lengthMm)} x ${fmt(widthMm)} mm (typed size, ASSUMED until measured), scale ${String.format(Locale.US, "%.3f", f.pxPerMm)} px/mm, skew ${fmt(f.skewPercent)} %\n")
                     append("corner radius ${fmt(a.radiusMm)} mm ESTIMATED${if (a.radiusUnsure) " (estimators disagree)" else ""}\n")
-                    cuts.forEach { c -> append("${c.role} x ${fmt(f.xMm(c.r.x0))}..${fmt(f.xMm(c.r.x1))} y ${fmt(f.yMm(c.r.y0))}..${fmt(f.yMm(c.r.y1))} mm (centre origin, picture axes)\n") }
+                    cuts.forEach { c -> append("${c.role}${if (c.role == CutRole.BUMPOUT) " (stands out ${c.protrusion.trim().ifEmpty { "?" }} mm, typed by the user, not measured)" else ""} x ${fmt(f.xMm(c.r.x0))}..${fmt(f.xMm(c.r.x1))} y ${fmt(f.yMm(c.r.y0))}..${fmt(f.yMm(c.r.y1))} mm (centre origin, picture axes)\n") }
                 }
                 (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("sketch", text))
             }) { Text(stringResource(R.string.sketch_copy)) }

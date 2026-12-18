@@ -122,6 +122,13 @@ Rules: a path never contains `..`, never begins with `/`, never contains a symli
 3. A reader MUST NOT open a project whose `minReaderVersion` is above its own; it may offer read-only export.
 4. A writer MUST write the newest entity schema version; it MUST NOT rewrite existing ledger lines (their bytes are part of the hash chain).
 
+### 5.2a Format history
+
+| formatVersion | Change | Reader guard |
+|---|---|---|
+| 1.0 | First format. | `minReaderVersion` 1.0 |
+| 1.1 | Case bump-outs (ADR-0017): optional `features` records `sketch-bumpout-N` (role `bumpout:KIND:protrusion-mm:VALUE`). MINOR: additive only; nothing renamed, no migration. | A project sets `minReaderVersion` 1.1 once it holds a bump-out (never lowered). Projects without one keep 1.0. A 1.0 app then refuses to open it (rule 3 above), so it cannot export a case without the pocket. |
+
 ### 5.3 Migrations
 
 - **Lazy up-conversion for ledgers.** Old lines stay byte-identical. The reader applies registered pure functions `upconvert(entity, fromV, toV, json) -> json` in memory when folding. New entries are written at the latest `v`.

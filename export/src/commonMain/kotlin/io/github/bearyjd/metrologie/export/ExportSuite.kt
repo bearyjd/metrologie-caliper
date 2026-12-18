@@ -47,8 +47,10 @@ public data class ExportContext(
  * the partial-run note comes FIRST: appended at the end it was cut off. A run cut short by the time budget has the same shape but more
  * triangles, so its bytes differ from a full run.
  */
-internal fun caseStlHeaderText(budgetHit: Boolean): String =
-    if (budgetHit) "PARTLY SIMPLIFIED (time budget hit), ASSUMED fit, not print-verified"
+internal fun caseStlHeaderText(budgetHit: Boolean, bumpout: Boolean = false): String =
+    if (bumpout && budgetHit) "PARTLY SIMPLIFIED; BUMP-OUT ESTIMATED, margin ASSUMED; not print-verified"
+    else if (bumpout) "BUMP-OUT ESTIMATED, margin ASSUMED; phone case mm; not print-verified"
+    else if (budgetHit) "PARTLY SIMPLIFIED (time budget hit), ASSUMED fit, not print-verified"
     else "phone case, units mm, ASSUMED fit and wall, not verified on a print"
 
 /** Pure single-call export: ModelIR-derived [ExportModel] in, bytes out. No I/O, no clock, no randomness. */
@@ -99,6 +101,8 @@ public object ExportSuite {
         var caseSketch = options.caseSketch
         if (caseSketch != null && block != null) {
             val problems = caseSketch.problems(block.l, block.w)
+            // A case without its bump-out would not fit the plug, so it is never exported silently as a plain case.
+            if (problems.isNotEmpty() && caseSketch.bumpouts.isNotEmpty()) throw ExportRefused(problems)
             if (problems.isNotEmpty()) {
                 warnings += "photo sketch not applied to the phone case (plain case exported): " + problems.joinToString("; ")
                 caseSketch = null
@@ -123,7 +127,7 @@ public object ExportSuite {
                 val simplifyStats = FlatSimplify.Stats()
                 val caseMesh = CaseMesh.build(b.l, b.w, b.h, caseSketch, onProgress = onProgress, stats = simplifyStats)
                 // The time budget can cut the simplification short: same shape, more triangles, bytes differ from a full run. Say so in the file itself.
-                files += ExportFile("${stem}_phone_case.stl", Stl.binary(caseMesh, caseStlHeaderText(simplifyStats.budgetHit)), ExportLevel.MESH, "model/stl")
+                files += ExportFile("${stem}_phone_case.stl", Stl.binary(caseMesh, caseStlHeaderText(simplifyStats.budgetHit, caseSketch?.bumpouts?.isNotEmpty() == true)), ExportLevel.MESH, "model/stl")
             }
             files += ExportFile("$stem.3mf", threeMf(model, options.chordTolMm), ExportLevel.MESH, "model/3mf")
         }

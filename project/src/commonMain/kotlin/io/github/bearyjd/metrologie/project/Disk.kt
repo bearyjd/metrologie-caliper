@@ -37,14 +37,15 @@ internal object Disk {
     }
 
     private fun cmp(a: Pair<Int, Int>, b: Pair<Int, Int>): Int = if (a.first != b.first) a.first.compareTo(b.first) else a.second.compareTo(b.second)
+    fun compare(a: Pair<Int, Int>, b: Pair<Int, Int>): Int = cmp(a, b)
 
     /** Null if a reader of [ModelJson.FORMAT_VERSION] may open a manifest with these versions, else the reason. */
-    fun versionProblem(m: ProjectManifest): String? {
-        val ours = version(ModelJson.FORMAT_VERSION)!!
+    fun versionProblem(m: ProjectManifest, readerVersion: String = ModelJson.FORMAT_VERSION): String? {
+        val ours = version(readerVersion)!!
         val min = version(m.minReaderVersion) ?: return "malformed minReaderVersion '${m.minReaderVersion}'"
         version(m.formatVersion) ?: return "malformed formatVersion '${m.formatVersion}'"
         if (m.format != ProjectManifest.FORMAT_ID) return "format is '${m.format}', expected '${ProjectManifest.FORMAT_ID}'"
-        if (cmp(min, ours) > 0) return "project requires reader ${m.minReaderVersion}; this reader is ${ModelJson.FORMAT_VERSION}"
+        if (cmp(min, ours) > 0) return "project requires reader ${m.minReaderVersion}; this reader is $readerVersion"
         return null
     }
 

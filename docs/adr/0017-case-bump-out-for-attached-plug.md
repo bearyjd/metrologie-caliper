@@ -4,7 +4,18 @@ Date: 2026-12-18. Related: ADR-0015 (photo-sketched case features), ADR-0001 (PL
 
 ## Status
 
-Proposed. Requested by the owner on 2026-12-18: the phone has a small plug that is attached to it and sticks out, and the hard case goes over it, so the case has to bulge around the plug. Nothing here is built. Nothing is printed. No accuracy or fit claim is made.
+**Accepted for the EDGE kind, 2026-12-18** (built on branch `feat/e1-bumpout-edge`; the BACK kind is **deferred and not built**). The owner chose a bump-out at the bottom edge on 2026-12-18: the plug is attached to the phone, stands out of the short end wall where the charging port is, and goes under a hard case. Originally proposed the same day.
+
+What is decided and built (DEMONSTRATED in JVM tests only; nothing is run on a device, nothing is printed):
+
+- Decisions 1, 2, 3, 5, 6, 7 for `EDGE`. The data model holds a `kind` (`EDGE`, `BACK`) so `BACK` can be added later without a format change; `BACK` is refused by `problems()` with the message "not built yet".
+- **Clearance: `CaseDesign.BUMP_CLEARANCE` = 0.6 mm, ASSUMED, not verified by a print.** Reason for the value: twice the 0.3 mm `FIT` (the plug is rigid on a phone that already has `FIT` of play in the pocket) and FDM tolerances of a few tenths of a millimetre. A test print decides the real value.
+- Protrusion limits (ASSUMED): 0.5 to 20 mm. Below 0.5 mm the bulge is inside the fit gap and the 0.3 mm mesh step; above 20 mm it is far more than a plug and most likely a unit slip (centimetres typed for millimetres). At most one bump-out per sketch.
+- Project format: minor version 1.1 (see the section "Project format" below).
+- **Still open (a test print decides):** print orientation, supports, and a 45 degree underside chamfer on the bulge. None is built; no chamfer and no supports logic exist. The `EDGE` bulge overhangs the side when the floor is on the bed (HYPOTHESIS, unprinted).
+- The plug dimensions are not known at build time and are not invented: the user types the protrusion at runtime. The plug's height is not asked; the pocket is ASSUMED to span the whole phone thickness (the plug is taken to be no taller than the phone). A plug taller than the phone is the `BACK` kind, which is not built.
+
+Nothing is printed. No accuracy or fit claim is made.
 
 ## Context
 
@@ -28,6 +39,23 @@ Proposed. Requested by the owner on 2026-12-18: the phone has a small plug that 
 6. **Export labelling.** The OpenSCAD script and the STL header say the bump-out is `ESTIMATED` and its margin `ASSUMED`; the readings export names the protrusion as typed, not measured. A case with no bump-out is byte-identical to today's.
 7. **Project format.** Bump-outs are a new optional field. Per PROJECT_FORMAT 5.1 an old reader ignores unknown fields, but an old app that exports a project without showing the bump-out would silently make a case that does not fit the plug. So the format change must set `minReaderVersion` high enough that older apps refuse to export such a project (read-only view stays allowed), and the project format document gets an entry. The exact version is chosen when it is built; none is invented here.
 8. **Print orientation is a recorded risk, not a decided design.** HYPOTHESIS: with the floor on the bed, a `BACK` bulge stands below the rest of the floor and needs supports or a raft shaped to it; an `EDGE` bulge overhangs the side. Options to try on a test piece: supports, or a 45 degree underside chamfer on the bulge so it prints without support. This is decided by a print, not here.
+
+## As built (EDGE, 2026-12-18)
+
+- `export`: `CaseBumpout(kind, x0, y0, x1, y1, protrusionMm)` and `CaseSketch.bumpouts` (default empty). `problems()` checks: finite numbers, kind built, at least 0.5 mm in each direction, centred on the phone, sticking out of it by at most 3 mm (the cut-out slack), footprint touching the nearest edge within that slack ("a plug on an edge stands out of that edge"), protrusion within limits, at most one, no overlap with a cut-out. While a sketch is saved before the phone is measured, the position checks are skipped (`dimensionFree`) and the export repeats them.
+- `CaseMesh.build`: outer shape is the plain outer tray union a bulge box; the cavity is the phone cavity union a pocket box; both in the side wall nearest the footprint centre (same nearest-side rule and tie order as the button and port cut-outs, `nearestSide`). The bulge ends exactly `protrusion + BUMP_CLEARANCE` past the plain outer wall, so the bounding box grows by that amount at that end only (JVM test, 0.05 mm tolerance). The pocket reaches `protrusion + BUMP_CLEARANCE` past the plain cavity end, one extra `FIT` beyond the phone end (conservative), over the footprint grown by the clearance, and over the phone cavity height. The sampling grid grows with the bulge. A case with no bump-out is byte-identical to the case built before this change (JVM test against two SHA-256 values taken on `main` before the change).
+- Export: the OpenSCAD script gets `bump_clear` (ASSUMED) and a block of comments naming the footprint ESTIMATED, the protrusion as typed by the user and not a captured reading, the clearance ASSUMED and the pocket-height assumption; with no bump-out the script is unchanged. The STL header starts with `BUMP-OUT ESTIMATED, margin ASSUMED` (or `PARTLY SIMPLIFIED;` first when the time budget was hit), tested against the 80-byte limit. A sketch with a bump-out that fails validation makes the export refuse with the reasons: it never falls back to a plain case, which would not fit the plug.
+- Storage: `sketch-bumpout-N` features (kind OTHER, role `bumpout:EDGE:protrusion-mm:VALUE`, Outline2D footprint, ESTIMATED, PROPOSED, basis text "protrusion typed by the user from a caliper reading, not captured as a reading, PLACEHOLDER uncertainty"). Removing it writes a REJECTED revision, as for cut-outs. The readings export is untouched: the protrusion is not a reading.
+- UI: a Bump-out chip next to Camera, Button, Port and Speaker in the sketch step; the footprint is drawn with the same drag gesture; a text field "How far the plug stands out (mm)" with a hint, shown back as typed ("as you typed it (not measured)"). A bump-out without a usable number is saved as not-a-number so the save is refused and reported, never left out of the case silently.
+- Not built: `BACK` kind, a second bump-out, chamfer, supports, the template items of decision 4, a device run.
+
+## Project format (decision 7, done as PROJECT_FORMAT 5.1 and 5.2 prescribe)
+
+Bump-outs are an additive, optional record, so this is a MINOR bump: `formatVersion` becomes `1.1` (`ModelJson.FORMAT_VERSION`; the reader's own version). A project's `minReaderVersion` stays `1.0` until its first bump-out is saved; then the store raises it to `1.1` (`ProjectStore.requireReader`, never lowered, because the history still holds the bump-out). An app that reads only 1.0 then refuses to open the project (rule 3 of 5.2), so it cannot export a case without the pocket; read-only export is allowed by the rule but not offered by this app. Projects without a bump-out still open in a 1.0 app. No migration is needed (nothing renamed or removed). Tests: `StoreTest.requireReaderRaisesTheGuardOnceAndAnOlderReaderRefusesToOpen` (a simulated 1.0 reader), `SketchSaveTest` (round trip, guard raised only with a bump-out, never lowered).
+
+## Measured cost (JVM, one run each, 155.48 x 74.25 x 10 mm, 0.3 mm step)
+
+Plain case 650 ms, with a 10 x 5 mm bump-out 716 ms; the simplify budget (12 s) was not hit in either. DEMONSTRATED on the JVM for this one run only. On the device: **UNVERIFIED**, because the sketch screen needs a photo of a phone and no photo could be supplied without pushing files or using another app; the plain case's device times are in UI_PLAN.
 
 ## Alternatives considered
 
@@ -63,7 +91,10 @@ Negative: more geometry for the 0.3 mm surface-nets step and the simplifier, so 
 - Does the plug stand out of the phone's back or out of a side? How far, and what are its base length and width? (Owner.)
 - Is the plug permanently attached, as stated, or does it ever come off? A removable plug changes the pocket (no need to enclose it when absent).
 - Material and printer for the hard case (affects clearance and orientation). Not guessed here.
-- Clearance margin and the protrusion limits: no values chosen yet; they come from the first test print.
-- Print orientation and whether a chamfer removes the need for supports: HYPOTHESIS until printed.
-- Effect on generation time and on the simplify budget: UNVERIFIED until built.
-- Which `minReaderVersion` the format change needs: decided when implemented.
+- Clearance margin and the protrusion limits: values chosen above (ASSUMED); the first test print confirms or changes them.
+- Print orientation and whether a chamfer removes the need for supports: HYPOTHESIS until printed. Open on purpose; nothing is built for it.
+- Effect on generation time and on the simplify budget on the device: UNVERIFIED (JVM figures above only).
+- The 3D preview shows the bulge (JVM test of the capped preview parse: bounds within 3 mm of the full mesh, bulge present); not looked at on a device (UNVERIFIED).
+- `minReaderVersion`: resolved, 1.1 (section "Project format").
+- Whether 0.6 mm clearance and the pocket height (whole phone thickness) suit the real plug: UNVERIFIED until a test piece is printed.
+- The `BACK` kind: deferred; build it only if a plug ever stands out of the back.
