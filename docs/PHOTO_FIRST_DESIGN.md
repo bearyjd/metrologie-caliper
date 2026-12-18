@@ -1,6 +1,6 @@
 # Photo-first design: photograph the object, add a few caliper readings, get a printable design
 
-Date: 2026-12-18. Status: **decided by [ADR-0018](adr/0018-tap-the-outline-photo-first-design.md) for the box case (Accepted) and proposed for general polygons; not built.** The owner described tapping the outline as the input and said "any polygon, but start with the box" (section 1a). Scope A in section 5 is the author's choice of first step, not an owner decision. Evidence labels: VERIFIED / DEMONSTRATED / PLAUSIBLE / HYPOTHESIS / FUTURE. Related: ADR-0013 (photo-assisted template proposals, status Proposed), ADR-0015 (photo-sketched case features), ADR-0017 (bump-out), ADR-0018 (tap the outline), [PHOTO_ASSISTED_TEMPLATES.md](PHOTO_ASSISTED_TEMPLATES.md), [PHOTO_SKETCH_PLAN.md](PHOTO_SKETCH_PLAN.md), [PHONE_CASE_PLAN.md](PHONE_CASE_PLAN.md). Nothing here has been printed or tested on a real photo. No accuracy claim is made.
+Date: 2026-12-18. Status: **decided by [ADR-0018](adr/0018-tap-the-outline-photo-first-design.md) for the box case (Accepted) and proposed for general polygons; step F2 (outline from taps) is built as library code with synthetic tests only (section 6a), nothing else is built and nothing is in the app.** The owner described tapping the outline as the input and said "any polygon, but start with the box" (section 1a). Scope A in section 5 is the author's choice of first step, not an owner decision. Evidence labels: VERIFIED / DEMONSTRATED / PLAUSIBLE / HYPOTHESIS / FUTURE. Related: ADR-0013 (photo-assisted template proposals, status Proposed), ADR-0015 (photo-sketched case features), ADR-0017 (bump-out), ADR-0018 (tap the outline), [PHOTO_ASSISTED_TEMPLATES.md](PHOTO_ASSISTED_TEMPLATES.md), [PHOTO_SKETCH_PLAN.md](PHOTO_SKETCH_PLAN.md), [PHONE_CASE_PLAN.md](PHONE_CASE_PLAN.md). Nothing here has been printed or tested on a real photo. No accuracy claim is made.
 
 ## 1. The owner's goal (2026-12-18)
 
@@ -116,14 +116,36 @@ Not stated by the owner and not assumed: whether a tapped outline, box or not, s
 
 | # | Step | Module | Test | State |
 |---|---|---|---|---|
-| F1 | ADR-0018 and these docs | docs | review | this change |
-| F2 | Polygon outline from taps in pure Kotlin: validation (too few points, repeated points, self-crossing, zero area), tilt check on the raw taps of the four-corner box, straighten onto the confirmed length by width, rounded-corner estimate | `perception/shape` | JVM: synthetic taps with known truth; raw taps of a tilted view trip the check and taps from straight above pass it; a wrong reading trips the scale comparison; each refusal has its message; when the check passes, the straightened box equals `PhoneFrame.fromCorners` for the same taps and readings | not started |
+| F1 | ADR-0018 and these docs | docs | review | merged (PR #130) |
+| F2 | Polygon outline from taps in pure Kotlin: validation (too few points, repeated points, self-crossing, zero area), tilt check on the raw taps of the four-corner box, straighten onto the confirmed length by width, rounded-corner estimate | `perception/shape` | JVM: synthetic taps with known truth; raw taps of a tilted view trip the check and taps from straight above pass it; a wrong reading trips the scale comparison; each refusal has its message; when the check passes, the straightened box equals `PhoneFrame.fromCorners` for the same taps and readings | built as library code, synthetic tests only, not wired into the app (section 6a) |
 | F3 | Generator from a polygon outline | `export` | JVM: the box path is **byte-identical** to today's output; closed, manifold mesh; refusals | not started |
 | F4 | Wizard flow "Photograph something", the needs-a-reading list, persistence, device check | `feature/projects`, `session`, `project` | reducer and session tests; export refused while a reading is missing or unconfirmed; reopen restores the taps; a run on the attached device with exactly what was looked at written down | not started |
 
 The box with rounded corners is the accepted target of F2 to F4. General polygons are Proposed in ADR-0018 (decision 9): F2 and F3 carry the polygon data type and its validation, but curved edges, per-vertex rounding and straightening a non-rectangular outline are open.
 
 Earlier steps of the first proposal that are not in F1 to F4 and stay unscheduled: generic feature kinds beyond the bump-out (recess, generic opening), automatic feature proposals from the photo, a side photo for protrusion (HYPOTHESIS), and the real-photo experiment of section 7 (recommended right after F4).
+
+## 6a. F2 as built (2026-12-18)
+
+Code: `perception/shape`, files `OutlineFromTaps.kt`, `TapScale.kt`, `BoxFit.kt`; tests in `OutlineFromTapsTest.kt`. Library only: no screen, nothing saved, nothing exported, not run on a device. All evidence is DEMONSTRATED on synthetic taps (a known shape through a pinhole camera, made-up noise); none of it is evidence about a real photo.
+
+What ADR-0018 left to F2, and what F2 chose. Each is a project choice, ASSUMED where it is a number, and can be overruled:
+
+| Left open by ADR-0018 | F2's choice | Basis |
+|---|---|---|
+| How the corner rounding is tapped (decision 8) | Tap the two points where the straight sides end at a corner; taps on the rounding between them are optional. A sharp corner is one tap. The radius is the mean, over the corners tapped that way, of the distances from the corner (where the two sides would meet) to the two ends and of each rounding tap to the arc's centre, taken in the straightened plane. One radius for all corners | simplest thing a finger can do; no data |
+| Radius when no rounding was tapped | With the picture: the existing automatic outline fit on the straightened view, marked PROPOSED until accepted (decision 2). Without: 0 mm, value class ASSUMED | 0 mm invents no number |
+| Gates of the tilt check (decision 4) | (a) opposite sides 3 %, (b) two scales 3 % | (b) is `PhoneFrame.MAX_SKEW_PERCENT`, so taps are not held looser than the automatic path; (a) the same number for want of data. Both ASSUMED |
+| Is it a box | Corners within 8 degrees of square and opposite sides within 10 % in the picture | wider than the tilt gates on purpose: a box at a slight slant is recognised and then refused with "retake from straight above" instead of "not a box". ASSUMED |
+| Vertex cap (decision 9) | 3 to 64 | ASSUMED |
+| What counts as a confirmed reading | Confirmation accepted (confirmed by the user or auto-accepted) and source instrument or manual entry; a prior, default, guess, vision or depth value gives "needs a reading" | DATA_MODEL I-3, ADR-0015 item 1 |
+
+General polygons stay **Proposed** (ADR-0018 decision 9). F2 carries two candidate scale rules for them so a later step can try them; neither is accepted and neither changes the ADR:
+
+- *Straight above:* one confirmed reading on a chosen edge sets the scale, a second on an edge at least 30 degrees off it is a check (refuses above 3 %, reports the percent, never averages). The photo is ASSUMED to be from straight above; the check sees only what shows between those two edges. This is the "one reading, a second as check" rule that ADR-0018 rejected for the box; it is offered for a polygon only under that stated assumption.
+- *Four reference corners:* the user names four vertices that are a true rectangle; they are straightened as for the box and every other vertex goes through the same homography. Right only for points in the plane of those corners.
+
+Known limits of F2: more than four taps between the ends of one rounding are not told apart from the side, and with noisy taps fewer; a tap between 0.1 % and 0.5 % of the picture's longer side from its neighbour is refused as too close instead of merged; the placeholder uncertainty is an assumed 3 px tap error, not a measured one; lens distortion and thickness parallax are not handled.
 
 ## 7. Experiment (not run)
 
@@ -139,7 +161,7 @@ On the owner's objects, three photo conditions (bright, dim, glossy surface) by 
 
 ## Recommendations
 
-1. Build F2, F3 and F4 in that order, box only, as ADR-0018 lists them.
+1. F2 is built as library code (section 6a). Build F3 and F4 next, box only, as ADR-0018 lists them.
 2. In F4, run the box flow on a real photo on the device and write down what was seen: the sketch code has never met a real photo.
 3. Run the experiment of section 7 right after F4; set the check gate and the margins from its data.
 4. Print the plain phone case, a bump-out test piece and one tapped box before widening to polygons, so the fit constants have data.
@@ -155,5 +177,7 @@ On the owner's objects, three photo conditions (bright, dim, glossy surface) by 
 - Tap accuracy, the tilt-check gates, lens distortion and thickness parallax on real photos: UNVERIFIED; only synthetic images have been used.
 - How well the optional outline detector works on real photos of glossy or dark objects: UNVERIFIED.
 - Whether a side photo can estimate protrusion at all: HYPOTHESIS, untested.
-- The general polygon design (ADR-0018 decision 9) is Proposed, not accepted.
+- The general polygon design (ADR-0018 decision 9) is Proposed, not accepted. F2 carries two candidate scale rules for it (section 6a); which, if either, is right is open.
+- Every tolerance and gate in F2 (section 6a) is ASSUMED; none has met a real photo.
+- Whether tapping the two ends of the straight sides is a workable way to give a rounding on a phone screen: untried.
 - ADR-0013 is still Proposed; accepting, narrowing or superseding it is the owner's call.

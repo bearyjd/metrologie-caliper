@@ -1,0 +1,389 @@
+package io.github.bearyjd.metrologie.perception.shape
+
+import io.github.bearyjd.metrologie.core.model.Confirmation
+import io.github.bearyjd.metrologie.core.model.UncertaintyBasis
+import io.github.bearyjd.metrologie.core.model.ValueClass
+import io.github.bearyjd.metrologie.core.model.ValueSource
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+/**
+ * Synthetic taps only: points computed from a known shape through a pinhole camera, with made-up tap noise. No real photo, no real
+ * finger. These tests show the arithmetic is right; they say nothing about accuracy on a device (ADR-0018 decision 11).
+ */
+class OutlineFromTapsTest {
+    private val w = 4000
+    private val h = 4000
+
+    /** A pinhole view of the table plane: [pxPerMm] at the centre, turned by [rotDeg] in the plane, tipped by [tiltDeg] about the picture's x axis. */
+    private class View(val pxPerMm: Double, val rotDeg: Double = 0.0, val tiltDeg: Double = 0.0, val cx: Double = 2000.0, val cy: Double = 2000.0, val distanceMm: Double = 400.0) {
+        fun tap(xMm: Double, yMm: Double): TapPoint {
+            val r = rotDeg * PI / 180; val t = tiltDeg * PI / 180
+            val xr = xMm * cos(r) - yMm * sin(r); val yr = xMm * sin(r) + yMm * cos(r)
+            val k = distanceMm / (distanceMm + yr * sin(t))
+            return TapPoint(cx + pxPerMm * xr * k, cy + pxPerMm * yr * cos(t) * k)
+        }
+    }
+
+    private fun rectMm(len: Double, wid: Double) = listOf(-len / 2 to -wid / 2, len / 2 to -wid / 2, len / 2 to wid / 2, -len / 2 to wid / 2)
+
+    /** A rounded rectangle tapped clockwise: at each corner the two ends of the straight sides and [between] taps on the rounding. */
+    private fun roundedMm(len: Double, wid: Double, r: Double, between: Int): List<Pair<Double, Double>> {
+        val centres = listOf(-len / 2 + r to -wid / 2 + r, len / 2 - r to -wid / 2 + r, len / 2 - r to wid / 2 - r, -len / 2 + r to wid / 2 - r)
+        return centres.flatMapIndexed { i, (cx, cy) ->
+            (0..between + 1).map { j -> val a = (180.0 + 90.0 * i + 90.0 * j / (between + 1)) * PI / 180; cx + r * cos(a) to cy + r * sin(a) }
+        }
+    }
+
+    private fun List<Pair<Double, Double>>.through(v: View, noisePx: Double = 0.0, seed: Int = 7): List<TapPoint> {
+        val rnd = Random(seed)
+        return map { (x, y) -> v.tap(x, y).let { TapPoint(it.x + (rnd.nextDouble() * 2 - 1) * noisePx, it.y + (rnd.nextDouble() * 2 - 1) * noisePx) } }
+    }
+
+    private fun outline(taps: List<TapPoint>, iw: Int = w, ih: Int = h): TapOutline = assertIs<OutlineResult.Ok>(OutlineFromTaps.build(taps, iw, ih), "taps=$taps").outline
+    private fun refusal(taps: List<TapPoint>, iw: Int = w, ih: Int = h): OutlineRefusal = assertIs<OutlineResult.Refused>(OutlineFromTaps.build(taps, iw, ih)).reason
+    private fun reading(id: String, mm: Double, c: Confirmation = Confirmation.CONFIRMED_BY_USER, s: ValueSource = ValueSource.INSTRUMENT) = CaliperReading(id, mm, c, s)
+    private fun box(o: TapOutline): BoxShape.Box = assertIs<BoxShape.Box>(BoxFit.classify(o))
+    private fun d(a: PointMm, b: PointMm) = sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y))
+
+    /** Readings in the order the box's sides ask for them: the first is along side 0. */
+    private fun estimate(b: BoxShape.Box, len: CaliperReading?, wid: CaliperReading?, picture: GrayPicture? = null): TapScaleResult<BoxEstimate> =
+        if (b.sidePx(0) >= b.sidePx(1)) BoxFromTaps.estimate(b, len, wid, picture) else BoxFromTaps.estimate(b, wid, len, picture)
+
+    // ---- outline ----
+
+    @Test fun fourTapsMakeAClockwiseOutlineFromAnyStartAndDirection() {
+        val base = rectMm(150.0, 70.0).through(View(20.0, rotDeg = 25.0))
+        for (taps in listOf(base, base.reversed(), base.drop(2) + base.take(2), (base.drop(1) + base.take(1)).reversed())) {
+            val o = outline(taps)
+            assertEquals(4, o.vertices.size)
+            assertEquals(taps, o.taps, "the taps are kept exactly as tapped")
+            assertEquals(taps[0], o.vertices[0], "the first tap stays first")
+            assertTrue(signedArea2(o.vertices) > 0, "clockwise on screen")
+            assertEquals(signedArea2(taps) < 0, o.reversed)
+            assertEquals(o.vertices, o.tapIndexOfVertex.map { taps[it] })
+            assertTrue(abs(o.areaPx - 150.0 * 70.0 * 400.0) < 1.0, "area ${o.areaPx}")
+        }
+    }
+
+    @Test fun doubleTapsAndPointsOnAStraightEdgeAreLeftOutButKept() {
+        val c = rectMm(150.0, 70.0).through(View(20.0))
+        val midTop = TapPoint((c[0].x + c[1].x) / 2, c[0].y + 4.0) // 4 px off a 3000 px edge: well under the 3 degree bend
+        val taps = listOf(c[0], midTop, c[1], TapPoint(c[1].x + 1.0, c[1].y + 1.0), c[2], c[3], TapPoint(c[0].x + 2.0, c[0].y))
+        val o = outline(taps)
+        assertEquals(listOf(c[0], c[1], c[2], c[3]), o.vertices)
+        assertEquals(listOf(0, 2, 4, 5), o.tapIndexOfVertex)
+        assertEquals(
+            listOf(DroppedTap(1, DroppedTapReason.ON_A_STRAIGHT_LINE), DroppedTap(3, DroppedTapReason.SAME_SPOT_AS_NEIGHBOUR), DroppedTap(6, DroppedTapReason.SAME_SPOT_AS_NEIGHBOUR)),
+            o.droppedTaps,
+        )
+        assertEquals(7, o.taps.size)
+    }
+
+    @Test fun badTapsAreRefusedWithAReasonAndAPlainMessage() {
+        val c = rectMm(150.0, 70.0).through(View(20.0))
+        assertEquals(OutlineRefusal.TOO_FEW_POINTS, refusal(emptyList()))
+        assertEquals(OutlineRefusal.TOO_FEW_POINTS, refusal(c.take(2)))
+        assertEquals(OutlineRefusal.TOO_FEW_POINTS, refusal(listOf(c[0], c[0], c[1], c[1])), "four taps on two spots are two points")
+        assertEquals(OutlineRefusal.TOO_MANY_POINTS, refusal(List(65) { TapPoint(2000 + 1000 * cos(it * 2 * PI / 65), 1500 + 1000 * sin(it * 2 * PI / 65)) }))
+        assertEquals(64, outline(List(64) { TapPoint(2000 + 1000 * cos(it * 2 * PI / 64), 1500 + 1000 * sin(it * 2 * PI / 64)) }).vertices.size)
+        assertEquals(OutlineRefusal.POINT_OUTSIDE_PICTURE, refusal(listOf(c[0], c[1], TapPoint(4001.0, 100.0))))
+        assertEquals(OutlineRefusal.POINT_OUTSIDE_PICTURE, refusal(listOf(c[0], c[1], TapPoint(Double.NaN, 100.0))))
+        assertEquals(OutlineRefusal.BAD_PICTURE_SIZE, refusal(c, iw = 0))
+        assertEquals(OutlineRefusal.SELF_CROSSING, refusal(listOf(c[0], c[2], c[1], c[3])), "bow-tie")
+        assertEquals(OutlineRefusal.SELF_CROSSING, refusal(listOf(c[0], c[1], c[2], c[3], TapPoint(2000.0, 100.0), TapPoint(2100.0, 2900.0))), "a later edge cuts through the box")
+        assertEquals(OutlineRefusal.REPEATED_POINT, refusal(listOf(c[0], c[1], c[2], c[1], c[3])))
+        assertEquals(OutlineRefusal.ALL_ON_ONE_LINE, refusal(listOf(TapPoint(100.0, 100.0), TapPoint(1000.0, 1000.0), TapPoint(2000.0, 2000.0), TapPoint(2900.0, 2900.0))))
+        assertEquals(OutlineRefusal.ALL_ON_ONE_LINE, refusal(listOf(TapPoint(100.0, 100.0), TapPoint(2000.0, 2000.0), TapPoint(1000.0, 1000.0))))
+        assertEquals(OutlineRefusal.DOUBLES_BACK, refusal(listOf(c[0], c[1], c[2], c[3], TapPoint(2000.0, 1500.0), TapPoint(c[3].x + 1.0, c[3].y - 40.0))))
+        assertEquals(OutlineRefusal.EDGE_TOO_SHORT, refusal(listOf(c[0], c[1], TapPoint(c[1].x + 8.0, c[1].y + 8.0), c[2], c[3])), "11 px apart: not one spot, not an edge")
+        assertEquals(OutlineRefusal.AREA_TOO_SMALL, refusal(listOf(TapPoint(100.0, 100.0), TapPoint(180.0, 100.0), TapPoint(180.0, 180.0), TapPoint(100.0, 180.0))), "80 px square in a 4000 x 4000 picture")
+        for (r in OutlineRefusal.entries) assertTrue(r.message.length > 20 && r.message.endsWith("."), "$r needs a plain sentence")
+        for (r in TapEditRefusal.entries) assertTrue(r.message.length > 20 && r.message.endsWith("."), "$r needs a plain sentence")
+        for (r in NotABoxReason.entries) assertTrue(r.message.length > 20 && r.message.endsWith("."), "$r needs a plain sentence")
+    }
+
+    @Test fun editsReturnNewListsAndLeaveTheOldOneAlone() {
+        val c = rectMm(150.0, 70.0).through(View(20.0))
+        val before = c.toList()
+        val moved = assertIs<TapEdit.Done>(OutlineFromTaps.move(c, 2, TapPoint(3000.0, 2500.0))).taps
+        assertEquals(TapPoint(3000.0, 2500.0), moved[2]); assertEquals(before, c)
+        val apex = TapPoint(2000.0, 300.0)
+        val inserted = assertIs<TapEdit.Done>(OutlineFromTaps.insertOnEdge(c, 0, apex)).taps
+        assertEquals(listOf(c[0], apex, c[1], c[2], c[3]), inserted); assertEquals(before, c)
+        assertEquals(5, outline(inserted).vertices.size)
+        val closing = assertIs<TapEdit.Done>(OutlineFromTaps.insertOnEdge(c, 3, TapPoint(200.0, 1500.0))).taps
+        assertEquals(TapPoint(200.0, 1500.0), closing[4], "a point on the closing edge goes after the last tap")
+        val deleted = assertIs<TapEdit.Done>(OutlineFromTaps.delete(inserted, 1)).taps
+        assertEquals(c, deleted, "delete undoes insert")
+        assertEquals(OutlineRefusal.TOO_FEW_POINTS, refusal(assertIs<TapEdit.Done>(OutlineFromTaps.delete(c.take(3), 0)).taps), "an edit may leave too few points; build says so")
+        assertEquals(TapEditRefusal.NO_SUCH_POINT, assertIs<TapEdit.Refused>(OutlineFromTaps.move(c, 4, apex)).reason)
+        assertEquals(TapEditRefusal.NO_SUCH_POINT, assertIs<TapEdit.Refused>(OutlineFromTaps.delete(c, -1)).reason)
+        assertEquals(TapEditRefusal.NO_SUCH_POINT, assertIs<TapEdit.Refused>(OutlineFromTaps.insertOnEdge(c, 4, apex)).reason)
+        assertEquals(TapEditRefusal.NOT_ON_THE_PICTURE, assertIs<TapEdit.Refused>(OutlineFromTaps.move(c, 0, TapPoint(Double.NaN, 1.0))).reason)
+        assertEquals(TapEditRefusal.TOO_MANY_POINTS, assertIs<TapEdit.Refused>(OutlineFromTaps.insertOnEdge(List(64) { TapPoint(it.toDouble(), 0.0) }, 0, apex)).reason)
+        assertEquals(0, OutlineFromTaps.nearestEdge(c, apex)); assertEquals(3, OutlineFromTaps.nearestEdge(c, TapPoint(300.0, 1500.0)))
+        assertNull(OutlineFromTaps.nearestEdge(c.take(1), apex))
+    }
+
+    // ---- box or not ----
+
+    @Test fun boxIsRecognisedAndOtherPolygonsComeBackUnchanged() {
+        val v = View(20.0, rotDeg = 35.0)
+        val b = box(outline(rectMm(150.0, 70.0).through(v, noisePx = 2.0)))
+        assertTrue(abs(b.aspectFromTaps - 150.0 / 70.0) < 0.01 || abs(b.aspectFromTaps - 70.0 / 150.0) < 0.01, "aspect ${b.aspectFromTaps}")
+        assertTrue(b.cornerTaps.none { it.rounded })
+
+        val trapezoid = outline(listOf(-75.0 to -35.0, 75.0 to -35.0, 45.0 to 35.0, -45.0 to 35.0).through(v))
+        val notBox = assertIs<BoxShape.NotABox>(BoxFit.classify(trapezoid))
+        assertEquals(NotABoxReason.CORNERS_NOT_SQUARE, notBox.reason); assertSame(trapezoid, notBox.outline)
+
+        val taper = outline(listOf(-75.0 to -35.0, 75.0 to -35.0, 66.0 to 35.0, -66.0 to 35.0).through(v)) // corners 7.3 degrees off square, sides 150 against 132
+        assertEquals(NotABoxReason.OPPOSITE_SIDES_UNEQUAL, assertIs<BoxShape.NotABox>(BoxFit.classify(taper)).reason)
+
+        val lShape = outline(listOf(-60.0 to -40.0, 60.0 to -40.0, 60.0 to 0.0, 0.0 to 0.0, 0.0 to 40.0, -60.0 to 40.0).through(v))
+        val l = assertIs<BoxShape.NotABox>(BoxFit.classify(lShape))
+        assertEquals(NotABoxReason.NOT_FOUR_STRAIGHT_SIDES, l.reason); assertSame(lShape, l.outline); assertEquals(6, l.outline.vertices.size)
+
+        val hexagon = outline(List(6) { 50 * cos(it * PI / 3) to 50 * sin(it * PI / 3) }.through(v))
+        assertEquals(NotABoxReason.NOT_FOUR_STRAIGHT_SIDES, assertIs<BoxShape.NotABox>(BoxFit.classify(hexagon)).reason)
+        val triangle = outline(listOf(-50.0 to -30.0, 50.0 to -30.0, 0.0 to 40.0).through(v))
+        assertIs<BoxShape.NotABox>(BoxFit.classify(triangle))
+    }
+
+    // ---- no size without confirmed readings ----
+
+    @Test fun withoutConfirmedCaliperReadingsThereIsNoSizeOnlyTheNameOfWhatToMeasure() {
+        val b = box(outline(rectMm(150.0, 70.0).through(View(20.0, rotDeg = 10.0))))
+        val good = reading("r-len", 150.0); val goodW = reading("r-wid", 70.0)
+        fun wantedEdge(first: CaliperReading?, second: CaliperReading?): Int? = assertIs<TapScaleResult.NeedsReading>(BoxFromTaps.estimate(b, first, second)).also {
+            assertTrue(it.wanted.overallSize); assertTrue(it.message.isNotBlank())
+        }.wanted.edge
+        assertEquals(b.sideEdges[0], wantedEdge(null, null))
+        assertEquals(b.sideEdges[1], wantedEdge(good, null))
+        assertEquals(b.sideEdges[0], wantedEdge(null, goodW))
+        assertEquals(b.sideEdges[1], wantedEdge(good, reading("p", 70.0, Confirmation.PROPOSED)), "a proposed reading is not confirmed")
+        assertEquals(b.sideEdges[1], wantedEdge(good, reading("x", 70.0, Confirmation.REJECTED)))
+        assertEquals(b.sideEdges[1], wantedEdge(good, reading("s", 70.0, Confirmation.SUPERSEDED)))
+        assertEquals(b.sideEdges[0], wantedEdge(reading("t", 150.0, s = ValueSource.TEMPLATE_DEFAULT), goodW), "a template default never sets the scale")
+        assertEquals(b.sideEdges[0], wantedEdge(reading("g", 150.0, s = ValueSource.USER_ASSUMPTION), goodW), "a typed guess never sets the scale")
+        assertEquals(b.sideEdges[0], wantedEdge(reading("v", 150.0, s = ValueSource.VISION), goodW))
+        assertEquals(b.sideEdges[0], wantedEdge(reading("d", 150.0, s = ValueSource.DEPTH), goodW))
+        assertEquals(b.sideEdges[0], wantedEdge(reading("z", 0.0), goodW))
+        assertEquals(b.sideEdges[0], wantedEdge(reading("n", Double.NaN), goodW))
+        assertIs<TapScaleResult.Ok<BoxEstimate>>(BoxFromTaps.estimate(b, good, goodW))
+        assertIs<TapScaleResult.Ok<BoxEstimate>>(BoxFromTaps.estimate(b, reading("m", 150.0, Confirmation.AUTO_ACCEPTED, ValueSource.MANUAL_ENTRY), goodW))
+
+        val l = outline(listOf(-60.0 to -40.0, 60.0 to -40.0, 60.0 to 0.0, 0.0 to 0.0, 0.0 to 40.0, -60.0 to 40.0).through(View(20.0)))
+        assertEquals(0, assertIs<TapScaleResult.NeedsReading>(OutlineScale.fromStraightAbove(l, 0, null, null, null)).wanted.edge)
+        assertEquals(0, assertIs<TapScaleResult.NeedsReading>(OutlineScale.fromStraightAbove(l, 0, reading("p", 120.0, Confirmation.PROPOSED), 5, reading("c", 80.0))).wanted.edge)
+        assertEquals(5, assertIs<TapScaleResult.NeedsReading>(OutlineScale.fromStraightAbove(l, 0, reading("a", 120.0), null, null)).wanted.edge, "the check edge is suggested: long and across")
+        assertEquals(5, assertIs<TapScaleResult.NeedsReading>(OutlineScale.fromStraightAbove(l, 0, reading("a", 120.0), 5, null)).wanted.edge)
+        assertIs<TapScaleResult.NeedsReading>(OutlineScale.fromReferenceRectangle(l, listOf(0, 1, 4, 5), reading("a", 120.0), null))
+    }
+
+    // ---- the box ----
+
+    @Test fun boxFromStraightAboveWithNoisyTapsKeepsTheReadingsAndLabelsEverythingEstimated() {
+        val len = reading("r-len", 150.0); val wid = reading("r-wid", 70.0, Confirmation.AUTO_ACCEPTED, ValueSource.MANUAL_ENTRY)
+        for (rot in listOf(0.0, 25.0, 70.0, 160.0)) for (seed in 1..5) {
+            val b = box(outline(rectMm(150.0, 70.0).through(View(20.0, rotDeg = rot), noisePx = 3.0, seed = seed)))
+            val e = assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(b, len, wid), "rot=$rot seed=$seed").value
+            assertSame(len, e.length); assertSame(wid, e.width)
+            assertTrue(e.tilt.passes && e.tilt.oppositeSidesPercent < 1.0 && e.tilt.twoScalesPercent < 1.0, "rot=$rot ${e.tilt}")
+            assertTrue(abs(e.tilt.pxPerMm - 20.0) < 0.15, "${e.tilt}")
+            assertEquals(ValueClass.ESTIMATED, e.valueClass)
+            assertTrue(e.uncertainty.isPlaceholder && e.uncertainty.basis == UncertaintyBasis.PLACEHOLDER && e.uncertainty.standard > 0)
+            assertTrue("r-len" in e.basis && "r-wid" in e.basis && "ESTIMATED" in e.basis && "PLACEHOLDER" in e.basis, e.basis)
+            // The corners land on the rectangle of the two readings by construction; that is the mapping, not a result.
+            assertTrue(e.cornersMm.all { abs(abs(it.x) - 75.0) < 1e-6 && abs(abs(it.y) - 35.0) < 1e-6 }, "${e.cornersMm}")
+            val r = assertIs<CornerRadius.AssumedDefault>(e.cornerRadius, "four sharp taps and no picture: nothing says what the rounding is")
+            assertEquals(ValueClass.ASSUMED, r.valueClass); assertEquals(0.0, r.valueMm); assertTrue("ASSUMED" in r.basis)
+            assertNull(e.frame)
+        }
+    }
+
+    @Test fun tiltedViewTripsTheCheckOnTheRawTapsAndStraightAbovePassesIt() {
+        val len = reading("r-len", 150.0); val wid = reading("r-wid", 70.0)
+        val flat = box(outline(rectMm(150.0, 70.0).through(View(20.0, rotDeg = 20.0))))
+        val ok = assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(flat, len, wid)).value
+        assertTrue(ok.tilt.oppositeSidesPercent < 1e-6 && ok.tilt.twoScalesPercent < 1e-6, "${ok.tilt}")
+
+        // Tipped 15 degrees about the long axis at 400 mm: the near long side is about 4.5 % longer than the far one in the picture.
+        val tilted = box(outline(rectMm(150.0, 70.0).through(View(20.0, tiltDeg = 15.0))))
+        val refused = assertIs<TapScaleResult.Refused>(estimate(tilted, len, wid))
+        assertEquals(ScaleRefusal.OPPOSITE_SIDES_DIFFER, refused.reason)
+        assertTrue(refused.disagreementPercent!! in 4.0..5.0, "${refused.disagreementPercent}")
+        assertTrue("straight above" in refused.message && "%" in refused.message, refused.message)
+        assertEquals(refused.disagreementPercent, assertNotNull(TiltCheck.oppositeSidesPercent(tilted.corners)), "number (a) needs no reading")
+        assertNull(TiltCheck.oppositeSidesPercent(tilted.corners.take(3)))
+        // The same homography would have straightened it: this is a guard, and the gate is ASSUMED.
+        assertEquals(3.0, TiltCheck.MAX_OPPOSITE_SIDES_PERCENT); assertEquals(PhoneFrame.MAX_SKEW_PERCENT, TiltCheck.MAX_TWO_SCALES_PERCENT)
+    }
+
+    @Test fun wrongOrSwappedReadingTripsTheTwoScalesComparison() {
+        val b = box(outline(rectMm(150.0, 70.0).through(View(20.0, rotDeg = 20.0), noisePx = 2.0)))
+        val wrong = assertIs<TapScaleResult.Refused>(estimate(b, reading("r-len", 150.0), reading("r-wid", 77.0)))
+        assertEquals(ScaleRefusal.READINGS_AND_TAPS_DISAGREE, wrong.reason)
+        assertTrue(abs(wrong.disagreementPercent!! - 9.5) < 0.6, "${wrong.disagreementPercent}") // 77 against 70 is 9.5 % as a symmetric difference
+        assertTrue("Nothing was averaged" in wrong.message, wrong.message)
+        assertNotNull(wrong.tilt)
+        val swapped = assertIs<TapScaleResult.Refused>(estimate(b, reading("r-len", 70.0), reading("r-wid", 150.0)))
+        assertEquals(ScaleRefusal.READINGS_AND_TAPS_DISAGREE, swapped.reason)
+        // Just inside the gate passes and is reported, not hidden.
+        val near = assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(b, reading("r-len", 150.0), reading("r-wid", 71.5))).value
+        assertTrue(near.tilt.twoScalesPercent > 1.5 && near.tilt.twoScalesPercent <= 3.0, "${near.tilt}")
+    }
+
+    @Test fun roundedCornersTappedAtTheEndsOfTheSidesGiveAnEstimatedRadius() {
+        val len = reading("r-len", 150.0); val wid = reading("r-wid", 70.0)
+        for (between in 0..4) for (rot in listOf(0.0, 40.0, 115.0)) {
+            val exact = box(outline(roundedMm(150.0, 70.0, 10.0, between).through(View(20.0, rotDeg = rot))))
+            assertEquals(4, exact.cornerTaps.count { it.rounded }); assertTrue(exact.cornerTaps.all { it.arcPoints.size == between })
+            val e = assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(exact, len, wid), "between=$between rot=$rot").value
+            val r = assertIs<CornerRadius.FromArcTaps>(e.cornerRadius)
+            assertTrue(abs(r.valueMm - 10.0) < 1e-6, "between=$between rot=$rot r=${r.valueMm}")
+            assertEquals(4, r.cornersUsed); assertTrue(r.spreadMm < 1e-6)
+            assertEquals(ValueClass.ESTIMATED, r.valueClass); assertEquals(ValueClass.ESTIMATED, r.estimate.valueClass)
+            assertTrue(r.estimate.uncertainty.isPlaceholder && "r-len" in r.basis && "r-wid" in r.basis && "not measured" in r.basis, r.basis)
+            assertEquals(4 * (between + 2), e.outlineMm.size)
+
+            // 3 px of tap noise at 20 px per mm is 0.15 mm per coordinate; the mean over the corners stays within 0.5 mm here.
+            // Only up to two taps on each rounding: with more, this much noise can turn the first short chord into part of the side.
+            if (between > 2) continue
+            val noisy = box(outline(roundedMm(150.0, 70.0, 10.0, between).through(View(20.0, rotDeg = rot), noisePx = 3.0, seed = between + 3)))
+            val rn = assertIs<CornerRadius.FromArcTaps>(assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(noisy, len, wid)).value.cornerRadius)
+            assertTrue(abs(rn.valueMm - 10.0) < 0.5, "noisy between=$between rot=$rot r=${rn.valueMm}")
+        }
+        // Only one corner tapped as a rounding: that corner alone gives the radius and the result says so.
+        val mixed = listOf(-75.0 to -35.0, 75.0 to -35.0, 75.0 to 27.0, 67.0 to 35.0, -75.0 to 35.0).through(View(20.0, rotDeg = 12.0))
+        val one = assertIs<CornerRadius.FromArcTaps>(assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(box(outline(mixed)), len, wid)).value.cornerRadius)
+        assertEquals(1, one.cornersUsed); assertTrue(abs(one.valueMm - 8.0) < 1e-6 && "1 of 4" in one.basis, "${one.valueMm} ${one.basis}")
+    }
+
+    // ---- the straightened picture ----
+
+    private val pw = 560
+    private val ph = 420
+
+    /** Rounded rectangle of [len] x [wid] mm with corner radius [r] at [scale] px/mm turned by [deg], dark on light, with a darker box at (+30, -10) mm. */
+    private fun photo(len: Double, wid: Double, r: Double, scale: Double, deg: Double): ByteArray {
+        val t = deg * PI / 180; val c = cos(t); val s = sin(t)
+        return ByteArray(pw * ph) { i ->
+            val dx = i % pw - pw / 2.0; val dy = i / pw - ph / 2.0
+            val u = (dx * c + dy * s) / scale; val v = (-dx * s + dy * c) / scale
+            val qx = abs(u) - (len / 2 - r); val qy = abs(v) - (wid / 2 - r)
+            val inside = abs(u) <= len / 2 && abs(v) <= wid / 2 && !(qx > 0 && qy > 0 && qx * qx + qy * qy > r * r)
+            val cam = abs(u - 30) <= 10 && abs(v + 10) <= 5
+            (if (inside) (if (cam) 10 else 70) else 220).toByte()
+        }
+    }
+
+    @Test fun straightenedBoxEqualsPhoneFrameFromCornersForTheSameTapsAndReadings() {
+        val g = photo(150.0, 70.0, 0.0, 2.0, 25.0)
+        val base = rectMm(150.0, 70.0).through(View(2.0, rotDeg = 25.0, cx = pw / 2.0, cy = ph / 2.0), noisePx = 0.5)
+        val len = reading("r-len", 150.0); val wid = reading("r-wid", 70.0)
+        for (taps in listOf(base, base.reversed(), base.drop(2) + base.take(2), base.drop(1) + base.take(1))) {
+            val expected = assertNotNull(PhoneFrame.fromCorners(g, pw, ph, taps.map { it.x to it.y }, 150.0, 70.0))
+            val e = assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(box(outline(taps, pw, ph)), len, wid, GrayPicture(g, pw, ph))).value
+            val f = assertNotNull(e.frame)
+            assertTrue(f.gray.contentEquals(expected.gray), "same pixels as PhoneFrame.fromCorners")
+            assertEquals(listOf(expected.width, expected.height), listOf(f.width, f.height))
+            assertEquals(listOf(expected.pxPerMm, expected.lengthMm, expected.widthMm), listOf(f.pxPerMm, f.lengthMm, f.widthMm))
+            // The millimetre mapping of points agrees with the picture: the dark box is at (+30, -10) mm or turned by 180 degrees.
+            var sx = 0.0; var sy = 0.0; var n = 0
+            for (y in 0 until f.height) for (x in 0 until f.width) if ((f.gray[y * f.width + x].toInt() and 0xFF) < 40) { sx += x; sy += y; n++ }
+            val mx = f.xMm(sx / n); val my = f.yMm(sy / n)
+            assertTrue((abs(mx - 30) < 2 && abs(my + 10) < 2) || (abs(mx + 30) < 2 && abs(my - 10) < 2), "dark box at ($mx, $my) mm")
+        }
+        // A picture of another size than the one tapped is not used.
+        val other = assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(box(outline(base, pw, ph)), len, wid, GrayPicture(ByteArray(100), 10, 10))).value
+        assertNull(other.frame)
+    }
+
+    @Test fun withoutArcTapsTheRadiusIsProposedFromThePictureAndNeverApplied() {
+        val g = photo(150.0, 70.0, 10.0, 2.0, 25.0)
+        val taps = rectMm(150.0, 70.0).through(View(2.0, rotDeg = 25.0, cx = pw / 2.0, cy = ph / 2.0))
+        val e = assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(box(outline(taps, pw, ph)), reading("r-len", 150.0), reading("r-wid", 70.0), GrayPicture(g, pw, ph))).value
+        val r = assertIs<CornerRadius.FromPictureDetection>(e.cornerRadius)
+        assertEquals(Confirmation.PROPOSED, r.confirmation); assertEquals(ValueClass.ESTIMATED, r.valueClass)
+        assertTrue(abs(r.valueMm - 10.0) < 2.0, "synthetic picture, radius ${r.valueMm} mm")
+        assertTrue("PROPOSED" in r.basis && "not measured" in r.basis && r.estimate.uncertainty.isPlaceholder, r.basis)
+    }
+
+    // ---- general polygon (Proposed in ADR-0018, not accepted) ----
+
+    private val lMm = listOf(-60.0 to -40.0, 60.0 to -40.0, 60.0 to 0.0, 0.0 to 0.0, 0.0 to 40.0, -60.0 to 40.0)
+
+    @Test fun polygonScaleRoundTripFromOneReadingWithASecondAsCheck() {
+        for (rot in listOf(0.0, 33.0, 200.0)) {
+            val o = outline(lMm.through(View(17.0, rotDeg = rot), noisePx = 2.0))
+            assertEquals(0, OutlineScale.suggestScaleEdge(o)); assertEquals(5, OutlineScale.suggestCheckEdge(o, 0))
+            val s = assertIs<TapScaleResult.Ok<ScaledOutline>>(OutlineScale.fromStraightAbove(o, 0, reading("a", 120.0), 5, reading("b", 80.0))).value
+            for (i in lMm.indices) for (j in lMm.indices) {
+                val truth = sqrt((lMm[i].first - lMm[j].first).let { it * it } + (lMm[i].second - lMm[j].second).let { it * it })
+                assertTrue(abs(d(s.verticesMm[i], s.verticesMm[j]) - truth) < 0.6, "rot=$rot $i-$j: ${d(s.verticesMm[i], s.verticesMm[j])} against $truth")
+            }
+            assertTrue(abs(d(s.verticesMm[0], s.verticesMm[1]) - 120.0) < 1e-9, "the scale edge is exactly its reading; the check edge is not forced")
+            assertEquals(ValueClass.ESTIMATED, s.valueClass); assertTrue(s.uncertainty.isPlaceholder && s.straightAboveAssumed)
+            assertTrue(s.checkDisagreementPercent!! < 1.0); assertEquals(listOf("a", "b"), s.readingIds)
+            assertTrue("reading a" in s.basis && "reading b" in s.basis && "ASSUMED taken from straight above" in s.basis && "Proposed" in s.basis, s.basis)
+        }
+    }
+
+    @Test fun polygonCheckReadingThatDisagreesRefusesWithThePercent() {
+        val o = outline(lMm.through(View(17.0, rotDeg = 33.0)))
+        val bad = assertIs<TapScaleResult.Refused>(OutlineScale.fromStraightAbove(o, 0, reading("a", 120.0), 5, reading("b", 84.0)))
+        assertEquals(ScaleRefusal.READINGS_AND_TAPS_DISAGREE, bad.reason)
+        assertTrue(abs(bad.disagreementPercent!! - 4.76) < 0.01, "${bad.disagreementPercent}") // 80 tapped against 84 read
+        assertTrue("4.8 %" in bad.message && "3.0 %" in bad.message, bad.message)
+        assertIs<TapScaleResult.Ok<ScaledOutline>>(OutlineScale.fromStraightAbove(o, 0, reading("a", 120.0), 5, reading("b", 82.0)))
+        // A photo squashed 10 % across (not from straight above) shows up between an edge along and an edge across.
+        val squashed = outline(lMm.map { (x, y) -> x to y * 0.9 }.through(View(17.0)))
+        assertEquals(ScaleRefusal.READINGS_AND_TAPS_DISAGREE, assertIs<TapScaleResult.Refused>(OutlineScale.fromStraightAbove(squashed, 0, reading("a", 120.0), 5, reading("b", 80.0))).reason)
+        // ... and does not show up in an edge that runs the same way, which is why such a check edge is refused.
+        assertEquals(ScaleRefusal.CHECK_EDGE_TOO_PARALLEL, assertIs<TapScaleResult.Refused>(OutlineScale.fromStraightAbove(squashed, 0, reading("a", 120.0), 2, reading("b", 60.0))).reason)
+        assertEquals(ScaleRefusal.CHECK_ON_SAME_EDGE, assertIs<TapScaleResult.Refused>(OutlineScale.fromStraightAbove(o, 0, reading("a", 120.0), 0, reading("b", 120.0))).reason)
+        assertEquals(ScaleRefusal.NO_SUCH_EDGE, assertIs<TapScaleResult.Refused>(OutlineScale.fromStraightAbove(o, 6, reading("a", 120.0), 5, reading("b", 80.0))).reason)
+        assertEquals(3.0, OutlineScale.MAX_CHECK_DISAGREEMENT_PERCENT)
+    }
+
+    @Test fun polygonIsStraightenedFromFourReferenceCornersAndTheRestGoThroughTheSameMapping() {
+        // A house: a 100 x 60 mm rectangle (vertices 0, 2, 3, 4) with a roof point (vertex 1) 25 mm above the middle of one long side.
+        val house = listOf(-50.0 to -30.0, 0.0 to -55.0, 50.0 to -30.0, 50.0 to 30.0, -50.0 to 30.0)
+        val ref = listOf(0, 2, 3, 4)
+        val long = reading("long", 100.0); val short = reading("short", 60.0)
+        for ((rot, tilt) in listOf(0.0 to 0.0, 40.0 to 0.0, 40.0 to 6.0, 130.0 to -5.0)) {
+            val o = outline(house.through(View(20.0, rotDeg = rot, tiltDeg = tilt)))
+            assertEquals(5, o.vertices.size)
+            val s = assertIs<TapScaleResult.Ok<ScaledOutline>>(OutlineScale.fromReferenceRectangle(o, ref, long, short), "rot=$rot tilt=$tilt").value
+            // A homography through four coplanar corners is exact for every point of that plane, tilted or not.
+            for (i in house.indices) for (j in house.indices) {
+                val truth = sqrt((house[i].first - house[j].first).let { it * it } + (house[i].second - house[j].second).let { it * it })
+                assertTrue(abs(d(s.verticesMm[i], s.verticesMm[j]) - truth) < 1e-6, "rot=$rot tilt=$tilt $i-$j")
+            }
+            assertTrue(!s.straightAboveAssumed && s.tilt!!.passes && s.checkDisagreementPercent == null)
+            assertEquals(ValueClass.ESTIMATED, s.valueClass); assertTrue(s.uncertainty.isPlaceholder)
+            assertTrue("reading short" in s.basis && "reading long" in s.basis && "same homography" in s.basis, s.basis)
+        }
+        val steep = outline(house.through(View(20.0, tiltDeg = 20.0)))
+        assertEquals(ScaleRefusal.OPPOSITE_SIDES_DIFFER, assertIs<TapScaleResult.Refused>(OutlineScale.fromReferenceRectangle(steep, ref, long, short)).reason)
+        val flat = outline(house.through(View(20.0)))
+        assertEquals(ScaleRefusal.READINGS_AND_TAPS_DISAGREE, assertIs<TapScaleResult.Refused>(OutlineScale.fromReferenceRectangle(flat, ref, long, reading("short", 66.0))).reason)
+        for (bad in listOf(listOf(0, 2, 3), listOf(0, 2, 2, 4), listOf(0, 3, 2, 4), listOf(0, 2, 3, 9))) {
+            assertEquals(ScaleRefusal.BAD_REFERENCE_CORNERS, assertIs<TapScaleResult.Refused>(OutlineScale.fromReferenceRectangle(flat, bad, long, short)).reason, "$bad")
+        }
+        assertIs<TapScaleResult.Ok<ScaledOutline>>(OutlineScale.fromReferenceRectangle(flat, listOf(3, 4, 0, 2), long, short))
+    }
+}
