@@ -1,17 +1,30 @@
 # Photo-first design: photograph the object, add a few caliper readings, get a printable design
 
-Date: 2026-12-18. Status: proposal, not built. Evidence labels: VERIFIED / DEMONSTRATED / PLAUSIBLE / HYPOTHESIS / FUTURE. Related: ADR-0013 (photo-assisted template proposals, status Proposed), ADR-0015 (photo-sketched case features), ADR-0017 (bump-out), [PHOTO_ASSISTED_TEMPLATES.md](PHOTO_ASSISTED_TEMPLATES.md), [PHOTO_SKETCH_PLAN.md](PHOTO_SKETCH_PLAN.md), [PHONE_CASE_PLAN.md](PHONE_CASE_PLAN.md). Nothing here has been printed or tested on a real photo. No accuracy claim is made.
+Date: 2026-12-18. Status: **decided by [ADR-0018](adr/0018-tap-the-outline-photo-first-design.md) for the box case (Accepted) and proposed for general polygons; not built.** The owner chose tapping the outline as the primary input and scope A starting with the box (section 1a). Evidence labels: VERIFIED / DEMONSTRATED / PLAUSIBLE / HYPOTHESIS / FUTURE. Related: ADR-0013 (photo-assisted template proposals, status Proposed), ADR-0015 (photo-sketched case features), ADR-0017 (bump-out), ADR-0018 (tap the outline), [PHOTO_ASSISTED_TEMPLATES.md](PHOTO_ASSISTED_TEMPLATES.md), [PHOTO_SKETCH_PLAN.md](PHOTO_SKETCH_PLAN.md), [PHONE_CASE_PLAN.md](PHONE_CASE_PLAN.md). Nothing here has been printed or tested on a real photo. No accuracy claim is made.
 
 ## 1. The owner's goal (2026-12-18)
 
 "Take a picture of what I want to measure and print; ultimately use the caliper to add some other measurements and then auto-generate the design."
 
-Read as a flow:
+Read as a flow when first proposed (step 2 was later changed by the owner to tapping the outline, section 1a):
 
 1. **Photo.** One picture of the object.
 2. **Proposal.** The app proposes an outline and the features it can see (corner radius, holes, openings, an attached part such as a plug).
 3. **Questions, only the ones that matter.** The app lists what the photo cannot give and asks for those caliper readings, one at a time (thickness, depths, hole diameters, how far something stands out).
 4. **Design.** The app builds the model from the confirmed numbers and exports STL and OpenSCAD with the usual labels.
+
+## 1a. Owner decisions since the proposal (2026-12-18, recorded in ADR-0018)
+
+The owner, in the same session: "in my mind i would tap on all the corners / outlines of a photo / ar mode and then you would compute what you could and then i would finish with exact measurements from the caliper", and then "any polygon, but start with the box."
+
+- **Tapping the outline on a photo is the primary input.** Automatic detection is an optional helper: it may suggest an outline or snap a tap, the suggestion stays PROPOSED until accepted, and the flow works without it.
+- **The app computes what it can** from the taps; all of it is ESTIMATED with PLACEHOLDER uncertainty.
+- **The caliper finishes:** scale and every fit-critical size come from confirmed caliper readings.
+- **Any polygon is the goal; the box with rounded corners comes first.** Scope A (section 5) is chosen, starting with the box.
+- **AR is not a source of size** (ARCore scale attempt of 2026-12-13 failed; results doc). ADR-0018 O-5 states how this is recorded.
+- Still open, not guessed: OQ-44 (keep the photo; default is to discard it after use and keep only the tapped points and derived numbers) and OQ-21 (template priority beyond boxy objects).
+
+Where sections 3 to 6 below differ from the first proposal, they have been updated to this.
 
 ## 2. What exists (read from the repo and docs on 2026-12-18)
 
@@ -20,40 +33,56 @@ Read as a flow:
 | Photo sketch for phone cases: outline fit, corner radius, four-corner straighten, edge snap, cut-out boxes (ADR-0015) | Built. DEMONSTRATED on synthetic images only; never run on a real photo (docs/STATUS.md). |
 | Sketch saved into the project as ESTIMATED features outside the template; the case export uses it | Built, same caveat. |
 | Case generator from length, width, thickness and a sketch (CaseMesh, signed-distance field) | Built, runs on the device. Fit constants are ASSUMED; nothing printed. |
-| Bump-out for an attached plug (ADR-0017) | Being built as E1 (edge kind). Not merged when this was written. |
+| Bump-out for an attached plug (ADR-0017) | EDGE kind built and merged (PR #128). JVM tests only; no device run, nothing printed. |
+| Four corner taps on the photo, straighten by homography, then read the corner radius (`SketchOnPhoto.kt`, `PhoneFrame`) | Built for the phone sketch (VERIFIED by reading, 2026-12-18). Synthetic images only. Its scale comes from the typed phone sizes (ASSUMED), which the new flow does not allow (section 3a). |
+| Polygon outline (more than four tap points); a generator that takes a polygon outline | Not built (STATUS.md; read of `CaseSketch.kt`). |
 | Photo-assisted template proposals: a ranked list of at most three templates from one photo of a part on a printed board (ADR-0013, PHOTO_ASSISTED_TEMPLATES.md) | Design only. ADR status Proposed. No `TemplateProposer` in the code (grep, 2026-12-18). |
 
-So the phone-case path already has a photo step. What the owner describes generalises it: the photo proposes, the caliper completes, the design follows.
+So the phone-case path already has a photo step with four corner taps. What the owner describes generalises it: the owner taps the outline, the app computes what it can, the caliper completes, the design follows.
 
 ## 3. What a photo can and cannot give
 
 | Quantity | From one top-down photo | Needs the caliper |
 |---|---|---|
-| Overall outline and corner radius | Yes, as ESTIMATED, once scale is known | Confirm with length and width |
+| Overall outline and corner radius | Yes, from taps, as ESTIMATED, once scale is known | Length and width of the box are the caliper readings themselves |
 | Position and size of openings and holes in the plane of the photo | Yes, as ESTIMATED | Diameters and slot widths that must fit something |
-| Scale | Only from something of known size: two confirmed caliper readings (length, width) or a printed board of verified scale | Yes |
+| Scale | No. Only from confirmed caliper readings (section 3a) | Yes |
 | Thickness, depth of pockets, height of a step | No (hidden in a top view) | Yes |
 | How far an attached part stands out (a plug, a boss) | No from above; a side photo might estimate it (HYPOTHESIS) | Yes (depth rod or jaws) |
 | Which wall or face a feature belongs to | Partly (nearest edge rule) | The user confirms |
 | Tolerance and fit | No | Chosen by the user, then checked by a print |
 
-Rule that follows: **the photo proposes; every dimension that decides fit comes from a caliper reading with provenance.** A photo-derived value is `ESTIMATED` with `PLACEHOLDER` uncertainty and is never shown as measured (DATA_MODEL I-4, ADR-0001, ADR-0015).
+Rule that follows: **the taps on the photo propose; every dimension that decides fit comes from a caliper reading with provenance.** A tap-derived or photo-derived value is `ESTIMATED` with `PLACEHOLDER` uncertainty and is never shown as measured (DATA_MODEL I-4, ADR-0001, ADR-0015).
 
-## 4. Proposed flow
+## 3a. Scale rule (ADR-0018 decision 4)
+
+- The owner chooses **one edge** of the tapped outline and measures it with the caliper. That **confirmed** reading sets millimetres per pixel.
+- A **second confirmed reading** on a different edge is the **check**: the app compares it with what the first reading predicts for that edge. Beyond a gate the app says so and offers to re-tap or retake the photo from straight above. It does not average and does not choose silently.
+- The gate value is not fixed yet (today's `PhoneFrame.MAX_SKEW_PERCENT` of 3 percent is a HYPOTHESIS); F2 states its value as ASSUMED until the experiment in section 7 has run.
+- Typed guesses, priors, template defaults, AR, depth and online lookups never set the scale.
+- For the box the two edges are length and width. The generated box uses the caliper's length, width and thickness; the taps give only the corner radius and where features sit.
+- Missing or unconfirmed scale or check reading: export refuses with a plain message (section 8).
+
+## 4. Flow (tap the outline first)
 
 ```
-Photo -> detect outline + features (offline, pure Kotlin)
-      -> app lists "needs a reading": thickness, protrusion, hole sizes ...
-      -> user measures each (typed or from the caliper), one question per screen
-      -> model built from confirmed numbers
+Photo from above (taken or picked; processed in memory)
+      -> owner taps the outline: for the box, four corners, then the corner rounding
+         (optional helper: detected outline or edge snap, PROPOSED until accepted)
+      -> app computes what it can: straightened outline, radius, feature positions (ESTIMATED, PLACEHOLDER)
+      -> app lists "needs a reading": one edge for scale, a second edge as the check,
+         thickness, protrusion, hole sizes ...
+      -> owner measures each (caliper data button or typed), one question per screen, each confirmed
+      -> model built from confirmed readings plus ESTIMATED shape
       -> preview, then STL and OpenSCAD, labelled ESTIMATED / MEASURED / ASSUMED
 ```
 
 - Each question names what to measure, shows where on the photo, and says which jaw to use.
-- A feature the photo found stays PROPOSED until the user accepts, edits or rejects it. Nothing is silently applied (ADR-0013 item 1).
-- If the photo cannot be read (glossy, low contrast, tilted), the app falls back to typing numbers and drawing on the photo, as today.
+- The taps are kept as raw points in picture coordinates with the picture's pixel size, so derived numbers can be recomputed. An edited tap is a new revision.
+- Anything a detector suggests stays PROPOSED until the user accepts, edits or rejects it. Nothing is silently applied (ADR-0013 item 1).
+- Tapping does not depend on the photo being machine-readable (glossy, low contrast). If the photo is unusable even for tapping, the fallback is typing numbers, as today.
 
-## 5. Scope decision for the owner
+## 5. Scope: A chosen by the owner, starting with the box (2026-12-18)
 
 The case generator is already generic: it takes a length, width, thickness, a corner radius, cut-outs and now bump-outs. That fits **phones, devices and other boxy objects that go inside a printed shell or sleeve**. It does not fit parts with arbitrary 3D shape.
 
@@ -63,18 +92,22 @@ The case generator is already generic: it takes a length, width, thickness, a co
 | B. Plates and brackets with holes (ADR-0013's plate templates) | Needs a plate/bracket generator and templates | Large | Medium; touches the template priority question (OQ-21) |
 | C. Any object | Needs reconstruction beyond one photo plus a few numbers | Not scoped | High; learned CAD models are research-grade and mostly non-commercial licence (FEATURE_RECOGNITION) |
 
-Recommended: **A first.** B follows only if the owner says plates and brackets are what they reverse-engineer (OQ-21). C is FUTURE.
+**Chosen by the owner on 2026-12-18: A, starting with the box with rounded corners; any polygon outline is the goal after it** (ADR-0018, O-4). B still waits for the owner's answer on template priority (OQ-21) and is not guessed. C is FUTURE.
 
-## 6. Proposed build order (each its own reviewed PR; none started)
+Not stated by the owner and not assumed: whether a non-box outline should become a shell around the object, the object's own shape, or both (ADR-0018 open questions).
 
-| # | Step | Test |
-|---|---|---|
-| 1 | Generalise "phone" wording and data to "object with a shell": name, three sizes, features. Phone case stays the default preset. | Existing phone tests unchanged; byte-identical output for the phone case |
-| 2 | Feature kinds beyond camera, button, port, speaker: generic opening, bump-out (E1), recess. A feature has a kind, a footprint, optional depths. | JVM geometry tests; closed, manifold mesh; validation refusals |
-| 3 | "Needs a reading" list: from the detected and accepted features, the app computes which readings are missing and asks for them in order. | Reducer tests; a model with a missing reading cannot be exported |
-| 4 | Photo proposals: auto-place features and propose their kind from the photo (nearest-edge rule, simple shape rules). Proposals only. | Synthetic images, then a real-photo experiment (below) |
-| 5 | Side photo for protrusion (HYPOTHESIS): scale from the confirmed thickness; the result is ESTIMATED and always asks for a caliper confirmation. | Synthetic first, then real |
-| 6 | Real-photo experiment and results doc; set margins from data | Owner's objects, caliper truth |
+## 6. Build order F1 to F4 (ADR-0018; each its own reviewed PR)
+
+| # | Step | Module | Test | State |
+|---|---|---|---|---|
+| F1 | ADR-0018 and these docs | docs | review | this change |
+| F2 | Polygon outline from taps in pure Kotlin: validation (too few points, repeated points, self-crossing, zero area), straighten for the four-corner box, scale from one confirmed reading, check against a second, rounded-corner estimate | `perception/shape` | JVM: synthetic taps with known truth; tilted taps trip the check; each refusal has its message; the box result matches the existing four-corner path | not started |
+| F3 | Generator from a polygon outline | `export` | JVM: the box path is **byte-identical** to today's output; closed, manifold mesh; refusals | not started |
+| F4 | Wizard flow "Photograph something", the needs-a-reading list, persistence, device check | `feature/projects`, `session`, `project` | reducer and session tests; export refused while a reading is missing or unconfirmed; reopen restores the taps; a run on the attached device with exactly what was looked at written down | not started |
+
+The box with rounded corners is the accepted target of F2 to F4. General polygons are Proposed in ADR-0018 (decision 9): F2 and F3 carry the polygon data type and its validation, but curved edges, per-vertex rounding and straightening a non-rectangular outline are open.
+
+Earlier steps of the first proposal that are not in F1 to F4 and stay unscheduled: generic feature kinds beyond the bump-out (recess, generic opening), automatic feature proposals from the photo, a side photo for protrusion (HYPOTHESIS), and the real-photo experiment of section 7 (recommended right after F4).
 
 ## 7. Experiment (not run)
 
@@ -82,25 +115,29 @@ On the owner's objects, three photo conditions (bright, dim, glossy surface) by 
 
 ## 8. Rules that stay
 
-- Photo and detector output are ESTIMATED, `PLACEHOLDER` uncertainty, never MEASURED. Caliper readings keep raw values and provenance. "Determined" is not "verified".
-- Offline, pure Kotlin, all flavours. No network, no GMS or ML Kit in `foss`; no analytics. The photo stays on the device and is processed in memory; whether to keep it in the project is OQ-44. Share-export strips EXIF.
+- Taps, photo and detector output are ESTIMATED, `PLACEHOLDER` uncertainty, never MEASURED. Caliper readings keep raw values and provenance. "Determined" is not "verified".
+- Offline, pure Kotlin, all flavours. No network, no GMS or ML Kit in `foss`; no analytics. The photo stays on the device and is processed in memory; whether to keep it in the project is OQ-44 (pending; default: discard the photo after use, keep only the tapped points and derived numbers). Share-export strips EXIF.
+- Scale comes only from confirmed caliper readings (section 3a, ADR-0015 item 1).
 - A model with a missing or unconfirmed reading is refused at export with a plain message.
-- No accuracy or fit claim until a print and Exp 20 have run.
+- No accuracy or fit claim until a print and Exp 20 have run. Nothing has been printed.
 
 ## Recommendations
 
-1. Finish E1 (bump-out) first; it is the first non-phone-specific feature kind and the proof that the generator can take new features.
-2. Choose scope A (boxy objects with a shell) and record it as an ADR before step 1.
-3. Run the real-photo experiment on the phone case early, because the sketch has never seen a real photo; do it before building proposals on top of it.
-4. Print the plain phone case and a bump-out test piece before widening the feature kinds, so the fit constants have data.
-5. Keep the caliper as the source for every fit-critical dimension.
+1. Build F2, F3 and F4 in that order, box only, as ADR-0018 lists them.
+2. In F4, run the box flow on a real photo on the device and write down what was seen: the sketch code has never met a real photo.
+3. Run the experiment of section 7 right after F4; set the check gate and the margins from its data.
+4. Print the plain phone case, a bump-out test piece and one tapped box before widening to polygons, so the fit constants have data.
+5. Keep the caliper as the only source of scale and of every fit-critical dimension.
 
 ## Open questions / unverified
 
-- Scope: boxy objects first (A), plates and brackets (B), or something else? Owner decision; ties to OQ-21 and OQ-44.
-- Which objects, besides the phone, does the owner want to print for first? This sets the first feature kinds after the bump-out.
-- Whether to keep the reference photo inside the project (OQ-44).
+- Whether to keep the reference photo inside the project (OQ-44). Owner decision; default is to discard it.
+- Template priority beyond boxy objects, including plates and brackets (scope B, OQ-21). Owner decision.
+- What a non-box outline should produce: a shell around the object, the object's shape, or both. Not stated by the owner.
+- Which objects, besides the phone, the owner wants to print first. This sets the first feature kinds after the bump-out.
+- Whether an AR view is wanted as a place to tap only (no size from it). Nothing is built or planned.
+- Tap accuracy, the check gate, lens distortion and thickness parallax on real photos: UNVERIFIED; only synthetic images have been used.
+- How well the optional outline detector works on real photos of glossy or dark objects: UNVERIFIED.
 - Whether a side photo can estimate protrusion at all: HYPOTHESIS, untested.
-- How well the outline and feature detector work on real photos of glossy or dark objects: UNVERIFIED; only synthetic images have been used.
-- Whether the build order above fits the owner's priorities after the first print.
+- The general polygon design (ADR-0018 decision 9) is Proposed, not accepted.
 - ADR-0013 is still Proposed; accepting, narrowing or superseding it is the owner's call.
