@@ -87,4 +87,21 @@ class MeshProjectionTest {
         val p = MeshProjection.project(slab, OrbitCamera(0.0, 60.0))
         assertEquals(2 * n * n, p.count)
     }
+
+    @Test fun toScreenScalesAndFlipsY() {
+        val pm = ProjectedMesh(doubleArrayOf(1.0, 2.0, 3.0, 4.0, -1.0, -2.0), doubleArrayOf(0.5), 10.0)
+        val out = FloatArray(8)
+        assertEquals(6, pm.toScreen(2f, 100f, 50f, out))
+        assertEquals(listOf(102f, 46f, 106f, 42f, 98f, 54f), out.take(6))
+    }
+
+    @Test fun shadeArgbScalesChannelsByLightAndIsOpaque() {
+        val pm = ProjectedMesh(DoubleArray(6), doubleArrayOf(1.0), 1.0)
+        val out = IntArray(3)
+        assertEquals(3, pm.shadeArgb(200, 100, 50, out))
+        assertEquals(0xFFC86432.toInt(), out[0]); assertEquals(out[0], out[2])
+        val dim = ProjectedMesh(DoubleArray(6), doubleArrayOf(0.5), 1.0)
+        dim.shadeArgb(200, 100, 50, out)
+        assertEquals(0xFF643219.toInt(), out[1])
+    }
 }
