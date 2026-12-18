@@ -8,7 +8,10 @@ import io.github.bearyjd.metrologie.core.model.ModelJson
 import io.github.bearyjd.metrologie.core.model.UncertaintyBasis
 import io.github.bearyjd.metrologie.core.model.ValueClass
 import io.github.bearyjd.metrologie.core.model.ValueSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -438,7 +441,58 @@ class TappedOutlineSessionTest {
         assertFalse(csv.contains("width"), csv)
         val header = rig.exportFile(id, "export.json").decodeToString()
         assertTrue(header.contains("\"caseOutline\"") && header.contains("\"placeholderUncertainty\": true"), header.take(400))
+        // the header does not say a 120 x 90 x 12 block was determined: the block only carried the readings, and each one is named for what it is
+        val modelEntry = header.substring(header.indexOf("\"model\": {"), header.indexOf("\"placeholderUncertainty\""))
+        assertTrue(modelEntry.contains("\"describesObject\": false") && modelEntry.contains("The object is not a part of this template"), modelEntry)
+        assertFalse(modelEntry.contains("determined, unverified"), modelEntry)
+        fun meaningOf(param: String) = modelEntry.substring(modelEntry.indexOf("\"name\": \"$param\"")).substringAfter("\"meaning\": \"").substringBefore("\"")
+        val meanings = listOf("L", "W", "H").map(::meaningOf)
+        assertTrue(meanings[0].contains("one edge of the tapped outline") && meanings[0].contains("not a length or a width of the object"), meanings[0])
+        assertEquals(meanings[0], meanings[1]); assertEquals("the height of the object, read with the caliper", meanings[2])
         val stl = rig.exportFile(id, "_outline_case.stl")
         assertTrue(stl.copyOfRange(0, 80).decodeToString().contains("OUTLINE ESTIMATED from taps"))
+    }
+
+    private fun Rig.derivedRevisions(id: String) = reopen(id).fold().state.features.filter { it.id.v == "tap-outline-derived" }.sortedBy { it.revision }
+
+    @Test fun refusePlaceholderRefusesATappedBoxBeforeAnythingIsWrittenToTheLedger() = runTest {
+        val rig = Rig(this)
+        val id = rig.project(Taps.roundedBox)
+        rig.type(NeedKind.FIRST_SIDE, "150"); rig.type(NeedKind.SECOND_SIDE, "70"); rig.type(NeedKind.HEIGHT, "9")
+        assertTrue(rig.state.outline!!.evaluation.ready)
+        val refused = rig.send(UserEvent.Export(ExportRequest(refusePlaceholder = true))) as CommandResult.Rejected
+        // the tapped outline is itself a reason, whatever budgets the readings carry
+        assertTrue(refused.reasons.any { "tapped on a photo" in it && "PLACEHOLDER" in it && "policy REFUSE" in it }, refused.reasons.toString())
+        assertNull(rig.state.export.last, "nothing was written")
+        rig.ok(UserEvent.CloseProject)
+        assertEquals(emptyList(), rig.derivedRevisions(id), "a refused export leaves no derived record")
+        // the same project exports once the policy allows it, and then has its one derived record
+        rig.ok(UserEvent.OpenProject(id)); rig.ok(UserEvent.Export()); rig.ok(UserEvent.CloseProject)
+        assertEquals(listOf(FeatureDecision.PROPOSED), rig.derivedRevisions(id).map { it.decision })
+    }
+
+    @Test fun aCancelledExportWithdrawsItsDerivedRecordAndTheNextExportWritesAFreshOne() = runTest {
+        val reached = java.util.concurrent.CountDownLatch(1); val open = java.util.concurrent.CountDownLatch(1)
+        val first = java.util.concurrent.atomic.AtomicBoolean(true)
+        val rig = Rig(this, onExportProgress = { _ ->
+            if (first.compareAndSet(true, false)) { reached.countDown(); check(open.await(60, java.util.concurrent.TimeUnit.SECONDS)) { "gate never released" } }
+        })
+        val id = rig.project(Taps.roundedBox)
+        rig.type(NeedKind.FIRST_SIDE, "150"); rig.type(NeedKind.SECOND_SIDE, "70"); rig.type(NeedKind.HEIGHT, "9")
+        val pending = async { rig.session.send(UserEvent.Export()) }
+        rig.run()
+        withContext(Dispatchers.Default) { check(reached.await(60, java.util.concurrent.TimeUnit.SECONDS)) { "export never started" } } // mid-generation: the derived record is in the ledger
+        assertTrue(rig.session.send(UserEvent.CancelExport).ok)
+        open.countDown()
+        assertFalse(pending.await().ok)
+        assertNull(rig.state.export.last, "nothing stored for a cancelled export")
+        rig.ok(UserEvent.CloseProject)
+        // the record of the export that was not made is kept, marked as withdrawn; it is not left reading as the snapshot of an export
+        assertEquals(listOf(FeatureDecision.PROPOSED, FeatureDecision.REJECTED), rig.derivedRevisions(id).map { it.decision })
+        assertNoProblemsExceptHistoricSnapshots(rig.problems(id))
+        rig.ok(UserEvent.OpenProject(id)); rig.ok(UserEvent.Export()); rig.ok(UserEvent.CloseProject)
+        val all = rig.derivedRevisions(id)
+        assertEquals(listOf(FeatureDecision.PROPOSED, FeatureDecision.REJECTED, FeatureDecision.PROPOSED), all.map { it.decision })
+        assertEquals(all[0].geometry, all[2].geometry)
     }
 }

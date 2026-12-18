@@ -24,6 +24,8 @@ import io.github.bearyjd.metrologie.core.model.Vec3
  * - `tap-outline-derived`: written when a case is made. Geometry Outline2D = the outline in millimetres, with its PLACEHOLDER
  *   uncertainty; role `tap-outline-derived:v1;shape=BOX|POLYGON;corner-radius-mm=R;readings=ids`. The basis names the readings used.
  *   A derived record is a snapshot of one export: it is recomputed from the taps and the readings every time and never read back as input.
+ *   It is written once the export has passed its checks and before the files are made; when the export is then refused, fails or is
+ *   cancelled, a REJECTED revision follows it, so a PROPOSED latest revision always belongs to an export that was stored.
  *
  * The three sizes (two sides or edges, and the height) are NOT here: they are ordinary caliper readings in the `measurements` ledger.
  *

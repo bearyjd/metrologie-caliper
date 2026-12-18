@@ -192,7 +192,10 @@ internal fun hitPoint(taps: List<OutlinePoint>, p: OutlinePoint, radius: Double)
 
 private fun onPicture(o: TappedOutline, p: OutlinePoint) = OutlinePoint(p.x.coerceIn(0.0, o.imageWidth.toDouble()), p.y.coerceIn(0.0, o.imageHeight.toDouble()))
 
-/** A change of the points moves the outline's edges, so an edge chosen for a reading no longer names the same edge: back to the suggestion. */
+/**
+ * A point more or a point less renumbers the outline's edges, so an edge chosen for a reading no longer names the same edge: back to
+ * the suggestion. A point that is only moved renumbers nothing and keeps the chosen edges (see [TapAction.MoveTo]).
+ */
 private fun TappedOutline.withTaps(taps: List<OutlinePoint>) = copy(taps = taps, scaleEdge = null, checkEdge = null)
 
 private fun TapEditor.pushed(next: TappedOutline, select: Int?): TapEditor =
@@ -219,7 +222,8 @@ internal fun reduce(s: TapEditor, a: TapAction): TapEditor {
         is TapAction.MoveTo -> {
             val i = s.dragging?.takeIf { it in o.taps.indices } ?: return s
             if (!a.p.x.isFinite() || !a.p.y.isFinite()) return s
-            s.copy(outline = o.withTaps(o.taps.toMutableList().also { it[i] = onPicture(o, a.p) }))
+            // Edge k still runs from point k to the next one, so the edges chosen for the readings stay chosen and a reading stays on its edge.
+            s.copy(outline = o.copy(taps = o.taps.toMutableList().also { it[i] = onPicture(o, a.p) }))
         }
         TapAction.EndMove -> if (s.dragging == null) s else s.copy(dragging = null)
         TapAction.DeleteSelected -> {

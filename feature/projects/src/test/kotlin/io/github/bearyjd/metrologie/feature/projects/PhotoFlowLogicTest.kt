@@ -112,7 +112,12 @@ class PhotoFlowLogicTest {
         assertEquals(TapNote.TOO_MANY_POINTS, over.note); assertEquals(MAX_TAPS, over.outline.taps.size)
         val chosen = box.copy(outline = box.outline.copy(scaleEdge = 2, checkEdge = 1))
         assertNull(chosen.tap(1000.0, 1300.0).outline.scaleEdge)
-        assertNull(reduce(reduce(chosen, TapAction.BeginMove(p(250.0, 400.0), r)), TapAction.MoveTo(p(260.0, 410.0))).outline.checkEdge)
+        val gone = reduce(chosen.copy(selected = 0), TapAction.DeleteSelected).outline
+        assertNull(gone.scaleEdge); assertNull(gone.checkEdge)
+        // a point that is only moved renumbers no edge: the chosen edges stay, and Undo gives back the outline as it was
+        val dragged = reduce(reduce(chosen, TapAction.BeginMove(p(250.0, 400.0), r)), TapAction.MoveTo(p(260.0, 410.0)))
+        assertEquals(2, dragged.outline.scaleEdge); assertEquals(1, dragged.outline.checkEdge)
+        assertEquals(chosen.outline, reduce(dragged, TapAction.Undo).outline)
         // a mark does not move an edge
         assertEquals(2, reduce(chosen, TapAction.AddMark(MarkKind.OPENING_BACK, p(400.0, 500.0), p(600.0, 700.0))).outline.scaleEdge)
     }
@@ -199,13 +204,18 @@ class PhotoFlowLogicTest {
         val chosen = ell.copy(scaleEdge = 5, checkEdge = 2)
         fun needs(first: NeedState, second: NeedState) = listOf(NeedItem(NeedKind.FIRST_SIDE, first, 5), NeedItem(NeedKind.SECOND_SIDE, second, 2), NeedItem(NeedKind.HEIGHT, NeedState.DONE))
         val done = needs(NeedState.DONE, NeedState.DONE)
-        // the finding: Back to the tap step and a nudged point drops the chosen edges, so both readings would land on the suggested edges
+        // Back to the tap step and a nudged point: no edge is renumbered, the chosen edges stay chosen and no reading is asked for again
         val nudged = reduce(reduce(TapEditor(chosen), TapAction.BeginMove(p(300.0, 300.0), r)), TapAction.MoveTo(p(305.0, 302.0))).outline
-        assertNull(nudged.scaleEdge)
-        assertEquals(listOf(NeedKind.FIRST_SIDE, NeedKind.SECOND_SIDE), readingsToRetake(chosen, done, nudged))
+        assertEquals(p(305.0, 302.0), nudged.taps[0])
+        assertEquals(5, nudged.scaleEdge); assertEquals(2, nudged.checkEdge)
+        assertEquals(emptyList<NeedKind>(), readingsToRetake(chosen, done, nudged))
+        // a point more renumbers the edges and drops the chosen ones, so both readings would land on the suggested edges: both are asked for
+        val added = reduce(TapEditor(chosen), TapAction.Tap(p(1000.0, 1300.0), r)).outline
+        assertEquals(7, added.taps.size); assertNull(added.scaleEdge)
+        assertEquals(listOf(NeedKind.FIRST_SIDE, NeedKind.SECOND_SIDE), readingsToRetake(chosen, done, added))
         // a reading waiting to be confirmed is a reading too; a side without one has nothing to take again
-        assertEquals(listOf(NeedKind.SECOND_SIDE), readingsToRetake(chosen, needs(NeedState.MISSING, NeedState.NOT_CONFIRMED), nudged))
-        assertEquals(emptyList<NeedKind>(), readingsToRetake(chosen, needs(NeedState.MISSING, NeedState.MISSING), nudged))
+        assertEquals(listOf(NeedKind.SECOND_SIDE), readingsToRetake(chosen, needs(NeedState.MISSING, NeedState.NOT_CONFIRMED), added))
+        assertEquals(emptyList<NeedKind>(), readingsToRetake(chosen, needs(NeedState.MISSING, NeedState.MISSING), added))
         // a new or a removed point renumbers the edges
         assertEquals(2, readingsToRetake(box.outline, done, box.tap(1000.0, 1300.0).outline).size)
         // nothing saved yet, nothing changed, or only a mark: no reading is touched

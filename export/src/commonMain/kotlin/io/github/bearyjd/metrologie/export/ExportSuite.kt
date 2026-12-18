@@ -177,7 +177,7 @@ public object ExportSuite {
             files += text("readings.csv", MeasurementExport.csv(measurements, rawFrames, options.policy, targets), ExportLevel.DATA, "text/csv")
         }
         val id = exportId(model, options, caseOutline, outlineOnly)
-        files += ExportFile("export.json", ExportHeader.build(id, model, context, files, measurements, caseOutline).encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
+        files += ExportFile("export.json", ExportHeader.build(id, model, context, files, measurements, caseOutline, outlineOnly).encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
         return ExportBundle(id, files, warnings)
     }
 }
@@ -195,7 +195,20 @@ public object ExportHeader {
          * built from even without the script and without a readings file. Null adds nothing.
          */
         caseOutline: CaseOutline? = null,
+        /**
+         * With a [caseOutline]: the bundle holds no file of the template part ([ExportSuite.generate]'s `outlineOnly`), because the
+         * template is not the object and only carried the readings. The `model` entry then says so: `describesObject` false, a
+         * statement in place of the status sentence, and for every parameter what its reading really is. Ignored without an outline.
+         */
+        outlineOnly: Boolean = false,
     ): String {
+        // The template only carried the readings: its parameters are not sizes of a part of that shape, and the header must not say they are.
+        val carrier = outlineOnly && caseOutline != null
+        fun meaning(p: ExportParam): String = when {
+            caseOutline?.height?.id in p.evidence -> "the height of the object, read with the caliper"
+            caseOutline?.scaleReadings.orEmpty().any { it.id in p.evidence } -> "the length of one edge of the tapped outline, read with the caliper; it sets or checks the outline's scale and is not a length or a width of the object"
+            else -> "a value carried on the template; not a size of the object and not used for the case"
+        }
         val readingsPlaceholder = measurements.any { it.uncertainty.isPlaceholder }
         val placeholder = model.hasPlaceholder || readingsPlaceholder || caseOutline != null
         val instruments = (model.params.mapNotNull { it.instrument }.flatMap { it.split("; ") }).distinct().sorted()
@@ -210,15 +223,15 @@ public object ExportHeader {
             "model" to linkedMapOf<String, Any?>(
                 "id" to model.modelId, "templateId" to model.templateId, "templateHash" to model.templateHash,
                 "geometryProgramHash" to model.geometryProgramHash, "status" to model.status, "accuracyClass" to model.accuracyClass,
-                "statement" to model.statusLine(), "assumptions" to model.assumptions, "discrete" to model.discrete,
+                "statement" to if (carrier) CARRIER_STATEMENT else model.statusLine(), "assumptions" to model.assumptions, "discrete" to model.discrete,
                 "parameters" to model.params.map { p ->
                     linkedMapOf<String, Any?>(
                         "name" to p.name, "valueMm" to JsonOut.Raw(Fmt.num(p.valueMm, 9)), "sigmaMm" to JsonOut.Raw(Fmt.num(p.sigmaMm, 9)),
                         "valueClass" to p.valueClass, "uncertaintyBasis" to p.uncertaintyBasis, "placeholder" to p.placeholder,
                         "instrument" to p.instrument, "evidence" to p.evidence,
-                    )
+                    ).also { if (carrier) it["meaning"] = meaning(p) }
                 },
-            ),
+            ).also { if (carrier) it["describesObject"] = false },
             "placeholderUncertainty" to placeholder,
             "placeholderParameters" to model.placeholderParams.map { it.name },
             "placeholderStatement" to if (placeholder) "This export contains values whose uncertainty is a PLACEHOLDER; they are unverified and make no accuracy claim." else null,
@@ -241,6 +254,15 @@ public object ExportHeader {
         )
         return JsonOut.write(header)
     }
+
+    /**
+     * The `model.statement` of a bundle that holds only the case around a tapped outline. It stands in for the status sentence
+     * ("determined, unverified"), which would say that a part of the template's shape was determined.
+     */
+    public const val CARRIER_STATEMENT: String =
+        "The object is not a part of this template and no part of this template was determined. The template only carried the caliper readings " +
+            "through the estimator: each parameter is one reading (see its meaning), and status says only that every reading has a value. " +
+            "The object's shape is the tapped outline in caseOutline (ESTIMATED, PLACEHOLDER uncertainty). Unverified; not an accuracy claim."
 
     /** A reading the outline case used: its value and what made it usable (accepted, from the instrument or typed from it). No uncertainty is known here, so none is written. */
     private fun outlineReading(r: CaseReading): Map<String, Any?> =

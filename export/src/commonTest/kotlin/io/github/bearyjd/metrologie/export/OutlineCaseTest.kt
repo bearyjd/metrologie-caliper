@@ -365,6 +365,13 @@ class OutlineCaseTest {
         // the case itself is the same file; only the id (and so the header) differs
         assertTrue(both.file("${stem}_outline_case.stl").bytes.contentEquals(only.file("${stem}_outline_case.stl").bytes))
         assertTrue(only.exportId != both.exportId && only.exportId == ExportSuite.exportId(model, ExportOptions(), ell, outlineOnly = true))
+        // the header does not call the object a determined part of the template: the template only carried the readings
+        val bothHeader = both.file("export.json").bytes.decodeToString(); val onlyHeader = only.file("export.json").bytes.decodeToString()
+        assertTrue("\"describesObject\": false" in onlyHeader && ExportHeader.CARRIER_STATEMENT in onlyHeader, onlyHeader)
+        assertTrue("determined, unverified" !in onlyHeader, onlyHeader)
+        assertTrue(model.params.isNotEmpty() && Regex("\"meaning\": ").findAll(onlyHeader).count() == model.params.size, onlyHeader)
+        // with the template's own files beside the case the model entry is as it was
+        assertTrue("describesObject" !in bothHeader && "\"meaning\"" !in bothHeader && "\"statement\": \"${model.statusLine()}\"" in bothHeader, bothHeader)
         // without an outline the flag changes nothing: not the files and not the id
         val plain = ExportSuite.generate(model, ctx); val flagged = ExportSuite.generate(model, ctx, outlineOnly = true)
         assertEquals(plain.exportId, flagged.exportId)

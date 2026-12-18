@@ -1227,17 +1227,31 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             return CommandResult.Rejected(reasons)
         }
         val casePlan = tapped?.evaluation?.plan
-        // What was derived from the taps for this export goes into the ledger first (ESTIMATED, PLACEHOLDER uncertainty), so the export's ledger heads cover it.
-        tapped?.evaluation?.derived?.let { der ->
-            TapOutlineFeatures.derivedRevision(der, casePlan is OutlineCasePlan.BoxCase, d.features, FrameRef.Part(d.instance.id))?.let { d.putFeature(it, appActor, "derived from the taps and the readings for an export") }
-        }
-        val ir = currentIr(d)
-        val evidence = d.accepted()
         val policy = if (req.refusePlaceholder) PlaceholderPolicy.REFUSE else PlaceholderPolicy.LABEL
-        val model = ExportBridge.model(ir, d.instance, evidence, policy).getOrElse { e ->
+        // A case from a tapped outline always rests on PLACEHOLDER uncertainty (ADR-0018 decision 3), box or not and whatever budgets
+        // the readings carry, so "refuse placeholder" refuses it here, before anything is written.
+        if (tapped != null && policy == PlaceholderPolicy.REFUSE) {
+            val reasons = listOf("the outline was tapped on a photo and rests on PLACEHOLDER uncertainty, so no case is built from it (policy REFUSE)")
+            exportView = exportView.copy(refusal = reasons)
+            return CommandResult.Rejected(reasons)
+        }
+        fun refused(e: Throwable): CommandResult.Rejected {
             val reasons = (e as? io.github.bearyjd.metrologie.export.ExportRefused)?.reasons ?: listOf(e.message ?: "export refused")
             exportView = exportView.copy(refusal = reasons)
             return CommandResult.Rejected(reasons)
+        }
+        var ir = currentIr(d)
+        var evidence = d.accepted()
+        var model = ExportBridge.model(ir, d.instance, evidence, policy).getOrElse { return refused(it) }
+        // What was derived from the taps for this export goes into the ledger before the files are made (ESTIMATED, PLACEHOLDER
+        // uncertainty), so the export's ledger heads cover it. It is written only once the model has passed every check above, so a
+        // refused export leaves no derived record. An export that fails or is cancelled after this point withdraws it (below).
+        val derived = tapped?.evaluation?.derived?.let { der -> TapOutlineFeatures.derivedRevision(der, casePlan is OutlineCasePlan.BoxCase, d.features, FrameRef.Part(d.instance.id)) }
+        if (derived != null) {
+            d.putFeature(derived, appActor, "derived from the taps and the readings for an export")
+            try { ir = currentIr(d) } catch (e: Throwable) { withdrawDerived(d, derived); throw e }
+            evidence = d.accepted()
+            model = ExportBridge.model(ir, d.instance, evidence, policy).getOrElse { e -> withdrawDerived(d, derived); return refused(e) }
         }
         val frames = if (req.readings) d.store.fold().state.rawFrames else emptyList()
         val targets = if (req.readings) d.readingTargets() else emptyMap()
@@ -1268,20 +1282,35 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
                 }
             }
         } catch (e: io.github.bearyjd.metrologie.export.ExportRefused) {
+            withdrawDerived(d, derived)
             exportView = exportView.copy(refusal = e.reasons, running = false, progress = 0f, stage = ExportStage.MAKING)
             return CommandResult.Rejected(e.reasons)
         } catch (e: Throwable) {
             // cancelled or failed: nothing was stored; the busy state ends and the caller gets the exception
+            withdrawDerived(d, derived)
             exportView = exportView.copy(running = false, progress = 0f, stage = ExportStage.MAKING); publish()
             throw e
         }
         // Storing is part of the busy state (a tens-of-MB mesh is hashed and written) and is not cancelled half way.
+        if (job?.isActive == false) withdrawDerived(d, derived)
         job?.ensureActive()
         exportStoring = true
         exportView = exportView.copy(progress = 1f, stage = ExportStage.SAVING); publish()
         return kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
             try { storeBundle(d, model, ir, bundle, tapped != null).also { exportStored = it } }
             finally { exportStoring = false; exportView = exportView.copy(running = false, progress = 0f, stage = ExportStage.MAKING); publish() }
+        }
+    }
+
+    /**
+     * The export a derived record was written for was not made (refused, failed or cancelled): the record gets a REJECTED revision
+     * saying so. The ledger only grows, so the record cannot be taken out; without this it would read as the snapshot of an export
+     * that does not exist. The next export writes a fresh PROPOSED revision. Runs to the end even when the command was cancelled.
+     */
+    private suspend fun withdrawDerived(d: ProjectDoc, derived: Feature?) {
+        derived ?: return
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            d.putFeature(derived.copy(revision = derived.revision + 1, decision = FeatureDecision.REJECTED), appActor, "the export this was derived for was not made; no file was written from it")
         }
     }
 
