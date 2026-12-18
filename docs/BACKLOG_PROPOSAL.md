@@ -2,6 +2,29 @@
 
 This is not an edit of docs/BACKLOG.md. Labels follow AGENTS.md: VERIFIED, PLAUSIBLE, HYPOTHESIS. Effort: S small, M medium, L large. "Friction saved" is an estimate from screenshot and doc counts, not a timed measure. Ids are proposal-local (LF-n). Nothing here makes an accuracy claim and uncertainties stay PLACEHOLDER until Exp 20.
 
+## Status on `main` (2026-12-18)
+
+The rows below are left as proposed. What has been done since, with the evidence label for each:
+
+| Item | State | PR | Evidence |
+|---|---|---|---|
+| LF-1 think-aloud test | **Not done** (needs people) | none | script in THINK_ALOUD_SCRIPT.md |
+| LF-2 result screen, pinned Share STL | Done | #108 | DEMONSTRATED on a Pixel 8 Pro (Share STL visible without scrolling, caveat line, More button); the Why expander, the More menu and the PLACEHOLDER marker in the shared file name were **not looked at on a device** |
+| LF-3 Bluetooth in context | Done | #109 | DEMONSTRATED on a Pixel 8 Pro (no Home banner, permission only on the caliper step) |
+| LF-4 typed-entry polish | Done | #110 | DEMONSTRATED on a Pixel 8 Pro (auto-focus, Enter submits) |
+| LF-5 wording pass | Done | #111 | DEMONSTRATED on a Pixel 8 Pro; read-aloud test with real people still depends on LF-1 |
+| LF-6 persist wizard draft, Resume on Home | Done except Duplicate settings (no such settings exist yet; LF-16) | #112 | DEMONSTRATED for Back and force-stop with a name only; rotation and a draft past the name step not run on a device |
+| LF-7 UI_PLAN matches the app | Done | #113 | VERIFIED (read) |
+| LF-15 TalkBack announces only on capture and confirm | Policy and tests done | #116 | TalkBack and font scale 1.3 **not run** (UNVERIFIED) |
+| LF-19 Play and F-Droid sweep | Done | #118 | F-Droid searched directly (nothing found); Play pages could not be fetched, so Play claims are PLAUSIBLE only |
+| Not in this list: Back from the wizard returns to where it was opened | Done | #114 | DEMONSTRATED on a Pixel 8 Pro |
+| Not in this list: smaller case STL (41 MB to about 5 MB) | Done | #115 | JVM tests; on a device the file was 4,976,884 and 5,076,384 bytes in two runs |
+| Not in this list: readings export names the feature (`feature_id`, `feature`, `plan_item_id`) | Done; `quantity` stays LENGTH by design | #117 | DEMONSTRATED on a Pixel 8 Pro export |
+| Not in this list: visible, faster simplification | Done | #119 | 66 s to 36.6 s in the debug build, at most about 4.5 s in a non-debuggable build (single runs, STATUS.md); the 12 s budget was hit in the debug build |
+| Not in this list: preview keeps flat faces flat | Done | #120 | JVM tests; looked at on a device, thin white gaps remain at the rim and corners |
+
+**New, found on the device and not yet planned:** dragging the 3D preview is about 10 frames per second even in a non-debuggable build (median frame 97 ms, 98% janky frames, one run, cause not profiled: HYPOTHESIS that the software projection on a Compose Canvas is too heavy). A true release build with R8 has not been built or timed. Nobody has opened the exported STL in a slicer, and nothing has been printed (fit unverified, no accuracy claim).
+
 ## Do next (no owner decision, no hardware)
 
 | Id | Description | Effort | Friction saved | Depends on | Owner decision needed | Evidence |
