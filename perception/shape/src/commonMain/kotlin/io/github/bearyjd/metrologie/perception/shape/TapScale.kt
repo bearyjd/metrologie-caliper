@@ -160,10 +160,40 @@ public object OutlineScale {
     /** The longest edge: a tap error is the smallest share of it. */
     public fun suggestScaleEdge(outline: TapOutline): Int = (0 until outline.edgeCount).maxByOrNull { outline.edgeLengthPx(it) } ?: 0
 
-    /** The edge that is long and as square to [scaleEdge] as possible; null when no edge is far enough from its direction. */
-    public fun suggestCheckEdge(outline: TapOutline, scaleEdge: Int): Int? =
-        (0 until outline.edgeCount).filter { it != scaleEdge && sinBetween(outline, scaleEdge, it) >= sin(MIN_CHECK_ANGLE_DEG * PI / 180) }
-            .maxByOrNull { outline.edgeLengthPx(it) * sinBetween(outline, scaleEdge, it) }
+    /**
+     * The edge to ask the second reading for; null when no edge is far enough from the direction of [scaleEdge].
+     *
+     * First choice: the longest edge that is roughly square to [scaleEdge] (within [OutlineAdjustment.PERPENDICULAR_TOLERANCE_DEG]
+     * of a right angle, the same test as in [fromStraightAbove]), because only for such an edge is the outline adjusted to both
+     * readings ([AdjustmentKind.PER_AXIS], owner decision 2026-12-19). A longer slanted edge is passed over for it: with a slanted
+     * edge the second reading only checks the first and a disagreement above [MAX_CHECK_DISAGREEMENT_PERCENT] refuses.
+     * When no edge is roughly square: the edge that is long and as square as possible (length times the sine of the angle), among
+     * those at least [MIN_CHECK_ANGLE_DEG] off, as before.
+     *
+     * Not weighed here: a square edge that is short. A tap error is a larger share of a short edge, so the adjustment made from it
+     * is less sure. The limits of the adjustment ([OutlineAdjustment.SILENT_PERCENT], [OutlineAdjustment.MAX_PERCENT]) still apply.
+     */
+    public fun suggestCheckEdge(outline: TapOutline, scaleEdge: Int): Int? {
+        val others = (0 until outline.edgeCount).filter { it != scaleEdge }
+        return others.filter { roughlySquare(outline, scaleEdge, it) }.maxByOrNull { outline.edgeLengthPx(it) }
+            ?: others.filter { sinBetween(outline, scaleEdge, it) >= sin(MIN_CHECK_ANGLE_DEG * PI / 180) }
+                .maxByOrNull { outline.edgeLengthPx(it) * sinBetween(outline, scaleEdge, it) }
+    }
+
+    /** The angle between two edges as lines, 0 to 90 degrees; NaN when one of them has no length. */
+    internal fun angleBetweenDeg(outline: TapOutline, a: Int, b: Int): Double {
+        val ax = outline.edgeEnd(a).x - outline.edgeStart(a).x; val ay = outline.edgeEnd(a).y - outline.edgeStart(a).y
+        val bx = outline.edgeEnd(b).x - outline.edgeStart(b).x; val by = outline.edgeEnd(b).y - outline.edgeStart(b).y
+        val lenA = sqrt(ax * ax + ay * ay)
+        if (!(lenA > 0 && lenA.isFinite())) return Double.NaN
+        val along = (bx * ax + by * ay) / lenA; val across = (by * ax - bx * ay) / lenA
+        if (along == 0.0 && across == 0.0) return Double.NaN
+        return atan2(abs(across), abs(along)) * 180 / PI
+    }
+
+    /** The one test for "roughly perpendicular": it decides both which edge is suggested and whether the outline is adjusted. */
+    internal fun roughlySquare(outline: TapOutline, scaleEdge: Int, checkEdge: Int): Boolean =
+        angleBetweenDeg(outline, scaleEdge, checkEdge) >= 90.0 - OutlineAdjustment.PERPENDICULAR_TOLERANCE_DEG
 
     /**
      * Millimetres for an outline that is not a box, from two confirmed readings on two of its edges. The readings are MEASURED and
@@ -227,7 +257,7 @@ public object OutlineScale {
         val along = scaleReading.valueMm / lenA
         val disagreement = abs(lenB * along - checkReading.valueMm) / checkReading.valueMm * 100
         if (!(along > 0 && along.isFinite() && disagreement.isFinite())) return cannot
-        val perAxis = angleDeg >= 90.0 - OutlineAdjustment.PERPENDICULAR_TOLERANCE_DEG
+        val perAxis = roughlySquare(outline, scaleEdge, check)
         val causes = "A point may be off, a reading may belong to another edge, or the photo was not taken from straight above. Check the points and the readings, or retake the photo."
         if (!perAxis && disagreement > MAX_CHECK_DISAGREEMENT_PERCENT) {
             return TapScaleResult.Refused(

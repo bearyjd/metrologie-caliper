@@ -249,6 +249,20 @@ class TappedOutlineTest {
         assertTrue(e2.ready, e2.problems.toString())
     }
 
+    @Test fun theSecondReadingIsAskedForOnASquareEdgeSoADisagreementAdjustsTheOutlineInsteadOfRefusing() {
+        // A house shape at 10 px per mm: base 100 mm (edge 1), walls 30 mm square to it, roof slants 99.9 mm at 60 degrees.
+        // Review finding on F5: the longer slant used to be asked for, and a slant only checks, so 6.6 percent was refused.
+        fun p(x: Double, y: Double) = OutlinePoint(x, y)
+        val house = TappedOutline(Taps.W, Taps.H, listOf(p(300.0, 200.0), p(1300.0, 200.0), p(1300.0, 500.0), p(800.0, 1365.0), p(300.0, 500.0)))
+        val shape = assertIs<OutlineShape.Polygon>(PhotoOutline.shape(house))
+        assertEquals(0 to 1, shape.firstEdge to shape.secondEdge, "the wall square to the base, not the longer roof slant")
+        val e = PhotoOutline.evaluate(house, OutlineReadings(Taps.reading("m-0001", 100.0), Taps.reading("m-0002", 30.0 / 0.934), Taps.reading("m-0003", 12.0)))
+        assertTrue(e.ready, e.problems.toString())
+        val adj = assertNotNull(assertNotNull(e.derived).adjustment)
+        assertEquals(OutlineAdjustmentKind.PER_AXIS, adj.kind); assertEquals(6.6, adj.disagreementPercent, 1e-6)
+        assertTrue(e.exportNotes.single().contains("ADJUSTED TO THE CALIPER READINGS"), e.exportNotes.toString())
+    }
+
     @Test fun tapsThatMakeNoOutlineGiveThePlainRefusalAndNoList() {
         val two = PhotoOutline.evaluate(TappedOutline(Taps.W, Taps.H, Taps.sharpBox.taps.take(2)), OutlineReadings(l, w, t))
         assertIs<OutlineShape.Invalid>(two.shape); assertFalse(two.ready); assertTrue(two.needs.isEmpty())

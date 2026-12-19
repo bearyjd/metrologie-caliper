@@ -136,6 +136,60 @@ class OutlineAdjustmentTest {
         assertEquals(AdjustmentKind.UNIFORM_CHECKED, ok(OutlineScale.fromStraightAbove(leaning(74.0), 0, reading("a", 120.0), 1, reading("b", 80.5))).adjustment!!.kind)
     }
 
+    /** A house shape: a 100 mm base (edge 0), two 30 mm walls square to it (edges 1 and 4) and two roof slants of 99.9 mm at 60 degrees (edges 2 and 3). */
+    private val house = listOf(-50.0 to 0.0, 50.0 to 0.0, 50.0 to 30.0, 0.0 to 116.5, -50.0 to 30.0)
+
+    @Test fun theSuggestedSecondEdgeIsASquareOneEvenWhenASlantedEdgeIsLongerSoTheDefaultPathAdjusts() {
+        // Review finding on F5: length times sine picked the roof slant (99.9 x 0.87) over the wall (30 x 1), and a slant only checks.
+        for (rot in listOf(0.0, 27.0, 90.0, 203.0)) for (across in listOf(0.934, 0.97, 1.0)) {
+            val o = outline(house.photographed(15.0, rot, across))
+            assertIs<BoxShape.NotABox>(BoxFit.classify(o))
+            assertEquals(0, OutlineScale.suggestScaleEdge(o), "rot=$rot across=$across")
+            // The two walls are equally long and equally square; which of the two comes out is not pinned.
+            val wall = assertNotNull(OutlineScale.suggestCheckEdge(o, 0))
+            assertTrue(wall == 1 || wall == 4, "rot=$rot across=$across: a wall, not the longer roof slant, but edge $wall")
+            // The default path: no second edge named. First the question names the wall, then the reading on it adjusts the outline.
+            val asked = assertIs<TapScaleResult.NeedsReading>(OutlineScale.fromStraightAbove(o, 0, reading("a", 100.0), null, null))
+            assertEquals(wall, asked.wanted.edge)
+            val s = ok(OutlineScale.fromStraightAbove(o, 0, reading("a", 100.0), wall, reading("b", 30.0)))
+            assertEquals(AdjustmentKind.PER_AXIS, s.adjustment!!.kind, "rot=$rot across=$across")
+            assertEquals(100.0, d(s.verticesMm[0], s.verticesMm[1]), 1e-9); assertEquals(30.0, d(s.verticesMm[wall], s.verticesMm[(wall + 1) % 5]), 1e-9)
+            for (i in house.indices) for (j in house.indices) assertEquals(dist(house[i], house[j]), d(s.verticesMm[i], s.verticesMm[j]), 1e-6, "rot=$rot across=$across $i-$j")
+        }
+        // The same 6.6 percent on the slant that the old rule suggested is still refused: that is what the default no longer leads to.
+        val o = outline(house.photographed(15.0, 0.0, 0.934))
+        val slantMm = dist(house[2], house[3])
+        val r = refused(OutlineScale.fromStraightAbove(o, 0, reading("a", 100.0), 2, reading("b", slantMm)))
+        assertEquals(ScaleRefusal.READINGS_AND_TAPS_DISAGREE, r.reason); assertTrue("not close enough to a right angle" in r.message, r.message)
+    }
+
+    @Test fun amongSquareEdgesTheLongestIsSuggestedAndWithNoneTheOldRuleStillAnswers() {
+        // Two edges square to edge 0, 40 and 80 mm: the longer one (edge 5 of the L).
+        val ell = outline(listOf(-60.0 to -40.0, 60.0 to -40.0, 60.0 to 0.0, 0.0 to 0.0, 0.0 to 40.0, -60.0 to 40.0).photographed(15.0, 33.0, 1.0))
+        assertEquals(5, OutlineScale.suggestCheckEdge(ell, 0))
+        // Just inside the tolerance of 15 degrees counts as square (a wall leaning 76 degrees, 60 mm, against a slant of 96 mm at 39 degrees).
+        fun leaning(deg: Double): TapOutline {
+            val t = deg * PI / 180
+            return outline(listOf(-60.0 to 0.0, 60.0 to 0.0, 60.0 + 60 * cos(t) to 60 * sin(t), 0.0 to 120.0, -90.0 to 60.0).photographed(15.0, 0.0, 1.0))
+        }
+        for (deg in listOf(76.0, 74.0)) {
+            val o = leaning(deg)
+            val suggested = assertNotNull(OutlineScale.suggestCheckEdge(o, 0), "deg=$deg")
+            val squareEdges = (1 until o.edgeCount).filter { OutlineScale.roughlySquare(o, 0, it) }
+            // The suggestion and the adjustment use one test: whenever an edge is roughly square the suggested one is, and it adjusts.
+            if (deg == 76.0) { assertEquals(listOf(1), squareEdges); assertEquals(1, suggested) } else assertEquals(emptyList(), squareEdges)
+            val kind = ok(OutlineScale.fromStraightAbove(o, 0, reading("a", 120.0), suggested, reading("b", o.edgeLengthPx(suggested) / 15.0))).adjustment!!.kind
+            assertEquals(if (squareEdges.isEmpty()) AdjustmentKind.UNIFORM_CHECKED else AdjustmentKind.PER_AXIS, kind, "deg=$deg")
+        }
+        // No edge roughly square: the old rule, long and as square as possible among those at least 30 degrees off.
+        val none = outline(listOf(-60.0 to 0.0, 60.0 to 0.0, 90.0 to 40.0, 0.0 to 90.0, -90.0 to 40.0).photographed(15.0, 10.0, 1.0))
+        assertTrue((1..4).none { OutlineScale.roughlySquare(none, 0, it) })
+        assertTrue(OutlineScale.suggestCheckEdge(none, 0) in setOf(1, 4), "53 degrees and 50 mm (edges 2 and 5) beats 29 degrees and 103 mm, which is too parallel to count")
+        // No edge far enough off at all: no suggestion, as before.
+        val flat = outline(listOf(-100.0 to 0.0, 100.0 to 0.0, 0.0 to 20.0).photographed(15.0, 0.0, 1.0))
+        assertEquals(null, OutlineScale.suggestCheckEdge(flat, 0))
+    }
+
     @Test fun theSameReadingForBothEdgesAndBadReadingsAreAnsweredWithTypedResultsAndNoSize() {
         val o = outline(body.photographed(12.0, 15.0, 0.95))
         // One measurement cannot be two edges (the rule of F2): a typed "needs a reading", never a size.
