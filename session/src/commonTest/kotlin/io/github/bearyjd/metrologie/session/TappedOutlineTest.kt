@@ -265,6 +265,33 @@ class TappedOutlineTest {
         }
     }
 
+    @Test fun onABoxTurnedInThePhotoAMarkOverThePlugIsNotWidenedByItsWholeReachAndAMarkAcrossTheObjectIsRefused() {
+        // The owner's box turned by 10 degrees about (1000, 700). The plug is 12 mm wide, in the middle of the long edge that is lower
+        // in the picture, and stands straight out of it. The mark is the upright picture rectangle around the first [out] mm of it.
+        val t = 10.0 * kotlin.math.PI / 180; val c = kotlin.math.cos(t); val s = kotlin.math.sin(t)
+        fun pic(u: Double, v: Double) = OutlinePoint(1000.0 + u * c - v * s, 700.0 + u * s + v * c) // u along the length, v across, picture px
+        val turnedBox = TappedOutline(Taps.W, Taps.H, listOf(pic(-777.35, -377.5), pic(777.35, -377.5), pic(777.35, 377.5), pic(-777.35, 377.5)))
+        fun around(u0: Double, v0: Double, u1: Double, v1: Double): OutlineMark {
+            val q = listOf(pic(u0, v0), pic(u1, v0), pic(u1, v1), pic(u0, v1))
+            return out(q.minOf { it.x }, q.minOf { it.y }, q.maxOf { it.x }, q.maxOf { it.y })
+        }
+        fun along(m: OutlineMark): Double {
+            val e = PhotoOutline.evaluate(turnedBox.copy(marks = listOf(m)), ownerReadings)
+            assertTrue(e.ready, e.problems.toString())
+            val b = assertIs<OutlineCasePlan.BoxCase>(e.plan).sketch.bumpouts.single()
+            assertTrue(b.x0 <= -6.0 + 1e-6 && b.x1 >= 6.0 - 1e-6, "the plug, 12 mm in the middle of the long edge, is inside the footprint: $b")
+            return b.x1 - b.x0
+        }
+        // The bounding box of the mark in the object's frame is 19.5 mm along the edge for 22 mm out and 22.3 mm for 30 mm out.
+        // Only the part near the edge counts now: never less than the plug, clearly less than the bounding box. ESTIMATED either way.
+        val w22 = along(around(-60.0, 377.5, 60.0, 597.5)); val w30 = along(around(-60.0, 377.5, 60.0, 677.5))
+        assertEquals(16.29, w22, 0.05); assertEquals(17.66, w30, 0.05)
+        // a mark from above the object down across it and out below: refused, it does not say which edge
+        val acrossAll = PhotoOutline.evaluate(turnedBox.copy(marks = listOf(around(-60.0, -450.0, 60.0, 450.0))), ownerReadings)
+        assertFalse(acrossAll.ready); assertNull(acrossAll.plan)
+        assertTrue(acrossAll.problems.single().let { it.startsWith("Bump-out 1 is at more than one edge of the object") && it.contains("not across the object") }, acrossAll.problems.toString())
+    }
+
     @Test fun onAnOutlineThatIsNotABoxAMarkOverThePlugIsAcceptedToo() {
         val r = OutlineReadings(Taps.reading("m-0001", 120.0), Taps.reading("m-0002", 90.0), Taps.reading("m-0003", 12.0))
         fun bump(m: OutlineMark): io.github.bearyjd.metrologie.export.CaseBumpout {

@@ -1,6 +1,7 @@
 package io.github.bearyjd.metrologie.export
 
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
 
 /** What a cut-out is for. Camera goes through the back; the others open a notch in a side wall (height is not visible from above). */
@@ -20,8 +21,11 @@ public enum class BumpoutKind { EDGE, BACK }
  * The rectangle is the box the user dragged, kept as drawn, in the same phone-centre millimetres as [CaseCutout]. It marks the place
  * where the plug meets an edge of the object and may lie on the object, across the edge, or over the visible plug outside it
  * (ADR-0017, note of 2026-12-19; the rule is [bumpPlacement]). Only its extent ALONG that edge is used: it is the width of the
- * footprint. How far it reaches across the edge is not used for anything. [protrusionMm] is how far the plug stands out of the
- * phone body: a number the user TYPED from a caliper depth reading, never a captured reading and never taken from the picture.
+ * footprint, and it is taken from the part of the box within [CaseSketch.EDGE_SLACK] of the edge ([footprintSpan]). On an edge
+ * parallel to the box's sides that is the whole extent, so how far the box reaches across the edge changes nothing. On an edge at an
+ * angle to them the footprint is wider than the plug, by a bounded amount at a clear angle and still by part of the reach at a
+ * small one (limits in ADR-0017). [protrusionMm] is how far the
+ * plug stands out of the phone body: a number the user TYPED from a caliper depth reading, never a captured reading and never taken from the picture.
  * The footprint is ESTIMATED from pixels; the protrusion is ESTIMATED too (typed, PLACEHOLDER uncertainty); the clearance around it
  * is ASSUMED ([CaseDesign.BUMP_CLEARANCE]).
  *
@@ -71,7 +75,10 @@ internal fun nearestSide(mx: Double, my: Double, lengthMm: Double, widthMm: Doub
  *    ([outer] at least minus the slack) and may begin at most that far away from it on the outside ([inner] at most the slack).
  *    A box on the object touching the edge, a box across the edge, and a box only over the visible plug all meet it.
  * 3. The footprint is the box's extent along the edge ([lo] to [hi]); it must stay on the edge (within the slack of its two ends).
- * 4. How far the box reaches across the edge is not used. How far the plug stands out is the typed number, never the picture.
+ * 4. How far the box reaches past the edge is not used. How far the plug stands out is the typed number, never the picture.
+ * 5. The box must not reach the opposite edge as well (its [inner] face within the slack of that edge, or past it): the edge the plug
+ *    is on would then be decided by the centre or by the tie order of [nearestSide], without the user knowing. Refused
+ *    ([CaseSketch.reachesAnotherEdge]). E1 refused such a box because it stuck out of the phone; rule 2 removed that check.
  */
 internal class BumpPlacement(
     val side: Side,
@@ -83,14 +90,48 @@ internal class BumpPlacement(
     val lo: Double, val hi: Double,
     /** Half the length of the edge. */
     val half: Double,
+    /** The object's size across the edge: the distance from the edge to the opposite one. */
+    val across: Double,
 )
+
+/**
+ * The footprint of a dragged box on an edge: its extent along the edge, from the corners of the box in the edge's frame, in order
+ * round the box ([s] along the edge, [n] across it, positive out of the object). Null when the box does not meet the edge within
+ * [slack] (rule 2 of [bumpPlacement]).
+ *
+ * Only the part of the box within [slack] of the edge counts. A box that does not reach the edge is first moved straight across it
+ * until it touches (at most [slack], rule 2). On an edge parallel to two sides of the box this is the box's whole extent along the
+ * edge, bit for bit, wherever the box lies across it. On an edge at an angle to the box, the corners of the box spread along the edge
+ * the farther they are from it; taking all four (as the code did until the review of F6) made the footprint of a box over a long
+ * plug several times wider than that of a box on the edge. With the part near the edge only, the upright box around a plug that
+ * stands square on the edge gives the plug's width plus at most [slack] times (tan + 1/tan) of the angle between the edge and the
+ * box, whatever the plug's length. Limit (ADR-0017): at a small angle that bound is large (17.5 mm at 10 degrees), a side of the box
+ * runs within [slack] of the edge for a long way, and the footprint still grows with the reach, only less than before. The part is
+ * not made thinner than [slack] because a thinner one makes the footprint of a box drawn a little off the edge narrower than the
+ * plug, and a pocket that is too narrow is the worse error. ASSUMED rule, not tried on a print.
+ */
+internal fun footprintSpan(s: DoubleArray, n: DoubleArray, slack: Double): Pair<Double, Double>? {
+    val nMin = n.min(); val nMax = n.max()
+    if (nMin > slack || -nMax > slack) return null
+    val from = min(nMax, 0.0) - slack; val to = max(nMin, 0.0) + slack
+    var lo = Double.MAX_VALUE; var hi = -Double.MAX_VALUE
+    for (i in s.indices) {
+        val k = (i + 1) % s.size
+        if (n[i] in from..to) { lo = min(lo, s[i]); hi = max(hi, s[i]) }
+        for (c in doubleArrayOf(from, to)) {
+            val di = n[i] - c; val dk = n[k] - c
+            if ((di < 0 && dk > 0) || (di > 0 && dk < 0)) { val v = s[i] + (s[k] - s[i]) * (di / (di - dk)); lo = min(lo, v); hi = max(hi, v) }
+        }
+    }
+    return if (lo <= hi) lo to hi else null
+}
 
 internal fun bumpPlacement(b: CaseBumpout, lengthMm: Double, widthMm: Double): BumpPlacement =
     when (val side = nearestSide((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, lengthMm, widthMm)) {
-        Side.LEFT -> BumpPlacement(side, -lengthMm / 2 - b.x1, -lengthMm / 2 - b.x0, b.y0, b.y1, widthMm / 2)
-        Side.RIGHT -> BumpPlacement(side, b.x0 - lengthMm / 2, b.x1 - lengthMm / 2, b.y0, b.y1, widthMm / 2)
-        Side.TOP -> BumpPlacement(side, -widthMm / 2 - b.y1, -widthMm / 2 - b.y0, b.x0, b.x1, lengthMm / 2)
-        Side.BOTTOM -> BumpPlacement(side, b.y0 - widthMm / 2, b.y1 - widthMm / 2, b.x0, b.x1, lengthMm / 2)
+        Side.LEFT -> BumpPlacement(side, -lengthMm / 2 - b.x1, -lengthMm / 2 - b.x0, b.y0, b.y1, widthMm / 2, lengthMm)
+        Side.RIGHT -> BumpPlacement(side, b.x0 - lengthMm / 2, b.x1 - lengthMm / 2, b.y0, b.y1, widthMm / 2, lengthMm)
+        Side.TOP -> BumpPlacement(side, -widthMm / 2 - b.y1, -widthMm / 2 - b.y0, b.x0, b.x1, lengthMm / 2, widthMm)
+        Side.BOTTOM -> BumpPlacement(side, b.y0 - widthMm / 2, b.y1 - widthMm / 2, b.x0, b.x1, lengthMm / 2, widthMm)
     }
 
 /** Corner radius, cut-outs and bump-outs read from a photo (docs/adr/0015, 0017). All ESTIMATED; the script labels them so. */
@@ -130,6 +171,7 @@ public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseC
                     when {
                         -p.outer > EDGE_SLACK -> add(notAtAnEdge("bump-out $n", "the phone", "it ends ${Fmt.num(-p.outer)} mm short of the nearest edge"))
                         p.inner > EDGE_SLACK -> add(notAtAnEdge("bump-out $n", "the phone", "it is ${Fmt.num(p.inner)} mm away from the nearest edge"))
+                        -p.inner >= p.across - EDGE_SLACK -> add(reachesAnotherEdge("bump-out $n", "the phone", "it reaches from one edge across the phone to the opposite edge"))
                         p.lo < -p.half - EDGE_SLACK || p.hi > p.half + EDGE_SLACK ->
                             add("bump-out $n runs past the end of the edge it sits on by more than $EDGE_SLACK mm: a bump-out is built on one edge only, so move it away from the corner")
                     }
@@ -209,6 +251,40 @@ public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseC
         /** The refusal for a dragged box that does not meet any edge. It says what to do. [where] is "the phone" or "the outline". */
         internal fun notAtAnEdge(name: String, where: String, how: String): String =
             "$name is not at an edge of $where ($how): drag the box over the place where the plug meets the edge of $where; the box may reach past the edge"
+
+        /**
+         * The refusal for a dragged box that meets the edge it is read on and another one on the far side as well (rule 5 of
+         * [bumpPlacement]; in the outline case, a box that also sticks out of the outline somewhere else). [where] as in [notAtAnEdge].
+         */
+        internal fun reachesAnotherEdge(name: String, where: String, how: String): String =
+            "$name is at more than one edge of $where ($how), so it is not clear which edge the plug is on: drag the box over the place where the plug meets one edge of $where; the box may reach past that edge, but not across $where"
+
+        /**
+         * The box to pass on for a "sticks out" rectangle that was dragged on a photo in which the object lies at an angle: [xs],
+         * [ys] are its four corners in phone-centre millimetres, in order round the rectangle, for a phone of [lengthMm] x [widthMm].
+         * Returns x0, y0, x1, y1.
+         *
+         * The bounding box of the turned rectangle is wider along the edge the farther the rectangle reaches across it, so along
+         * the edge (the one nearest the bounding box's centre, [nearestSide]) the extent is the footprint of [footprintSpan]: the
+         * part of the rectangle within [EDGE_SLACK] of the edge. Across the edge it stays the bounding box, so the rule of
+         * [bumpPlacement] sees the true reach. For a rectangle that is not turned the result is the bounding box, bit for bit; for
+         * one that meets no edge it is the bounding box too (it is refused by [problems]). ESTIMATED, as every sketched box.
+         */
+        public fun bumpoutBox(xs: DoubleArray, ys: DoubleArray, lengthMm: Double, widthMm: Double): DoubleArray {
+            val x0 = xs.min(); val x1 = xs.max(); val y0 = ys.min(); val y1 = ys.max()
+            val all = doubleArrayOf(x0, y0, x1, y1)
+            if (all.any { !it.isFinite() } || !lengthMm.isFinite() || !widthMm.isFinite()) return all
+            val side = nearestSide((x0 + x1) / 2, (y0 + y1) / 2, lengthMm, widthMm)
+            val alongY = side == Side.LEFT || side == Side.RIGHT
+            val n = when (side) {
+                Side.LEFT -> DoubleArray(xs.size) { -lengthMm / 2 - xs[it] }
+                Side.RIGHT -> DoubleArray(xs.size) { xs[it] - lengthMm / 2 }
+                Side.TOP -> DoubleArray(ys.size) { -widthMm / 2 - ys[it] }
+                Side.BOTTOM -> DoubleArray(ys.size) { ys[it] - widthMm / 2 }
+            }
+            val span = footprintSpan(if (alongY) ys else xs, n, EDGE_SLACK) ?: return all
+            return if (alongY) doubleArrayOf(x0, span.first, x1, span.second) else doubleArrayOf(span.first, y0, span.second, y1)
+        }
         public const val MAX_CUTOUTS: Int = 12
         public const val MIN_SIZE: Double = 0.5
         public const val EDGE_SLACK: Double = 3.0

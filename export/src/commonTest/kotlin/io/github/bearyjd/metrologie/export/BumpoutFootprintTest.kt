@@ -215,16 +215,15 @@ class BumpoutFootprintTest {
         val want = span(house, on)
         assertEquals(12.0, want.second - want.first, 1e-9)
         for (x in listOf(across, over)) { val s = span(house, x); assertEquals(want.first, s.first, 1e-9); assertEquals(want.second, s.second, 1e-9) }
-        // On a slanted edge the same box moved straight out of the edge keeps its span along the edge. The roof edge from (0, -25) to
-        // (30, -5) has the outward direction (2, -3) / sqrt(13) in the picture.
+        // On a slanted edge the box moved a little out of the edge keeps its span along the edge: the two corners that give the span
+        // stay within the slack of the edge. The roof edge from (0, -25) to (30, -5) has the outward direction (2, -3) / sqrt(13).
+        // (Moved farther out, only the part near the edge counts; see the next test.)
         val onRoof = b(11.0, -19.0, 17.0, -13.0)
-        val k = 6.0 / kotlin.math.sqrt(13.0)
+        val k = 1.5 / kotlin.math.sqrt(13.0)
         val offRoof = b(11.0 + 2 * k, -19.0 - 3 * k, 17.0 + 2 * k, -13.0 - 3 * k)
         assertEquals(emptyList(), house.problems(bumpouts = listOf(onRoof))); assertEquals(emptyList(), house.problems(bumpouts = listOf(offRoof)))
         val a = span(house, onRoof); val c = span(house, offRoof)
         assertEquals(a.first, c.first, 1e-9); assertEquals(a.second, c.second, 1e-9)
-        val centre = OutlinePlan.signedDistance(doubleArrayOf(-30.0, -30.0, 0.0, 30.0, 30.0), doubleArrayOf(20.0, -5.0, -25.0, -5.0, 20.0), (offRoof.x0 + offRoof.x1) / 2, (offRoof.y0 + offRoof.y1) / 2)
-        assertTrue(centre > 0, "the moved box is centred outside the outline: $centre")
 
         // far from every edge: refused with what to do
         for (far in listOf(b(-6.0, 30.0, 6.0, 45.0), b(-6.0, -2.0, 6.0, 8.0))) {
@@ -243,5 +242,117 @@ class BumpoutFootprintTest {
         assertTrue(rep.valid && rep.manifold && rep.watertight, rep.problems.joinToString())
         assertEquals(plain.min.y - (plug + clear), m.bounds().min.y, 0.05)
         assertEquals(plain.max.y, m.bounds().max.y, 0.05); assertEquals(plain.min.x, m.bounds().min.x, 0.05); assertEquals(plain.max.x, m.bounds().max.x, 0.05)
+    }
+
+    // ------------------------------------------------------------------ review of F6: slanted edges, and a box at two edges
+
+    /** The upright box around a plug [w] wide that stands [out] mm out of the roof edge (0, -25) -> (30, -5) of the house, square to it. */
+    private fun overRoofPlug(w: Double, out: Double): CaseBumpout {
+        val r = kotlin.math.sqrt(13.0); val tx = 3 / r; val ty = 2 / r; val nx = 2 / r; val ny = -3 / r
+        val xs = ArrayList<Double>(); val ys = ArrayList<Double>()
+        for (along in listOf(-w / 2, w / 2)) for (o in listOf(0.0, out)) { xs += 15.0 + tx * along + nx * o; ys += -15.0 + ty * along + ny * o }
+        return CaseBumpout(BumpoutKind.EDGE, xs.min(), ys.min(), xs.max(), ys.max(), 4.0)
+    }
+
+    @Test fun onASlantedEdgeTheFootprintDoesNotGrowWithHowFarTheBoxReachesPastTheEdge() {
+        val house = outline(-30.0, 20.0, -30.0, -5.0, 0.0, -25.0, 30.0, -5.0, 30.0, 20.0)
+        fun width(b: CaseBumpout): Double { assertEquals(emptyList(), house.problems(bumpouts = listOf(b)), b.toString()); return span(house, b).let { it.second - it.first } }
+        val onEdge = width(CaseBumpout(BumpoutKind.EDGE, 11.0, -19.0, 17.0, -13.0, 4.0))
+        assertEquals(8.32, onEdge, 0.005) // a 6 x 6 box on the edge, as before
+        // The upright box around a plug 6 mm wide. With the span of all four corners its footprint was 24.46 mm for a plug 20 mm
+        // out (about 3 times the box on the edge) and grew with the reach. Now a plug 20, 40 or 70 mm out gives one footprint.
+        val w20 = width(overRoofPlug(6.0, 20.0)); val w40 = width(overRoofPlug(6.0, 40.0)); val w70 = width(overRoofPlug(6.0, 70.0))
+        assertEquals(w20, w40, 1e-9); assertEquals(w20, w70, 1e-9)
+        // What is left is the part of the box within the slack of the edge: the plug's 6 mm and at most slack * (tan + 1 / tan) of the
+        // angle between the edge and the box, here 3 * (2/3 + 3/2) = 6.5 mm. Never narrower than the plug.
+        assertTrue(w20 >= 6.0 - 1e-9 && w20 <= 6.0 + CaseSketch.EDGE_SLACK * (2.0 / 3 + 3.0 / 2) + 1e-9, "$w20")
+        // the same spans along the edge at both ends, not only the same width
+        span(house, overRoofPlug(6.0, 20.0)).let { a -> span(house, overRoofPlug(6.0, 70.0)).let { c -> assertEquals(a.first, c.first, 1e-9); assertEquals(a.second, c.second, 1e-9) } }
+    }
+
+    @Test fun theFootprintOfABoxParallelToTheEdgeIsItsWholeExtentBitForBit() {
+        // corners in order round the box: s along the edge, n across it
+        fun rect(s0: Double, s1: Double, n0: Double, n1: Double) = footprintSpan(doubleArrayOf(s0, s1, s1, s0), doubleArrayOf(n0, n0, n1, n1), 3.0)
+        for ((n0, n1) in listOf(-5.0 to 0.0, -2.0 to 22.0, 0.5 to 80.0, 3.0 to 9.0, -40.0 to -3.0, -50.0 to 50.0)) assertEquals(0.1 to 12.3, rect(0.1, 12.3, n0, n1), "$n0..$n1")
+        // no edge met: no footprint
+        assertEquals(null, rect(0.1, 12.3, 3.01, 9.0)); assertEquals(null, rect(0.1, 12.3, -9.0, -3.01))
+        // a box standing on one corner, 3.5 mm off the edge: refused by the rule, no footprint
+        assertEquals(null, footprintSpan(doubleArrayOf(0.0, 5.0, 0.0, -5.0), doubleArrayOf(3.5, 8.5, 13.5, 8.5), 3.0))
+        // the same box 1 mm off the edge: it is moved onto the edge first, so the footprint is that of its lowest 3 mm, not of 2 mm
+        assertEquals(-3.0 to 3.0, footprintSpan(doubleArrayOf(0.0, 5.0, 0.0, -5.0), doubleArrayOf(1.0, 6.0, 11.0, 6.0), 3.0))
+    }
+
+    @Test fun aRectangleTurnedInThePhotoGivesABoxThatIsNotWidenedByTheWholeReach() {
+        // An object turned by 10 degrees in the photo: the picture rectangle around a plug 12 mm wide below the bottom edge is a
+        // turned rectangle in the object's frame. [out] is how far it reaches out of the edge.
+        val t = 10.0 * kotlin.math.PI / 180; val c = kotlin.math.cos(t); val sn = kotlin.math.sin(t)
+        fun turned(out: Double): Pair<DoubleArray, DoubleArray> {
+            // the plug in the object's frame, its upright box in the picture (turned by t), and that box back in the object's frame
+            val px = listOf(-6.0, 6.0, 6.0, -6.0); val py = listOf(wid / 2, wid / 2, wid / 2 + out, wid / 2 + out)
+            val qx = px.indices.map { px[it] * c - py[it] * sn }; val qy = px.indices.map { px[it] * sn + py[it] * c }
+            val bx = listOf(qx.min(), qx.max(), qx.max(), qx.min()); val by = listOf(qy.min(), qy.min(), qy.max(), qy.max())
+            return DoubleArray(4) { bx[it] * c + by[it] * sn } to DoubleArray(4) { -bx[it] * sn + by[it] * c }
+        }
+        fun bounds(q: Pair<DoubleArray, DoubleArray>) = doubleArrayOf(q.first.min(), q.second.min(), q.first.max(), q.second.max())
+        for (out in listOf(22.0, 60.0)) {
+            val q = turned(out); val all = bounds(q); val r = CaseSketch.bumpoutBox(q.first, q.second, len, wid)
+            // across the edge the box is kept; along it, it is the part near the edge: at least the plug, less than the bounding box
+            assertEquals(all[1], r[1]); assertEquals(all[3], r[3])
+            assertTrue(r[2] - r[0] >= 12.0 - 1e-9 && r[2] - r[0] < all[2] - all[0] - 3.0, "$out: ${r[2] - r[0]} of ${all[2] - all[0]}")
+            assertTrue(r[0] <= -6.0 + 1e-9 && r[2] >= 6.0 - 1e-9, "the plug is inside the footprint")
+            assertEquals(emptyList(), probs(CaseBumpout(BumpoutKind.EDGE, r[0], r[1], r[2], r[3], 4.0)))
+        }
+        // 22 mm out: 19.5 mm with the bounding box (the review's number), about 16 mm now. The rest is the limit recorded in ADR-0017.
+        val w22 = CaseSketch.bumpoutBox(turned(22.0).first, turned(22.0).second, len, wid).let { it[2] - it[0] }
+        assertEquals(19.5, bounds(turned(22.0)).let { it[2] - it[0] }, 0.05); assertTrue(w22 < 16.5, "$w22")
+        // not turned: the bounding box, bit for bit, on every side and wherever the box lies across the edge
+        for (x in trios().flatMap { listOf(it.on, it.across, it.over) }) {
+            val r = CaseSketch.bumpoutBox(doubleArrayOf(x.x0, x.x1, x.x1, x.x0), doubleArrayOf(x.y0, x.y0, x.y1, x.y1), len, wid)
+            assertEquals(listOf(x.x0, x.y0, x.x1, x.y1), r.toList(), x.toString())
+        }
+    }
+
+    @Test fun aBoxThatReachesTheOppositeEdgeAsWellIsRefusedAndToldWhatToDo() {
+        val hw = wid / 2; val hl = len / 2
+        fun b(x0: Double, y0: Double, x1: Double, y1: Double) = CaseBumpout(BumpoutKind.EDGE, x0, y0, x1, y1, 4.0)
+        val cases = listOf(
+            "across the width, past both long edges (the tie order would pick the top)" to b(0.0, -50.0, 10.0, 50.0),
+            "past the top edge and just short of the bottom edge" to b(0.0, -45.0, 10.0, 36.0),
+            "on the object, within the slack of both long edges" to b(0.0, -36.0, 10.0, 36.0),
+            "far past the bottom edge and across the top edge" to b(0.0, -40.0, 10.0, 140.0),
+            "from past the right end to the left end" to b(-hl + 1, -5.0, hl + 130, 5.0),
+        )
+        for ((name, box) in cases) {
+            val p = probs(box).single()
+            assertTrue(p.startsWith("bump-out 1 is at more than one edge of the phone (it reaches from one edge across the phone to the opposite edge)"), "$name: $p")
+            assertTrue(p.contains("drag the box over the place where the plug meets one edge of the phone") && p.contains("not across the phone"), "$name: $p")
+            kotlin.test.assertFailsWith<ExportRefused>(name) { CaseMesh.build(len, wid, thick, sketch(box)) }
+        }
+        // A box along the whole length whose centre is nearer a long edge that it does not meet: refused as before, as not at an edge.
+        // The advice is the same.
+        for (box in listOf(b(-hl - 10, -5.0, hl + 10, 5.0), b(-hl + 1, -5.0, hl + 30, 5.0))) {
+            val p = probs(box).single()
+            assertTrue(p.contains("is not at an edge of the phone") && p.contains("drag the box over the place where the plug meets"), p)
+        }
+        // deep into the object but short of the opposite edge by more than the slack: accepted, as before
+        assertEquals(emptyList(), probs(b(0.0, -hw + CaseSketch.EDGE_SLACK + 0.5, 10.0, hw + 22)))
+        assertEquals(emptyList(), probs(b(0.0, -5.0, hl + 22, 5.0)))
+        // saved before the object is measured: there is no edge yet, so nothing is said
+        assertEquals(emptyList(), sketch(cases[0].second).problems(len, wid, dimensionFree = true))
+    }
+
+    @Test fun onAnOutlineABoxThatCrossesTheObjectAndSticksOutSomewhereElseIsRefused() {
+        val house = outline(-30.0, 20.0, -30.0, -5.0, 0.0, -25.0, 30.0, -5.0, 30.0, 20.0)
+        fun b(x0: Double, y0: Double, x1: Double, y1: Double) = CaseBumpout(BumpoutKind.EDGE, x0, y0, x1, y1, 4.0)
+        // from below the bottom edge (picture y = 20) up through the roof, and from the left wall out through the right wall
+        for (box in listOf(b(-6.0, -40.0, 6.0, 30.0), b(-6.0, -30.0, 6.0, 42.0), b(-70.0, 9.0, 40.0, 19.0))) {
+            val p = house.problems(bumpouts = listOf(box)).single()
+            assertTrue(p.startsWith("bump-out 1 is at more than one edge of the outline (it also sticks out of the outline by"), "$box: $p")
+            assertTrue(p.contains("drag the box over the place where the plug meets one edge of the outline") && p.contains("not across the outline"), p)
+            kotlin.test.assertFailsWith<ExportRefused> { CaseMesh.buildOutline(house, bumpouts = listOf(box)) }
+        }
+        // deep into the object but not out of it, and far out over the plug: accepted
+        assertEquals(emptyList(), house.problems(bumpouts = listOf(b(-6.0, 0.0, 6.0, 42.0))))
+        assertEquals(emptyList(), house.problems(bumpouts = listOf(overRoofPlug(6.0, 70.0))))
     }
 }

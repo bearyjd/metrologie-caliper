@@ -372,7 +372,7 @@ public object PhotoOutline {
                 est.basis + "; corner radius: " + radius.basis, listOf(first.id, second.id), est.uncertainty,
                 OutlineAdjustmentInfo(OutlineAdjustmentKind.BOX_BOTH_READINGS, est.adjustment.disagreementPercent, null, est.adjustment.level == AdjustmentLevel.NOTICE),
             )
-            val (cuts, bumps) = features(o.marks, ::frame)
+            val (cuts, bumps) = features(o.marks, first.valueMm to second.valueMm, ::frame)
             val sketch = CaseSketch(radius.valueMm, cuts, bumps)
             // Nothing is left out silently: a feature or a radius that does not fit the measured box refuses the case (ADR-0018 decision 7).
             val bad = sketch.problems(first.valueMm, second.valueMm).map { plain(it) }
@@ -396,7 +396,7 @@ public object PhotoOutline {
                 adj.disagreementPercent, adj.stretchPercent, adj.level == AdjustmentLevel.NOTICE,
             )
             derived = OutlineDerived(scaled.verticesMm.map { OutlinePoint(it.x, it.y) }, null, false, scaled.uncertainty.standard, basis, scaled.readingIds, scaled.uncertainty, info)
-            val (cuts, bumps) = features(o.marks, ::frame)
+            val (cuts, bumps) = features(o.marks, frame = ::frame)
             val outline = CaseOutline(scaled.verticesMm.map { OutlinePointMm(it.x, it.y) }, height?.let(::caseReading), listOf(caseReading(first), caseReading(second)), basis)
             if (height != null) {
                 val bad = outline.problems(cuts, bumps).map { plain(it) }
@@ -412,8 +412,13 @@ public object PhotoOutline {
      * The marks as the generator's cut-outs and bump-out, in the case frame: the bounding box of each dragged rectangle after mapping. ESTIMATED.
      * A "sticks out" rectangle is passed on as dragged, also when it lies over the visible plug outside the outline: the generator
      * takes the footprint from its extent along the edge it meets and refuses a rectangle that meets no edge.
+     *
+     * [boxMm] (box case: length and width): the object may lie at an angle in the photo, and the bounding box of the turned
+     * rectangle is wider along the edge the farther the rectangle reaches across it. For a "sticks out" rectangle the extent along
+     * the edge is therefore taken from the part near the edge ([CaseSketch.bumpoutBox]); for an object that is not turned that is the
+     * bounding box. In the outline case the picture is not turned by the mapping, and the generator does the same on its slanted edges.
      */
-    private fun features(marks: List<OutlineMark>, frame: (TapPoint) -> OutlinePoint): Pair<List<CaseCutout>, List<CaseBumpout>> {
+    private fun features(marks: List<OutlineMark>, boxMm: Pair<Double, Double>? = null, frame: (TapPoint) -> OutlinePoint): Pair<List<CaseCutout>, List<CaseBumpout>> {
         val cuts = ArrayList<CaseCutout>(); val bumps = ArrayList<CaseBumpout>()
         for (m in marks) {
             val pts = listOf(TapPoint(m.a.x, m.a.y), TapPoint(m.b.x, m.a.y), TapPoint(m.b.x, m.b.y), TapPoint(m.a.x, m.b.y)).map(frame)
@@ -421,7 +426,11 @@ public object PhotoOutline {
             when (m.kind) {
                 MarkKind.OPENING_BACK -> cuts += CaseCutout(CutoutRole.CAMERA, x0, y0, x1, y1)
                 MarkKind.OPENING_SIDE -> cuts += CaseCutout(CutoutRole.PORT, x0, y0, x1, y1)
-                MarkKind.STANDS_OUT -> bumps += CaseBumpout(BumpoutKind.EDGE, x0, y0, x1, y1, m.protrusionMm ?: Double.NaN, m.protrusionChecked)
+                MarkKind.STANDS_OUT -> {
+                    val r = if (boxMm == null) doubleArrayOf(x0, y0, x1, y1)
+                    else CaseSketch.bumpoutBox(DoubleArray(4) { pts[it].x }, DoubleArray(4) { pts[it].y }, boxMm.first, boxMm.second)
+                    bumps += CaseBumpout(BumpoutKind.EDGE, r[0], r[1], r[2], r[3], m.protrusionMm ?: Double.NaN, m.protrusionChecked)
+                }
             }
         }
         return cuts to bumps
