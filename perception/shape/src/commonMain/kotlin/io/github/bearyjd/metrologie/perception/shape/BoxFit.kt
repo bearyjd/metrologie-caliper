@@ -426,6 +426,8 @@ public class BoxEstimate internal constructor(
     /** 0 when [length] runs along sides 0 and 2 of [box], 1 when along sides 1 and 3. */
     public val lengthAlongSide: Int,
     public val tilt: TiltCheck,
+    /** How far the taps and the two readings disagreed before the corners were fitted to both; says whether a notice is needed. */
+    public val adjustment: OutlineAdjustment,
     public val cornerRadius: CornerRadius,
     /** Every outline vertex in the box frame. */
     public val outlineMm: List<PointMm>,
@@ -455,7 +457,9 @@ public object BoxFromTaps {
      * confirmed caliper readings and two different measurements (one reading given for both sides, compared by its id, is not a
      * second reading, however square the box looks); otherwise the answer is [TapScaleResult.NeedsReading] naming the side, never
      * a size. The tilt check
-     * on the raw corners runs before any straightening and refuses beyond its gates. With a [picture] (which must be the one that
+     * on the raw corners runs before any straightening. It refuses when opposite sides differ beyond their gate, or when the
+     * readings and the taps disagree by more than [OutlineAdjustment.MAX_PERCENT]; a smaller disagreement is fitted to both
+     * readings and reported in [BoxEstimate.adjustment] (owner decision, 2026-12-19: the readings win over the taps). With a [picture] (which must be the one that
      * was tapped) the straightened view is made as [PhoneFrame.fromCorners] makes it. There is no straightened view
      * ([BoxEstimate.frame] is null, and so no radius is detected from it) when the picture is not the size of the outline's or
      * [outputPxPerMm] is not a finite number above zero or asks for more than [PhoneFrame.MAX_OUTPUT_PIXELS] pixels.
@@ -484,7 +488,7 @@ public object BoxFromTaps {
         val uncertainty = tapPlaceholder(rect.tilt.pxPerMm)
         val readings = "confirmed reading ${length.id} (${two(length.valueMm)} mm) by confirmed reading ${width.id} (${two(width.valueMm)} mm)"
         val basis = "ESTIMATED from ${o.vertices.size} taps on a photo, not measured; four corners straightened onto $readings; " +
-            "tilt check on the raw taps: opposite sides ${one(rect.tilt.oppositeSidesPercent)} %, two scales ${one(rect.tilt.twoScalesPercent)} %; PLACEHOLDER uncertainty"
+            "tilt check on the raw taps: opposite sides ${one(rect.tilt.oppositeSidesPercent)} %, two scales ${one(rect.tilt.twoScalesPercent)} %; " + adjustedNote(rect.tilt) + "PLACEHOLDER uncertainty"
 
         val frame = if (picture != null && picture.width == o.imageWidth && picture.height == o.imageHeight && picture.gray.size == picture.width * picture.height) {
             PhoneFrame.straightenOrdered(picture.gray, picture.width, picture.height, rect.ordered.map { it.x to it.y }, rect.longMm, rect.shortMm, outputPxPerMm)
@@ -516,7 +520,7 @@ public object BoxFromTaps {
             else -> CornerRadius.AssumedDefault()
         }
         return TapScaleResult.Ok(
-            BoxEstimate(box, length, width, if (lengthFirst) 0 else 1, rect.tilt, radius, o.vertices.map { rect.toMm(it) }, box.corners.map { rect.toMm(it) }, uncertainty, basis, frame, rect),
+            BoxEstimate(box, length, width, if (lengthFirst) 0 else 1, rect.tilt, rect.adjustment, radius, o.vertices.map { rect.toMm(it) }, box.corners.map { rect.toMm(it) }, uncertainty, basis, frame, rect),
         )
     }
 

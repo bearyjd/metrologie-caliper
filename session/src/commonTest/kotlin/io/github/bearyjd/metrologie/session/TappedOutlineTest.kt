@@ -101,15 +101,92 @@ class TappedOutlineTest {
     }
 
     @Test fun readingsThatDisagreeWithTheTapsRefuseWithThePlainTiltMessageAndNothingIsDerived() {
-        val e = PhotoOutline.evaluate(Taps.sharpBox, OutlineReadings(l, Taps.reading("m-0002", 80.0), t))
-        assertFalse(e.ready); assertNull(e.derived); assertNull(e.plan)
-        assertTrue(e.problems.single().contains("disagree") && e.problems.single().contains("Nothing was averaged or adjusted"), e.problems.toString())
+        // 95 mm read against 70 mm tapped: above the upper limit of 15 percent, so the readings and the taps probably describe different sides
+        val e = PhotoOutline.evaluate(Taps.sharpBox, OutlineReadings(l, Taps.reading("m-0002", 95.0), t))
+        assertFalse(e.ready); assertNull(e.derived); assertNull(e.plan); assertEquals(emptyList(), e.exportNotes)
+        assertTrue(e.problems.single().contains("disagree") && e.problems.single().contains("15.0 %") && e.problems.single().contains("Nothing was averaged or adjusted"), e.problems.toString())
         // a picture taken at a slant: opposite sides differ in the picture, whatever the readings are
         val slant = Taps.sharpBox.copy(taps = listOf(OutlinePoint(250.0, 400.0), OutlinePoint(1750.0, 400.0), OutlinePoint(1700.0, 1100.0), OutlinePoint(300.0, 1100.0)))
         assertIs<OutlineShape.Box>(PhotoOutline.shape(slant), "a slight slant is still read as a box, and then refused by the tilt check")
         val s = PhotoOutline.evaluate(slant, OutlineReadings(l, w, t))
         assertFalse(s.ready)
         assertTrue(s.problems.any { it.contains("straight above") }, s.problems.toString())
+    }
+
+    @Test fun aBoxWhoseReadingsDisagreeWithTheTapsBelowTheUpperLimitIsFittedToTheReadingsWithANotice() {
+        // 75 mm read against 70 mm tapped is 6.9 percent: refused before F5, now the readings win (owner decision, 2026-12-19)
+        val e = PhotoOutline.evaluate(Taps.sharpBox, OutlineReadings(l, Taps.reading("m-0002", 75.0), t))
+        assertTrue(e.ready, e.problems.toString())
+        val d = assertNotNull(e.derived); val adj = assertNotNull(d.adjustment)
+        assertEquals(OutlineAdjustmentKind.BOX_BOTH_READINGS, adj.kind); assertTrue(adj.noticeNeeded); assertNull(adj.stretchPercent)
+        assertTrue(abs(adj.disagreementPercent - 6.9) < 0.05, "${adj.disagreementPercent}")
+        // the case is the two readings; the tapped corners are fitted onto them
+        assertEquals(150.0, d.verticesMm.maxOf { it.x } - d.verticesMm.minOf { it.x }, 1e-9); assertEquals(75.0, d.verticesMm.maxOf { it.y } - d.verticesMm.minOf { it.y }, 1e-9)
+        val note = e.exportNotes.single()
+        assertTrue(note.contains("ADJUSTED TO THE CALIPER READINGS") && note.contains("6.9 %") && note.contains("side A and side B") && note.contains("not a measurement"), note)
+        assertTrue(d.basis.contains("ADJUSTED to the two confirmed readings") && d.basis.contains("ESTIMATED") && d.basis.contains("PLACEHOLDER"), d.basis)
+        // within the silent limit nothing is said, and the number is still in the record and the basis
+        val quiet = PhotoOutline.evaluate(Taps.sharpBox, OutlineReadings(l, Taps.reading("m-0002", 71.0), t))
+        assertTrue(quiet.ready); assertEquals(emptyList(), quiet.exportNotes)
+        assertFalse(quiet.derived!!.adjustment!!.noticeNeeded); assertTrue(quiet.derived!!.adjustment!!.disagreementPercent in 1.3..1.5)
+        assertTrue(quiet.derived!!.basis.contains("two scales 1.4 %"), quiet.derived!!.basis)
+    }
+
+    @Test fun readingsAdjustAnOutlineThatIsNotABoxAndEverythingTappedMovesWithTheSameTwoScales() {
+        // The L at 10 px per mm: edge A (edge 1) is 120 mm, edge B (edge 6) is tapped 90 mm long. The caliper says 96.4 mm for edge B:
+        // 6.6 percent apart, the size of the disagreement in the run of 2026-12-19 that was refused then.
+        val marks = listOf(
+            OutlineMark(MarkKind.OPENING_BACK, OutlinePoint(400.0, 400.0), OutlinePoint(600.0, 600.0)),
+            OutlineMark(MarkKind.STANDS_OUT, OutlinePoint(1400.0, 450.0), OutlinePoint(1500.0, 550.0), 4.5),
+        )
+        val o = Taps.ell.copy(marks = marks)
+        val rawTaps = o.taps.map { it.copy() }
+        val a = Taps.reading("m-0001", 120.0); val b = Taps.reading("m-0002", 96.4); val h = Taps.reading("m-0003", 12.0)
+        val e = PhotoOutline.evaluate(o, OutlineReadings(a, b, h))
+        assertTrue(e.ready, e.problems.toString())
+        val plan = assertIs<OutlineCasePlan.PolygonCase>(e.plan)
+        val v = plan.outline.vertices
+        fun len(i: Int, j: Int) = kotlin.math.sqrt((v[i].x - v[j].x) * (v[i].x - v[j].x) + (v[i].y - v[j].y) * (v[i].y - v[j].y))
+        assertEquals(120.0, len(0, 1), 1e-9, "edge A is exactly its reading"); assertEquals(96.4, len(5, 0), 1e-9, "edge B is exactly its reading")
+        // one scale along edge A (x here) and one across it (y): 0.1 and 96.4 / 900 mm per picture pixel, about the centre of the taps (900, 750)
+        val ky = 96.4 / 900.0
+        o.taps.forEachIndexed { i, p -> assertEquals((p.x - 900.0) * 0.1, v[i].x, 1e-9, "x of corner $i"); assertEquals((p.y - 750.0) * ky, v[i].y, 1e-9, "y of corner $i") }
+        // the opening and the plug mark moved with the same two scales
+        val cut = plan.features.cutouts.single()
+        assertEquals(listOf(-50.0, -30.0), listOf(cut.x0, cut.x1).map { kotlin.math.round(it * 1e9) / 1e9 })
+        assertEquals(-350.0 * ky, cut.y0, 1e-9); assertEquals(-150.0 * ky, cut.y1, 1e-9)
+        val bump = plan.features.bumpouts.single()
+        assertEquals(50.0, bump.x0, 1e-9); assertEquals(60.0, bump.x1, 1e-9); assertEquals(-300.0 * ky, bump.y0, 1e-9); assertEquals(-200.0 * ky, bump.y1, 1e-9)
+        assertEquals(4.5, bump.protrusionMm, "the typed protrusion is not scaled: it is a number from the caliper")
+        // the record of the adjustment, and the notice with the numbers
+        val d = assertNotNull(e.derived); val adj = assertNotNull(d.adjustment)
+        assertEquals(OutlineAdjustmentKind.PER_AXIS, adj.kind); assertTrue(adj.noticeNeeded)
+        assertTrue(abs(adj.disagreementPercent - 6.639) < 0.001 && abs(adj.stretchPercent!! - 7.111) < 0.001, "$adj")
+        val note = e.exportNotes.single()
+        for (part in listOf("ADJUSTED TO THE CALIPER READINGS", "disagreed by 6.6 %", "stretched by 7.1 % across edge A", "a point is off", "not taken from straight above", "belongs to another edge", "still an estimate", "PLACEHOLDER", "not a measurement")) {
+            assertTrue(note.contains(part), "$part missing in: $note")
+        }
+        // honesty: the adjusted outline is a derived estimate; only the two readings are measured; the raw taps are untouched
+        assertTrue(d.basis.contains("ESTIMATED") && d.basis.contains("not measured") && d.basis.contains("ADJUSTED to the two confirmed readings") && d.basis.contains("PLACEHOLDER") && d.basis.contains("6.6 %"), d.basis)
+        assertEquals(d.basis, plan.outline.basis); assertTrue(d.sigmaMm > 0)
+        assertEquals(rawTaps, o.taps)
+        // a reading that makes the taps too long squeezes them, and says so
+        val squeezed = PhotoOutline.evaluate(o, OutlineReadings(a, Taps.reading("m-0002", 84.0), h))
+        assertTrue(squeezed.ready, squeezed.problems.toString())
+        assertTrue(squeezed.exportNotes.single().contains("squeezed by 6.7 % across edge A"), squeezed.exportNotes.toString())
+        // within the silent limit: adjusted, reported in the record and the basis, no notice
+        val quiet = PhotoOutline.evaluate(o, OutlineReadings(a, Taps.reading("m-0002", 91.0), h))
+        assertTrue(quiet.ready); assertEquals(emptyList(), quiet.exportNotes)
+        assertEquals(OutlineAdjustmentKind.PER_AXIS, quiet.derived!!.adjustment!!.kind); assertFalse(quiet.derived!!.adjustment!!.noticeNeeded)
+        assertEquals(91.0, quiet.derived!!.verticesMm.maxOf { it.y } - quiet.derived!!.verticesMm.minOf { it.y }, 1e-9)
+        // one measurement given for both edges is not two readings
+        val same = PhotoOutline.evaluate(o, OutlineReadings(a, a, h))
+        assertFalse(same.ready); assertNull(same.derived); assertTrue(same.problems.any { it.contains("same measurement") }, same.problems.toString())
+        // a reading that is not a number above zero never gives a size
+        for (bad in listOf(Double.NaN, 0.0, -5.0, Double.POSITIVE_INFINITY)) {
+            val r = PhotoOutline.evaluate(o, OutlineReadings(a, Taps.reading("m-0002", bad), h))
+            assertFalse(r.ready, "$bad"); assertNull(r.derived, "$bad"); assertNull(r.plan, "$bad")
+        }
     }
 
     @Test fun aNearSquareBoxWhoseFirstReadingIsTheSmallerOneStillPutsItsFeaturesOnTheRightSide() {
@@ -160,10 +237,11 @@ class TappedOutlineTest {
         val d = assertNotNull(e.derived)
         assertNull(d.cornerRadiusMm)
         assertTrue(d.basis.contains("ASSUMED taken from straight above") && d.basis.contains("Proposed in ADR-0018"), d.basis)
-        // the check reading is only compared, never averaged in: a wrong one refuses
-        val bad = PhotoOutline.evaluate(Taps.ell, OutlineReadings(a, Taps.reading("m-0002", 100.0), h))
-        assertFalse(bad.ready)
-        assertTrue(bad.problems.single().contains("disagree with the tapped outline"), bad.problems.toString())
+        assertEquals(emptyList(), e.exportNotes, "readings that agree with the taps need no notice")
+        // above the upper limit (110 mm read against 90 mm tapped is 18.2 percent) the outline is not adjusted: the case is refused
+        val bad = PhotoOutline.evaluate(Taps.ell, OutlineReadings(a, Taps.reading("m-0002", 110.0), h))
+        assertFalse(bad.ready); assertNull(bad.derived)
+        assertTrue(bad.problems.single().contains("disagree with the tapped outline") && bad.problems.single().contains("18.2 %") && bad.problems.single().contains("15.0 %"), bad.problems.toString())
         // another edge can be chosen for either reading
         val chosen = assertIs<OutlineShape.Polygon>(PhotoOutline.shape(Taps.ell.copy(scaleEdge = 5, checkEdge = 2)))
         assertEquals(5 to 2, chosen.firstEdge to chosen.secondEdge)
@@ -339,7 +417,9 @@ class TappedOutlineSessionTest {
         assertEquals(ValueClass.ESTIMATED, d.valueClass); assertEquals(UncertaintyBasis.PLACEHOLDER, d.geometryUncertainty?.basis)
         assertEquals(12, (d.geometry as FeatureGeometry.Outline2D).pointsMm.size)
         assertTrue(d.templateRole!!.startsWith("tap-outline-derived:v1;shape=BOX;corner-radius-mm=10.0") || d.templateRole!!.startsWith("tap-outline-derived:v1;shape=BOX;corner-radius-mm=9.99"), d.templateRole)
-        assertTrue(d.templateRole!!.endsWith(";readings=${readings[0].measurementId.v},${readings[1].measurementId.v}"), d.templateRole)
+        assertTrue(d.templateRole!!.contains(";readings=${readings[0].measurementId.v},${readings[1].measurementId.v};adjustment=BOX_BOTH_READINGS;disagreement-percent="), d.templateRole)
+        assertTrue(d.templateRole!!.endsWith(";stretch-percent=-;notice=false"), d.templateRole)
+        assertFalse(scad.contains("NOTE:"), "taps and readings agree: no adjustment notice")
         // a second export of the same state writes no second derived record
         rig.ok(UserEvent.OpenProject(id)); rig.ok(UserEvent.Export()); rig.ok(UserEvent.CloseProject)
         assertEquals(1, rig.reopen(id).fold().state.features.count { it.id.v == "tap-outline-derived" })
@@ -387,7 +467,7 @@ class TappedOutlineSessionTest {
         assertTrue(rig.state.outline!!.evaluation.ready, rig.state.outline!!.evaluation.problems.toString())
         rig.ok(UserEvent.Export())
         val csv = rig.exportFile(id, "readings.csv").decodeToString()
-        assertTrue(csv.contains("outline edge 1 (sets the scale of the tapped outline)") && csv.contains("outline edge 6 (checks the scale of the tapped outline)"), csv)
+        assertTrue(csv.contains("outline edge 1 (sets the scale of the tapped outline)") && csv.contains("outline edge 6 (second reading: the tapped outline is adjusted to it, or it only checks the scale)"), csv)
         assertFalse(csv.lines().any { it.contains("outline edge") && (it.contains(before[0]) || it.contains(before[1])) }, csv)
     }
 
@@ -414,11 +494,68 @@ class TappedOutlineSessionTest {
     @Test fun aTiltedBoxOrAWrongReadingRefusesTheExportWithTheReason() = runTest {
         val rig = Rig(this)
         rig.project(Taps.sharpBox)
-        rig.type(NeedKind.FIRST_SIDE, "150"); rig.type(NeedKind.SECOND_SIDE, "80"); rig.type(NeedKind.HEIGHT, "9")
+        rig.type(NeedKind.FIRST_SIDE, "150"); rig.type(NeedKind.SECOND_SIDE, "95"); rig.type(NeedKind.HEIGHT, "9")
         val r = rig.send(UserEvent.Export()) as CommandResult.Rejected
         assertTrue(r.reasons.single().contains("disagree by"), r.reasons.toString())
         assertNull(rig.state.export.last)
         assertEquals(r.reasons, rig.state.export.refusal)
+    }
+
+    @Test fun readingsThatDisagreeBy6Point6PercentAdjustTheOutlineAndTheExportAndTheLedgerSaySo() = runTest {
+        val rig = Rig(this)
+        val o = Taps.ell.copy(marks = listOf(OutlineMark(MarkKind.OPENING_BACK, OutlinePoint(400.0, 400.0), OutlinePoint(600.0, 600.0))))
+        val id = rig.project(o)
+        rig.type(NeedKind.FIRST_SIDE, "120"); rig.type(NeedKind.SECOND_SIDE, "96.4"); rig.type(NeedKind.HEIGHT, "12")
+        val ev = rig.state.outline!!.evaluation
+        assertTrue(ev.ready, ev.problems.toString())
+        val live = assertNotNull(ev.derived?.adjustment)
+        assertTrue(live.noticeNeeded && live.kind == OutlineAdjustmentKind.PER_AXIS)
+        rig.ok(UserEvent.Export())
+        // the export text carries the notice with the numbers, in the script and in the header
+        val scad = rig.exportFile(id, "_outline_case.scad").decodeToString()
+        val noteLine = scad.lines().single { it.startsWith("// NOTE: ") }
+        assertTrue(noteLine.contains("ADJUSTED TO THE CALIPER READINGS") && noteLine.contains("disagreed by 6.6 %") && noteLine.contains("stretched by 7.1 % across edge A") && noteLine.contains("not a measurement"), noteLine)
+        assertTrue(scad.contains("// Basis: ESTIMATED from 6 taps on a photo, not measured; ADJUSTED to the two confirmed readings"), scad.take(1500))
+        val header = rig.exportFile(id, "export.json").decodeToString()
+        assertTrue(header.contains("\"caseNotes\"") && header.contains("ADJUSTED TO THE CALIPER READINGS") && header.contains("stretched by 7.1 % across edge A"), header)
+        assertTrue(header.contains("\"valueClass\": \"ESTIMATED\"") && header.contains("\"uncertainty\": \"PLACEHOLDER\"") && header.contains("\"placeholderUncertainty\": true"), header.take(600))
+        assertTrue(assertNotNull(rig.state.export.last).placeholderLabelled)
+        // persistence round trip: the adjustment record is in the ledger with the derived outline, and reads back as it was written
+        rig.ok(UserEvent.CloseProject)
+        val store = rig.reopen(id)
+        assertNoProblemsExceptHistoricSnapshots(rig.problems(id))
+        val features = store.fold().state.features
+        assertEquals(live, TapOutlineFeatures.storedAdjustment(features))
+        val d = features.single { it.id.v == "tap-outline-derived" }
+        assertEquals(ValueClass.ESTIMATED, d.valueClass); assertEquals(UncertaintyBasis.PLACEHOLDER, d.geometryUncertainty?.basis); assertEquals(FeatureDecision.PROPOSED, d.decision)
+        assertTrue(d.templateRole!!.contains(";adjustment=PER_AXIS;disagreement-percent=6.639") && d.templateRole!!.endsWith(";notice=true"), d.templateRole)
+        assertTrue(d.basis.contains("ADJUSTED to the two confirmed readings") && d.basis.contains("not a measurement"), d.basis)
+        val pts = (d.geometry as FeatureGeometry.Outline2D).pointsMm
+        assertEquals(96.4, pts.maxOf { it.y } - pts.minOf { it.y }, 1e-9)
+        // the raw taps are stored as they were tapped, in picture pixels
+        assertEquals(o, TapOutlineFeatures.current(features))
+        assertTrue(features.single { it.id.v == "tap-outline" }.templateRole!!.endsWith(";taps=300.0,300.0 1500.0,300.0 1500.0,700.0 800.0,700.0 800.0,1200.0 300.0,1200.0"))
+        // reopened, the adjustment is recomputed from the taps and the readings and is the same record
+        rig.ok(UserEvent.OpenProject(id))
+        assertEquals(live, rig.state.outline!!.evaluation.derived?.adjustment)
+        // a record written before F5 (no adjustment fields) or one that cannot be read gives no record, never a guessed one
+        assertNull(TapOutlineFeatures.storedAdjustment(listOf(d.copy(templateRole = "tap-outline-derived:v1;shape=POLYGON;corner-radius-mm=-;readings=m-1,m-2"))))
+        assertNull(TapOutlineFeatures.storedAdjustment(listOf(d.copy(templateRole = d.templateRole!!.replace("disagreement-percent=6", "disagreement-percent=NaN")))))
+        assertNull(TapOutlineFeatures.storedAdjustment(emptyList()))
+    }
+
+    @Test fun aBoxFittedToReadingsThatDisagreeSaysSoInTheCaseScript() = runTest {
+        val rig = Rig(this)
+        val id = rig.project(Taps.sharpBox)
+        rig.type(NeedKind.FIRST_SIDE, "150"); rig.type(NeedKind.SECOND_SIDE, "75"); rig.type(NeedKind.HEIGHT, "9")
+        rig.ok(UserEvent.Export())
+        val scad = rig.exportFile(id, "_phone_case.scad").decodeToString()
+        val noteLine = scad.lines().single { it.startsWith("// NOTE: ") }
+        assertTrue(noteLine.contains("ADJUSTED TO THE CALIPER READINGS") && noteLine.contains("disagreed by 6.9 %") && noteLine.contains("side A and side B"), noteLine)
+        assertTrue(rig.exportFile(id, "export.json").decodeToString().contains("\"caseNotes\""))
+        rig.ok(UserEvent.CloseProject)
+        val stored = assertNotNull(TapOutlineFeatures.storedAdjustment(rig.reopen(id).fold().state.features))
+        assertEquals(OutlineAdjustmentKind.BOX_BOTH_READINGS, stored.kind); assertTrue(stored.noticeNeeded); assertNull(stored.stretchPercent)
     }
 
     @Test fun anLShapedOutlineMakesOnlyTheOutlineCaseAndNamesItsReadingsForWhatTheyAre() = runTest {
@@ -437,7 +574,7 @@ class TappedOutlineSessionTest {
         assertEquals(2, names.count { it.endsWith(".stl") || it.endsWith(".scad") }, names.toString())
         assertTrue(last.placeholderLabelled && last.statement.contains("only the case around the tapped outline"), last.statement)
         val csv = rig.exportFile(id, "readings.csv").decodeToString()
-        assertTrue(csv.contains("outline edge 1 (sets the scale of the tapped outline)") && csv.contains("outline edge 6 (checks the scale of the tapped outline)") && csv.contains("height of the object"), csv)
+        assertTrue(csv.contains("outline edge 1 (sets the scale of the tapped outline)") && csv.contains("outline edge 6 (second reading: the tapped outline is adjusted to it, or it only checks the scale)") && csv.contains("height of the object"), csv)
         assertFalse(csv.contains("width"), csv)
         val header = rig.exportFile(id, "export.json").decodeToString()
         assertTrue(header.contains("\"caseOutline\"") && header.contains("\"placeholderUncertainty\": true"), header.take(400))

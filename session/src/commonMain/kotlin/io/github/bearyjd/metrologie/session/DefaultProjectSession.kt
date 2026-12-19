@@ -1208,7 +1208,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             fun label(param: String): String? = when {
                 poly == null -> template.params.firstOrNull { it.name == param }?.label
                 param == "L" -> "outline edge ${poly.firstEdge + 1} (sets the scale of the tapped outline)"
-                param == "W" -> "outline edge ${(poly.secondEdge ?: -1) + 1} (checks the scale of the tapped outline)"
+                param == "W" -> "outline edge ${(poly.secondEdge ?: -1) + 1} (second reading: the tapped outline is adjusted to it, or it only checks the scale)"
                 else -> "height of the object"
             }
             val dims = a.targets.mapNotNull { r -> label(r.name) }.distinct()
@@ -1267,7 +1267,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
                 null -> SketchFeatures.current(d.features)
             }
             val caseOutline = (casePlan as? OutlineCasePlan.PolygonCase)?.outline
-            ExportSuite.generate(model, ctx, evidence, frames, ExportFormats(req.scripts, req.drawings, req.meshes, false, req.readings, policy = policy, caseSketch = caseSketch), targets, caseOutline, outlineOnly = caseOutline != null) { p ->
+            ExportSuite.generate(model, ctx, evidence, frames, ExportFormats(req.scripts, req.drawings, req.meshes, false, req.readings, policy = policy, caseSketch = caseSketch), targets, caseOutline, outlineOnly = caseOutline != null, caseNotes = tapped?.evaluation?.exportNotes.orEmpty()) { p ->
                 cfg.onExportProgress?.invoke(p)
                 job?.ensureActive()   // cooperative cancel
                 val stage = when {

@@ -22,7 +22,11 @@ import io.github.bearyjd.metrologie.core.model.Vec3
  *   protrusion was not typed yet). The protrusion is a number the user TYPED from a caliper reading (ADR-0017): ESTIMATED, not a
  *   captured reading. A mark that is no longer in the outline gets a REJECTED revision, kept as history.
  * - `tap-outline-derived`: written when a case is made. Geometry Outline2D = the outline in millimetres, with its PLACEHOLDER
- *   uncertainty; role `tap-outline-derived:v1;shape=BOX|POLYGON;corner-radius-mm=R;readings=ids`. The basis names the readings used.
+ *   uncertainty; role `tap-outline-derived:v1;shape=BOX|POLYGON;corner-radius-mm=R;readings=ids;adjustment=KIND;disagreement-percent=D;stretch-percent=S;notice=true|false`.
+ *   The last four fields are the adjustment record ([OutlineAdjustmentInfo], step F5): how far the outline was moved to meet the two
+ *   side readings (`-` for a stretch that does not apply). They were added to `v1` as extra fields; a record written before F5 has
+ *   none and reads back as "no adjustment record". The geometry is the ADJUSTED outline, a derived value; the raw taps stay in
+ *   `tap-outline`, unchanged. The basis names the readings used and says by how much the outline was adjusted.
  *   A derived record is a snapshot of one export: it is recomputed from the taps and the readings every time and never read back as input.
  *   It is written once the export has passed its checks and before the files are made; when the export is then refused, fails or is
  *   cancelled, a REJECTED revision follows it, so a PROPOSED latest revision always belongs to an export that was stored.
@@ -110,12 +114,29 @@ internal object TapOutlineFeatures {
         val latest = latestById(existing)[DERIVED_ID]
         val f = Feature(
             id = FeatureId(DERIVED_ID), revision = (latest?.revision ?: 0) + 1, kind = FeatureKind.OTHER,
-            templateRole = DERIVED_ROLE + "shape=${if (box) "BOX" else "POLYGON"};corner-radius-mm=${d.cornerRadiusMm ?: "-"};readings=${d.readingIds.joinToString(",")}",
+            templateRole = DERIVED_ROLE + "shape=${if (box) "BOX" else "POLYGON"};corner-radius-mm=${d.cornerRadiusMm ?: "-"};readings=${d.readingIds.joinToString(",")}" +
+                (d.adjustment?.let { ";adjustment=${it.kind.name};disagreement-percent=${it.disagreementPercent};stretch-percent=${it.stretchPercent ?: "-"};notice=${it.noticeNeeded}" } ?: ""),
             origin = FeatureOrigin.USER_DRAWN, decision = FeatureDecision.PROPOSED, frame = frame,
             geometry = FeatureGeometry.Outline2D(d.verticesMm.map { Vec3(it.x, it.y, 0.0) }, NORMAL), geometryUncertainty = d.uncertainty,
             valueClass = ValueClass.ESTIMATED, basis = d.basis,
         )
         return f.takeIf { latest == null || latest.copy(revision = f.revision) != f }
+    }
+
+    /**
+     * The adjustment record of the latest derived record that was not withdrawn, as it was stored with that export; null when there
+     * is none, when it was written before F5, or when it cannot be read (never a guessed record). For the record of an export only:
+     * the current adjustment is always recomputed from the taps and the readings ([PhotoOutline.evaluate]).
+     */
+    fun storedAdjustment(features: List<Feature>): OutlineAdjustmentInfo? {
+        val f = latestById(features)[DERIVED_ID]?.takeIf { it.decision != FeatureDecision.REJECTED } ?: return null
+        val kv = f.templateRole?.let { fields(it, DERIVED_ROLE) } ?: return null
+        val kind = OutlineAdjustmentKind.entries.firstOrNull { it.name == kv["adjustment"] } ?: return null
+        val disagreement = kv["disagreement-percent"]?.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 } ?: return null
+        val stretchText = kv["stretch-percent"] ?: return null
+        val stretch = if (stretchText == "-") null else stretchText.toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+        val notice = when (kv["notice"]) { "true" -> true; "false" -> false; else -> return null }
+        return OutlineAdjustmentInfo(kind, disagreement, stretch, notice)
     }
 
     private fun latestById(fs: List<Feature>): Map<String, Feature> =
