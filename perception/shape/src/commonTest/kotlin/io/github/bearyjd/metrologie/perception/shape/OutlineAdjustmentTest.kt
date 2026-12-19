@@ -163,6 +163,21 @@ class OutlineAdjustmentTest {
         assertEquals(ScaleRefusal.READINGS_AND_TAPS_DISAGREE, r.reason); assertTrue("not close enough to a right angle" in r.message, r.message)
     }
 
+    @Test fun theRuleOfStepF4IsKeptAsItWasForReadingProjectsThatStoredNoSecondEdge() {
+        // Review of PR #134: F4 stored "the suggested edge" as nothing, so a reader of such a record needs F4's own answer.
+        for (rot in listOf(0.0, 27.0, 90.0, 203.0)) {
+            val o = outline(house.photographed(15.0, rot, 1.0))
+            val slant = assertNotNull(OutlineScale.suggestCheckEdgeF4(o, 0))
+            assertTrue(slant == 2 || slant == 3, "rot=$rot: F4 suggested a roof slant (99.9 x sin 60 is more than 30), but edge $slant")
+        }
+        // A 50 mm wall square to the 120 mm base against a 56 mm slant at 65 degrees: 56 x sin 65 = 50.75 is more than 50.
+        val q = outline(listOf(0.0 to 0.0, 120.0 to 0.0, 120.0 to 50.0, 23.67 to 50.75).photographed(10.0, 0.0, 1.0))
+        assertEquals(3, OutlineScale.suggestCheckEdgeF4(q, 0)); assertEquals(1, OutlineScale.suggestCheckEdge(q, 0))
+        // With no edge roughly square both rules are one rule, and with no edge across at all both say so.
+        val tri = outline(listOf(0.0 to 0.0, 100.0 to 0.0, 40.0 to 60.0).photographed(10.0, 0.0, 1.0))
+        assertEquals(OutlineScale.suggestCheckEdgeF4(tri, 0), OutlineScale.suggestCheckEdge(tri, 0)); assertNotNull(OutlineScale.suggestCheckEdge(tri, 0))
+    }
+
     @Test fun amongSquareEdgesTheLongestIsSuggestedAndWithNoneTheOldRuleStillAnswers() {
         // Two edges square to edge 0, 40 and 80 mm: the longer one (edge 5 of the L).
         val ell = outline(listOf(-60.0 to -40.0, 60.0 to -40.0, 60.0 to 0.0, 0.0 to 0.0, 0.0 to 40.0, -60.0 to 40.0).photographed(15.0, 33.0, 1.0))

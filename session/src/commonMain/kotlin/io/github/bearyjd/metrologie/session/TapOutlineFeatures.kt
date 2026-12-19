@@ -16,8 +16,12 @@ import io.github.bearyjd.metrologie.core.model.Vec3
  * (decision 6, the default until OQ-44 is decided): only the taps, the picture's pixel size and what was derived from them.
  *
  * - `tap-outline`: kind OTHER, no geometry. The role text holds the raw input in PICTURE PIXELS, not millimetres:
- *   `tap-outline:v1;picture=WxH;scale=E;check=E;taps=x,y x,y ...` (`-` for "no edge chosen"). It is kept out of the geometry field
- *   because that field is in millimetres and a tap has no size.
+ *   `tap-outline:v1;picture=WxH;scale=E;check=E;taps=x,y x,y ...`. It is kept out of the geometry field
+ *   because that field is in millimetres and a tap has no size. `scale` and `check` are the edges the two side readings of an
+ *   outline that is not a box are taken on. Since step F5 the session writes both numbers ([PhotoOutline.withEdgesNamed]): a
+ *   reading is bound to its edge only through them, so they may not depend on a rule that can change. `-` is written for a box
+ *   (its sides are fixed) and for `check` when no edge runs across the first. Step F4 wrote `-` for "the suggested edge"; such a
+ *   record is read with F4's rule ([PhotoOutline.fromStored]), so its readings stay on the edges they were taken on.
  * - `tap-mark-N`: kind OTHER, no geometry; role `tap-mark:v1;kind=KIND;protrusion-mm=V;box=x0,y0 x1,y1` (picture pixels; `-` when the
  *   protrusion was not typed yet). The protrusion is a number the user TYPED from a caliper reading (ADR-0017): ESTIMATED, not a
  *   captured reading. A mark that is no longer in the outline gets a REJECTED revision, kept as history.
@@ -106,7 +110,8 @@ internal object TapOutlineFeatures {
                 if (kind == null || box == null) OutlineMark(MarkKind.STANDS_OUT, OutlinePoint(Double.NaN, Double.NaN), OutlinePoint(Double.NaN, Double.NaN), null)
                 else OutlineMark(kind, box[0], box[1], mk["protrusion-mm"]?.toDoubleOrNull())
             }
-        return TappedOutline(size[0], size[1], taps, marks, kv["scale"]?.toIntOrNull(), kv["check"]?.toIntOrNull())
+        // A record without a second edge (step F4) gets the edge F4 suggested, not today's suggestion: its reading was taken there.
+        return PhotoOutline.fromStored(TappedOutline(size[0], size[1], taps, marks, kv["scale"]?.toIntOrNull(), kv["check"]?.toIntOrNull()))
     }
 
     /** A new revision of the derived record for [d], or null when the latest one already says the same. */

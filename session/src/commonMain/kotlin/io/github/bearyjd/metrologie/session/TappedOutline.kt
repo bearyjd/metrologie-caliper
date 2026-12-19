@@ -55,7 +55,8 @@ public data class OutlineMark(val kind: MarkKind, val a: OutlinePoint, val b: Ou
  * caliper readings of the project.
  *
  * [scaleEdge] and [checkEdge] are used only when the outline is not a box: the outline edges (index into the outline's corners, see
- * [OutlineShape.vertices]) the first and the second reading are taken on. Null means "the suggested edge".
+ * [OutlineShape.vertices]) the first and the second reading are taken on. Null means "the suggested edge" while the outline is being tapped; a saved
+ * outline names both ([PhotoOutline.withEdgesNamed]), because a reading is bound to its edge only through these numbers.
  */
 public data class TappedOutline(
     val imageWidth: Int,
@@ -248,6 +249,31 @@ public object PhotoOutline {
     internal fun movedReason(kind: NeedKind): String {
         val side = if (kind == NeedKind.FIRST_SIDE) "A" else "B"
         return "The outline changed, and side $side is now another edge than the one its reading was taken on. Take the reading for side $side again."
+    }
+
+    /**
+     * [o] with the two edges its side readings are taken on written out, for storing. Only an outline that is not a box has them
+     * (a box has fixed sides); anything else comes back unchanged. A stored outline must name its edges: "the suggested edge" is
+     * worked out by a rule, and when the rule changes, a reading stored under the old suggestion would be read as the length of
+     * another edge (review of PR #134). The check edge stays null when no edge runs across the first.
+     */
+    public fun withEdgesNamed(o: TappedOutline): TappedOutline {
+        val p = shape(o) as? OutlineShape.Polygon ?: return o
+        return o.copy(scaleEdge = p.firstEdge, checkEdge = p.secondEdge)
+    }
+
+    /**
+     * A stored outline read back. A record of an outline that is not a box and names no usable second edge was written by step F4,
+     * which stored "the suggested edge" as nothing and suggested by its own rule ([OutlineScale.suggestCheckEdgeF4]). The reading
+     * for edge B of such a project was taken on that edge, so that edge is named here. Since F5 the save names both edges
+     * ([withEdgesNamed]); it writes none only when no edge runs across the first, and then the F4 rule finds none either.
+     * The first edge's rule (the longest edge) has not changed.
+     */
+    internal fun fromStored(o: TappedOutline): TappedOutline {
+        val p = classify(o) as? Classified.Poly ?: return o
+        val scale = p.shape.firstEdge
+        if (o.checkEdge != null && o.checkEdge in 0 until p.outline.edgeCount && o.checkEdge != scale) return o.copy(scaleEdge = scale)
+        return o.copy(scaleEdge = scale, checkEdge = OutlineScale.suggestCheckEdgeF4(p.outline, scale))
     }
 
     private sealed interface Classified {

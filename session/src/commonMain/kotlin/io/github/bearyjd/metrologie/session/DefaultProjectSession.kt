@@ -1159,7 +1159,9 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         return d.active().filter { d.liveAssociation(it.id)?.planItemId == item.id }
     }
 
-    private suspend fun saveTappedOutline(d: ProjectDoc, o: TappedOutline, retakeMoved: Boolean): CommandResult {
+    private suspend fun saveTappedOutline(d: ProjectDoc, given: TappedOutline, retakeMoved: Boolean): CommandResult {
+        // The edges the side readings are taken on are stored as numbers, never as "the suggested edge": see PhotoOutline.withEdgesNamed.
+        val o = PhotoOutline.withEdgesNamed(given)
         if (d.template.id != "block") return CommandResult.Rejected("a tapped outline can only be saved into a project made by Photograph something")
         val numbers = o.taps.flatMap { listOf(it.x, it.y) } + o.marks.flatMap { listOf(it.a.x, it.a.y, it.b.x, it.b.y) } + o.marks.mapNotNull { it.protrusionMm }
         if (numbers.any { !it.isFinite() }) return CommandResult.Rejected("a point of the outline has a value that is not a number")

@@ -1,6 +1,7 @@
 package io.github.bearyjd.metrologie.session
 
 import io.github.bearyjd.metrologie.core.model.Confirmation
+import io.github.bearyjd.metrologie.core.model.Feature
 import io.github.bearyjd.metrologie.core.model.FeatureDecision
 import io.github.bearyjd.metrologie.core.model.FeatureGeometry
 import io.github.bearyjd.metrologie.core.model.FeatureOrigin
@@ -8,6 +9,9 @@ import io.github.bearyjd.metrologie.core.model.ModelJson
 import io.github.bearyjd.metrologie.core.model.UncertaintyBasis
 import io.github.bearyjd.metrologie.core.model.ValueClass
 import io.github.bearyjd.metrologie.core.model.ValueSource
+import io.github.bearyjd.metrologie.project.Ledgers
+import io.github.bearyjd.metrologie.project.ProjectStore
+import io.github.bearyjd.metrologie.project.StoreConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
@@ -465,7 +469,7 @@ class TappedOutlineSessionTest {
         // The user says "take them again": the two side readings are set aside in the same command, the height stays.
         val before = rig.state.captures.filter { it.status == CaptureStatus.CONFIRMED }.map { it.measurementId.v }
         rig.ok(UserEvent.SaveTappedOutline(Taps.ell, retakeMovedReadings = true))
-        assertEquals(Taps.ell, rig.state.outline!!.outline)
+        assertEquals(Taps.ell.copy(scaleEdge = 0, checkEdge = 5), rig.state.outline!!.outline, "saved with the suggested edges written out")
         assertEquals(listOf(NeedState.MISSING, NeedState.MISSING, NeedState.DONE), states())
         assertNull(rig.state.undo, "an undo could put a reading back on an edge it was not taken on")
         assertTrue(rig.send(UserEvent.Export()) is CommandResult.Rejected)
@@ -483,6 +487,57 @@ class TappedOutlineSessionTest {
         val csv = rig.exportFile(id, "readings.csv").decodeToString()
         assertTrue(csv.contains("outline edge 1 (sets the scale of the tapped outline)") && csv.contains("outline edge 6 (second reading: the tapped outline is adjusted to it, or it only checks the scale)"), csv)
         assertFalse(csv.lines().any { it.contains("outline edge") && (it.contains(before[0]) || it.contains(before[1])) }, csv)
+    }
+
+    /**
+     * Review of PR #134. Step F4 stored "the suggested edge" as `check=-`; F5 changed which edge is suggested. A wall of 50 mm
+     * square to the 120 mm base (edge 2) and a slant of 56 mm at 65 degrees (edge 4): F4 suggested the slant (56 x sin 65 = 50.75
+     * is more than 50), F5 suggests the wall.
+     */
+    private val slanted = TappedOutline(Taps.W, Taps.H, listOf(OutlinePoint(300.0, 300.0), OutlinePoint(1500.0, 300.0), OutlinePoint(1500.0, 800.0), OutlinePoint(536.7, 807.5)))
+
+    @Test fun aSavedOutlineNamesTheEdgesItsReadingsAreTakenOnAndNeverStoresTheSuggestedEdge() = runTest {
+        val rig = Rig(this)
+        assertEquals(0 to 1, assertIs<OutlineShape.Polygon>(PhotoOutline.shape(slanted)).let { it.firstEdge to it.secondEdge }, "today's suggestion: the wall")
+        val id = rig.project(slanted)
+        assertEquals(slanted.copy(scaleEdge = 0, checkEdge = 1), rig.state.outline!!.outline)
+        // the same outline sent again with the edges left open is the same outline
+        assertEquals("no change", (rig.ok(UserEvent.SaveTappedOutline(slanted)) as CommandResult.Done).message)
+        rig.ok(UserEvent.CloseProject)
+        val role = rig.reopen(id).fold().state.features.single { it.id.v == "tap-outline" }.templateRole!!
+        assertTrue(role.startsWith("tap-outline:v1;picture=2000x1500;scale=0;check=1;taps="), role)
+    }
+
+    @Test fun aProjectSavedByF4KeepsItsSecondReadingOnTheEdgeF4SuggestedNotOnTodaysSuggestion() = runTest {
+        val rig = Rig(this)
+        val id = rig.project(slanted)
+        rig.type(NeedKind.FIRST_SIDE, "120"); rig.type(NeedKind.SECOND_SIDE, "56"); rig.type(NeedKind.HEIGHT, "12")
+        // 56 mm read against the 50 mm wall is 10.7 percent: on the wall it would be taken as a stretch of the whole outline
+        assertTrue(rig.state.outline!!.evaluation.derived!!.adjustment!!.noticeNeeded)
+        rig.ok(UserEvent.CloseProject)
+        // Put the record F4 wrote on top: the same taps with no edge named. The reading of 56 mm was taken on the slant F4 showed.
+        val f = rig.reopen(id).fold().state.features.single { it.id.v == "tap-outline" }
+        val f4 = f.copy(revision = f.revision + 1, templateRole = f.templateRole!!.replace("scale=0;check=1;", "scale=-;check=-;"))
+        assertTrue("scale=-;check=-;" in f4.templateRole!!)
+        val store = ProjectStore.open(rig.fs, rig.root / id, StoreConfig(testTool, { rig.clock.now() }))
+        store.put(Ledgers.FEATURES, Feature.serializer(), f4.id.v, f4, revision = f4.revision); store.close()
+        rig.ok(UserEvent.OpenProject(id))
+        val v = rig.state.outline!!
+        assertEquals(slanted.copy(scaleEdge = 0, checkEdge = 3), v.outline, "edge B is the slant, as F4 showed it")
+        assertEquals(3, v.evaluation.needs.single { it.kind == NeedKind.SECOND_SIDE }.edge)
+        assertTrue(v.evaluation.ready, v.evaluation.problems.toString())
+        val adj = v.evaluation.derived!!.adjustment!!
+        assertEquals(OutlineAdjustmentKind.UNIFORM_CHECKED, adj.kind, "a slant only checks: nothing is stretched")
+        assertEquals(0.0, adj.stretchPercent); assertFalse(adj.noticeNeeded); assertTrue(adj.disagreementPercent < 0.1, adj.toString())
+        assertTrue("edge 4" in v.evaluation.derived!!.basis, v.evaluation.derived!!.basis)
+        // Going over to the wall is a change of edge B: refused while the reading is there, as for any other change of edge.
+        val refused = rig.send(UserEvent.SaveTappedOutline(slanted)) as CommandResult.Rejected
+        assertTrue(refused.reasons.single().contains("Take the reading for side B again"), refused.reasons.toString())
+        // Saved again unchanged (a mark is added), the record names the slant from then on.
+        rig.ok(UserEvent.SaveTappedOutline(v.outline.copy(marks = listOf(OutlineMark(MarkKind.OPENING_BACK, OutlinePoint(700.0, 400.0), OutlinePoint(900.0, 600.0))))))
+        rig.ok(UserEvent.CloseProject)
+        val role = rig.reopen(id).fold().state.features.filter { it.id.v == "tap-outline" }.maxBy { it.revision }.templateRole!!
+        assertTrue(role.contains(";scale=0;check=3;"), role)
     }
 
     @Test fun aNearSquareBoxWhoseSidesSwapInThePictureDoesNotSwapItsReadings() = runTest {
@@ -547,7 +602,7 @@ class TappedOutlineSessionTest {
         val pts = (d.geometry as FeatureGeometry.Outline2D).pointsMm
         assertEquals(96.4, pts.maxOf { it.y } - pts.minOf { it.y }, 1e-9)
         // the raw taps are stored as they were tapped, in picture pixels
-        assertEquals(o, TapOutlineFeatures.current(features))
+        assertEquals(o.copy(scaleEdge = 0, checkEdge = 5), TapOutlineFeatures.current(features), "the taps as saved, with the edges of the two readings named")
         assertTrue(features.single { it.id.v == "tap-outline" }.templateRole!!.endsWith(";taps=300.0,300.0 1500.0,300.0 1500.0,700.0 800.0,700.0 800.0,1200.0 300.0,1200.0"))
         // reopened, the adjustment is recomputed from the taps and the readings and is the same record
         rig.ok(UserEvent.OpenProject(id))

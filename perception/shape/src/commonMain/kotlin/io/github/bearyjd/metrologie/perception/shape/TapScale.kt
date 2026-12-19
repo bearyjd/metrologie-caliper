@@ -173,12 +173,21 @@ public object OutlineScale {
      * Not weighed here: a square edge that is short. A tap error is a larger share of a short edge, so the adjustment made from it
      * is less sure. The limits of the adjustment ([OutlineAdjustment.SILENT_PERCENT], [OutlineAdjustment.MAX_PERCENT]) still apply.
      */
-    public fun suggestCheckEdge(outline: TapOutline, scaleEdge: Int): Int? {
-        val others = (0 until outline.edgeCount).filter { it != scaleEdge }
-        return others.filter { roughlySquare(outline, scaleEdge, it) }.maxByOrNull { outline.edgeLengthPx(it) }
-            ?: others.filter { sinBetween(outline, scaleEdge, it) >= sin(MIN_CHECK_ANGLE_DEG * PI / 180) }
-                .maxByOrNull { outline.edgeLengthPx(it) * sinBetween(outline, scaleEdge, it) }
-    }
+    public fun suggestCheckEdge(outline: TapOutline, scaleEdge: Int): Int? =
+        (0 until outline.edgeCount).filter { it != scaleEdge && roughlySquare(outline, scaleEdge, it) }.maxByOrNull { outline.edgeLengthPx(it) }
+            ?: suggestCheckEdgeF4(outline, scaleEdge)
+
+    /**
+     * The edge step F4 suggested for the second reading, before F5 changed the rule: long and as square to [scaleEdge] as possible
+     * (length times the sine of the angle), among the edges at least [MIN_CHECK_ANGLE_DEG] off; null when there is none.
+     *
+     * **Kept unchanged on purpose.** A project saved by F4 did not store which edge was suggested, so the reading for the second
+     * edge was taken on the edge this rule names. A reader of such a record must use this rule and not [suggestCheckEdge], or the
+     * reading lands on another edge (review of PR #134). It is null exactly when [suggestCheckEdge] is null.
+     */
+    public fun suggestCheckEdgeF4(outline: TapOutline, scaleEdge: Int): Int? =
+        (0 until outline.edgeCount).filter { it != scaleEdge && sinBetween(outline, scaleEdge, it) >= sin(MIN_CHECK_ANGLE_DEG * PI / 180) }
+            .maxByOrNull { outline.edgeLengthPx(it) * sinBetween(outline, scaleEdge, it) }
 
     /** The angle between two edges as lines, 0 to 90 degrees; NaN when one of them has no length. */
     internal fun angleBetweenDeg(outline: TapOutline, a: Int, b: Int): Double {
