@@ -93,6 +93,15 @@ class SketchSaveTest {
         assertEquals("bumpout:EDGE:protrusion-mm:4.5", f.templateRole)
         rig.ok(UserEvent.OpenProject(id))
         assertEquals(sk, rig.state.sketch)
+        // Step F6: a number above 20 mm with the unit confirmed round-trips with its confirmation; the record without one is the old text.
+        val big = sk.copy(bumpouts = sk.bumpouts.map { it.copy(protrusionMm = 22.27, unitChecked = true) })
+        rig.ok(UserEvent.SaveSketch(big))
+        rig.ok(UserEvent.CloseProject)
+        val again = rig.reopen(id).fold().state.features.filter { it.id.v == "sketch-bumpout-1" }.maxBy { it.revision }
+        assertEquals("bumpout:EDGE:protrusion-mm:22.27:mm-checked", again.templateRole)
+        assertEquals(ValueClass.ESTIMATED, again.valueClass)
+        rig.ok(UserEvent.OpenProject(id))
+        assertEquals(big, rig.state.sketch)
     }
 
     @Test fun removingTheBumpoutKeepsARejectedRevisionAndTheReaderGuard() = runTest {
@@ -113,6 +122,12 @@ class SketchSaveTest {
         rig.createPlate()
         assertFalse(rig.send(UserEvent.SaveSketch(CaseSketch(9.0, emptyList(), listOf(plug.copy(protrusionMm = 40.0))))).ok)
         assertNull(rig.state.sketch)
+        // Step F6: 40 mm is refused only until the user has confirmed the unit; above the hard limit it is refused whatever was confirmed.
+        assertFalse(rig.send(UserEvent.SaveSketch(CaseSketch(9.0, emptyList(), listOf(plug.copy(protrusionMm = 99.0, unitChecked = true))))).ok)
+        val checked = CaseSketch(9.0, emptyList(), listOf(plug.copy(protrusionMm = 22.27, unitChecked = true)))
+        assertFalse(rig.send(UserEvent.SaveSketch(CaseSketch(9.0, emptyList(), listOf(plug.copy(protrusionMm = 22.27))))).ok)
+        rig.ok(UserEvent.SaveSketch(checked))
+        assertEquals(checked, rig.state.sketch)
         rig.ok(UserEvent.SaveSketch(CaseSketch(9.0, emptyList(), listOf(plug.copy(y0 = 0.0, y1 = 5.0)))))   // not at an edge of the (unknown) phone: export decides
         assertEquals(1, rig.state.sketch!!.bumpouts.size)
     }

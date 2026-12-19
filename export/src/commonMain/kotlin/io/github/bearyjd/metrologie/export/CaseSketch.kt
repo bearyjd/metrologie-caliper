@@ -17,11 +17,39 @@ public enum class BumpoutKind { EDGE, BACK }
 
 /**
  * A bump-out sketched on the photo (ADR-0017): the case wall bulges outward around an attached plug and has a pocket inside.
- * The footprint is the plug seen from the back, in the same phone-centre millimetres as [CaseCutout]. [protrusionMm] is how far the plug
- * stands out of the phone body: a number the user TYPED from a caliper depth reading, never a captured reading. The footprint is ESTIMATED
- * from pixels; the protrusion is ESTIMATED too (typed, PLACEHOLDER uncertainty); the clearance around it is ASSUMED ([CaseDesign.BUMP_CLEARANCE]).
+ * The rectangle is the box the user dragged, kept as drawn, in the same phone-centre millimetres as [CaseCutout]. It marks the place
+ * where the plug meets an edge of the object and may lie on the object, across the edge, or over the visible plug outside it
+ * (ADR-0017, note of 2026-12-19; the rule is [bumpPlacement]). Only its extent ALONG that edge is used: it is the width of the
+ * footprint. How far it reaches across the edge is not used for anything. [protrusionMm] is how far the plug stands out of the
+ * phone body: a number the user TYPED from a caliper depth reading, never a captured reading and never taken from the picture.
+ * The footprint is ESTIMATED from pixels; the protrusion is ESTIMATED too (typed, PLACEHOLDER uncertainty); the clearance around it
+ * is ASSUMED ([CaseDesign.BUMP_CLEARANCE]).
+ *
+ * [unitChecked]: the user was shown the typed number on the screen where it is typed and confirmed that it is in millimetres. It is
+ * asked for, and looked at, only when the number is above [CaseSketch.PROTRUSION_CHECK_ABOVE]. It says nothing about whether the
+ * number is right, and it does not make the number a measurement.
  */
-public data class CaseBumpout(val kind: BumpoutKind, val x0: Double, val y0: Double, val x1: Double, val y1: Double, val protrusionMm: Double)
+public data class CaseBumpout(val kind: BumpoutKind, val x0: Double, val y0: Double, val x1: Double, val y1: Double, val protrusionMm: Double, val unitChecked: Boolean = false) {
+    /**
+     * The export id is hashed from this text (`ExportSuite.exportId`). Without the confirmation it is the text from before
+     * [unitChecked] existed, so the id of an export that has no confirmed number does not change.
+     */
+    override fun toString(): String = "CaseBumpout(kind=$kind, x0=$x0, y0=$y0, x1=$x1, y1=$y1, protrusionMm=$protrusionMm${if (unitChecked) ", unitChecked=true" else ""})"
+}
+
+/** What the limits say about a typed protrusion ([CaseSketch.protrusionStatus]). */
+public enum class ProtrusionStatus {
+    /** Not a finite number. Refused. */
+    NOT_A_NUMBER,
+    /** Below [CaseSketch.MIN_PROTRUSION]. Refused. */
+    TOO_SMALL,
+    /** Within the limits that need no question. */
+    PLAIN,
+    /** Above [CaseSketch.PROTRUSION_CHECK_ABOVE] and at most [CaseSketch.MAX_PROTRUSION]: used only once the user has confirmed that it is in millimetres. */
+    NEEDS_UNIT_CHECK,
+    /** Above [CaseSketch.MAX_PROTRUSION]. Refused. */
+    TOO_LARGE,
+}
 
 /** The four side walls, in the order the cut-out rule tries them on a tie (left = the phone's minimum-x end). */
 internal enum class Side { LEFT, RIGHT, TOP, BOTTOM }
@@ -31,6 +59,39 @@ internal fun nearestSide(mx: Double, my: Double, lengthMm: Double, widthMm: Doub
     val dLeft = mx + lengthMm / 2; val dRight = lengthMm / 2 - mx; val dTop = my + widthMm / 2; val dBottom = widthMm / 2 - my
     return when (minOf(dLeft, dRight, dTop, dBottom)) { dLeft -> Side.LEFT; dRight -> Side.RIGHT; dTop -> Side.TOP; else -> Side.BOTTOM }
 }
+
+/**
+ * Where the dragged box of an EDGE bump-out lies against the edge it belongs to (box case; the outline case does the same in the
+ * frame of a polygon edge, see [OutlinePlan]). The rule, ASSUMED and not tried on a print (ADR-0017, note of 2026-12-19):
+ *
+ * 1. The edge is the one nearest the box's centre ([nearestSide], the rule the button and port cut-outs use). The distances are
+ *    signed, so the rule also holds for a centre outside the object: a box drawn over a plug below the bottom edge has its centre
+ *    past that edge, and that edge is the nearest.
+ * 2. The box must meet that edge: seen across the edge, it may end at most [CaseSketch.EDGE_SLACK] short of it on the inside
+ *    ([outer] at least minus the slack) and may begin at most that far away from it on the outside ([inner] at most the slack).
+ *    A box on the object touching the edge, a box across the edge, and a box only over the visible plug all meet it.
+ * 3. The footprint is the box's extent along the edge ([lo] to [hi]); it must stay on the edge (within the slack of its two ends).
+ * 4. How far the box reaches across the edge is not used. How far the plug stands out is the typed number, never the picture.
+ */
+internal class BumpPlacement(
+    val side: Side,
+    /** The box's face nearest the object's middle, seen across the edge: millimetres past the edge, negative while on the object. */
+    val inner: Double,
+    /** The box's face farthest from the object's middle, seen across the edge: millimetres past the edge, negative while on the object. */
+    val outer: Double,
+    /** The footprint: the box's extent along the edge, in phone-centre millimetres. */
+    val lo: Double, val hi: Double,
+    /** Half the length of the edge. */
+    val half: Double,
+)
+
+internal fun bumpPlacement(b: CaseBumpout, lengthMm: Double, widthMm: Double): BumpPlacement =
+    when (val side = nearestSide((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, lengthMm, widthMm)) {
+        Side.LEFT -> BumpPlacement(side, -lengthMm / 2 - b.x1, -lengthMm / 2 - b.x0, b.y0, b.y1, widthMm / 2)
+        Side.RIGHT -> BumpPlacement(side, b.x0 - lengthMm / 2, b.x1 - lengthMm / 2, b.y0, b.y1, widthMm / 2)
+        Side.TOP -> BumpPlacement(side, -widthMm / 2 - b.y1, -widthMm / 2 - b.y0, b.x0, b.x1, lengthMm / 2)
+        Side.BOTTOM -> BumpPlacement(side, b.y0 - widthMm / 2, b.y1 - widthMm / 2, b.x0, b.x1, lengthMm / 2)
+    }
 
 /** Corner radius, cut-outs and bump-outs read from a photo (docs/adr/0015, 0017). All ESTIMATED; the script labels them so. */
 public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseCutout>, val bumpouts: List<CaseBumpout> = emptyList()) {
@@ -61,18 +122,18 @@ public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseC
                 b.kind == BumpoutKind.BACK -> { add("bump-out $n: a plug that stands out of the back is not built yet; only a plug on an edge is"); return@forEachIndexed }
                 b.x1 - b.x0 < MIN_SIZE || b.y1 - b.y0 < MIN_SIZE -> add("bump-out $n is smaller than $MIN_SIZE mm")
                 dimensionFree -> {}
-                abs((b.x0 + b.x1) / 2) > lengthMm / 2 || abs((b.y0 + b.y1) / 2) > widthMm / 2 -> add("bump-out $n is centred outside the phone")
-                b.x0 < -lengthMm / 2 - EDGE_SLACK || b.x1 > lengthMm / 2 + EDGE_SLACK || b.y0 < -widthMm / 2 - EDGE_SLACK || b.y1 > widthMm / 2 + EDGE_SLACK ->
-                    add("bump-out $n sticks out of the phone by more than $EDGE_SLACK mm")
                 else -> {
-                    val gap = when (nearestSide((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, lengthMm, widthMm)) {
-                        Side.LEFT -> b.x0 + lengthMm / 2; Side.RIGHT -> lengthMm / 2 - b.x1; Side.TOP -> b.y0 + widthMm / 2; Side.BOTTOM -> widthMm / 2 - b.y1
+                    // The dragged box may lie on the phone, across the edge or over the visible plug outside it: see [bumpPlacement].
+                    val p = bumpPlacement(b, lengthMm, widthMm)
+                    when {
+                        -p.outer > EDGE_SLACK -> add(notAtAnEdge("bump-out $n", "the phone", "it ends ${Fmt.num(-p.outer)} mm short of the nearest edge"))
+                        p.inner > EDGE_SLACK -> add(notAtAnEdge("bump-out $n", "the phone", "it is ${Fmt.num(p.inner)} mm away from the nearest edge"))
+                        p.lo < -p.half - EDGE_SLACK || p.hi > p.half + EDGE_SLACK ->
+                            add("bump-out $n runs past the end of the edge it sits on by more than $EDGE_SLACK mm: a bump-out is built on one edge only, so move it away from the corner")
                     }
-                    if (gap > EDGE_SLACK) add("bump-out $n is not at an edge of the phone (${Fmt.num(gap)} mm away): a plug on an edge stands out of that edge, so draw its footprint touching the edge")
                 }
             }
-            if (b.protrusionMm !in MIN_PROTRUSION..MAX_PROTRUSION)
-                add("bump-out $n: how far the plug stands out must be between ${Fmt.num(MIN_PROTRUSION)} and ${Fmt.num(MAX_PROTRUSION)} mm (typed ${Fmt.num(b.protrusionMm)}); below $MIN_PROTRUSION mm is inside the fit gap, above $MAX_PROTRUSION mm is more likely a typing slip such as centimetres for millimetres")
+            protrusionProblem("bump-out $n", b)?.let { add(it) }
             cutouts.forEachIndexed { j, c ->
                 if (c.x0 < b.x1 && b.x0 < c.x1 && c.y0 < b.y1 && b.y0 < c.y1) add("bump-out $n overlaps cut-out ${j + 1} (${c.role}): move one of them")
             }
@@ -81,9 +142,60 @@ public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseC
 
     public companion object {
         public const val MAX_BUMPOUTS: Int = 1
-        /** ASSUMED limits: under 0.5 mm the bulge is inside the fit gap and the 0.3 mm mesh step; over 20 mm is far more than a plug and most likely a unit slip. */
+        /** ASSUMED lower limit: under 0.5 mm the bulge is inside the fit gap and the 0.3 mm mesh step. */
         public const val MIN_PROTRUSION: Double = 0.5
-        public const val MAX_PROTRUSION: Double = 20.0
+
+        /**
+         * ASSUMED: a typed protrusion above this is used only after the user has confirmed, on the screen where it is typed, that the
+         * number is in millimetres ([CaseBumpout.unitChecked]). Up to and including this value nothing is asked.
+         *
+         * Until 2026-12-19 this was a hard ceiling (20 mm, chosen in step E1 to catch a typing slip). On that day the owner measured
+         * the plug of a real phone with a caliper: it stands out 22.27 mm, and the number was refused. A real measurement must not
+         * be refused by a guess, so the guard against a slip is now a question, not a refusal. The value itself was kept: it is
+         * still only a guess at where a plug ends and a slip begins.
+         */
+        public const val PROTRUSION_CHECK_ABOVE: Double = 20.0
+
+        /**
+         * ASSUMED hard limit, not verified by anything: 4 times [PROTRUSION_CHECK_ABOVE]. The one plug that has been measured stands
+         * out 22.27 mm; nothing is known about other plugs, so the limit is set well above it. A number above 80 mm is more likely a
+         * missing decimal point (2227 typed for 22.27), a number in another unit, or the length of a cable than a rigid plug that a
+         * case wall is to enclose, and it is refused. A longer real plug would need this limit changed, with the reason recorded.
+         */
+        public const val MAX_PROTRUSION: Double = 80.0
+
+        /** What the limits say about a typed protrusion of [mm] millimetres. Whether the user has confirmed the unit is not looked at here. */
+        public fun protrusionStatus(mm: Double): ProtrusionStatus = when {
+            !mm.isFinite() -> ProtrusionStatus.NOT_A_NUMBER
+            mm < MIN_PROTRUSION -> ProtrusionStatus.TOO_SMALL
+            mm <= PROTRUSION_CHECK_ABOVE -> ProtrusionStatus.PLAIN
+            mm <= MAX_PROTRUSION -> ProtrusionStatus.NEEDS_UNIT_CHECK
+            else -> ProtrusionStatus.TOO_LARGE
+        }
+
+        /** True when [b]'s typed protrusion may be used: within the limits and, above [PROTRUSION_CHECK_ABOVE], confirmed to be in millimetres. */
+        public fun protrusionUsable(b: CaseBumpout): Boolean = when (protrusionStatus(b.protrusionMm)) {
+            ProtrusionStatus.PLAIN -> true
+            ProtrusionStatus.NEEDS_UNIT_CHECK -> b.unitChecked
+            else -> false
+        }
+
+        /** Part of the sentence that asks for the unit to be confirmed; the screens that ask the question themselves look for it. */
+        public const val UNIT_CHECK_PHRASE: String = "confirm that the number is in millimetres"
+
+        /** Why [b]'s typed protrusion cannot be used, or null when it can. [name] is "bump-out 1". The same sentence for the box and the outline case. */
+        internal fun protrusionProblem(name: String, b: CaseBumpout): String? = when (protrusionStatus(b.protrusionMm)) {
+            ProtrusionStatus.PLAIN -> null
+            ProtrusionStatus.NEEDS_UNIT_CHECK ->
+                if (b.unitChecked) null
+                else "$name: how far the plug stands out was typed as ${Fmt.num(b.protrusionMm)}, which is more than ${Fmt.num(PROTRUSION_CHECK_ABOVE)} mm; on the screen where it is typed, $UNIT_CHECK_PHRASE, or type it again"
+            else ->
+                "$name: how far the plug stands out must be between ${Fmt.num(MIN_PROTRUSION)} and ${Fmt.num(MAX_PROTRUSION)} mm (typed ${Fmt.num(b.protrusionMm)}); below $MIN_PROTRUSION mm is inside the fit gap, above ${Fmt.num(MAX_PROTRUSION)} mm is more likely a typing slip (a missing decimal point, or another unit) than a plug"
+        }
+
+        /** The refusal for a dragged box that does not meet any edge. It says what to do. [where] is "the phone" or "the outline". */
+        internal fun notAtAnEdge(name: String, where: String, how: String): String =
+            "$name is not at an edge of $where ($how): drag the box over the place where the plug meets the edge of $where; the box may reach past the edge"
         public const val MAX_CUTOUTS: Int = 12
         public const val MIN_SIZE: Double = 0.5
         public const val EDGE_SLACK: Double = 3.0

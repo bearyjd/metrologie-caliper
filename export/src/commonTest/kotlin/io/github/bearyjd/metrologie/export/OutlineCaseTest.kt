@@ -302,9 +302,10 @@ class OutlineCaseTest {
 
         assertTrue(bump(-25.0, 15.0, -15.0, 20.0).isEmpty())
         assertTrue(bump(-25.0, 15.0, -15.0, 20.0, kind = BumpoutKind.BACK).single().contains("not built yet"))
-        assertTrue(bump(-25.0, 15.0, -15.0, 20.0, p = 99.0).single().contains("between 0.5 and 20 mm"))
+        assertTrue(bump(-25.0, 15.0, -15.0, 20.0, p = 99.0).single().contains("between 0.5 and 80 mm"))
         assertTrue(bump(-25.0, 15.0, -15.0, 20.0, p = Double.NaN).single().contains("not a number"))
-        assertTrue(bump(10.0, 5.0, 20.0, 15.0).single().contains("centred outside the outline"))
+        // in the bite of the L, 5 mm from the nearest edge: its centre may be outside the outline (step F6), but it must meet an edge
+        assertTrue(bump(10.0, 5.0, 20.0, 15.0).single().contains("not at an edge of the outline"))
         assertTrue(bump(-20.0, -12.0, -10.0, -4.0).single().contains("not at an edge of the outline"))
         assertTrue(bump(-30.0, 15.0, -24.0, 20.0).single().contains("runs past the end of the straight edge"))
         // on the inner edge of the L the bulge would run into the wall across the corner

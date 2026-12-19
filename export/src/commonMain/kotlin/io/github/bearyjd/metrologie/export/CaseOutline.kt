@@ -94,6 +94,10 @@ internal class FloorHole(val label: String, val x0: Double, val x1: Double, val 
  *
  * A side cut-out or bump-out goes on the outline EDGE nearest its centre (the nearest-wall rule of the box, generalised) and is cut
  * square to that edge: a box in the edge's frame, t along the edge from its start, n pointing out of the object.
+ *
+ * The dragged box of a bump-out follows the rule of [bumpPlacement] in that frame (ADR-0017, note of 2026-12-19): it may lie on the
+ * object, across the edge or over the visible plug outside it, as long as it meets the edge within [CaseSketch.EDGE_SLACK]; its
+ * centre may be outside the outline. The footprint is its span along the edge; how far it reaches across the edge is not used.
  */
 internal class OutlinePlan(
     val xs: DoubleArray, val ys: DoubleArray, val heightMm: Double,
@@ -239,7 +243,7 @@ internal class OutlinePlan(
 
             // 5. Features.
             fun sd(x: Double, y: Double) = signedDistance(xs, ys, x, y)
-            class Placed(val edge: Int, val ax: Double, val ay: Double, val tx: Double, val ty: Double, val len: Double, val s0: Double, val s1: Double, val nMax: Double)
+            class Placed(val edge: Int, val ax: Double, val ay: Double, val tx: Double, val ty: Double, val len: Double, val s0: Double, val s1: Double, val nMin: Double, val nMax: Double)
             /** The edge nearest the centre of the picture rectangle, and the rectangle's span in that edge's frame. */
             fun place(x0: Double, y0: Double, x1: Double, y1: Double): Placed {
                 val cxs = doubleArrayOf(ox - x0, ox - x1, ox - x1, ox - x0); val cys = doubleArrayOf(oy - y0, oy - y0, oy - y1, oy - y1)
@@ -249,12 +253,12 @@ internal class OutlinePlan(
                 val k = (e + 1) % n
                 val len = sqrt((xs[k] - xs[e]) * (xs[k] - xs[e]) + (ys[k] - ys[e]) * (ys[k] - ys[e]))
                 val tx = (xs[k] - xs[e]) / len; val ty = (ys[k] - ys[e]) / len
-                var s0 = Double.MAX_VALUE; var s1 = -Double.MAX_VALUE; var nMax = -Double.MAX_VALUE
+                var s0 = Double.MAX_VALUE; var s1 = -Double.MAX_VALUE; var nMin = Double.MAX_VALUE; var nMax = -Double.MAX_VALUE
                 for (c in 0 until 4) {
                     val s = (cxs[c] - xs[e]) * tx + (cys[c] - ys[e]) * ty; val nn = (cxs[c] - xs[e]) * ty - (cys[c] - ys[e]) * tx
-                    s0 = min(s0, s); s1 = max(s1, s); nMax = max(nMax, nn)
+                    s0 = min(s0, s); s1 = max(s1, s); nMin = min(nMin, nn); nMax = max(nMax, nn)
                 }
-                return Placed(e, xs[e], ys[e], tx, ty, len, s0, s1, nMax)
+                return Placed(e, xs[e], ys[e], tx, ty, len, s0, s1, nMin, nMax)
             }
             /**
              * Smallest distance from the rectangle t in [t0, t1], n in [n0, n1] of edge [p]'s frame to any part of another edge that
@@ -306,17 +310,18 @@ internal class OutlinePlan(
                 val name = "bump-out ${i + 1}"
                 if (listOf(b.x0, b.y0, b.x1, b.y1, b.protrusionMm).any { !it.isFinite() }) { problems += "$name has a value that is not a number"; return@forEachIndexed }
                 if (b.kind == BumpoutKind.BACK) { problems += "$name: a plug that stands out of the back is not built yet; only a plug on an edge is"; return@forEachIndexed }
-                val rangeOk = b.protrusionMm in CaseSketch.MIN_PROTRUSION..CaseSketch.MAX_PROTRUSION
-                if (!rangeOk) problems += "$name: how far the plug stands out must be between ${Fmt.num(CaseSketch.MIN_PROTRUSION)} and ${Fmt.num(CaseSketch.MAX_PROTRUSION)} mm (typed ${Fmt.num(b.protrusionMm)})"
+                val rangeOk = CaseSketch.protrusionUsable(b)
+                CaseSketch.protrusionProblem(name, b)?.let { problems += it }
                 cutouts.forEachIndexed { j, c -> if (c.x0 < b.x1 && b.x0 < c.x1 && c.y0 < b.y1 && b.y0 < c.y1) problems += "$name overlaps cut-out ${j + 1} (${c.role}): move one of them" }
                 when {
                     b.x1 - b.x0 < minSize || b.y1 - b.y0 < minSize -> problems += "$name is smaller than $minSize mm"
-                    sd(ox - (b.x0 + b.x1) / 2, oy - (b.y0 + b.y1) / 2) > 0 -> problems += "$name is centred outside the outline"
-                    outsideBy(b.x0, b.y0, b.x1, b.y1) > slack -> problems += "$name sticks out of the outline by more than $slack mm"
                     else -> {
+                        // The box may lie on the object, across the edge or over the visible plug outside it; its centre may be outside
+                        // the outline. It must meet the edge nearest its centre, seen across that edge (the rule of [bumpPlacement]).
                         val p = place(b.x0, b.y0, b.x1, b.y1); val c = CaseDesign.BUMP_CLEARANCE; val reach = b.protrusionMm + c
                         when {
-                            -p.nMax > slack -> problems += "$name is not at an edge of the outline (${Fmt.num(-p.nMax, 2)} mm away): a plug on an edge stands out of that edge, so draw its footprint touching the edge"
+                            -p.nMax > slack -> problems += CaseSketch.notAtAnEdge(name, "the outline", "it ends ${Fmt.num(-p.nMax, 2)} mm short of the nearest edge")
+                            p.nMin > slack -> problems += CaseSketch.notAtAnEdge(name, "the outline", "it is ${Fmt.num(p.nMin, 2)} mm away from the nearest edge")
                             p.s0 - c - wall < 0 || p.s1 + c + wall > p.len ->
                                 problems += "$name runs past the end of the straight edge it sits on: a bump-out is built on one straight edge only, so move it away from the corner"
                             rangeOk && otherWalls(p, p.s0 - c - wall, p.s1 + c + wall, OFF_LINE, fit + wall + reach, outside = true) < fit + wall ->

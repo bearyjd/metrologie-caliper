@@ -71,6 +71,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import io.github.bearyjd.metrologie.core.model.InstrumentCapability
+import io.github.bearyjd.metrologie.export.CaseSketch
 import io.github.bearyjd.metrologie.core.model.PlanItemId
 import io.github.bearyjd.metrologie.session.CaptureStatus
 import io.github.bearyjd.metrologie.session.CommandResult
@@ -379,7 +380,7 @@ private fun TapStep(e: TapEditor, picture: Bitmap?, onAction: (TapAction) -> Uni
     Row(Modifier.horizontalScroll(rememberScrollState()).semantics { contentDescription = modeLabel }, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
         TapMode.entries.forEach { m -> FilterChip(selected = mode == m, onClick = { mode = m }, label = { Text(stringResource(m.label)) }, modifier = Modifier.heightIn(min = 48.dp)) }
     }
-    Text(stringResource(if (mode == TapMode.OUTLINE) R.string.photo_hint_outline else R.string.photo_hint_mark), style = MaterialTheme.typography.bodySmall)
+    Text(stringResource(when (mode) { TapMode.OUTLINE -> R.string.photo_hint_outline; TapMode.OUT -> R.string.photo_hint_out; else -> R.string.photo_hint_mark }), style = MaterialTheme.typography.bodySmall)
     BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         // The whole picture is shown, as large as fits: at most the screen's width and 440 dp high, so the buttons below stay in reach.
         val ratio = o.imageWidth.toFloat() / o.imageHeight
@@ -487,7 +488,7 @@ private fun readingText(mm: Double): String = mm.toString().removeSuffix(".0")
 @Composable
 private fun needState(n: NeedItem): String = when (n.state) {
     NeedState.MISSING -> stringResource(R.string.photo_state_missing)
-    NeedState.NOT_CONFIRMED -> stringResource(R.string.photo_state_pending, readingText(n.valueMm ?: 0.0))
+    NeedState.NOT_CONFIRMED -> stringResource(if (n.kind == NeedKind.STANDS_OUT) R.string.photo_state_pending_typed_feature else R.string.photo_state_pending, readingText(n.valueMm ?: 0.0))
     NeedState.DONE -> stringResource(if (n.kind == NeedKind.STANDS_OUT) R.string.photo_state_done_typed_feature else R.string.photo_state_done, readingText(n.valueMm ?: 0.0))
 }
 
@@ -569,12 +570,28 @@ private fun CaptureStep(
         val mark = need.markIndex ?: return
         Text(stringResource(R.string.photo_cap_out, mark + 1), style = MaterialTheme.typography.bodyLarge)
         Text(stringResource(R.string.photo_cap_out_note), style = MaterialTheme.typography.bodySmall)
-        need.valueMm?.let { Text(stringResource(R.string.photo_cap_done, readingText(it)), style = MaterialTheme.typography.titleMedium) }
-        OutlinedTextField(typed, { typed = it.take(8) }, label = { Text(stringResource(R.string.photo_cap_field)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
-        SecondaryButton(stringResource(R.string.photo_cap_use_typed), enabled = !busy && typedMm(typed) != null, onClick = {
-            val mm = typedMm(typed) ?: return@SecondaryButton
-            onSave(view.outline.copy(marks = view.outline.marks.mapIndexed { i, m -> if (i == mark) m.copy(protrusionMm = mm) else m })); typed = ""
-        })
+        // The text that waits for the one-line check that it is in millimetres (a number above the limit that needs the question).
+        var asking by rememberSaveable(index) { mutableStateOf<String?>(null) }
+        val checkAbove = limitText(CaseSketch.PROTRUSION_CHECK_ABOVE)
+        val stored = need.valueMm
+        if (stored != null && need.state == NeedState.DONE) Text(stringResource(R.string.photo_cap_done, readingText(stored)), style = MaterialTheme.typography.titleMedium)
+        // Just typed, or stored earlier without the check (a project from before the check existed): asked here, never assumed.
+        val toCheck = asking?.let(::typedMm) ?: stored?.takeIf { need.state == NeedState.NOT_CONFIRMED }
+        if (toCheck != null) {
+            Text(stringResource(R.string.photo_cap_out_check, readingText(toCheck), checkAbove), style = MaterialTheme.typography.titleMedium)
+            SecondaryButton(stringResource(R.string.photo_cap_confirm), enabled = !busy, onClick = { onSave(withTypedOut(view.outline, mark, toCheck, confirmedMm = true)); asking = null; typed = "" })
+            if (asking != null) SecondaryButton(stringResource(R.string.photo_cap_out_retype), enabled = !busy, onClick = { asking = null })
+        }
+        if (asking == null) {
+            val entry = typedOut(typed)
+            OutlinedTextField(typed, { typed = it.take(8) }, label = { Text(stringResource(R.string.photo_cap_field)) }, singleLine = true, isError = entry == TypedOut.OUT_OF_RANGE, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
+            // A number outside the limits is refused here, where it is typed, with the limits said; it is not stored.
+            if (entry == TypedOut.OUT_OF_RANGE) Text(stringResource(R.string.photo_cap_out_range, limitText(CaseSketch.MIN_PROTRUSION), limitText(CaseSketch.MAX_PROTRUSION)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+            SecondaryButton(stringResource(R.string.photo_cap_use_typed), enabled = !busy && (entry == TypedOut.USE || entry == TypedOut.ASK_UNIT), onClick = {
+                val mm = typedMm(typed) ?: return@SecondaryButton
+                if (entry == TypedOut.ASK_UNIT) asking = typed else { onSave(withTypedOut(view.outline, mark, mm, confirmedMm = false)); typed = "" }
+            })
+        }
         return
     }
 

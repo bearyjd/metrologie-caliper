@@ -10,7 +10,7 @@ What is decided and built (DEMONSTRATED in JVM tests only; nothing is run on a d
 
 - Decisions 1, 2, 3, 5, 6, 7 for `EDGE`. The data model holds a `kind` (`EDGE`, `BACK`) so `BACK` can be added later without a format change; `BACK` is refused by `problems()` with the message "not built yet".
 - **Clearance: `CaseDesign.BUMP_CLEARANCE` = 0.6 mm, ASSUMED, not verified by a print.** Reason for the value: twice the 0.3 mm `FIT` (the plug is rigid on a phone that already has `FIT` of play in the pocket) and FDM tolerances of a few tenths of a millimetre. A test print decides the real value.
-- Protrusion limits (ASSUMED): 0.5 to 20 mm. Below 0.5 mm the bulge is inside the fit gap and the 0.3 mm mesh step; above 20 mm it is far more than a plug and most likely a unit slip (centimetres typed for millimetres). At most one bump-out per sketch.
+- Protrusion limits (ASSUMED): 0.5 to 20 mm. Below 0.5 mm the bulge is inside the fit gap and the 0.3 mm mesh step; above 20 mm it is far more than a plug and most likely a unit slip (centimetres typed for millimetres). At most one bump-out per sketch. **Changed on 2026-12-19, see "Note of 2026-12-19" below: above 20 mm the number is asked about, not refused; the hard limit is 80 mm. The rule for where the footprint may be drawn changed on the same day.**
 - Project format: minor version 1.1 (see the section "Project format" below).
 - **Still open (a test print decides):** print orientation, supports, and a 45 degree underside chamfer on the bulge. None is built; no chamfer and no supports logic exist. The `EDGE` bulge overhangs the side when the floor is on the bed (HYPOTHESIS, unprinted).
 - The plug dimensions are not known at build time and are not invented: the user types the protrusion at runtime. The plug's height is not asked; the pocket is ASSUMED to span the whole phone thickness (the plug is taken to be no taller than the phone). A plug taller than the phone is the `BACK` kind, which is not built.
@@ -48,6 +48,43 @@ Nothing is printed. No accuracy or fit claim is made.
 - Storage: `sketch-bumpout-N` features (kind OTHER, role `bumpout:EDGE:protrusion-mm:VALUE`, Outline2D footprint, ESTIMATED, PROPOSED, basis text "protrusion typed by the user from a caliper reading, not captured as a reading, PLACEHOLDER uncertainty"). Removing it writes a REJECTED revision, as for cut-outs. The readings export is untouched: the protrusion is not a reading.
 - UI: a Bump-out chip next to Camera, Button, Port and Speaker in the sketch step; the footprint is drawn with the same drag gesture; a text field "How far the plug stands out (mm)" with a hint, shown back as typed ("as you typed it (not measured)"). A bump-out without a usable number is saved as not-a-number so the save is refused and reported, never left out of the case silently.
 - Not built: `BACK` kind, a second bump-out, chamfer, supports, the template items of decision 4, a device run.
+
+## Note of 2026-12-19: the footprint rule and the upper limit changed (step F6)
+
+**Why.** The owner ran "Photograph something" on a real phone on 2026-12-19 (a photo taken with a Samsung phone; a box with four sharp corners; side A 155.47 mm, side B 75.5 mm, height 8.3 mm, all caliper readings; the plug measured with the caliper and typed: it stands out 22.27 mm). "Make the case" refused twice:
+
+1. "Bump-out 1 is centred outside the object." The screen said "Drag a box over it on the picture". The owner did that, over the visible plug below the bottom edge of the phone. The check required the centre of the box to be on the phone, and the message did not say what to do instead.
+2. "How far the plug stands out must be between 0.5 and 20 mm (typed 22.27)." The 20 mm ceiling was an ASSUMED guard against a typing slip. A real caliper measurement was refused by a guess.
+
+Both are faults of the E1 rules, not of the input. Both rules below are **ASSUMED**; neither was tried on a device or on a print.
+
+**A. Where the box may be drawn (both entry points: the phone wizard's Bump-out chip and "Something sticks out" in "Photograph something"; box case and outline case).** The dragged box is kept as drawn (raw input) and is read like this:
+
+1. The edge is the one nearest the centre of the box, by the nearest-edge rule the button and port cut-outs use. The distances are signed, so the rule holds for a centre outside the object: a box over a plug below the bottom edge has its centre past that edge, and that edge is the nearest.
+2. The box must meet that edge. Seen across the edge it may end at most 3 mm (`EDGE_SLACK`, the slack of E1) short of the edge on the inside, and may begin at most 3 mm away from it on the outside. So a box on the object touching the edge (E1), a box across the edge, and a box only over the visible plug are all accepted.
+3. **The footprint is the extent of the box along that edge.** It must stay on the edge (box case: within 3 mm of its two ends, as in E1; outline case: the footprint with clearance and wall must fit on the one straight edge, as in F3).
+4. How far the box reaches across the edge is not used for anything. The part outside the object is the plug itself. **How far the plug stands out is always the typed number; it is never taken from the picture.**
+5. A box that meets no edge is refused, with what to do: "bump-out N is not at an edge of the phone (it is X mm away from the nearest edge): drag the box over the place where the plug meets the edge of the phone; the box may reach past the edge". A box on the object that ends more than 3 mm short of the edge is refused as before, with the same advice.
+
+Not changed: at most one bump-out; no overlap with a cut-out (the test is still on the drawn boxes); EDGE only; the geometry of the bulge and the pocket (`CaseMesh`, the scripts) is the E1 geometry, which already used only the extent along the edge. Consequence: a box on the edge, one across it and one over the plug with the same extent along the edge give the same case, byte for byte (JVM test). The footprint stays ESTIMATED (read from pixels).
+
+Limits of the rule: the width of the plug is whatever the box is wide along the edge, so a box dragged generously over the plug gives a wider pocket. On an edge that is not parallel to the picture's axes (outline case) the extent along the edge is the span of the upright box's corners, which is wider than the box. A box drawn over a plug far out along a cable, more than 3 mm from the edge, is refused. Whether 3 mm is the right slack for a finger drag is not known.
+
+**B. The upper limit.** Named constants in `CaseSketch`, each with its reason in the KDoc:
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `MIN_PROTRUSION` | 0.5 mm | unchanged: below it the number is refused |
+| `PROTRUSION_CHECK_ABOVE` | 20 mm | the old ceiling, now a question: a number above it is used only after the user has seen the one-line check "22.27 is more than 20 mm. Is this number in millimetres?" on the screen where the number is typed and answered "Yes, use it" |
+| `MAX_PROTRUSION` | 80 mm | hard limit, refused whatever was confirmed |
+
+Why 80 mm: 4 times the old value. One plug has been measured (22.27 mm); nothing is known about others, so the limit sits well above it. A number above 80 mm is more likely a missing decimal point (2227 for 22.27), a number in another unit, or the length of a cable than a rigid plug a case wall is to enclose. It is a guess and is labelled ASSUMED; a longer real plug would need it changed, with the reason recorded here.
+
+The answer is stored with the bump-out (`CaseBumpout.unitChecked`, `OutlineMark.protrusionChecked`). The generator refuses a number above 20 mm without it, so the export cannot be reached past the question, and a project saved before this change with such a number shows the question when its line is opened. The answer says only that the user confirmed the unit. It does not make the number right, and it does not make it a measurement: the plug size stays a TYPED estimate (ESTIMATED, PLACEHOLDER uncertainty), not a captured reading, exactly as in decision 3.
+
+Storage (no format version change): `:mm-checked` is appended to the `sketch-bumpout-N` role and `;mm-checked=true` to the `tap-mark-N` role, only when the answer was given. Records without it are the same text as before. An app from before this change reads the number, ignores the addition and refuses the number at export, because its ceiling was 20 mm; it cannot make a case that leaves the plug out. The export id of a bump-out without the answer is unchanged (JVM test).
+
+Evidence (JVM, DEMONSTRATED on made-up boxes with the sizes of the run): `BumpoutFootprintTest`, `TappedOutlineTest`, `TappedOutlineSessionTest`, `SketchSaveTest`, `PhotoFlowLogicTest`. **UNVERIFIED:** everything on a device (the phone was in use by the owner; no install, no input); the real photo and taps of the run (they were not kept); whether a case with a 22.27 mm bulge prints or fits. Nothing has been printed. No accuracy or fit claim.
 
 ## Project format (decision 7, done as PROJECT_FORMAT 5.1 and 5.2 prescribe)
 
@@ -91,7 +128,8 @@ Negative: more geometry for the 0.3 mm surface-nets step and the simplifier, so 
 - Does the plug stand out of the phone's back or out of a side? How far, and what are its base length and width? (Owner.)
 - Is the plug permanently attached, as stated, or does it ever come off? A removable plug changes the pocket (no need to enclose it when absent).
 - Material and printer for the hard case (affects clearance and orientation). Not guessed here.
-- Clearance margin and the protrusion limits: values chosen above (ASSUMED); the first test print confirms or changes them.
+- Clearance margin and the protrusion limits: values chosen above (ASSUMED); the first test print confirms or changes them. The upper limit was changed on 2026-12-19 by a real plug, not by a print (see the note of that day); 80 mm and the 3 mm slack of the footprint rule have no data behind them.
+- A bulge of 22.27 mm plus clearance is a long overhang at the end of the case. Whether it prints without support, and whether the case can still be put on with the plug attached, is UNVERIFIED (HYPOTHESIS: it needs supports or another orientation).
 - Print orientation and whether a chamfer removes the need for supports: HYPOTHESIS until printed. Open on purpose; nothing is built for it.
 - Effect on generation time and on the simplify budget on the device: UNVERIFIED (JVM figures above only).
 - The 3D preview shows the bulge (JVM test of the capped preview parse: bounds within 3 mm of the full mesh, bulge present); not looked at on a device (UNVERIFIED).
