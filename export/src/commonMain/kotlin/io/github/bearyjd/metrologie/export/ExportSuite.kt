@@ -112,6 +112,13 @@ public object ExportSuite {
          * those three numbers is not the object, so no file of it is written. Ignored without an outline.
          */
         outlineOnly: Boolean = false,
+        /**
+         * Plain sentences about how the case's shape was made that the reader of the files must see, for example that a tapped
+         * outline was adjusted to the caliper readings and by how much (ADR-0018, step F5). Each is written as a comment into the
+         * case script and into `export.json` (`caseNotes`). Empty writes nothing, so every output stays byte for byte as it was.
+         * Not part of the export id: a note only describes what the ledger heads already cover.
+         */
+        caseNotes: List<String> = emptyList(),
         /** Fraction 0..1 of the slow part (the phone-case mesh); may throw `CancellationException` to abort. Not part of the export id. */
         onProgress: ((Float) -> Unit)? = null,
     ): ExportBundle {
@@ -142,8 +149,8 @@ public object ExportSuite {
         if (!partFiles) warnings += "only the case around the tapped outline was written: the project's three readings are two outline edges and the height, so the template part (a block of those numbers) is not the object and no file of it is made"
         if (options.scripts) {
             if (partFiles) files += text("$stem.scad", Scripts.openScad(model), ExportLevel.PARAMETRIC_SCRIPT, "text/plain")
-            if (caseOutline != null) files += text("${stem}_outline_case.scad", Scripts.outlineCaseOpenScad(model, caseOutline, outlineCuts, outlineBumps), ExportLevel.PARAMETRIC_SCRIPT, "text/plain")
-            else Scripts.phoneCaseOpenScad(model, caseSketch)?.let { files += text("${stem}_phone_case.scad", it, ExportLevel.PARAMETRIC_SCRIPT, "text/plain") }
+            if (caseOutline != null) files += text("${stem}_outline_case.scad", Scripts.outlineCaseOpenScad(model, caseOutline, outlineCuts, outlineBumps, caseNotes), ExportLevel.PARAMETRIC_SCRIPT, "text/plain")
+            else Scripts.phoneCaseOpenScad(model, caseSketch, caseNotes)?.let { files += text("${stem}_phone_case.scad", it, ExportLevel.PARAMETRIC_SCRIPT, "text/plain") }
             if (partFiles) files += text("${stem}_cadquery.py", Scripts.cadQuery(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
             if (partFiles) files += text("${stem}_build123d.py", Scripts.build123d(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
         }
@@ -177,7 +184,7 @@ public object ExportSuite {
             files += text("readings.csv", MeasurementExport.csv(measurements, rawFrames, options.policy, targets), ExportLevel.DATA, "text/csv")
         }
         val id = exportId(model, options, caseOutline, outlineOnly)
-        files += ExportFile("export.json", ExportHeader.build(id, model, context, files, measurements, caseOutline, outlineOnly).encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
+        files += ExportFile("export.json", ExportHeader.build(id, model, context, files, measurements, caseOutline, outlineOnly, caseNotes).encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
         return ExportBundle(id, files, warnings)
     }
 }
@@ -201,6 +208,8 @@ public object ExportHeader {
          * statement in place of the status sentence, and for every parameter what its reading really is. Ignored without an outline.
          */
         outlineOnly: Boolean = false,
+        /** Sentences about how the case's shape was made ([ExportSuite.generate]'s `caseNotes`); written as `caseNotes` when not empty. */
+        caseNotes: List<String> = emptyList(),
     ): String {
         // The template only carried the readings: its parameters are not sizes of a part of that shape, and the header must not say they are.
         val carrier = outlineOnly && caseOutline != null
@@ -252,6 +261,7 @@ public object ExportHeader {
             "verticesStatement" to "Outline points in millimetres, picture axes (x to the right, y down) about the object's centre, in the order given. ESTIMATED from taps with PLACEHOLDER uncertainty; not measurements.",
             "verticesMm" to caseOutline.vertices.map { JsonOut.Raw("[" + mm(it.x) + ", " + mm(it.y) + "]") },
         )
+        if (caseNotes.isNotEmpty()) header["caseNotes"] = caseNotes.map { Fmt.oneLine(it) }
         return JsonOut.write(header)
     }
 

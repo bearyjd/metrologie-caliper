@@ -8,6 +8,7 @@ import io.github.bearyjd.metrologie.core.model.canBeMeasured
 import io.github.bearyjd.metrologie.core.model.isAccepted
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.round
@@ -75,13 +76,19 @@ public sealed interface TapScaleResult<out T> {
  */
 public data class TiltCheck(val oppositeSidesPercent: Double, val twoScalesPercent: Double, val pxPerMm: Double) {
     public val oppositeSidesOk: Boolean get() = oppositeSidesPercent <= MAX_OPPOSITE_SIDES_PERCENT
+    /** True when (b) is small enough to need no notice. Above it the box is still fitted to both readings, up to [twoScalesAdjustable]. */
     public val twoScalesOk: Boolean get() = twoScalesPercent <= MAX_TWO_SCALES_PERCENT
+    /** True when (b) is at most [OutlineAdjustment.MAX_PERCENT]: the taps are fitted to both readings (owner decision, 2026-12-19). Above it the box is refused. */
+    public val twoScalesAdjustable: Boolean get() = twoScalesPercent <= OutlineAdjustment.MAX_PERCENT
+    /** Both numbers within their silent gates: nothing to tell the user. */
     public val passes: Boolean get() = oppositeSidesOk && twoScalesOk
 
     public companion object {
         /**
          * ASSUMED gate for (b), 3 percent: the value of [PhoneFrame.MAX_SKEW_PERCENT] (itself a HYPOTHESIS), so the tap path is not
          * looser than the automatic-outline path. No data behind it; ADR-0018 leaves the gates open until the experiment has run.
+         * Since the owner decision of 2026-12-19 this is the limit for fitting the box to both readings **without a notice**; the
+         * refusal moved to [OutlineAdjustment.MAX_PERCENT].
          */
         public const val MAX_TWO_SCALES_PERCENT: Double = PhoneFrame.MAX_SKEW_PERCENT
 
@@ -127,6 +134,10 @@ public data class ScaledOutline(
     val tilt: TiltCheck?,
     /** True when the photo was ASSUMED to be from straight above because nothing in the taps could straighten it. */
     val straightAboveAssumed: Boolean,
+    /** How the readings were used and how far the taps were moved to meet them. Null on the four-corner path (see [tilt]). */
+    val adjustment: OutlineAdjustment? = null,
+    /** Straight-above path: the map that placed [verticesMm], for placing marks on the same photo. Null on the four-corner path. */
+    val pictureToMm: PictureToMm? = null,
 ) {
     public val valueClass: ValueClass get() = ValueClass.ESTIMATED
 }
@@ -136,8 +147,12 @@ public data class ScaledOutline(
  * non-rectangular outline open. Two paths are offered so a later step can try them; neither is tested on a real photo.
  */
 public object OutlineScale {
-    /** ASSUMED gate, 3 percent, the same number as the box's two-scales gate; no data behind it. */
-    public const val MAX_CHECK_DISAGREEMENT_PERCENT: Double = 3.0
+    /**
+     * ASSUMED gate, 3 percent, the same number as the box's two-scales gate; no data behind it. Since the owner decision of
+     * 2026-12-19 it refuses only when the two edges are not roughly perpendicular ([AdjustmentKind.UNIFORM_CHECKED]); for roughly
+     * perpendicular edges it is the limit below which the adjustment needs no notice ([OutlineAdjustment.SILENT_PERCENT]).
+     */
+    public const val MAX_CHECK_DISAGREEMENT_PERCENT: Double = OutlineAdjustment.SILENT_PERCENT
 
     /** ASSUMED: a check edge closer than this to the direction of the scale edge is refused, because a tilt about that direction would not show in it. */
     public const val MIN_CHECK_ANGLE_DEG: Double = 30.0
@@ -145,22 +160,76 @@ public object OutlineScale {
     /** The longest edge: a tap error is the smallest share of it. */
     public fun suggestScaleEdge(outline: TapOutline): Int = (0 until outline.edgeCount).maxByOrNull { outline.edgeLengthPx(it) } ?: 0
 
-    /** The edge that is long and as square to [scaleEdge] as possible; null when no edge is far enough from its direction. */
+    /**
+     * The edge to ask the second reading for; null when no edge is far enough from the direction of [scaleEdge].
+     *
+     * First choice: the longest edge that is roughly square to [scaleEdge] (within [OutlineAdjustment.PERPENDICULAR_TOLERANCE_DEG]
+     * of a right angle, the same test as in [fromStraightAbove]), because only for such an edge is the outline adjusted to both
+     * readings ([AdjustmentKind.PER_AXIS], owner decision 2026-12-19). A longer slanted edge is passed over for it: with a slanted
+     * edge the second reading only checks the first and a disagreement above [MAX_CHECK_DISAGREEMENT_PERCENT] refuses.
+     * When no edge is roughly square: the edge that is long and as square as possible (length times the sine of the angle), among
+     * those at least [MIN_CHECK_ANGLE_DEG] off, as before.
+     *
+     * Not weighed here: a square edge that is short. A tap error is a larger share of a short edge, so the adjustment made from it
+     * is less sure. The limits of the adjustment ([OutlineAdjustment.SILENT_PERCENT], [OutlineAdjustment.MAX_PERCENT]) still apply.
+     */
     public fun suggestCheckEdge(outline: TapOutline, scaleEdge: Int): Int? =
+        (0 until outline.edgeCount).filter { it != scaleEdge && roughlySquare(outline, scaleEdge, it) }.maxByOrNull { outline.edgeLengthPx(it) }
+            ?: suggestCheckEdgeF4(outline, scaleEdge)
+
+    /**
+     * The edge step F4 suggested for the second reading, before F5 changed the rule: long and as square to [scaleEdge] as possible
+     * (length times the sine of the angle), among the edges at least [MIN_CHECK_ANGLE_DEG] off; null when there is none.
+     *
+     * **Kept unchanged on purpose.** A project saved by F4 did not store which edge was suggested, so the reading for the second
+     * edge was taken on the edge this rule names. A reader of such a record must use this rule and not [suggestCheckEdge], or the
+     * reading lands on another edge (review of PR #134). It is null exactly when [suggestCheckEdge] is null.
+     */
+    public fun suggestCheckEdgeF4(outline: TapOutline, scaleEdge: Int): Int? =
         (0 until outline.edgeCount).filter { it != scaleEdge && sinBetween(outline, scaleEdge, it) >= sin(MIN_CHECK_ANGLE_DEG * PI / 180) }
             .maxByOrNull { outline.edgeLengthPx(it) * sinBetween(outline, scaleEdge, it) }
 
+    /** The angle between two edges as lines, 0 to 90 degrees; NaN when one of them has no length. */
+    internal fun angleBetweenDeg(outline: TapOutline, a: Int, b: Int): Double {
+        val ax = outline.edgeEnd(a).x - outline.edgeStart(a).x; val ay = outline.edgeEnd(a).y - outline.edgeStart(a).y
+        val bx = outline.edgeEnd(b).x - outline.edgeStart(b).x; val by = outline.edgeEnd(b).y - outline.edgeStart(b).y
+        val lenA = sqrt(ax * ax + ay * ay)
+        if (!(lenA > 0 && lenA.isFinite())) return Double.NaN
+        val along = (bx * ax + by * ay) / lenA; val across = (by * ax - bx * ay) / lenA
+        if (along == 0.0 && across == 0.0) return Double.NaN
+        return atan2(abs(across), abs(along)) * 180 / PI
+    }
+
+    /** The one test for "roughly perpendicular": it decides both which edge is suggested and whether the outline is adjusted. */
+    internal fun roughlySquare(outline: TapOutline, scaleEdge: Int, checkEdge: Int): Boolean =
+        angleBetweenDeg(outline, scaleEdge, checkEdge) >= 90.0 - OutlineAdjustment.PERPENDICULAR_TOLERANCE_DEG
+
     /**
-     * One confirmed reading on [scaleEdge] sets millimetres per pixel; a second confirmed reading on [checkEdge] is only compared
-     * with it and never averaged in. The photo is ASSUMED to be from straight above: that cannot be tested for an unknown shape, and
-     * the check only catches a tilt or a wrong reading large enough to show between these two edges. Disagreement above
-     * [MAX_CHECK_DISAGREEMENT_PERCENT] refuses. The origin of the result is the centre of the outline's bounding box.
+     * Millimetres for an outline that is not a box, from two confirmed readings on two of its edges. The readings are MEASURED and
+     * the taps are ESTIMATED, so where they disagree **the outline is adjusted to the readings** (owner decision, 2026-12-19); it
+     * is no longer refused at 3 percent.
+     *
+     * - The two edges are roughly perpendicular in the picture (within [OutlineAdjustment.PERPENDICULAR_TOLERANCE_DEG] of a right
+     *   angle, ASSUMED): the reading on [scaleEdge] sets millimetres per pixel **along** that edge, and the reading on [checkEdge]
+     *   sets millimetres per pixel **across** it, so that both edges come out at exactly their readings. Every other point moves
+     *   with the same two scales ([AdjustmentKind.PER_AXIS]). Up to [OutlineAdjustment.SILENT_PERCENT] disagreement no notice is
+     *   needed; up to [OutlineAdjustment.MAX_PERCENT] the result says a notice is ([OutlineAdjustment.level]); above it the answer
+     *   is [ScaleRefusal.READINGS_AND_TAPS_DISAGREE], because the readings and the taps then probably describe different edges.
+     * - Otherwise (the check edge is at least [MIN_CHECK_ANGLE_DEG] from the scale edge but not roughly perpendicular): one scale
+     *   from [scaleEdge] for the whole outline, the second reading is only compared with it and never averaged in, and a
+     *   disagreement above [MAX_CHECK_DISAGREEMENT_PERCENT] refuses, as before ([AdjustmentKind.UNIFORM_CHECKED]).
+     *
+     * The photo is ASSUMED to be from straight above: that cannot be tested for an unknown shape. The adjustment is one stretch
+     * of the whole picture across the scale edge. It is right for a photo tilted about that edge (without visible perspective) and
+     * wrong for one misplaced tap, a reading taken on another edge, or a tilt about any other direction; nothing here can tell
+     * these apart. The adjusted outline is a derived value: ESTIMATED with PLACEHOLDER uncertainty, never MEASURED. Only the two
+     * edge lengths are the readings. The origin of the result is the centre of the tapped outline's bounding box; the axes are
+     * the picture's (no turn).
      *
      * With [checkEdge] null an edge is suggested ([suggestCheckEdge]) and the answer is [TapScaleResult.NeedsReading] naming it.
-     * A [checkReading] given without its [checkEdge] is **not used**: nothing says which edge it was taken on, so it cannot
-     * check anything; the [TapScaleResult.NeedsReading] message then says so. The two readings must be two different
-     * measurements ([sameMeasurement]): the scale reading given again as the check reading would check nothing and is answered
-     * with [TapScaleResult.NeedsReading] for the check edge.
+     * A [checkReading] given without its [checkEdge] is **not used**: nothing says which edge it was taken on; the
+     * [TapScaleResult.NeedsReading] message then says so. The two readings must be two different measurements
+     * ([sameMeasurement]): the scale reading given again for the second edge is answered with [TapScaleResult.NeedsReading].
      */
     public fun fromStraightAbove(outline: TapOutline, scaleEdge: Int, scaleReading: CaliperReading?, checkEdge: Int?, checkReading: CaliperReading?): TapScaleResult<ScaledOutline> {
         val n = outline.edgeCount
@@ -186,24 +255,71 @@ public object OutlineScale {
                 "The reading for edge ${check + 1} is the same measurement as the one for edge ${scaleEdge + 1} (reading ${scaleReading.id}), so it checks nothing. Measure edge ${check + 1} with the caliper as a reading of its own.",
             )
         }
-        val mmPerPx = scaleReading.valueMm / outline.edgeLengthPx(scaleEdge)
-        val disagreement = abs(outline.edgeLengthPx(check) * mmPerPx - checkReading.valueMm) / checkReading.valueMm * 100
-        if (disagreement > MAX_CHECK_DISAGREEMENT_PERCENT) {
+        val cannot = TapScaleResult.Refused(ScaleRefusal.CANNOT_STRAIGHTEN, "The outline cannot be given a size from these two readings and these points. Check the points and the readings.")
+        val lenA = outline.edgeLengthPx(scaleEdge); val lenB = outline.edgeLengthPx(check)
+        if (!(lenA > 0 && lenB > 0 && lenA.isFinite() && lenB.isFinite())) return cannot
+        // Unit vector along the scale edge and the one across it, in the picture.
+        val ux = (outline.edgeEnd(scaleEdge).x - outline.edgeStart(scaleEdge).x) / lenA; val uy = (outline.edgeEnd(scaleEdge).y - outline.edgeStart(scaleEdge).y) / lenA
+        val bx = outline.edgeEnd(check).x - outline.edgeStart(check).x; val by = outline.edgeEnd(check).y - outline.edgeStart(check).y
+        val bAlong = bx * ux + by * uy; val bAcross = by * ux - bx * uy
+        val angleDeg = atan2(abs(bAcross), abs(bAlong)) * 180 / PI
+        val along = scaleReading.valueMm / lenA
+        val disagreement = abs(lenB * along - checkReading.valueMm) / checkReading.valueMm * 100
+        if (!(along > 0 && along.isFinite() && disagreement.isFinite())) return cannot
+        val perAxis = roughlySquare(outline, scaleEdge, check)
+        val causes = "A point may be off, a reading may belong to another edge, or the photo was not taken from straight above. Check the points and the readings, or retake the photo."
+        if (!perAxis && disagreement > MAX_CHECK_DISAGREEMENT_PERCENT) {
             return TapScaleResult.Refused(
                 ScaleRefusal.READINGS_AND_TAPS_DISAGREE,
                 "The two readings disagree with the tapped outline by ${one(disagreement)} % (limit ${one(MAX_CHECK_DISAGREEMENT_PERCENT)} %). " +
-                    "A point may be off, a reading may belong to another edge, or the photo was not taken from straight above. Check the points and the readings, or retake the photo.",
+                    "Edge ${check + 1} is ${one(angleDeg)} degrees from edge ${scaleEdge + 1}, not close enough to a right angle for the outline to be adjusted to both readings, so the second reading only checks the first. " +
+                    "$causes Or pick an edge that runs square across edge ${scaleEdge + 1}.",
                 disagreement,
             )
         }
+        if (perAxis && disagreement > OutlineAdjustment.MAX_PERCENT) {
+            return TapScaleResult.Refused(
+                ScaleRefusal.READINGS_AND_TAPS_DISAGREE,
+                "The two readings disagree with the tapped outline by ${one(disagreement)} % (limit ${one(OutlineAdjustment.MAX_PERCENT)} %). " +
+                    "That is too much to adjust the outline to: the readings and the points probably describe different edges. $causes",
+                disagreement,
+            )
+        }
+        val across = if (perAxis) {
+            // |M b| must be the second reading, with M = along on the edge's direction and across on the direction square to it.
+            val square = (checkReading.valueMm * checkReading.valueMm - along * along * bAlong * bAlong) / (bAcross * bAcross)
+            if (!(square > 0 && square.isFinite())) return cannot
+            sqrt(square)
+        } else along
+        val nx = -uy; val ny = ux
         val xs = outline.vertices.map { it.x }; val ys = outline.vertices.map { it.y }
-        val cx = (xs.min() + xs.max()) / 2; val cy = (ys.min() + ys.max()) / 2
-        val basis = "ESTIMATED from ${outline.vertices.size} taps on a photo, not measured; scale from confirmed reading ${scaleReading.id} (${two(scaleReading.valueMm)} mm) on edge ${scaleEdge + 1}; " +
-            "checked against confirmed reading ${checkReading.id} (${two(checkReading.valueMm)} mm) on edge ${check + 1}, disagreement ${one(disagreement)} %; " +
-            "photo ASSUMED taken from straight above (not tested); origin at the centre of the outline; PLACEHOLDER uncertainty; " +
-            "polygon scale rule is Proposed in ADR-0018, not accepted"
+        val map = PictureToMm(
+            (xs.min() + xs.max()) / 2, (ys.min() + ys.max()) / 2,
+            along * ux * ux + across * nx * nx, along * ux * uy + across * nx * ny, along * ux * uy + across * nx * ny, along * uy * uy + across * ny * ny,
+        )
+        val verticesMm = outline.vertices.map { map.toMm(it) }
+        if (verticesMm.any { !(it.x.isFinite() && it.y.isFinite()) }) return cannot
+        val stretch = (across / along - 1) * 100
+        val adjustment = OutlineAdjustment(if (perAxis) AdjustmentKind.PER_AXIS else AdjustmentKind.UNIFORM_CHECKED, disagreement, if (perAxis) stretch else 0.0, along, across, angleDeg)
+        val head = "ESTIMATED from ${outline.vertices.size} taps on a photo, not measured; "
+        val tail = "photo ASSUMED taken from straight above (not tested); origin at the centre of the outline; PLACEHOLDER uncertainty; polygon scale rule is Proposed in ADR-0018, not accepted"
+        val basis = if (perAxis) {
+            head + "ADJUSTED to the two confirmed readings, a derived outline and not a measurement (owner decision 2026-12-19): " +
+                "scale along edge ${scaleEdge + 1} from confirmed reading ${scaleReading.id} (${two(scaleReading.valueMm)} mm); " +
+                "scale across it from confirmed reading ${checkReading.id} (${two(checkReading.valueMm)} mm) on edge ${check + 1}; " +
+                "before the adjustment edge ${check + 1} as tapped was ${one(disagreement)} % ${if (lenB * along < checkReading.valueMm) "shorter" else "longer"} than its reading; " +
+                "the taps were ${if (stretch >= 0) "stretched" else "squeezed"} by ${one(abs(stretch))} % across edge ${scaleEdge + 1}" +
+                (if (adjustment.level == AdjustmentLevel.NOTICE) " (above ${one(OutlineAdjustment.SILENT_PERCENT)} %: a point may be off, the photo may not be from straight above, or a reading may belong to another edge)" else "") + "; " +
+                "only the lengths of edge ${scaleEdge + 1} and edge ${check + 1} are the MEASURED readings, every other position is ESTIMATED and moved with the same two scales; " +
+                "the two edges are ${one(angleDeg)} degrees apart, taken as square (ASSUMED tolerance ${one(OutlineAdjustment.PERPENDICULAR_TOLERANCE_DEG)} degrees); " + tail
+        } else {
+            head + "scale from confirmed reading ${scaleReading.id} (${two(scaleReading.valueMm)} mm) on edge ${scaleEdge + 1}; " +
+                "checked against confirmed reading ${checkReading.id} (${two(checkReading.valueMm)} mm) on edge ${check + 1}, disagreement ${one(disagreement)} %; " +
+                "not adjusted to the second reading: the two edges are ${one(angleDeg)} degrees apart, not close enough to a right angle; " + tail
+        }
+        // The larger of the two scales: the tap error is worth the most millimetres there.
         return TapScaleResult.Ok(
-            ScaledOutline(outline.vertices.map { PointMm((it.x - cx) * mmPerPx, (it.y - cy) * mmPerPx) }, tapPlaceholder(1 / mmPerPx), basis, listOf(scaleReading.id, checkReading.id), disagreement, null, true),
+            ScaledOutline(verticesMm, tapPlaceholder(1 / max(along, across)), basis, listOf(scaleReading.id, checkReading.id), disagreement, null, true, adjustment, map),
         )
     }
 
@@ -232,8 +348,10 @@ public object OutlineScale {
                 val basis = "ESTIMATED from ${outline.vertices.size} taps on a photo, not measured; straightened from four reference corners (${referenceVertices.joinToString { (it + 1).toString() }}) " +
                     "stated to be a rectangle of confirmed reading ${firstSide!!.id} (${two(firstSide.valueMm)} mm) by confirmed reading ${secondSide!!.id} (${two(secondSide.valueMm)} mm); " +
                     "the other points mapped through the same homography; tilt check on the raw taps: opposite sides ${one(rect.tilt.oppositeSidesPercent)} %, two scales ${one(rect.tilt.twoScalesPercent)} %; " +
-                    "origin at the centre of the rectangle; PLACEHOLDER uncertainty; polygon rule is Proposed in ADR-0018, not accepted"
-                TapScaleResult.Ok(ScaledOutline(outline.vertices.map { rect.toMm(it) }, tapPlaceholder(rect.tilt.pxPerMm), basis, listOf(firstSide.id, secondSide.id), null, rect.tilt, false))
+                    adjustedNote(rect.tilt) + "origin at the centre of the rectangle; PLACEHOLDER uncertainty; polygon rule is Proposed in ADR-0018, not accepted"
+                val mm = outline.vertices.map { rect.toMm(it) }
+                if (mm.any { !(it.x.isFinite() && it.y.isFinite()) }) return TapScaleResult.Refused(ScaleRefusal.CANNOT_STRAIGHTEN, "The four corners cannot be straightened. Tap them again.")
+                TapScaleResult.Ok(ScaledOutline(mm, tapPlaceholder(rect.tilt.pxPerMm), basis, listOf(firstSide.id, secondSide.id), null, rect.tilt, false, rect.adjustment))
             }
         }
     }
@@ -249,7 +367,9 @@ public object OutlineScale {
 
 /**
  * Four corner taps mapped onto a rectangle of two confirmed sizes (ADR-0018 decision 4). Both readings are inputs of the mapping;
- * the tilt check on the raw taps runs first and refuses beyond its gates. Millimetre frame as [PhoneFrame]: origin at the centre,
+ * the tilt check on the raw taps runs first. It refuses when opposite sides differ beyond [TiltCheck.MAX_OPPOSITE_SIDES_PERCENT] or
+ * when the readings and the taps disagree beyond [OutlineAdjustment.MAX_PERCENT]; between [TiltCheck.MAX_TWO_SCALES_PERCENT] and
+ * that limit the corners are fitted to both readings and [adjustment] says a notice is needed (owner decision, 2026-12-19). Millimetre frame as [PhoneFrame]: origin at the centre,
  * x along the longer reading, y along the shorter (down in the straightened view), not mirrored.
  */
 internal class Rectification private constructor(
@@ -260,6 +380,9 @@ internal class Rectification private constructor(
     val tilt: TiltCheck,
     private val h: DoubleArray,
 ) {
+    /** How far the taps and the two readings disagreed before the corners were fitted to both. */
+    val adjustment: OutlineAdjustment get() = OutlineAdjustment(AdjustmentKind.BOX_BOTH_READINGS, tilt.twoScalesPercent, null, null, null, null)
+
     fun toMm(p: TapPoint): PointMm {
         val den = h[6] * p.x + h[7] * p.y + 1.0
         return PointMm((h[0] * p.x + h[1] * p.y + h[2]) / den, (h[3] * p.x + h[4] * p.y + h[5]) / den)
@@ -293,11 +416,12 @@ internal class Rectification private constructor(
                     tilt.oppositeSidesPercent, tilt,
                 )
             }
-            if (!tilt.twoScalesOk) {
+            // The readings are MEASURED and the taps ESTIMATED: up to the upper limit the corners are fitted to both readings (owner decision, 2026-12-19).
+            if (!tilt.twoScalesAdjustable) {
                 return TapScaleResult.Refused(
                     ScaleRefusal.READINGS_AND_TAPS_DISAGREE,
-                    "The two readings and the tapped outline disagree by ${one(tilt.twoScalesPercent)} % (limit ${one(TiltCheck.MAX_TWO_SCALES_PERCENT)} %). " +
-                        "A reading may be mistyped or belong to the other side, a corner point may be off, or the photo was not taken from straight above. " +
+                    "The two readings and the tapped outline disagree by ${one(tilt.twoScalesPercent)} % (limit ${one(OutlineAdjustment.MAX_PERCENT)} %). " +
+                        "That is too much to adjust the outline to: a reading may be mistyped or belong to the other side, a corner point may be off, or the photo was not taken from straight above. " +
                         "Check the readings and the points, or retake the photo. Nothing was averaged or adjusted.",
                     tilt.twoScalesPercent, tilt,
                 )
@@ -313,6 +437,14 @@ internal class Rectification private constructor(
         }
     }
 }
+
+/**
+ * The part of a basis text that says the four corners were fitted to readings they disagreed with by more than the silent limit.
+ * Empty at or below it (the number is in the tilt check's own part of the text either way).
+ */
+internal fun adjustedNote(tilt: TiltCheck): String =
+    if (tilt.twoScalesOk) "" else "ADJUSTED to the two confirmed readings although they disagree with the taps by ${one(tilt.twoScalesPercent)} % (above ${one(TiltCheck.MAX_TWO_SCALES_PERCENT)} %; owner decision 2026-12-19): " +
+        "a derived outline and not a measurement; a corner point may be off, the photo may not be from straight above, or a reading may belong to the other side; "
 
 /** Null when [reading] may set the scale; otherwise the typed "needs a reading" answer. Never a size. */
 internal fun needs(reading: CaliperReading?, wanted: ReadingWanted, name: String): TapScaleResult.NeedsReading? = when {

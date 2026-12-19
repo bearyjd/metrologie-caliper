@@ -4,6 +4,8 @@ import io.github.bearyjd.metrologie.session.MarkKind
 import io.github.bearyjd.metrologie.session.NeedItem
 import io.github.bearyjd.metrologie.session.NeedKind
 import io.github.bearyjd.metrologie.session.NeedState
+import io.github.bearyjd.metrologie.session.OutlineAdjustmentInfo
+import io.github.bearyjd.metrologie.session.OutlineAdjustmentKind
 import io.github.bearyjd.metrologie.session.OutlineMark
 import io.github.bearyjd.metrologie.session.OutlinePoint
 import io.github.bearyjd.metrologie.session.OutlineShape
@@ -231,5 +233,20 @@ class PhotoFlowLogicTest {
         assertEquals(4.5, typedMm(" 4,5 ")!!, 0.0); assertNull(typedMm("")); assertNull(typedMm("abc")); assertNull(typedMm("0")); assertNull(typedMm("-2"))
         assertEquals(2, openNeeds(listOf(NeedItem(NeedKind.FIRST_SIDE, NeedState.DONE), NeedItem(NeedKind.SECOND_SIDE, NeedState.NOT_CONFIRMED), NeedItem(NeedKind.HEIGHT, NeedState.MISSING))))
         assertEquals("A", sideLetter(NeedKind.FIRST_SIDE)); assertEquals("B", sideLetter(NeedKind.SECOND_SIDE)); assertNull(sideLetter(NeedKind.HEIGHT))
+    }
+
+    @Test fun theAdjustmentNoticeIsShownOnlyAboveTheSilentLimitAndCarriesTheNumbersWithOneDecimal() {
+        // nothing to say: no record, or a disagreement the session marked as needing no notice
+        assertNull(adjustmentNotice(null))
+        assertNull(adjustmentNotice(OutlineAdjustmentInfo(OutlineAdjustmentKind.PER_AXIS, 2.0, 2.04, false)))
+        assertNull(adjustmentNotice(OutlineAdjustmentInfo(OutlineAdjustmentKind.UNIFORM_CHECKED, 2.0, 0.0, false)))
+        // the run of 2026-12-19: 6.6 percent apart, taps stretched across edge A
+        assertEquals(AdjustmentNotice(AdjustmentNoticeKind.STRETCHED, "6.6", "7.1"), adjustmentNotice(OutlineAdjustmentInfo(OutlineAdjustmentKind.PER_AXIS, 6.639, 7.111, true)))
+        assertEquals(AdjustmentNotice(AdjustmentNoticeKind.SQUEEZED, "7.1", "6.7"), adjustmentNotice(OutlineAdjustmentInfo(OutlineAdjustmentKind.PER_AXIS, 7.143, -6.667, true)))
+        // a box has no single stretch: the sentence names the two sides instead
+        assertEquals(AdjustmentNotice(AdjustmentNoticeKind.BOX, "6.9", null), adjustmentNotice(OutlineAdjustmentInfo(OutlineAdjustmentKind.BOX_BOTH_READINGS, 6.897, null, true)))
+        // a number that is not a number is never put on the screen
+        assertNull(adjustmentNotice(OutlineAdjustmentInfo(OutlineAdjustmentKind.PER_AXIS, Double.NaN, 1.0, true)))
+        assertEquals(AdjustmentNoticeKind.BOX, adjustmentNotice(OutlineAdjustmentInfo(OutlineAdjustmentKind.PER_AXIS, 6.6, Double.NaN, true))!!.kind)
     }
 }

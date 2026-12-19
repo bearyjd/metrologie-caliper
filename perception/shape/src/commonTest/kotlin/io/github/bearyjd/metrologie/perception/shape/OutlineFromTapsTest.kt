@@ -429,16 +429,25 @@ class OutlineFromTapsTest {
 
     @Test fun wrongOrSwappedReadingTripsTheTwoScalesComparison() {
         val b = box(outline(rectMm(150.0, 70.0).through(View(20.0, rotDeg = 20.0), noisePx = 2.0)))
-        val wrong = assertIs<TapScaleResult.Refused>(estimate(b, reading("r-len", 150.0), reading("r-wid", 77.0)))
+        // Above the upper limit the readings and the taps probably describe different sides: refused, as before F5.
+        val wrong = assertIs<TapScaleResult.Refused>(estimate(b, reading("r-len", 150.0), reading("r-wid", 85.0)))
         assertEquals(ScaleRefusal.READINGS_AND_TAPS_DISAGREE, wrong.reason)
-        assertTrue(abs(wrong.disagreementPercent!! - 9.5) < 0.6, "${wrong.disagreementPercent}") // 77 against 70 is 9.5 % as a symmetric difference
-        assertTrue("Nothing was averaged" in wrong.message, wrong.message)
+        assertTrue(abs(wrong.disagreementPercent!! - 19.4) < 0.6, "${wrong.disagreementPercent}") // 85 against 70 is 19.4 % as a symmetric difference
+        assertTrue("Nothing was averaged" in wrong.message && "15.0 %" in wrong.message, wrong.message)
+        // Between the silent limit and the upper limit the box is fitted to both readings and says a notice is needed (owner decision, 2026-12-19).
+        val fitted = assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(b, reading("r-len", 150.0), reading("r-wid", 77.0))).value
+        assertEquals(AdjustmentKind.BOX_BOTH_READINGS, fitted.adjustment.kind); assertEquals(AdjustmentLevel.NOTICE, fitted.adjustment.level)
+        assertTrue(abs(fitted.adjustment.disagreementPercent - 9.5) < 0.6, "${fitted.adjustment}") // 77 against 70
+        assertTrue(abs(d(fitted.cornersMm[0], fitted.cornersMm[1]) - 150.0) < 1e-6 && abs(d(fitted.cornersMm[1], fitted.cornersMm[2]) - 77.0) < 1e-6, "the sides are the readings")
+        assertTrue("ADJUSTED to the two confirmed readings" in fitted.basis && "not a measurement" in fitted.basis && "PLACEHOLDER" in fitted.basis, fitted.basis)
+        assertEquals(ValueClass.ESTIMATED, fitted.valueClass); assertTrue(fitted.uncertainty.isPlaceholder)
         assertNotNull(wrong.tilt)
         val swapped = assertIs<TapScaleResult.Refused>(estimate(b, reading("r-len", 70.0), reading("r-wid", 150.0)))
         assertEquals(ScaleRefusal.READINGS_AND_TAPS_DISAGREE, swapped.reason)
         // Just inside the gate passes and is reported, not hidden.
         val near = assertIs<TapScaleResult.Ok<BoxEstimate>>(estimate(b, reading("r-len", 150.0), reading("r-wid", 71.5))).value
         assertTrue(near.tilt.twoScalesPercent > 1.5 && near.tilt.twoScalesPercent <= 3.0, "${near.tilt}")
+        assertEquals(AdjustmentLevel.SILENT, near.adjustment.level); assertTrue("ADJUSTED" !in near.basis, near.basis)
     }
 
     @Test fun roundedCornersTappedAtTheEndsOfTheSidesGiveAnEstimatedRadius() {
@@ -754,7 +763,8 @@ class OutlineFromTapsTest {
                 val truth = sqrt((lMm[i].first - lMm[j].first).let { it * it } + (lMm[i].second - lMm[j].second).let { it * it })
                 assertTrue(abs(d(s.verticesMm[i], s.verticesMm[j]) - truth) < 0.6, "rot=$rot $i-$j: ${d(s.verticesMm[i], s.verticesMm[j])} against $truth")
             }
-            assertTrue(abs(d(s.verticesMm[0], s.verticesMm[1]) - 120.0) < 1e-9, "the scale edge is exactly its reading; the check edge is not forced")
+            assertTrue(abs(d(s.verticesMm[0], s.verticesMm[1]) - 120.0) < 1e-9 && abs(d(s.verticesMm[5], s.verticesMm[0]) - 80.0) < 1e-9, "both edges are exactly their readings (F5)")
+            assertEquals(AdjustmentKind.PER_AXIS, s.adjustment!!.kind); assertEquals(AdjustmentLevel.SILENT, s.adjustment!!.level)
             assertEquals(ValueClass.ESTIMATED, s.valueClass); assertTrue(s.uncertainty.isPlaceholder && s.straightAboveAssumed)
             assertTrue(s.checkDisagreementPercent!! < 1.0); assertEquals(listOf("a", "b"), s.readingIds)
             assertTrue("reading a" in s.basis && "reading b" in s.basis && "ASSUMED taken from straight above" in s.basis && "Proposed" in s.basis, s.basis)
@@ -763,14 +773,24 @@ class OutlineFromTapsTest {
 
     @Test fun polygonCheckReadingThatDisagreesRefusesWithThePercent() {
         val o = outline(lMm.through(View(17.0, rotDeg = 33.0)))
-        val bad = assertIs<TapScaleResult.Refused>(OutlineScale.fromStraightAbove(o, 0, reading("a", 120.0), 5, reading("b", 84.0)))
+        // Above the upper limit: refused with the number, as before F5 (the limit moved from 3 to 15 percent for edges that are square).
+        val bad = assertIs<TapScaleResult.Refused>(OutlineScale.fromStraightAbove(o, 0, reading("a", 120.0), 5, reading("b", 100.0)))
         assertEquals(ScaleRefusal.READINGS_AND_TAPS_DISAGREE, bad.reason)
-        assertTrue(abs(bad.disagreementPercent!! - 4.76) < 0.01, "${bad.disagreementPercent}") // 80 tapped against 84 read
-        assertTrue("4.8 %" in bad.message && "3.0 %" in bad.message, bad.message)
+        assertTrue(abs(bad.disagreementPercent!! - 20.0) < 0.01, "${bad.disagreementPercent}") // 80 tapped against 100 read
+        assertTrue("20.0 %" in bad.message && "15.0 %" in bad.message && "different edges" in bad.message, bad.message)
+        // 80 tapped against 84 read (4.76 %) was refused before F5; now the outline is adjusted and a notice is needed.
+        val adjusted = assertIs<TapScaleResult.Ok<ScaledOutline>>(OutlineScale.fromStraightAbove(o, 0, reading("a", 120.0), 5, reading("b", 84.0))).value
+        assertTrue(abs(adjusted.adjustment!!.disagreementPercent - 4.76) < 0.01); assertEquals(AdjustmentLevel.NOTICE, adjusted.adjustment!!.level)
         assertIs<TapScaleResult.Ok<ScaledOutline>>(OutlineScale.fromStraightAbove(o, 0, reading("a", 120.0), 5, reading("b", 82.0)))
         // A photo squashed 10 % across (not from straight above) shows up between an edge along and an edge across.
         val squashed = outline(lMm.map { (x, y) -> x to y * 0.9 }.through(View(17.0)))
-        assertEquals(ScaleRefusal.READINGS_AND_TAPS_DISAGREE, assertIs<TapScaleResult.Refused>(OutlineScale.fromStraightAbove(squashed, 0, reading("a", 120.0), 5, reading("b", 80.0))).reason)
+        // Before F5 that refused; now the taps are stretched back across the scale edge, and every true distance comes back.
+        val unsquashed = assertIs<TapScaleResult.Ok<ScaledOutline>>(OutlineScale.fromStraightAbove(squashed, 0, reading("a", 120.0), 5, reading("b", 80.0))).value
+        assertTrue(abs(unsquashed.adjustment!!.stretchPercent!! - 100.0 / 9.0) < 1e-6, "${unsquashed.adjustment}")
+        for (i in lMm.indices) for (j in lMm.indices) {
+            val truth = sqrt((lMm[i].first - lMm[j].first).let { it * it } + (lMm[i].second - lMm[j].second).let { it * it })
+            assertTrue(abs(d(unsquashed.verticesMm[i], unsquashed.verticesMm[j]) - truth) < 1e-6, "$i-$j")
+        }
         // ... and does not show up in an edge that runs the same way, which is why such a check edge is refused.
         assertEquals(ScaleRefusal.CHECK_EDGE_TOO_PARALLEL, assertIs<TapScaleResult.Refused>(OutlineScale.fromStraightAbove(squashed, 0, reading("a", 120.0), 2, reading("b", 60.0))).reason)
         assertEquals(ScaleRefusal.CHECK_ON_SAME_EDGE, assertIs<TapScaleResult.Refused>(OutlineScale.fromStraightAbove(o, 0, reading("a", 120.0), 0, reading("b", 120.0))).reason)
@@ -799,7 +819,10 @@ class OutlineFromTapsTest {
         val steep = outline(house.through(View(20.0, tiltDeg = 20.0)))
         assertEquals(ScaleRefusal.OPPOSITE_SIDES_DIFFER, assertIs<TapScaleResult.Refused>(OutlineScale.fromReferenceRectangle(steep, ref, long, short)).reason)
         val flat = outline(house.through(View(20.0)))
-        assertEquals(ScaleRefusal.READINGS_AND_TAPS_DISAGREE, assertIs<TapScaleResult.Refused>(OutlineScale.fromReferenceRectangle(flat, ref, long, reading("short", 66.0))).reason)
+        assertEquals(ScaleRefusal.READINGS_AND_TAPS_DISAGREE, assertIs<TapScaleResult.Refused>(OutlineScale.fromReferenceRectangle(flat, ref, long, reading("short", 75.0))).reason)
+        // 66 against 60 (9.5 %) is fitted to both readings and reported since F5.
+        val fitted = assertIs<TapScaleResult.Ok<ScaledOutline>>(OutlineScale.fromReferenceRectangle(flat, ref, long, reading("short", 66.0))).value
+        assertEquals(AdjustmentLevel.NOTICE, fitted.adjustment!!.level); assertTrue("ADJUSTED" in fitted.basis, fitted.basis)
         for (bad in listOf(listOf(0, 2, 3), listOf(0, 2, 2, 4), listOf(0, 3, 2, 4), listOf(0, 2, 3, 9))) {
             assertEquals(ScaleRefusal.BAD_REFERENCE_CORNERS, assertIs<TapScaleResult.Refused>(OutlineScale.fromReferenceRectangle(flat, bad, long, short)).reason, "$bad")
         }

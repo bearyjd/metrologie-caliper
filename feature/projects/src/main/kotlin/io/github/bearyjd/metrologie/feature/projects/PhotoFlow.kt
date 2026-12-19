@@ -374,6 +374,8 @@ private fun TapStep(e: TapEditor, picture: Bitmap?, onAction: (TapAction) -> Uni
     val shape = remember(o) { PhotoOutline.shape(o) }
 
     LargeTitle(stringResource(R.string.photo_step_tap_title), subtitle = stringResource(R.string.photo_step_tap_body))
+    // Said before anything is tapped: a plug traced into the outline changes the edges the readings are taken on.
+    Text(stringResource(R.string.photo_tap_body_only), style = MaterialTheme.typography.bodyMedium)
     Row(Modifier.horizontalScroll(rememberScrollState()).semantics { contentDescription = modeLabel }, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
         TapMode.entries.forEach { m -> FilterChip(selected = mode == m, onClick = { mode = m }, label = { Text(stringResource(m.label)) }, modifier = Modifier.heightIn(min = 48.dp)) }
     }
@@ -501,6 +503,21 @@ private fun Estimates(d: OutlineDerived?) {
     Text(text, style = MaterialTheme.typography.bodyMedium)
 }
 
+/** The outline was moved to meet the caliper readings by more than the silent limit: said in plain words with the numbers. Not an error. */
+@Composable
+private fun AdjustmentNoticeText(d: OutlineDerived?) {
+    val n = adjustmentNotice(d?.adjustment) ?: return
+    Text(stringResource(R.string.photo_adjust_title), style = MaterialTheme.typography.titleSmall)
+    Text(
+        when (n.kind) {
+            AdjustmentNoticeKind.STRETCHED -> stringResource(R.string.photo_adjust_stretched, n.disagreement, n.stretch.orEmpty())
+            AdjustmentNoticeKind.SQUEEZED -> stringResource(R.string.photo_adjust_squeezed, n.disagreement, n.stretch.orEmpty())
+            AdjustmentNoticeKind.BOX -> stringResource(R.string.photo_adjust_box, n.disagreement)
+        } + " " + stringResource(R.string.photo_adjust_why),
+        style = MaterialTheme.typography.bodyMedium,
+    )
+}
+
 @Composable
 private fun Problems(problems: List<String>) {
     if (problems.isEmpty()) return
@@ -619,6 +636,7 @@ private fun MakeStep(view: OutlineView, state: SessionViewState) {
     val box = ev.shape is OutlineShape.Box
     ev.needs.forEach { n -> Text(needTitle(n, box) + ": " + needState(n), style = MaterialTheme.typography.bodyMedium) }
     Estimates(ev.derived)
+    AdjustmentNoticeText(ev.derived)
     Problems(ev.problems)
     Text(stringResource(R.string.photo_make_caveat), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (state.export.running) Text(stringResource(R.string.photo_working), style = MaterialTheme.typography.bodyMedium)

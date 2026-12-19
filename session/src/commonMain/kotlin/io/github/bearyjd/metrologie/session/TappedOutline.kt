@@ -13,6 +13,8 @@ import io.github.bearyjd.metrologie.export.CaseReading
 import io.github.bearyjd.metrologie.export.CaseSketch
 import io.github.bearyjd.metrologie.export.CutoutRole
 import io.github.bearyjd.metrologie.export.OutlinePointMm
+import io.github.bearyjd.metrologie.perception.shape.AdjustmentKind
+import io.github.bearyjd.metrologie.perception.shape.AdjustmentLevel
 import io.github.bearyjd.metrologie.perception.shape.BoxFit
 import io.github.bearyjd.metrologie.perception.shape.BoxFromTaps
 import io.github.bearyjd.metrologie.perception.shape.BoxShape
@@ -24,7 +26,8 @@ import io.github.bearyjd.metrologie.perception.shape.OutlineScale
 import io.github.bearyjd.metrologie.perception.shape.TapOutline
 import io.github.bearyjd.metrologie.perception.shape.TapPoint
 import io.github.bearyjd.metrologie.perception.shape.TapScaleResult
-import kotlin.math.sqrt
+import kotlin.math.abs
+import kotlin.math.round
 
 /** A point on the photo, in picture pixels (x to the right, y down). A tap: raw input of record (ADR-0018 decision 1). */
 public data class OutlinePoint(val x: Double, val y: Double)
@@ -52,7 +55,8 @@ public data class OutlineMark(val kind: MarkKind, val a: OutlinePoint, val b: Ou
  * caliper readings of the project.
  *
  * [scaleEdge] and [checkEdge] are used only when the outline is not a box: the outline edges (index into the outline's corners, see
- * [OutlineShape.vertices]) the first and the second reading are taken on. Null means "the suggested edge".
+ * [OutlineShape.vertices]) the first and the second reading are taken on. Null means "the suggested edge" while the outline is being tapped; a saved
+ * outline names both ([PhotoOutline.withEdgesNamed]), because a reading is bound to its edge only through these numbers.
  */
 public data class TappedOutline(
     val imageWidth: Int,
@@ -111,6 +115,48 @@ public enum class NeedState { MISSING, NOT_CONFIRMED, DONE }
  */
 public data class NeedItem(val kind: NeedKind, val state: NeedState, val edge: Int? = null, val markIndex: Int? = null, val valueMm: Double? = null)
 
+/** How the two side readings were used on the tapped outline. The names are the stored form (`tap-outline-derived`), so they do not change. */
+public enum class OutlineAdjustmentKind {
+    /** Not a box, edges A and B roughly square to each other: one scale along edge A, another across it; both edges equal their readings. */
+    PER_AXIS,
+    /** Not a box, edges not roughly square: one scale from edge A; edge B only checked it. Nothing was stretched. */
+    UNIFORM_CHECKED,
+    /** A box: the four corners were fitted to both readings. */
+    BOX_BOTH_READINGS,
+}
+
+/**
+ * The record of how far the tapped outline was moved to meet the confirmed readings (ADR-0018 decision 4 as amended by the owner on
+ * 2026-12-19: the readings, which are MEASURED, win over the taps, which are ESTIMATED). A derived value, recomputed from the raw
+ * taps and the readings; the taps are not changed. It is not a statement that the adjusted outline is right: only the two side
+ * lengths are readings, everything else on the outline stays ESTIMATED with PLACEHOLDER uncertainty.
+ *
+ * [disagreementPercent]: how far the taps and the readings were apart before the adjustment. [stretchPercent]: for
+ * [OutlineAdjustmentKind.PER_AXIS], how much the taps were stretched (above zero) or squeezed (below zero) across edge A; zero for
+ * [OutlineAdjustmentKind.UNIFORM_CHECKED]; null for a box. [noticeNeeded]: the disagreement is above the silent limit, so the user is
+ * told on the "Make the case" screen and in the export.
+ */
+public data class OutlineAdjustmentInfo(val kind: OutlineAdjustmentKind, val disagreementPercent: Double, val stretchPercent: Double?, val noticeNeeded: Boolean) {
+    /**
+     * The plain sentence for the export text, or null when no notice is needed. The numbers have one decimal: more would be
+     * arithmetic, not accuracy.
+     */
+    public val notice: String? get() {
+        if (!noticeNeeded) return null
+        val why = "A large adjustment can mean a point is off, the photo was not taken from straight above, or a reading belongs to another edge. " +
+            "The adjusted outline is still an estimate (PLACEHOLDER uncertainty), not a measurement; only the two readings are measured."
+        val s = stretchPercent
+        return if (kind == OutlineAdjustmentKind.PER_AXIS && s != null) {
+            "ADJUSTED TO THE CALIPER READINGS: the taps and the two readings disagreed by ${one(disagreementPercent)} %, so the tapped outline was " +
+                "${if (s >= 0) "stretched" else "squeezed"} by ${one(abs(s))} % across edge A so that edge A and edge B have the lengths of their caliper readings. $why"
+        } else {
+            "ADJUSTED TO THE CALIPER READINGS: the taps and the two readings disagreed by ${one(disagreementPercent)} %, and the tapped outline was fitted to side A and side B as read with the caliper. $why"
+        }
+    }
+
+    private fun one(x: Double): String = (round(x * 10) / 10).toString()
+}
+
 /**
  * What the taps and the readings give together. Every number is ESTIMATED with PLACEHOLDER uncertainty ([sigmaMm]); none is a
  * measurement and none may be shown as one. [cornerRadiusMm] is null for a polygon; [cornerRadiusAssumed] is true when no rounding
@@ -124,6 +170,8 @@ public data class OutlineDerived(
     val basis: String,
     val readingIds: List<String>,
     internal val uncertainty: Uncertainty,
+    /** How far the outline was moved to meet the two side readings. Null only for values built before this record existed. */
+    val adjustment: OutlineAdjustmentInfo? = null,
 )
 
 /** What the case export gets for a tapped outline. Internal: only the session builds a case from it. */
@@ -146,6 +194,9 @@ public data class OutlineEvaluation internal constructor(
     internal val plan: OutlineCasePlan? = null,
 ) {
     val ready: Boolean get() = problems.isEmpty() && plan != null
+
+    /** The sentences that go into the export text with the case files: the adjustment notice, when one is needed. */
+    val exportNotes: List<String> get() = listOfNotNull(derived?.adjustment?.notice)
 }
 
 /** The tapped outline of the open project with its evaluation and the plan items its three readings are captured on. */
@@ -198,6 +249,31 @@ public object PhotoOutline {
     internal fun movedReason(kind: NeedKind): String {
         val side = if (kind == NeedKind.FIRST_SIDE) "A" else "B"
         return "The outline changed, and side $side is now another edge than the one its reading was taken on. Take the reading for side $side again."
+    }
+
+    /**
+     * [o] with the two edges its side readings are taken on written out, for storing. Only an outline that is not a box has them
+     * (a box has fixed sides); anything else comes back unchanged. A stored outline must name its edges: "the suggested edge" is
+     * worked out by a rule, and when the rule changes, a reading stored under the old suggestion would be read as the length of
+     * another edge (review of PR #134). The check edge stays null when no edge runs across the first.
+     */
+    public fun withEdgesNamed(o: TappedOutline): TappedOutline {
+        val p = shape(o) as? OutlineShape.Polygon ?: return o
+        return o.copy(scaleEdge = p.firstEdge, checkEdge = p.secondEdge)
+    }
+
+    /**
+     * A stored outline read back. A record of an outline that is not a box and names no usable second edge was written by step F4,
+     * which stored "the suggested edge" as nothing and suggested by its own rule ([OutlineScale.suggestCheckEdgeF4]). The reading
+     * for edge B of such a project was taken on that edge, so that edge is named here. Since F5 the save names both edges
+     * ([withEdgesNamed]); it writes none only when no edge runs across the first, and then the F4 rule finds none either.
+     * The first edge's rule (the longest edge) has not changed.
+     */
+    internal fun fromStored(o: TappedOutline): TappedOutline {
+        val p = classify(o) as? Classified.Poly ?: return o
+        val scale = p.shape.firstEdge
+        if (o.checkEdge != null && o.checkEdge in 0 until p.outline.edgeCount && o.checkEdge != scale) return o.copy(scaleEdge = scale)
+        return o.copy(scaleEdge = scale, checkEdge = OutlineScale.suggestCheckEdgeF4(p.outline, scale))
     }
 
     private sealed interface Classified {
@@ -285,6 +361,7 @@ public object PhotoOutline {
             derived = OutlineDerived(
                 box.outline.vertices.map(::frame), radius.valueMm, radius is CornerRadius.AssumedDefault, est.uncertainty.standard,
                 est.basis + "; corner radius: " + radius.basis, listOf(first.id, second.id), est.uncertainty,
+                OutlineAdjustmentInfo(OutlineAdjustmentKind.BOX_BOTH_READINGS, est.adjustment.disagreementPercent, null, est.adjustment.level == AdjustmentLevel.NOTICE),
             )
             val (cuts, bumps) = features(o.marks, ::frame)
             val sketch = CaseSketch(radius.valueMm, cuts, bumps)
@@ -300,14 +377,18 @@ public object PhotoOutline {
                 is TapScaleResult.NeedsReading -> return OutlineEvaluation(shape, needs, problems + s.message, null)
                 is TapScaleResult.Refused -> return OutlineEvaluation(shape, needs, problems + s.message.replace("edge ${poly.shape.firstEdge + 1}", "edge A").replace("Edge ${check + 1}", "Edge B").replace("edge ${check + 1}", "edge B"), null)
             }
-            // Uniform scale about the centre of the outline's bounding box, as the scaled outline itself was made.
-            val v0 = poly.outline.vertices[0]; val v1 = poly.outline.vertices[1]; val m0 = scaled.verticesMm[0]; val m1 = scaled.verticesMm[1]
-            val mmPerPx = sqrt((m1.x - m0.x) * (m1.x - m0.x) + (m1.y - m0.y) * (m1.y - m0.y)) / sqrt((v1.x - v0.x) * (v1.x - v0.x) + (v1.y - v0.y) * (v1.y - v0.y))
-            val cx = v0.x - m0.x / mmPerPx; val cy = v0.y - m0.y / mmPerPx
-            fun frame(p: TapPoint) = OutlinePoint((p.x - cx) * mmPerPx, (p.y - cy) * mmPerPx)
-            derived = OutlineDerived(scaled.verticesMm.map { OutlinePoint(it.x, it.y) }, null, false, scaled.uncertainty.standard, scaled.basis, scaled.readingIds, scaled.uncertainty)
+            // Marks are placed with the map that placed the outline's own points: the same two scales about the same centre.
+            val map = scaled.pictureToMm; val adj = scaled.adjustment
+            if (map == null || adj == null) return OutlineEvaluation(shape, needs, problems + "The outline could not be given a size. Check the points and the readings.", null)
+            fun frame(p: TapPoint): OutlinePoint { val q = map.toMm(p); return OutlinePoint(q.x, q.y) }
+            val basis = scaled.basis
+            val info = OutlineAdjustmentInfo(
+                when (adj.kind) { AdjustmentKind.PER_AXIS -> OutlineAdjustmentKind.PER_AXIS; AdjustmentKind.UNIFORM_CHECKED -> OutlineAdjustmentKind.UNIFORM_CHECKED; AdjustmentKind.BOX_BOTH_READINGS -> OutlineAdjustmentKind.BOX_BOTH_READINGS },
+                adj.disagreementPercent, adj.stretchPercent, adj.level == AdjustmentLevel.NOTICE,
+            )
+            derived = OutlineDerived(scaled.verticesMm.map { OutlinePoint(it.x, it.y) }, null, false, scaled.uncertainty.standard, basis, scaled.readingIds, scaled.uncertainty, info)
             val (cuts, bumps) = features(o.marks, ::frame)
-            val outline = CaseOutline(scaled.verticesMm.map { OutlinePointMm(it.x, it.y) }, height?.let(::caseReading), listOf(caseReading(first), caseReading(second)), scaled.basis)
+            val outline = CaseOutline(scaled.verticesMm.map { OutlinePointMm(it.x, it.y) }, height?.let(::caseReading), listOf(caseReading(first), caseReading(second)), basis)
             if (height != null) {
                 val bad = outline.problems(cuts, bumps).map { plain(it) }
                 problems += bad

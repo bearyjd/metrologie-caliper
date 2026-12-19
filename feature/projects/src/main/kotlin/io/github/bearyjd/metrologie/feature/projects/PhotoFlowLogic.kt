@@ -4,6 +4,8 @@ import io.github.bearyjd.metrologie.session.MarkKind
 import io.github.bearyjd.metrologie.session.NeedItem
 import io.github.bearyjd.metrologie.session.NeedKind
 import io.github.bearyjd.metrologie.session.NeedState
+import io.github.bearyjd.metrologie.session.OutlineAdjustmentInfo
+import io.github.bearyjd.metrologie.session.OutlineAdjustmentKind
 import io.github.bearyjd.metrologie.session.OutlineMark
 import io.github.bearyjd.metrologie.session.OutlinePoint
 import io.github.bearyjd.metrologie.session.OutlineShape
@@ -281,3 +283,21 @@ internal fun openNeeds(needs: List<NeedItem>): Int = needs.count { it.state != N
 
 /** Side letter shown on the picture and in the list for the two side readings: text, so colour is not the only channel. */
 internal fun sideLetter(kind: NeedKind): String? = when (kind) { NeedKind.FIRST_SIDE -> "A"; NeedKind.SECOND_SIDE -> "B"; else -> null }
+
+/** Which sentence tells the user that the tapped outline was adjusted to the caliper readings. */
+internal enum class AdjustmentNoticeKind { STRETCHED, SQUEEZED, BOX }
+
+/** The notice for the "Make the case" screen: the sentence to use and its numbers as text (percent, one decimal). */
+internal data class AdjustmentNotice(val kind: AdjustmentNoticeKind, val disagreement: String, val stretch: String?)
+
+/**
+ * The notice to show for [a], or null when none is needed (no adjustment record, or a disagreement within the silent limit). One
+ * decimal: the numbers come from taps, and more digits would be arithmetic, not accuracy.
+ */
+internal fun adjustmentNotice(a: OutlineAdjustmentInfo?): AdjustmentNotice? {
+    if (a == null || !a.noticeNeeded || !a.disagreementPercent.isFinite()) return null
+    fun pct(v: Double) = (Math.round(abs(v) * 10) / 10.0).toString()
+    val s = a.stretchPercent?.takeIf { it.isFinite() }
+    return if (a.kind == OutlineAdjustmentKind.PER_AXIS && s != null) AdjustmentNotice(if (s >= 0) AdjustmentNoticeKind.STRETCHED else AdjustmentNoticeKind.SQUEEZED, pct(a.disagreementPercent), pct(s))
+    else AdjustmentNotice(AdjustmentNoticeKind.BOX, pct(a.disagreementPercent), null)
+}

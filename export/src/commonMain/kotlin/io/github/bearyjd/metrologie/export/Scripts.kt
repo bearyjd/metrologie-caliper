@@ -57,7 +57,7 @@ public object Scripts {
      * (caliper readings). Only the design constants below are ASSUMED; the phone's own corner radius, camera bump,
      * buttons and ports are not measured, so there are no cut-outs. Null for non-block models.
      */
-    public fun phoneCaseOpenScad(m: ExportModel, sketch: CaseSketch? = null): String? {
+    public fun phoneCaseOpenScad(m: ExportModel, sketch: CaseSketch? = null, notes: List<String> = emptyList()): String? {
         val block = PartGeometry.from(m) as? PartGeometry.Block ?: return null
         if (sketch != null) sketch.problems(block.l, block.w).takeIf { it.isNotEmpty() }?.let { throw ExportRefused(it) }
         val sb = StringBuilder()
@@ -65,6 +65,7 @@ public object Scripts {
         sb.append("// PHONE CASE: L = phone length, W = phone width, H = phone thickness (from the caliper).\n")
         if (sketch == null) sb.append("// Cut-outs for the camera, buttons and ports are NOT included: they were not measured.\n")
         else sb.append("// Corner radius and cut-outs below were sketched on a photo; their millimetre scale comes from the phone length and width typed in by the user (ASSUMED), not from the caliper: ESTIMATED, not measured.\n")
+        notes.forEach { sb.append("// NOTE: ${Fmt.oneLine(it)}\n") }
         sb.append("// Fit is untested until a print has been tried on the phone; adjust fit and print again.\n\n")
         sb.append("// ---- parameters (millimetres) ----\n")
         sb.append(paramBlock(m, "//") { n, v -> "$n = $v;" }).append("\n\n")
@@ -186,7 +187,7 @@ public object Scripts {
      * and the same three offsets, each with its sharp corners rounded by [CaseDesign.OUTLINE_ROUND], through pairs of `offset(r = ...)`. Outline coordinates are written with three decimals (arithmetic, not
      * accuracy), so the script and the mesh can differ by up to 0.0005 mm per coordinate. Refuses like the mesh. Not run in OpenSCAD.
      */
-    public fun outlineCaseOpenScad(m: ExportModel, outline: CaseOutline, cutouts: List<CaseCutout> = emptyList(), bumpouts: List<CaseBumpout> = emptyList()): String {
+    public fun outlineCaseOpenScad(m: ExportModel, outline: CaseOutline, cutouts: List<CaseCutout> = emptyList(), bumpouts: List<CaseBumpout> = emptyList(), notes: List<String> = emptyList()): String {
         val plan = OutlinePlan.of(outline, cutouts, bumpouts)
         val height = outline.height ?: throw ExportRefused(listOf("the object's height is missing"))
         fun n3(v: Double) = Fmt.num(v, 3)
@@ -196,6 +197,7 @@ public object Scripts {
         sb.append("// The outline was tapped on a photo: ESTIMATED with PLACEHOLDER uncertainty, never measured. No tap accuracy has been measured.\n")
         sb.append("// Its millimetre scale comes from confirmed caliper reading(s): ${Fmt.oneLine(outline.scaleReadings.joinToString(", ") { it.id })}.\n")
         if (outline.basis.isNotBlank()) sb.append("// Basis: ${Fmt.oneLine(outline.basis)}\n")
+        notes.forEach { sb.append("// NOTE: ${Fmt.oneLine(it)}\n") }
         sb.append("// The digits of the outline are arithmetic, not accuracy. Nothing has been printed: fit is untested; adjust fit and print again.\n\n")
         sb.append("// ---- outline (millimetres, case coordinates: back on z = 0, looked at from +z; both picture axes are negated): ESTIMATED from taps on a photo ----\n")
         sb.append("outline = [\n")

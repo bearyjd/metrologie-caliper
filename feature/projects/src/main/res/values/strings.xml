@@ -175,6 +175,7 @@
     <string name="photo_new_clears">A new photo removes the points you tapped.</string>
     <string name="photo_step_tap_title">Tap around the outline</string>
     <string name="photo_step_tap_body">Tap each corner, going round the object once. For a rounded corner tap three times: where the straight side ends, once on the curve, and where the next side begins.</string>
+    <string name="photo_tap_body_only">Outline only the body of the object. If something sticks out of it, like a plug, do not trace around it: mark it with “Something sticks out” instead.</string>
     <string name="photo_mode_label">What a touch on the picture does</string>
     <string name="photo_mode_outline">Outline points</string>
     <string name="photo_mode_back">Opening in the back</string>
@@ -203,7 +204,7 @@
     <string name="photo_need_first_box">Side A, the long side</string>
     <string name="photo_need_second_box">Side B, the short side</string>
     <string name="photo_need_first_poly">Edge A (sets the size)</string>
-    <string name="photo_need_second_poly">Edge B (checks the size)</string>
+    <string name="photo_need_second_poly">Edge B (second size)</string>
     <string name="photo_need_height">Height of the object</string>
     <string name="photo_need_out">How far feature %1$d sticks out</string>
     <string name="photo_state_missing">Needed. Not measured yet.</string>
@@ -215,7 +216,7 @@
     <string name="photo_cap_first_box">Measure side A: the outside of the object along the thick line marked A.</string>
     <string name="photo_cap_second_box">Measure side B: the outside of the object along the thick line marked B.</string>
     <string name="photo_cap_first_poly">Measure edge A: from one end of the thick line marked A to the other. This reading sets the size of the whole outline.</string>
-    <string name="photo_cap_second_poly">Measure edge B: from one end of the thick line marked B to the other. This reading only checks the first one.</string>
+    <string name="photo_cap_second_poly">Measure edge B: from one end of the thick line marked B to the other. The outline is adjusted so that edge A and edge B both have the lengths you measured. If the two edges are not square to each other, this reading only checks the first one.</string>
     <string name="photo_cap_height">Measure how tall the object is as it lies in the photo: the size you cannot see from above.</string>
     <string name="photo_cap_out">Measure how far feature %1$d stands out of the edge of the object, and type the number.</string>
     <string name="photo_cap_out_note">This number is typed, not captured: it is stored as an estimate, not as a caliper reading.</string>
@@ -237,6 +238,11 @@
     <string name="photo_est_radius">Corner rounding: about %1$s mm. An estimate from your taps, not measured.</string>
     <string name="photo_est_sharp">Corners: tapped as sharp, so the case gets sharp corners. Not measured.</string>
     <string name="photo_est_size">The outline comes to about %1$s by %2$s mm. An estimate from your taps and the two readings, not measured.</string>
+    <string name="photo_adjust_title">The outline was adjusted to your caliper readings</string>
+    <string name="photo_adjust_stretched">Your taps and your two readings disagreed by %1$s %%. Your taps were stretched by %2$s %% across edge A, so that edge A and edge B have the lengths you measured.</string>
+    <string name="photo_adjust_squeezed">Your taps and your two readings disagreed by %1$s %%. Your taps were squeezed by %2$s %% across edge A, so that edge A and edge B have the lengths you measured.</string>
+    <string name="photo_adjust_box">Your taps and your two readings disagreed by %1$s %%. The outline was fitted to side A and side B as you measured them.</string>
+    <string name="photo_adjust_why">A large adjustment can mean a point is off, the photo was not from straight above, or a reading belongs to another edge. The adjusted outline is still an estimate, not a measurement.</string>
     <string name="photo_problems_title">Why the case cannot be made yet</string>
     <string name="photo_step_make_title">Make the case</string>
     <string name="photo_step_make_body">A case is built around the outline: a shell with a floor and a rim, like the phone case.</string>
