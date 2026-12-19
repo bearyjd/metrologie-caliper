@@ -50,6 +50,14 @@ public data class CaseOutline(val vertices: List<OutlinePointMm>, val height: Ca
     public fun problems(cutouts: List<CaseCutout> = emptyList(), bumpouts: List<CaseBumpout> = emptyList(), stepMm: Double = 0.3): List<String> =
         OutlinePlan.analyse(this, cutouts, bumpouts, stepMm).first
 
+    /**
+     * What the user must be told about a case that IS built: for a bump-out box that missed the edge by more than
+     * [CaseSketch.EDGE_SLACK] and at most [CaseSketch.EDGE_NEAR_MISS], that the bulge was built at the nearest edge all the same
+     * (the rule and the sentence of [CaseSketch.notices]). Empty when there is nothing to say and when there are [problems].
+     */
+    public fun notices(cutouts: List<CaseCutout> = emptyList(), bumpouts: List<CaseBumpout> = emptyList(), stepMm: Double = 0.3): List<String> =
+        OutlinePlan.analyse(this, cutouts, bumpouts, stepMm).second?.notices.orEmpty()
+
     public companion object {
         public const val MIN_VERTICES: Int = 3
         /** ASSUMED cap, the same number as the tap outline's (`OutlineFromTaps.MAX_VERTICES`). */
@@ -99,7 +107,9 @@ internal class FloorHole(val label: String, val x0: Double, val x1: Double, val 
  * object, across the edge or over the visible plug outside it, as long as it meets the edge within [CaseSketch.EDGE_SLACK]; its
  * centre may be outside the outline. The footprint is the span along the edge of the part of the box within the slack of the edge
  * ([footprintSpan]): an outline edge is usually at an angle to the upright box, and the span of the whole box would grow with how
- * far the box reaches across the edge. A box that also sticks out of the outline somewhere else (it crosses the object) is refused.
+ * far the box reaches across the edge. A box that misses the edge by more than the slack and at most [CaseSketch.EDGE_NEAR_MISS] is
+ * read on that edge all the same, with a notice ([notices]), unless another edge is about as near (rule 2b of [bumpPlacement],
+ * step F7). A box that also sticks out of the outline somewhere else (it crosses the object) is refused.
  */
 internal class OutlinePlan(
     val xs: DoubleArray, val ys: DoubleArray, val heightMm: Double,
@@ -107,6 +117,8 @@ internal class OutlinePlan(
     val outL: Double, val outW: Double,
     val holes: List<FloorHole>, val notches: List<EdgeFeature>, val bumps: List<EdgeFeature>,
     val minX: Double, val minY: Double, val maxX: Double, val maxY: Double,
+    /** Sentences for the user about a bump-out box that was a near miss ([CaseOutline.notices]). Not part of the geometry. */
+    val notices: List<String> = emptyList(),
 ) {
     val n: Int get() = xs.size
 
@@ -250,11 +262,12 @@ internal class OutlinePlan(
              * The edge nearest the centre of the picture rectangle, and the rectangle's span in that edge's frame. With [nearEdgeOnly]
              * (bump-outs) the span along the edge is that of the part of the rectangle near the edge ([footprintSpan]), when it meets the edge.
              */
-            fun place(x0: Double, y0: Double, x1: Double, y1: Double, nearEdgeOnly: Boolean = false): Placed {
+            fun place(x0: Double, y0: Double, x1: Double, y1: Double, nearEdgeOnly: Boolean = false, onEdge: Int = -1): Placed {
                 val cxs = doubleArrayOf(ox - x0, ox - x1, ox - x1, ox - x0); val cys = doubleArrayOf(oy - y0, oy - y0, oy - y1, oy - y1)
                 val mx = ox - (x0 + x1) / 2; val my = oy - (y0 + y1) / 2
                 var e = 0; var best = Double.MAX_VALUE
-                for (i in 0 until n) { val k = (i + 1) % n; val d = pointSeg(mx, my, xs[i], ys[i], xs[k], ys[k]); if (d < best - 1e-9) { best = d; e = i } }
+                if (onEdge >= 0) e = onEdge
+                else for (i in 0 until n) { val k = (i + 1) % n; val d = pointSeg(mx, my, xs[i], ys[i], xs[k], ys[k]); if (d < best - 1e-9) { best = d; e = i } }
                 val k = (e + 1) % n
                 val len = sqrt((xs[k] - xs[e]) * (xs[k] - xs[e]) + (ys[k] - ys[e]) * (ys[k] - ys[e]))
                 val tx = (xs[k] - xs[e]) / len; val ty = (ys[k] - ys[e]) / len
@@ -265,7 +278,7 @@ internal class OutlinePlan(
                     ss[c] = s; ns[c] = nn
                     s0 = min(s0, s); s1 = max(s1, s); nMin = min(nMin, nn); nMax = max(nMax, nn)
                 }
-                if (nearEdgeOnly) footprintSpan(ss, ns, CaseSketch.EDGE_SLACK)?.let { s0 = it.first; s1 = it.second }
+                if (nearEdgeOnly) footprintSpan(ss, ns, CaseSketch.EDGE_SLACK, CaseSketch.EDGE_NEAR_MISS)?.let { s0 = it.first; s1 = it.second }
                 return Placed(e, xs[e], ys[e], tx, ty, len, s0, s1, nMin, nMax)
             }
             /**
@@ -290,7 +303,19 @@ internal class OutlinePlan(
             fun outsideBy(x0: Double, y0: Double, x1: Double, y1: Double): Double =
                 max(max(sd(ox - x0, oy - y0), sd(ox - x1, oy - y0)), max(sd(ox - x1, oy - y1), sd(ox - x0, oy - y1)))
 
-            val slack = CaseSketch.EDGE_SLACK; val minSize = CaseSketch.MIN_SIZE
+            val slack = CaseSketch.EDGE_SLACK; val minSize = CaseSketch.MIN_SIZE; val nearLimit = CaseSketch.EDGE_NEAR_MISS; val mmDec = CaseSketch.MM_DECIMALS
+            val notices = ArrayList<String>()
+            /**
+             * A near miss of [miss] on the edge of [p] with another edge about as near: the rule of [nearMissAmbiguous] in the frames
+             * of the polygon's edges. Another edge counts when the box misses its line by at most the near-miss limit, the box's
+             * footprint lies on that edge, and the miss is less than [miss] plus the slack.
+             */
+            fun ambiguous(b: CaseBumpout, p: Placed, miss: Double): Boolean = (0 until n).any { j ->
+                if (j == p.edge) return@any false
+                val q = place(b.x0, b.y0, b.x1, b.y1, nearEdgeOnly = true, onEdge = j)
+                val d = missDistance(q.nMin, q.nMax)
+                d <= nearLimit && q.s0 >= 0 && q.s1 <= q.len && d < miss + slack
+            }
             val holes = ArrayList<FloorHole>(); val notches = ArrayList<EdgeFeature>(); val bumps = ArrayList<EdgeFeature>()
             if (cutouts.size > CaseSketch.MAX_CUTOUTS) problems += "more than ${CaseSketch.MAX_CUTOUTS} cut-outs"
             cutouts.forEachIndexed { i, c ->
@@ -323,7 +348,7 @@ internal class OutlinePlan(
                 // Overlap with a cut-out: the drawn boxes overlap, or the bump-out and an opening in the wall are built on the same edge
                 // and their extents along it overlap (both are built at the edge wherever their boxes lie across it; the same two
                 // tests as [CaseSketch.problems]).
-                val at = if (b.x1 - b.x0 < minSize || b.y1 - b.y0 < minSize) null else place(b.x0, b.y0, b.x1, b.y1, nearEdgeOnly = true).takeIf { -it.nMax <= slack && it.nMin <= slack }
+                val at = if (b.x1 - b.x0 < minSize || b.y1 - b.y0 < minSize) null else place(b.x0, b.y0, b.x1, b.y1, nearEdgeOnly = true).takeIf { val d = missDistance(it.nMin, it.nMax); d <= slack || (d <= nearLimit && !ambiguous(b, it, d)) }
                 cutouts.forEachIndexed { j, c ->
                     val boxes = c.x0 < b.x1 && b.x0 < c.x1 && c.y0 < b.y1 && b.y0 < c.y1
                     val onEdge = at != null && c.role != CutoutRole.CAMERA && listOf(c.x0, c.y0, c.x1, c.y1).all { it.isFinite() } &&
@@ -344,16 +369,22 @@ internal class OutlinePlan(
                             val cx = ox - (if (q == 0 || q == 3) b.x0 else b.x1); val cy = oy - (if (q < 2) b.y0 else b.y1)
                             if ((cx - p.ax) * p.ty - (cy - p.ay) * p.tx < -slack) elsewhere = max(elsewhere, sd(cx, cy))
                         }
+                        // A box that misses the edge by a few millimetres is read on that edge all the same, with a notice (rule 2b).
+                        val miss = missDistance(p.nMin, p.nMax); val nearMiss = miss > slack && miss <= nearLimit
                         when {
-                            -p.nMax > slack -> problems += CaseSketch.notAtAnEdge(name, "the outline", "it ends ${Fmt.num(-p.nMax, 2)} mm short of the nearest edge")
-                            p.nMin > slack -> problems += CaseSketch.notAtAnEdge(name, "the outline", "it is ${Fmt.num(p.nMin, 2)} mm away from the nearest edge")
+                            nearMiss && ambiguous(b, p, miss) -> problems += CaseSketch.nearMoreThanOneEdge(name, "the outline", miss)
+                            -p.nMax > nearLimit -> problems += CaseSketch.notAtAnEdge(name, "the outline", "it ends ${Fmt.num(-p.nMax, mmDec)} mm short of the nearest edge")
+                            p.nMin > nearLimit -> problems += CaseSketch.notAtAnEdge(name, "the outline", "it is ${Fmt.num(p.nMin, mmDec)} mm away from the nearest edge")
                             elsewhere > slack ->
-                                problems += CaseSketch.reachesAnotherEdge(name, "the outline", "it also sticks out of the outline by ${Fmt.num(elsewhere, 2)} mm somewhere else")
+                                problems += CaseSketch.reachesAnotherEdge(name, "the outline", "it also sticks out of the outline by ${Fmt.num(elsewhere, mmDec)} mm somewhere else")
                             p.s0 - c - wall < 0 || p.s1 + c + wall > p.len ->
                                 problems += "$name runs past the end of the straight edge it sits on: a bump-out is built on one straight edge only, so move it away from the corner"
                             rangeOk && otherWalls(p, p.s0 - c - wall, p.s1 + c + wall, OFF_LINE, fit + wall + reach, outside = true) < fit + wall ->
                                 problems += "$name is too close to another wall of the outline: the bulge would run into that wall, so it is not built"
-                            rangeOk -> bumps += EdgeFeature("bump-out", p.edge, p.ax, p.ay, p.tx, p.ty, atan2(p.ty, p.tx) * 180 / PI, p.s0, p.s1, b.protrusionMm)
+                            rangeOk -> {
+                                bumps += EdgeFeature("bump-out", p.edge, p.ax, p.ay, p.tx, p.ty, atan2(p.ty, p.tx) * 180 / PI, p.s0, p.s1, b.protrusionMm)
+                                if (nearMiss) notices += CaseSketch.nearMissNotice(name, miss, inside = p.nMax < 0)
+                            }
                         }
                     }
                 }
@@ -372,7 +403,7 @@ internal class OutlinePlan(
             if (points > CaseOutline.MAX_GRID_POINTS)
                 problems += "the case would be ${Fmt.num(maxX - minX, 1)} by ${Fmt.num(maxY - minY, 1)} by ${Fmt.num(totalH, 1)} mm, too large to build on the device at ${Fmt.num(stepMm)} mm detail; a smaller object or a lower one is needed"
             if (problems.isNotEmpty()) return problems to null
-            return problems to OutlinePlan(xs, ys, h.valueMm, outL, outW, holes, notches, bumps, minX, minY, maxX, maxY)
+            return problems to OutlinePlan(xs, ys, h.valueMm, outL, outW, holes, notches, bumps, minX, minY, maxX, maxY, notices)
         }
 
         /** sin of 1 degree: neighbouring edges that turn back on each other within this are refused as doubling back. */

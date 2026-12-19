@@ -277,6 +277,8 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (C
                     if (cuts.any { it.role == CutRole.BUMPOUT }) Text(stringResource(R.string.sketch_bumpout_hint), style = MaterialTheme.typography.bodySmall)
                     // The same checks the export makes, against the sizes typed so far (a guess until measured): said now, in plain words, not only at export.
                     current?.problems(lengthMm, widthMm)?.filter { it.startsWith("bump-out") && "not a number" !in it && CaseSketch.UNIT_CHECK_PHRASE !in it }?.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                    // A box that missed the edge by a few millimetres is used all the same; the user is told where the bulge goes. Not an error.
+                    current?.notices(lengthMm, widthMm)?.forEach { Text(it.replaceFirstChar { c -> c.uppercase() } + ".", style = MaterialTheme.typography.bodySmall) }
                 }
             val done = analysed
             if (done != null) TextButton(onClick = {

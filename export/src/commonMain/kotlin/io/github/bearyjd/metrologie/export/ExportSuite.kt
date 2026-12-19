@@ -115,7 +115,8 @@ public object ExportSuite {
         /**
          * Plain sentences about how the case's shape was made that the reader of the files must see, for example that a tapped
          * outline was adjusted to the caliper readings and by how much (ADR-0018, step F5). Each is written as a comment into the
-         * case script and into `export.json` (`caseNotes`). Empty writes nothing, so every output stays byte for byte as it was.
+         * case script and into `export.json` (`caseNotes`). The notice for a bump-out box that was a near miss
+         * ([CaseSketch.notices]) is added to them here. Empty writes nothing, so every output stays byte for byte as it was.
          * Not part of the export id: a note only describes what the ledger heads already cover.
          */
         caseNotes: List<String> = emptyList(),
@@ -145,12 +146,23 @@ public object ExportSuite {
                 caseSketch = null
             }
         }
+        // A bump-out box that missed the edge by a few millimetres is built at that edge, and the reader of the files is told so
+        // (ADR-0017, note of 2026-12-19 on step F7): in the case script, in export.json and in the warnings. Computed here, from the
+        // sketch that is built, so both entry points get it by one rule; nothing is stored and no format changes. Without a near
+        // miss the list is the caller's, so every output stays byte for byte as it was.
+        val placementNotes = when {
+            caseOutline != null -> caseOutline.notices(outlineCuts, outlineBumps)
+            caseSketch != null && block != null -> caseSketch.notices(block.l, block.w)
+            else -> emptyList()
+        }
+        val allNotes = caseNotes + placementNotes
+        warnings += placementNotes
         val partFiles = !(outlineOnly && caseOutline != null)
         if (!partFiles) warnings += "only the case around the tapped outline was written: the project's three readings are two outline edges and the height, so the template part (a block of those numbers) is not the object and no file of it is made"
         if (options.scripts) {
             if (partFiles) files += text("$stem.scad", Scripts.openScad(model), ExportLevel.PARAMETRIC_SCRIPT, "text/plain")
-            if (caseOutline != null) files += text("${stem}_outline_case.scad", Scripts.outlineCaseOpenScad(model, caseOutline, outlineCuts, outlineBumps, caseNotes), ExportLevel.PARAMETRIC_SCRIPT, "text/plain")
-            else Scripts.phoneCaseOpenScad(model, caseSketch, caseNotes)?.let { files += text("${stem}_phone_case.scad", it, ExportLevel.PARAMETRIC_SCRIPT, "text/plain") }
+            if (caseOutline != null) files += text("${stem}_outline_case.scad", Scripts.outlineCaseOpenScad(model, caseOutline, outlineCuts, outlineBumps, allNotes), ExportLevel.PARAMETRIC_SCRIPT, "text/plain")
+            else Scripts.phoneCaseOpenScad(model, caseSketch, allNotes)?.let { files += text("${stem}_phone_case.scad", it, ExportLevel.PARAMETRIC_SCRIPT, "text/plain") }
             if (partFiles) files += text("${stem}_cadquery.py", Scripts.cadQuery(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
             if (partFiles) files += text("${stem}_build123d.py", Scripts.build123d(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
         }
@@ -184,7 +196,7 @@ public object ExportSuite {
             files += text("readings.csv", MeasurementExport.csv(measurements, rawFrames, options.policy, targets), ExportLevel.DATA, "text/csv")
         }
         val id = exportId(model, options, caseOutline, outlineOnly)
-        files += ExportFile("export.json", ExportHeader.build(id, model, context, files, measurements, caseOutline, outlineOnly, caseNotes).encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
+        files += ExportFile("export.json", ExportHeader.build(id, model, context, files, measurements, caseOutline, outlineOnly, allNotes).encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
         return ExportBundle(id, files, warnings)
     }
 }

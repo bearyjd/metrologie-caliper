@@ -654,6 +654,11 @@ private fun MakeStep(view: OutlineView, state: SessionViewState) {
     ev.needs.forEach { n -> Text(needTitle(n, box) + ": " + needState(n), style = MaterialTheme.typography.bodyMedium) }
     Estimates(ev.derived)
     AdjustmentNoticeText(ev.derived)
+    // A "sticks out" box that missed the edge by a few millimetres: the bulge is built at the nearest edge, and the user is told. Not an error.
+    if (ev.notices.isNotEmpty()) {
+        Text(stringResource(R.string.photo_bump_notice_title), style = MaterialTheme.typography.titleSmall)
+        ev.notices.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+    }
     Problems(ev.problems)
     Text(stringResource(R.string.photo_make_caveat), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (state.export.running) Text(stringResource(R.string.photo_working), style = MaterialTheme.typography.bodyMedium)

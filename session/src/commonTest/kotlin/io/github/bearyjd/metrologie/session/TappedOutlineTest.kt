@@ -257,12 +257,43 @@ class TappedOutlineTest {
             assertEquals(4.0, b.protrusionMm, "the number is the typed one, never taken from the picture")
         }
         // a mark that meets no edge is refused and told what to do
-        for (far in listOf(out(900.0, 1160.0, 1020.0, 1380.0), out(900.0, 600.0, 1020.0, 700.0))) {
+        for (far in listOf(out(900.0, 1260.0, 1020.0, 1480.0), out(900.0, 600.0, 1020.0, 700.0))) { // 20 mm below the edge: past the near-miss limit of step F7
             val e = PhotoOutline.evaluate(ownerBox.copy(marks = listOf(far)), ownerReadings)
             assertFalse(e.ready); assertNull(e.plan)
             val p = e.problems.single()
             assertTrue(p.startsWith("Bump-out 1 is not at an edge of the object") && p.contains("drag the box over the place where the plug meets the edge of the object") && p.contains("the box may reach past the edge"), p)
         }
+    }
+
+    @Test fun aMarkAFewMillimetresOffTheEdgeIsAcceptedWithANoticeAndGivesTheFootprintOfAMarkOnTheEdge() {
+        // Step F7, the owner's run of 2026-12-19 after F6: the mark over the plug was 5.2 mm from the edge and was refused. 10 px are 1 mm here.
+        fun eval(m: OutlineMark) = PhotoOutline.evaluate(ownerBox.copy(marks = listOf(m)), ownerReadings)
+        val on = eval(out(900.0, 1005.0, 1020.0, 1055.0)); val off = eval(out(900.0, 1107.32393, 1020.0, 1280.0))
+        assertTrue(on.ready && off.ready, off.problems.toString())
+        assertEquals(emptyList(), on.notices, "a mark at the edge needs no notice")
+        val n = off.notices.single()
+        assertTrue(n.startsWith("Bump-out 1: the plug box was 5.2 mm from the nearest edge (it lay outside the edge)") && n.endsWith("."), n)
+        assertTrue(n.contains("the width of the box along the edge was used") && n.contains("Check that the case bulge is where the plug is") && n.contains("an estimate from a box dragged on a photo, not a measurement"), n)
+        assertFalse(Regex("""\d\.\d{2,}""").containsMatchIn(n), n)
+        val a = assertIs<OutlineCasePlan.BoxCase>(on.plan).sketch.bumpouts.single(); val b = assertIs<OutlineCasePlan.BoxCase>(off.plan).sketch.bumpouts.single()
+        assertEquals(a.x0, b.x0, 1e-9); assertEquals(a.x1, b.x1, 1e-9); assertEquals(4.0, b.protrusionMm, "the number is the typed one")
+        // the notice is not an export note of the session: the export adds it by itself, once
+        assertEquals(emptyList(), off.exportNotes)
+        // a mark on the object that ends 8 mm short of the edge: the same, and the notice says which way it missed
+        val short = eval(out(900.0, 900.0, 1020.0, 975.0))
+        assertTrue(short.ready && short.notices.single().contains("8 mm from the nearest edge (it ended short of the edge)"), short.problems.toString() + short.notices)
+        // near a corner, about as near two edges: refused, the edge is not guessed, and no notice is given for a refused mark
+        val corner = eval(out(1594.7, 895.0, 1694.7, 995.0)) // ends 6 mm short of the bottom edge and of the right end
+        assertFalse(corner.ready); assertEquals(emptyList(), corner.notices)
+        assertTrue(corner.problems.single().let { it.startsWith("Bump-out 1 is not at an edge of the object (it is 6 mm from the nearest edge) and another edge is about as near") }, corner.problems.toString())
+        // the outline that is not a box follows the same rule: 6 mm above the L's top edge (picture y = 300)
+        val r = OutlineReadings(Taps.reading("m-0001", 120.0), Taps.reading("m-0002", 90.0), Taps.reading("m-0003", 12.0))
+        val ellOn = PhotoOutline.evaluate(Taps.ell.copy(marks = listOf(out(800.0, 300.0, 1000.0, 350.0))), r)
+        val ellOff = PhotoOutline.evaluate(Taps.ell.copy(marks = listOf(out(800.0, 80.0, 1000.0, 240.0))), r)
+        assertTrue(ellOn.ready && ellOff.ready, ellOff.problems.toString()); assertEquals(emptyList(), ellOn.notices)
+        assertTrue(ellOff.notices.single().startsWith("Bump-out 1: the plug box was 6 mm from the nearest edge (it lay outside the edge)"), ellOff.notices.toString())
+        val p = assertIs<OutlineCasePlan.PolygonCase>(ellOn.plan).features.bumpouts.single(); val q = assertIs<OutlineCasePlan.PolygonCase>(ellOff.plan).features.bumpouts.single()
+        assertEquals(p.x0, q.x0, 1e-9); assertEquals(p.x1, q.x1, 1e-9)
     }
 
     @Test fun onABoxTurnedInThePhotoAMarkOverThePlugIsNotWidenedByItsWholeReachAndAMarkAcrossTheObjectIsRefused() {
@@ -302,7 +333,7 @@ class TappedOutlineTest {
         // the L's top edge is at picture y = 300: one mark below it on the object, one above it over the plug
         val on = bump(out(800.0, 300.0, 1000.0, 350.0)); val over = bump(out(800.0, 80.0, 1000.0, 295.0))
         assertEquals(on.x0, over.x0, 1e-9); assertEquals(on.x1, over.x1, 1e-9); assertEquals(20.0, over.x1 - over.x0, 1e-6)
-        val far = PhotoOutline.evaluate(Taps.ell.copy(marks = listOf(out(800.0, 80.0, 1000.0, 200.0))), r)
+        val far = PhotoOutline.evaluate(Taps.ell.copy(marks = listOf(out(800.0, 40.0, 1000.0, 120.0))), r) // 18 mm above the edge: past the near-miss limit of step F7
         assertFalse(far.ready)
         assertTrue(far.problems.single().let { it.startsWith("Bump-out 1 is not at an edge of the outline") && it.contains("drag the box over the place where the plug meets the edge of the outline") }, far.problems.toString())
     }
@@ -729,6 +760,32 @@ class TappedOutlineSessionTest {
         assertTrue(r.reasons.single().contains("disagree by"), r.reasons.toString())
         assertNull(rig.state.export.last)
         assertEquals(r.reasons, rig.state.export.refusal)
+    }
+
+    @Test fun aNearMissMarkOnAnAdjustedOutlineIsExportedWithBothNoticesAndNothingNewIsStored() = runTest {
+        // Step F7, the shape of the owner's run: the outline is adjusted by about 7 percent (F5) and the mark over the plug is a few
+        // millimetres off the edge. The case is made; the script and the header carry both notices; the ledger format is unchanged.
+        val rig = Rig(this)
+        val id = rig.project(Taps.ell.copy(marks = listOf(OutlineMark(MarkKind.STANDS_OUT, OutlinePoint(800.0, 80.0), OutlinePoint(1000.0, 240.0), 4.0))))
+        rig.type(NeedKind.FIRST_SIDE, "120"); rig.type(NeedKind.SECOND_SIDE, "96.4"); rig.type(NeedKind.HEIGHT, "12")
+        val ev = rig.state.outline!!.evaluation
+        assertTrue(ev.ready, ev.problems.toString())
+        val notice = ev.notices.single()
+        assertTrue(Regex("""^Bump-out 1: the plug box was \d+(\.\d)? mm from the nearest edge \(it lay outside the edge\)""").containsMatchIn(notice), notice)
+        rig.ok(UserEvent.Export())
+        val scad = rig.exportFile(id, "_outline_case.scad").decodeToString()
+        val notes = scad.lines().filter { it.startsWith("// NOTE: ") }
+        assertEquals(2, notes.size, notes.toString())
+        assertTrue(notes[0].contains("ADJUSTED TO THE CALIPER READINGS") && notes[1].startsWith("// NOTE: bump-out 1: the plug box was ") && notes[1].contains("Check that the case bulge is where the plug is"), notes.toString())
+        val header = rig.exportFile(id, "export.json").decodeToString()
+        assertTrue(header.contains("\"caseNotes\"") && header.contains("the plug box was ") && header.contains("ADJUSTED TO THE CALIPER READINGS"), header)
+        assertTrue(assertNotNull(rig.state.export.last).statement.contains("the plug box was "), rig.state.export.last!!.statement)
+        assertTrue(rig.exportFile(id, "_outline_case.stl").size > 84)
+        // nothing about the notice is stored: the derived record has the fields it had, and the project verifies
+        rig.ok(UserEvent.CloseProject)
+        val d = rig.reopen(id).fold().state.features.single { it.id.v == "tap-outline-derived" }
+        assertFalse(d.templateRole!!.contains("plug box") || d.templateRole!!.contains("near"), d.templateRole)
+        assertNoProblemsExceptHistoricSnapshots(rig.problems(id))
     }
 
     @Test fun readingsThatDisagreeBy6Point6PercentAdjustTheOutlineAndTheExportAndTheLedgerSaySo() = runTest {

@@ -74,6 +74,10 @@ internal fun nearestSide(mx: Double, my: Double, lengthMm: Double, widthMm: Doub
  * 2. The box must meet that edge: seen across the edge, it may end at most [CaseSketch.EDGE_SLACK] short of it on the inside
  *    ([outer] at least minus the slack) and may begin at most that far away from it on the outside ([inner] at most the slack).
  *    A box on the object touching the edge, a box across the edge, and a box only over the visible plug all meet it.
+ * 2b. Near miss (step F7): a box that misses the edge by more than the slack and by at most [CaseSketch.EDGE_NEAR_MISS], on either
+ *    side of it, is accepted too and read exactly as a box on the edge (the same edge, the same footprint), but the user is told
+ *    so in a notice ([CaseSketch.nearMissNotice]). It is refused when another edge is about as near ([nearMissAmbiguous]): the
+ *    edge is never guessed. Beyond [CaseSketch.EDGE_NEAR_MISS] the box is refused as before.
  * 3. The footprint is the box's extent along the edge ([lo] to [hi]); it must stay on the edge (within the slack of its two ends).
  * 4. How far the box reaches past the edge is not used. How far the plug stands out is the typed number, never the picture.
  * 5. The box must not reach the opposite edge as well (its [inner] face within the slack of that edge, or past it): the edge the plug
@@ -97,10 +101,12 @@ internal class BumpPlacement(
 /**
  * The footprint of a dragged box on an edge: its extent along the edge, from the corners of the box in the edge's frame, in order
  * round the box ([s] along the edge, [n] across it, positive out of the object). Null when the box does not meet the edge within
- * [slack] (rule 2 of [bumpPlacement]).
+ * [reach] (rule 2 of [bumpPlacement]; [reach] is [slack] by default, and [CaseSketch.EDGE_NEAR_MISS] where a near miss is
+ * accepted, rule 2b).
  *
  * Only the part of the box within [slack] of the edge counts. A box that does not reach the edge is first moved straight across it
- * until it touches (at most [slack], rule 2). On an edge parallel to two sides of the box this is the box's whole extent along the
+ * until it touches (at most [reach]), so a box that
+ * misses the edge gives the footprint of the same box on the edge. On an edge parallel to two sides of the box this is the box's whole extent along the
  * edge, bit for bit, wherever the box lies across it. On an edge at an angle to the box, the corners of the box spread along the edge
  * the farther they are from it; taking all four (as the code did until the review of F6) made the footprint of a box over a long
  * plug several times wider than that of a box on the edge. With the part near the edge only, the upright box around a plug that
@@ -110,9 +116,9 @@ internal class BumpPlacement(
  * not made thinner than [slack] because a thinner one makes the footprint of a box drawn a little off the edge narrower than the
  * plug, and a pocket that is too narrow is the worse error. ASSUMED rule, not tried on a print.
  */
-internal fun footprintSpan(s: DoubleArray, n: DoubleArray, slack: Double): Pair<Double, Double>? {
+internal fun footprintSpan(s: DoubleArray, n: DoubleArray, slack: Double, reach: Double = slack): Pair<Double, Double>? {
     val nMin = n.min(); val nMax = n.max()
-    if (nMin > slack || -nMax > slack) return null
+    if (nMin > reach || -nMax > reach) return null
     val from = min(nMax, 0.0) - slack; val to = max(nMin, 0.0) + slack
     var lo = Double.MAX_VALUE; var hi = -Double.MAX_VALUE
     for (i in s.indices) {
@@ -126,12 +132,34 @@ internal fun footprintSpan(s: DoubleArray, n: DoubleArray, slack: Double): Pair<
     return if (lo <= hi) lo to hi else null
 }
 
-internal fun bumpPlacement(b: CaseBumpout, lengthMm: Double, widthMm: Double): BumpPlacement =
-    when (val side = nearestSide((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, lengthMm, widthMm)) {
+internal fun bumpPlacement(b: CaseBumpout, lengthMm: Double, widthMm: Double, onSide: Side? = null): BumpPlacement =
+    when (val side = onSide ?: nearestSide((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2, lengthMm, widthMm)) {
         Side.LEFT -> BumpPlacement(side, -lengthMm / 2 - b.x1, -lengthMm / 2 - b.x0, b.y0, b.y1, widthMm / 2, lengthMm)
         Side.RIGHT -> BumpPlacement(side, b.x0 - lengthMm / 2, b.x1 - lengthMm / 2, b.y0, b.y1, widthMm / 2, lengthMm)
         Side.TOP -> BumpPlacement(side, -widthMm / 2 - b.y1, -widthMm / 2 - b.y0, b.x0, b.x1, lengthMm / 2, widthMm)
         Side.BOTTOM -> BumpPlacement(side, b.y0 - widthMm / 2, b.y1 - widthMm / 2, b.x0, b.x1, lengthMm / 2, widthMm)
+    }
+
+/**
+ * How far a box misses an edge, seen across it: 0 when it touches or crosses the edge's line, else the gap between the line and the
+ * box's nearest face ([inner] and [outer] as in [BumpPlacement]).
+ */
+internal fun missDistance(inner: Double, outer: Double): Double = max(0.0, max(inner, -outer))
+
+/**
+ * True when a box that misses the edge of [p] by [miss] (a near miss, rule 2b of [bumpPlacement]) is about as near another edge, so
+ * which edge the plug is on would be a guess. Another edge counts when the box could be read on it (it misses that edge by at most
+ * [CaseSketch.EDGE_NEAR_MISS] and its extent along it stays on that edge, within the slack) and it misses it by less than [miss]
+ * plus [CaseSketch.EDGE_SLACK]: the slack is what a drag is allowed to be off without a word, so a difference smaller than that
+ * does not tell two edges apart. This is the case near a corner, and the case of a box whose centre is nearest one edge while
+ * the box itself touches another. ASSUMED rule, not tried on a device.
+ */
+internal fun nearMissAmbiguous(b: CaseBumpout, p: BumpPlacement, miss: Double, lengthMm: Double, widthMm: Double): Boolean =
+    Side.entries.any { other ->
+        if (other == p.side) return@any false
+        val q = bumpPlacement(b, lengthMm, widthMm, other)
+        val d = missDistance(q.inner, q.outer)
+        d <= CaseSketch.EDGE_NEAR_MISS && q.lo >= -q.half - CaseSketch.EDGE_SLACK && q.hi <= q.half + CaseSketch.EDGE_SLACK && d < miss + CaseSketch.EDGE_SLACK
     }
 
 /** Corner radius, cut-outs and bump-outs read from a photo (docs/adr/0015, 0017). All ESTIMATED; the script labels them so. */
@@ -140,7 +168,20 @@ public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseC
      * Reasons this sketch cannot be exported for a phone of [lengthMm] x [widthMm]; empty when fine. With [dimensionFree] (saving a sketch drawn
      * before the phone is measured) the checks that need the real phone size are skipped for bump-outs (on the phone, at an edge); the rest stay.
      */
-    public fun problems(lengthMm: Double, widthMm: Double, dimensionFree: Boolean = false): List<String> = buildList {
+    public fun problems(lengthMm: Double, widthMm: Double, dimensionFree: Boolean = false): List<String> = check(lengthMm, widthMm, dimensionFree, null)
+
+    /**
+     * What the user must be told about a sketch that IS exported for a phone of [lengthMm] x [widthMm]: for a bump-out box that
+     * missed the edge by more than [EDGE_SLACK] and at most [EDGE_NEAR_MISS], that the bulge was built at the nearest edge all the
+     * same ([nearMissNotice]). Empty when there is nothing to say and when the sketch has [problems] (nothing is built then). A
+     * notice is not an error and not a claim that the bulge is in the right place.
+     */
+    public fun notices(lengthMm: Double, widthMm: Double): List<String> {
+        val notices = ArrayList<String>()
+        return if (check(lengthMm, widthMm, false, notices).isEmpty()) notices else emptyList()
+    }
+
+    private fun check(lengthMm: Double, widthMm: Double, dimensionFree: Boolean, notices: MutableList<String>?): List<String> = buildList {
         val halfShort = min(lengthMm, widthMm) / 2
         if (!(cornerRadiusMm.isFinite() && cornerRadiusMm in 0.0..halfShort)) add("corner radius ${Fmt.num(cornerRadiusMm)} mm is not between 0 and half the width")
         if (cutouts.size > MAX_CUTOUTS) add("more than $MAX_CUTOUTS cut-outs")
@@ -166,15 +207,22 @@ public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseC
                 dimensionFree -> {}
                 else -> {
                     // The dragged box may lie on the phone, across the edge or over the visible plug outside it: see [bumpPlacement].
+                    // A box that misses the edge by a few millimetres is read on that edge all the same, with a notice (rule 2b).
                     val p = bumpPlacement(b, lengthMm, widthMm)
-                    if (-p.outer <= EDGE_SLACK && p.inner <= EDGE_SLACK) placed = p
+                    val miss = missDistance(p.inner, p.outer); val nearMiss = miss > EDGE_SLACK && miss <= EDGE_NEAR_MISS
+                    val ambiguous = nearMiss && nearMissAmbiguous(b, p, miss, lengthMm, widthMm)
+                    if (miss <= EDGE_NEAR_MISS && !ambiguous) placed = p
+                    var refused = true
                     when {
-                        -p.outer > EDGE_SLACK -> add(notAtAnEdge("bump-out $n", "the phone", "it ends ${Fmt.num(-p.outer)} mm short of the nearest edge"))
-                        p.inner > EDGE_SLACK -> add(notAtAnEdge("bump-out $n", "the phone", "it is ${Fmt.num(p.inner)} mm away from the nearest edge"))
+                        ambiguous -> add(nearMoreThanOneEdge("bump-out $n", "the phone", miss))
+                        -p.outer > EDGE_NEAR_MISS -> add(notAtAnEdge("bump-out $n", "the phone", "it ends ${Fmt.num(-p.outer, MM_DECIMALS)} mm short of the nearest edge"))
+                        p.inner > EDGE_NEAR_MISS -> add(notAtAnEdge("bump-out $n", "the phone", "it is ${Fmt.num(p.inner, MM_DECIMALS)} mm away from the nearest edge"))
                         -p.inner >= p.across - EDGE_SLACK -> add(reachesAnotherEdge("bump-out $n", "the phone", "it reaches from one edge across the phone to the opposite edge"))
                         p.lo < -p.half - EDGE_SLACK || p.hi > p.half + EDGE_SLACK ->
                             add("bump-out $n runs past the end of the edge it sits on by more than $EDGE_SLACK mm: a bump-out is built on one edge only, so move it away from the corner")
+                        else -> refused = false
                     }
+                    if (nearMiss && !refused) notices?.add(nearMissNotice("bump-out $n", miss, inside = p.outer < 0))
                 }
             }
             protrusionProblem("bump-out $n", b)?.let { add(it) }
@@ -248,6 +296,22 @@ public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseC
                 "$name: how far the plug stands out must be between ${Fmt.num(MIN_PROTRUSION)} and ${Fmt.num(MAX_PROTRUSION)} mm (typed ${Fmt.num(b.protrusionMm)}); below $MIN_PROTRUSION mm is inside the fit gap, above ${Fmt.num(MAX_PROTRUSION)} mm is more likely a typing slip (a missing decimal point, or another unit) than a plug"
         }
 
+        /**
+         * The notice for a dragged box that missed the edge by [mm] (more than [EDGE_SLACK], at most [EDGE_NEAR_MISS]) and was read on
+         * that edge all the same. [inside]: the box lies on the object and ends short of the edge; otherwise it lies outside the
+         * object. The same sentence for the box and the outline case, on the screen and in the export. It makes no claim: the
+         * footprint stays ESTIMATED from a drag, and whether the bulge is where the plug is has not been checked by anything.
+         */
+        internal fun nearMissNotice(name: String, mm: Double, inside: Boolean): String =
+            "$name: the plug box was ${Fmt.num(mm, MM_DECIMALS)} mm from the nearest edge (${if (inside) "it ended short of the edge" else "it lay outside the edge"}), " +
+                "so the bulge is built at that edge and the width of the box along the edge was used. Check that the case bulge is where the plug is. " +
+                "The place and width of the bulge are an estimate from a box dragged on a photo, not a measurement"
+
+        /** The refusal for a near miss ([mm] from the edge nearest the box's centre) with another edge about as near. [where] as in [notAtAnEdge]. */
+        internal fun nearMoreThanOneEdge(name: String, where: String, mm: Double): String =
+            "$name is not at an edge of $where (it is ${Fmt.num(mm, MM_DECIMALS)} mm from the nearest edge) and another edge is about as near, so it is not clear which edge the plug is on: " +
+                "drag the box over the place where the plug meets the edge of $where; the box may reach past the edge"
+
         /** The refusal for a dragged box that does not meet any edge. It says what to do. [where] is "the phone" or "the outline". */
         internal fun notAtAnEdge(name: String, where: String, how: String): String =
             "$name is not at an edge of $where ($how): drag the box over the place where the plug meets the edge of $where; the box may reach past the edge"
@@ -268,7 +332,7 @@ public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseC
          * the edge (the one nearest the bounding box's centre, [nearestSide]) the extent is the footprint of [footprintSpan]: the
          * part of the rectangle within [EDGE_SLACK] of the edge. Across the edge it stays the bounding box, so the rule of
          * [bumpPlacement] sees the true reach. For a rectangle that is not turned the result is the bounding box, bit for bit; for
-         * one that meets no edge it is the bounding box too (it is refused by [problems]). ESTIMATED, as every sketched box.
+         * one that is farther than [EDGE_NEAR_MISS] from the edge it is the bounding box too (it is refused by [problems]). ESTIMATED, as every sketched box.
          */
         public fun bumpoutBox(xs: DoubleArray, ys: DoubleArray, lengthMm: Double, widthMm: Double): DoubleArray {
             val x0 = xs.min(); val x1 = xs.max(); val y0 = ys.min(); val y1 = ys.max()
@@ -282,11 +346,37 @@ public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseC
                 Side.TOP -> DoubleArray(ys.size) { -widthMm / 2 - ys[it] }
                 Side.BOTTOM -> DoubleArray(ys.size) { ys[it] - widthMm / 2 }
             }
-            val span = footprintSpan(if (alongY) ys else xs, n, EDGE_SLACK) ?: return all
+            val span = footprintSpan(if (alongY) ys else xs, n, EDGE_SLACK, EDGE_NEAR_MISS) ?: return all
             return if (alongY) doubleArrayOf(x0, span.first, x1, span.second) else doubleArrayOf(span.first, y0, span.second, y1)
         }
         public const val MAX_CUTOUTS: Int = 12
         public const val MIN_SIZE: Double = 0.5
+        /**
+         * How far a sketched box may be off an edge without a word: a cut-out may stick out of the object by this much, and a
+         * bump-out box may miss the edge by this much (rule 2 of [bumpPlacement]). ASSUMED, no data.
+         */
         public const val EDGE_SLACK: Double = 3.0
+
+        /**
+         * ASSUMED, no data behind the value: a bump-out box that misses the edge by more than [EDGE_SLACK] and by at most this many
+         * millimetres is still read on the nearest edge, and the user is told so ([nearMissNotice], step F7).
+         *
+         * Why there is a second band at all: on 2026-12-19 the owner dragged the box over the visible plug on the phone and it was
+         * refused for being 5.2 mm from the edge. A finger drag on a photo misses by that much easily, and the tapped outline had
+         * been adjusted to the caliper readings by 7 percent (step F5), which moves the edge under a mark that was drawn before.
+         * Why 15: it is about three times the one miss that has been seen, and five times the slack. That is all; one run is not
+         * a distribution, and the right value is not known. A larger miss is more likely a box drawn on the wrong thing (a button,
+         * a camera, a shadow, a neighbouring object) or on the wrong side of a small object than a plug box that slipped, and
+         * building a bulge for it at "the nearest edge" would be a guess the user did not make; it stays refused, with what to do.
+         * A notice is not a refusal and not a claim: nothing here says the bulge is in the right place.
+         */
+        public const val EDGE_NEAR_MISS: Double = 15.0
+
+        /**
+         * Decimals of a distance in a bump-out message. A box dragged with a finger on a photo is not known to a tenth of a
+         * millimetre; more digits (the run of 2026-12-19 showed "5.232393 mm") would be arithmetic, not accuracy. The number the
+         * user typed for how far the plug stands out is shown as typed, not rounded: it is their input.
+         */
+        internal const val MM_DECIMALS: Int = 1
     }
 }
