@@ -69,18 +69,18 @@ class BumpoutFootprintTest {
         val hw = wid / 2; val hl = len / 2
         fun b(x0: Double, y0: Double, x1: Double, y1: Double) = CaseBumpout(BumpoutKind.EDGE, x0, y0, x1, y1, 4.0)
         val cases = listOf(
-            "far below the bottom edge" to b(-6.0, hw + 10, 6.0, hw + 30),
+            "far below the bottom edge" to b(-6.0, hw + 20, 6.0, hw + 40), // farther than EDGE_NEAR_MISS since step F7
             "far beyond the end" to b(hl + 30, -6.0, hl + 50, 6.0),
             "in the middle of the object" to b(-6.0, -5.0, 6.0, 5.0),
-            "on the object, ending short of the edge" to b(-6.0, hw - 15, 6.0, hw - 4),
+            "on the object, ending short of the edge" to b(-6.0, hw - 30, 6.0, hw - 18),
         )
         for ((name, box) in cases) {
             val p = probs(box).single()
             assertTrue(p.contains("is not at an edge of the phone"), "$name: $p")
             assertTrue(p.contains("drag the box over the place where the plug meets the edge of the phone") && p.contains("the box may reach past the edge"), "$name: $p")
         }
-        assertTrue(probs(cases[0].second).single().contains("10 mm away from the nearest edge"))
-        assertTrue(probs(cases[3].second).single().contains("4 mm short of the nearest edge"))
+        assertTrue(probs(cases[0].second).single().contains("20 mm away from the nearest edge"))
+        assertTrue(probs(cases[3].second).single().contains("18 mm short of the nearest edge"))
         // just within the slack on either side of the edge: accepted, as a box on the object was before
         assertEquals(emptyList(), probs(b(-6.0, hw + CaseSketch.EDGE_SLACK, 6.0, hw + 20)))
         assertEquals(emptyList(), probs(b(-6.0, hw - 10, 6.0, hw - CaseSketch.EDGE_SLACK)))
@@ -119,7 +119,7 @@ class BumpoutFootprintTest {
         assertEquals(emptyList(), CaseSketch(0.0, listOf(CaseCutout(CutoutRole.CAMERA, 0.0, hw - 6, 8.0, hw - 1)), listOf(over)).problems(len, wid))
         assertTrue(CaseSketch(0.0, listOf(CaseCutout(CutoutRole.CAMERA, 0.0, hw - 6, 8.0, hw - 1)), listOf(trios()[0].on)).problems(len, wid).single().contains("overlaps cut-out 1 (CAMERA)"))
         // a box that meets no edge gets its own refusal only, not an overlap with a port it is nowhere near
-        val far = CaseBumpout(BumpoutKind.EDGE, -6.0, hw + 10, 6.0, hw + 30, 4.0)
+        val far = CaseBumpout(BumpoutKind.EDGE, -6.0, hw + 20, 6.0, hw + 40, 4.0)
         assertTrue(CaseSketch(0.0, ports(Side.BOTTOM, 0.0, 8.0).take(1), listOf(far)).problems(len, wid).single().contains("is not at an edge of the phone"))
         // while a sketch is saved before the phone is measured, the edge is not known: only the drawn boxes count
         assertEquals(emptyList(), CaseSketch(0.0, ports(Side.BOTTOM, 0.0, 8.0).take(1), listOf(over)).problems(1000.0, 1000.0, dimensionFree = true))
@@ -226,7 +226,7 @@ class BumpoutFootprintTest {
         assertEquals(a.first, c.first, 1e-9); assertEquals(a.second, c.second, 1e-9)
 
         // far from every edge: refused with what to do
-        for (far in listOf(b(-6.0, 30.0, 6.0, 45.0), b(-6.0, -2.0, 6.0, 8.0))) {
+        for (far in listOf(b(-6.0, 40.0, 6.0, 55.0), b(-6.0, -6.0, 6.0, 2.0))) { // farther than EDGE_NEAR_MISS since step F7
             val p = house.problems(bumpouts = listOf(far)).single()
             assertTrue(p.contains("is not at an edge of the outline") && p.contains("drag the box over the place where the plug meets the edge of the outline") && p.contains("may reach past the edge"), p)
         }

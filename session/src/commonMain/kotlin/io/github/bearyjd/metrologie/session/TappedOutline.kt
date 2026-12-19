@@ -198,6 +198,13 @@ public data class OutlineEvaluation internal constructor(
     val problems: List<String>,
     val derived: OutlineDerived?,
     internal val plan: OutlineCasePlan? = null,
+    /**
+     * Things the user must be told about a case that can be made, which are not reasons against making it: a "sticks out" box that
+     * missed the edge by a few millimetres and was read on the nearest edge all the same (ADR-0017, note on step F7). Empty while
+     * there are [problems]. The export writes the same sentences into the case files by itself (`ExportSuite.generate`), so they
+     * are not in [exportNotes].
+     */
+    val notices: List<String> = emptyList(),
 ) {
     val ready: Boolean get() = problems.isEmpty() && plan != null
 
@@ -354,6 +361,7 @@ public object PhotoOutline {
 
         var derived: OutlineDerived? = null
         var plan: OutlineCasePlan? = null
+        var notices = emptyList<String>()
         if (box != null) {
             val l = caliper(first); val w = caliper(second)
             val est = when (val e = BoxFromTaps.estimate(box.box, if (box.firstOnPair0) l else w, if (box.firstOnPair0) w else l)) {
@@ -377,7 +385,7 @@ public object PhotoOutline {
             // Nothing is left out silently: a feature or a radius that does not fit the measured box refuses the case (ADR-0018 decision 7).
             val bad = sketch.problems(first.valueMm, second.valueMm).map { plain(it) }
             problems += bad
-            if (bad.isEmpty()) plan = OutlineCasePlan.BoxCase(sketch)
+            if (bad.isEmpty()) { plan = OutlineCasePlan.BoxCase(sketch); notices = sketch.notices(first.valueMm, second.valueMm).map { plain(it) } }
         } else {
             val poly = c as Classified.Poly
             val check = poly.shape.secondEdge ?: return OutlineEvaluation(shape, needs, problems, null)
@@ -401,11 +409,11 @@ public object PhotoOutline {
             if (height != null) {
                 val bad = outline.problems(cuts, bumps).map { plain(it) }
                 problems += bad
-                if (bad.isEmpty()) plan = OutlineCasePlan.PolygonCase(outline, CaseSketch(0.0, cuts, bumps))
+                if (bad.isEmpty()) { plan = OutlineCasePlan.PolygonCase(outline, CaseSketch(0.0, cuts, bumps)); notices = outline.notices(cuts, bumps).map { plain(it) } }
             }
         }
         if (height == null) plan = null
-        return OutlineEvaluation(shape, needs, problems.distinct(), derived, plan.takeIf { problems.isEmpty() })
+        return OutlineEvaluation(shape, needs, problems.distinct(), derived, plan.takeIf { problems.isEmpty() }, if (problems.isEmpty()) notices else emptyList())
     }
 
     /**

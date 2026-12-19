@@ -244,6 +244,7 @@
     <string name="photo_est_radius">Corner rounding: about %1$s mm. An estimate from your taps, not measured.</string>
     <string name="photo_est_sharp">Corners: tapped as sharp, so the case gets sharp corners. Not measured.</string>
     <string name="photo_est_size">The outline comes to about %1$s by %2$s mm. An estimate from your taps and the two readings, not measured.</string>
+    <string name="photo_bump_notice_title">The box for the part that sticks out was not at the edge</string>
     <string name="photo_adjust_title">The outline was adjusted to your caliper readings</string>
     <string name="photo_adjust_stretched">Your taps and your two readings disagreed by %1$s %%. Your taps were stretched by %2$s %% across edge A, so that edge A and edge B have the lengths you measured.</string>
     <string name="photo_adjust_squeezed">Your taps and your two readings disagreed by %1$s %%. Your taps were squeezed by %2$s %% across edge A, so that edge A and edge B have the lengths you measured.</string>
