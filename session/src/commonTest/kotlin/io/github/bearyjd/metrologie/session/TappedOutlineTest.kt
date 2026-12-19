@@ -227,6 +227,113 @@ class TappedOutlineTest {
         assertTrue(off.problems.single().contains("outside the object"), off.problems.toString())
     }
 
+    // Step F6: the box of the owner's run of 2026-12-19 (side A 155.47 mm, side B 75.5 mm, height 8.3 mm, four sharp corners) at 10 px per mm.
+    private val ownerBox = TappedOutline(Taps.W, Taps.H, listOf(OutlinePoint(200.0, 300.0), OutlinePoint(1754.7, 300.0), OutlinePoint(1754.7, 1055.0), OutlinePoint(200.0, 1055.0)))
+    private val ownerReadings = OutlineReadings(Taps.reading("m-0001", 155.47), Taps.reading("m-0002", 75.5), Taps.reading("m-0003", 8.3))
+    private fun out(x0: Double, y0: Double, x1: Double, y1: Double, mm: Double? = 4.0, checked: Boolean = false) = OutlineMark(MarkKind.STANDS_OUT, OutlinePoint(x0, y0), OutlinePoint(x1, y1), mm, checked)
+
+    @Test fun aMarkDraggedOnlyOverTheVisiblePlugIsAcceptedOnEverySideWithTheFootprintOfAMarkOnTheEdge() {
+        // per side: a mark on the object touching the edge, and one only over the plug, outside the outline; both 12 mm wide along the edge
+        val sides = listOf(
+            "below the bottom edge" to (out(900.0, 1005.0, 1020.0, 1055.0) to out(900.0, 1060.0, 1020.0, 1280.0)),
+            "above the top edge" to (out(900.0, 300.0, 1020.0, 350.0) to out(900.0, 80.0, 1020.0, 295.0)),
+            "right of the right end" to (out(1704.7, 600.0, 1754.7, 720.0) to out(1760.0, 600.0, 1980.0, 720.0)),
+            "left of the left end" to (out(200.0, 600.0, 250.0, 720.0) to out(10.0, 600.0, 195.0, 720.0)),
+        )
+        for ((name, pair) in sides) {
+            val (on, over) = pair
+            fun bump(m: OutlineMark): io.github.bearyjd.metrologie.export.CaseBumpout {
+                val e = PhotoOutline.evaluate(ownerBox.copy(marks = listOf(m)), ownerReadings)
+                assertTrue(e.ready, "$name: ${e.problems}")
+                return assertIs<OutlineCasePlan.BoxCase>(e.plan).sketch.bumpouts.single()
+            }
+            val a = bump(on); val b = bump(over)
+            val alongX = name.contains("edge")
+            // the footprint is the extent along the edge: the same for both, 12 mm
+            if (alongX) { assertEquals(a.x0, b.x0, 1e-9, name); assertEquals(a.x1, b.x1, 1e-9, name); assertEquals(12.0, b.x1 - b.x0, 1e-6, name) }
+            else { assertEquals(a.y0, b.y0, 1e-9, name); assertEquals(a.y1, b.y1, 1e-9, name); assertEquals(12.0, b.y1 - b.y0, 1e-6, name) }
+            // the mark over the plug is centred outside the object: the refusal of the owner's run
+            assertTrue(abs((b.x0 + b.x1) / 2) > 155.47 / 2 || abs((b.y0 + b.y1) / 2) > 75.5 / 2, "$name: $b")
+            assertEquals(4.0, b.protrusionMm, "the number is the typed one, never taken from the picture")
+        }
+        // a mark that meets no edge is refused and told what to do
+        for (far in listOf(out(900.0, 1160.0, 1020.0, 1380.0), out(900.0, 600.0, 1020.0, 700.0))) {
+            val e = PhotoOutline.evaluate(ownerBox.copy(marks = listOf(far)), ownerReadings)
+            assertFalse(e.ready); assertNull(e.plan)
+            val p = e.problems.single()
+            assertTrue(p.startsWith("Bump-out 1 is not at an edge of the object") && p.contains("drag the box over the place where the plug meets the edge of the object") && p.contains("the box may reach past the edge"), p)
+        }
+    }
+
+    @Test fun onABoxTurnedInThePhotoAMarkOverThePlugIsNotWidenedByItsWholeReachAndAMarkAcrossTheObjectIsRefused() {
+        // The owner's box turned by 10 degrees about (1000, 700). The plug is 12 mm wide, in the middle of the long edge that is lower
+        // in the picture, and stands straight out of it. The mark is the upright picture rectangle around the first [out] mm of it.
+        val t = 10.0 * kotlin.math.PI / 180; val c = kotlin.math.cos(t); val s = kotlin.math.sin(t)
+        fun pic(u: Double, v: Double) = OutlinePoint(1000.0 + u * c - v * s, 700.0 + u * s + v * c) // u along the length, v across, picture px
+        val turnedBox = TappedOutline(Taps.W, Taps.H, listOf(pic(-777.35, -377.5), pic(777.35, -377.5), pic(777.35, 377.5), pic(-777.35, 377.5)))
+        fun around(u0: Double, v0: Double, u1: Double, v1: Double): OutlineMark {
+            val q = listOf(pic(u0, v0), pic(u1, v0), pic(u1, v1), pic(u0, v1))
+            return out(q.minOf { it.x }, q.minOf { it.y }, q.maxOf { it.x }, q.maxOf { it.y })
+        }
+        fun along(m: OutlineMark): Double {
+            val e = PhotoOutline.evaluate(turnedBox.copy(marks = listOf(m)), ownerReadings)
+            assertTrue(e.ready, e.problems.toString())
+            val b = assertIs<OutlineCasePlan.BoxCase>(e.plan).sketch.bumpouts.single()
+            assertTrue(b.x0 <= -6.0 + 1e-6 && b.x1 >= 6.0 - 1e-6, "the plug, 12 mm in the middle of the long edge, is inside the footprint: $b")
+            return b.x1 - b.x0
+        }
+        // The bounding box of the mark in the object's frame is 19.5 mm along the edge for 22 mm out and 22.3 mm for 30 mm out.
+        // Only the part near the edge counts now: never less than the plug, clearly less than the bounding box. ESTIMATED either way.
+        val w22 = along(around(-60.0, 377.5, 60.0, 597.5)); val w30 = along(around(-60.0, 377.5, 60.0, 677.5))
+        assertEquals(16.29, w22, 0.05); assertEquals(17.66, w30, 0.05)
+        // a mark from above the object down across it and out below: refused, it does not say which edge
+        val acrossAll = PhotoOutline.evaluate(turnedBox.copy(marks = listOf(around(-60.0, -450.0, 60.0, 450.0))), ownerReadings)
+        assertFalse(acrossAll.ready); assertNull(acrossAll.plan)
+        assertTrue(acrossAll.problems.single().let { it.startsWith("Bump-out 1 is at more than one edge of the object") && it.contains("not across the object") }, acrossAll.problems.toString())
+    }
+
+    @Test fun onAnOutlineThatIsNotABoxAMarkOverThePlugIsAcceptedToo() {
+        val r = OutlineReadings(Taps.reading("m-0001", 120.0), Taps.reading("m-0002", 90.0), Taps.reading("m-0003", 12.0))
+        fun bump(m: OutlineMark): io.github.bearyjd.metrologie.export.CaseBumpout {
+            val e = PhotoOutline.evaluate(Taps.ell.copy(marks = listOf(m)), r)
+            assertTrue(e.ready, e.problems.toString())
+            return assertIs<OutlineCasePlan.PolygonCase>(e.plan).features.bumpouts.single()
+        }
+        // the L's top edge is at picture y = 300: one mark below it on the object, one above it over the plug
+        val on = bump(out(800.0, 300.0, 1000.0, 350.0)); val over = bump(out(800.0, 80.0, 1000.0, 295.0))
+        assertEquals(on.x0, over.x0, 1e-9); assertEquals(on.x1, over.x1, 1e-9); assertEquals(20.0, over.x1 - over.x0, 1e-6)
+        val far = PhotoOutline.evaluate(Taps.ell.copy(marks = listOf(out(800.0, 80.0, 1000.0, 200.0))), r)
+        assertFalse(far.ready)
+        assertTrue(far.problems.single().let { it.startsWith("Bump-out 1 is not at an edge of the outline") && it.contains("drag the box over the place where the plug meets the edge of the outline") }, far.problems.toString())
+    }
+
+    @Test fun aTypedNumberAboveTwentyMillimetresWaitsForTheUnitCheckAndIsNeverAMeasurement() {
+        val over = out(1760.0, 600.0, 1980.0, 720.0, 22.27)
+        val asked = PhotoOutline.evaluate(ownerBox.copy(marks = listOf(over)), ownerReadings)
+        assertFalse(asked.ready); assertNull(asked.plan)
+        assertEquals(NeedItem(NeedKind.STANDS_OUT, NeedState.NOT_CONFIRMED, null, 0, 22.27), asked.needs.last())
+        val why = asked.problems.single()
+        assertTrue(why.contains("typed as 22.27") && why.contains("more than 20 mm") && why.contains(io.github.bearyjd.metrologie.export.CaseSketch.UNIT_CHECK_PHRASE), why)
+        val yes = PhotoOutline.evaluate(ownerBox.copy(marks = listOf(over.copy(protrusionChecked = true))), ownerReadings)
+        assertTrue(yes.ready, yes.problems.toString())
+        assertEquals(NeedState.DONE, yes.needs.last().state)
+        val b = assertIs<OutlineCasePlan.BoxCase>(yes.plan).sketch.bumpouts.single()
+        assertEquals(22.27, b.protrusionMm); assertTrue(b.unitChecked)
+        // 20 mm exactly as before: no question
+        val twenty = PhotoOutline.evaluate(ownerBox.copy(marks = listOf(over.copy(protrusionMm = 20.0))), ownerReadings)
+        assertTrue(twenty.ready, twenty.problems.toString()); assertEquals(NeedState.DONE, twenty.needs.last().state)
+        // refused whatever was confirmed: below the lower limit, above the hard limit
+        for (bad in listOf(0.4, 80.5, 2227.0)) for (checked in listOf(false, true)) {
+            val e = PhotoOutline.evaluate(ownerBox.copy(marks = listOf(over.copy(protrusionMm = bad, protrusionChecked = checked))), ownerReadings)
+            assertFalse(e.ready, "$bad"); assertTrue(e.problems.single().contains("must be between 0.5 and 80 mm"), e.problems.toString())
+        }
+        // not a number, negative, nothing typed: the line stays open
+        for (bad in listOf(Double.NaN, -3.0, null)) {
+            val e = PhotoOutline.evaluate(ownerBox.copy(marks = listOf(over.copy(protrusionMm = bad, protrusionChecked = true))), ownerReadings)
+            assertFalse(e.ready, "$bad"); assertEquals(NeedState.MISSING, e.needs.last().state, "$bad")
+        }
+    }
+
     @Test fun anOutlineThatIsNotABoxSaysWhyAndAsksForTwoEdgesAndTheHeight() {
         val shape = assertIs<OutlineShape.Polygon>(PhotoOutline.shape(Taps.ell))
         assertTrue(shape.whyNotABox.isNotBlank())
@@ -353,6 +460,60 @@ class TappedOutlineSessionTest {
         assertTrue(store.blobs("photo").isEmpty(), "no photo is stored (default until OQ-44 is decided)")
         rig.ok(UserEvent.OpenProject(id))
         assertEquals(o, rig.state.outline?.outline)
+    }
+
+    @Test fun theOwnersRunAPlugMarkOutsideTheOutlineWith22Point27MillimetresRoundTripsAndMakesTheCaseAfterTheUnitCheck() = runTest {
+        // The run of 2026-12-19: box 155.47 x 75.5 x 8.3 mm, the plug marked over the visible plug past the end, 22.27 mm typed.
+        val rig = Rig(this)
+        val taps = listOf(OutlinePoint(200.0, 300.0), OutlinePoint(1754.7, 300.0), OutlinePoint(1754.7, 1055.0), OutlinePoint(200.0, 1055.0))
+        val mark = OutlineMark(MarkKind.STANDS_OUT, OutlinePoint(1760.0, 600.0), OutlinePoint(1980.0, 720.0), 22.27)
+        val o = TappedOutline(Taps.W, Taps.H, taps, listOf(mark))
+        val id = rig.project(o)
+        rig.type(NeedKind.FIRST_SIDE, "155.47"); rig.type(NeedKind.SECOND_SIDE, "75.5"); rig.type(NeedKind.HEIGHT, "8.3")
+        // typed, the unit not confirmed yet: the line is open and "Make the case" refuses with the reason; no plain case is made
+        assertEquals(NeedState.NOT_CONFIRMED, rig.state.outline!!.evaluation.needs.single { it.kind == NeedKind.STANDS_OUT }.state)
+        val refused = rig.send(UserEvent.Export()) as CommandResult.Rejected
+        assertTrue(refused.reasons.single().contains(io.github.bearyjd.metrologie.export.CaseSketch.UNIT_CHECK_PHRASE), refused.reasons.toString())
+        assertNull(rig.state.export.last)
+        // "Yes, use it": the same mark, the same number, with the confirmation. No reading is touched.
+        val checked = o.copy(marks = listOf(mark.copy(protrusionChecked = true)))
+        rig.ok(UserEvent.SaveTappedOutline(checked))
+        assertEquals(3, rig.state.captures.count { it.status == CaptureStatus.CONFIRMED })
+        assertTrue(rig.state.outline!!.evaluation.ready, rig.state.outline!!.evaluation.problems.toString())
+        // the round trip: the mark outside the outline and the confirmation survive closing and opening
+        rig.ok(UserEvent.CloseProject)
+        val store = rig.reopen(id)
+        assertEquals(emptyList(), store.verify().map { it.message })
+        val f = store.fold().state.features.filter { it.id.v == "tap-mark-1" }.maxBy { it.revision }
+        assertEquals("tap-mark:v1;kind=STANDS_OUT;protrusion-mm=22.27;box=1760.0,600.0 1980.0,720.0;mm-checked=true", f.templateRole)
+        // the plug size is a typed estimate, not a reading: ESTIMATED, the basis says typed and PLACEHOLDER; the ledger holds three readings, not four
+        assertEquals(ValueClass.ESTIMATED, f.valueClass)
+        assertTrue(f.basis.contains("typed by the user") && f.basis.contains("not captured as a reading") && f.basis.contains("PLACEHOLDER"), f.basis)
+        rig.ok(UserEvent.OpenProject(id))
+        assertEquals(checked, rig.state.outline?.outline)
+        assertEquals(3, rig.state.captures.count { it.status == CaptureStatus.CONFIRMED }, "three caliper readings; the plug number is not one of them")
+        rig.ok(UserEvent.Export())
+        val last = assertNotNull(rig.state.export.last)
+        assertTrue(last.placeholderLabelled)
+        val scad = rig.exportFile(id, "_phone_case.scad").decodeToString()
+        assertTrue(scad.contains("protrusion typed: 22.27 mm (ESTIMATED)") && scad.contains("TYPED from a caliper reading (not a captured reading)") && scad.contains("Nothing has been printed"), scad.take(1500))
+        val stl = rig.exportFile(id, "_phone_case.stl")
+        assertTrue(stl.copyOfRange(0, 80).decodeToString().contains("BUMP-OUT ESTIMATED, margin ASSUMED"))
+        // the case is longer than the plain one by the typed number plus the ASSUMED clearance, at one end
+        val mesh = assertNotNull(io.github.bearyjd.metrologie.export.Stl.parseBinary(stl))
+        val lengthX = mesh.bounds().max.x - mesh.bounds().min.x
+        val plainLength = 155.47 + 2 * (io.github.bearyjd.metrologie.export.CaseDesign.FIT + io.github.bearyjd.metrologie.export.CaseDesign.WALL)
+        assertEquals(plainLength + 22.27 + io.github.bearyjd.metrologie.export.CaseDesign.BUMP_CLEARANCE, lengthX, 0.1)
+    }
+
+    @Test fun aMarkStoredWithoutTheConfirmationReadsBackWithoutItAndTheTextOfOlderRecordsIsUnchanged() = runTest {
+        val rig = Rig(this)
+        val o = Taps.sharpBox.copy(marks = listOf(OutlineMark(MarkKind.STANDS_OUT, OutlinePoint(1650.0, 700.0), OutlinePoint(1750.0, 800.0), 22.27)))
+        val id = rig.project(o)
+        rig.ok(UserEvent.CloseProject)
+        assertEquals("tap-mark:v1;kind=STANDS_OUT;protrusion-mm=22.27;box=1650.0,700.0 1750.0,800.0", rig.reopen(id).fold().state.features.single { it.id.v == "tap-mark-1" }.templateRole)
+        rig.ok(UserEvent.OpenProject(id))
+        assertFalse(rig.state.outline!!.outline.marks.single().protrusionChecked)
     }
 
     @Test fun aProjectWithATappedOutlineNeedsAReaderOfFormat12AndAnOlderReaderRefusesIt() = runTest {

@@ -235,6 +235,37 @@ class PhotoFlowLogicTest {
         assertEquals("A", sideLetter(NeedKind.FIRST_SIDE)); assertEquals("B", sideLetter(NeedKind.SECOND_SIDE)); assertNull(sideLetter(NeedKind.HEIGHT))
     }
 
+    @Test fun aTypedNumberAboveTwentyMillimetresIsAskedAboutAndOneOutsideTheLimitsIsRefusedWhereItIsTyped() {
+        // Step F6 (ADR-0017, note of 2026-12-19): the owner's plug, 22.27 mm, is asked about, not refused.
+        assertEquals(TypedOut.ASK_UNIT, typedOut("22.27")); assertEquals(TypedOut.ASK_UNIT, typedOut("22,27")); assertEquals(TypedOut.ASK_UNIT, typedOut("80"))
+        assertEquals(TypedOut.USE, typedOut("20")); assertEquals(TypedOut.USE, typedOut("4.5")); assertEquals(TypedOut.USE, typedOut("0.5"))
+        assertEquals(TypedOut.OUT_OF_RANGE, typedOut("0.4")); assertEquals(TypedOut.OUT_OF_RANGE, typedOut("80.1")); assertEquals(TypedOut.OUT_OF_RANGE, typedOut("2227"))
+        for (nothing in listOf("", " ", "abc", "NaN", "-3", "0", "Infinity")) assertEquals(nothing, TypedOut.NOTHING, typedOut(nothing))
+        assertEquals("20", limitText(20.0)); assertEquals("0.5", limitText(0.5)); assertEquals("80", limitText(80.0))
+
+        // a mark over the visible plug, below the bottom edge of the box: outside the outline
+        val marked = reduce(TapEditor(box.outline), TapAction.AddMark(MarkKind.STANDS_OUT, p(900.0, 1105.0), p(1020.0, 1320.0))).outline
+        val other = reduce(TapEditor(marked), TapAction.AddMark(MarkKind.OPENING_BACK, p(400.0, 500.0), p(600.0, 700.0))).outline
+        val yes = withTypedOut(other, 0, 22.27, confirmedMm = true)
+        assertEquals(OutlineMark(MarkKind.STANDS_OUT, p(900.0, 1105.0), p(1020.0, 1320.0), 22.27, true), yes.marks[0])
+        assertEquals(other.marks[1], yes.marks[1]); assertEquals(other.taps, yes.taps)
+        // without "Yes, use it" the number is stored as typed and stays unconfirmed
+        assertFalse(withTypedOut(other, 0, 22.27, confirmedMm = false).marks[0].protrusionChecked)
+        // a new number never inherits the answer, and a number that needs no question carries none
+        assertEquals(OutlineMark(MarkKind.STANDS_OUT, p(900.0, 1105.0), p(1020.0, 1320.0), 4.5, false), withTypedOut(yes, 0, 4.5, confirmedMm = false).marks[0])
+        assertFalse(withTypedOut(yes, 0, 30.0, confirmedMm = false).marks[0].protrusionChecked)
+        assertFalse(withTypedOut(other, 0, 4.5, confirmedMm = true).marks[0].protrusionChecked)
+
+        // the draft round trip (Back, rotation, process death) keeps the mark outside the outline and the answer
+        for (o in listOf(yes, other, withTypedOut(other, 0, 22.27, confirmedMm = false))) {
+            assertEquals(o, decodeOutline(encodeOutline(o)))
+            assertEquals(PhotoDraft(PHOTO_STEP_TAP, o, null, "tok"), PhotoDraft.decode(PhotoDraft(PHOTO_STEP_TAP, o, null, "tok").encode()))
+        }
+        assertTrue(encodeOutline(yes).contains("STANDS_OUT:900.0,1105.0:1020.0,1320.0:22.27:mm"))
+        assertFalse(encodeOutline(other).contains(":mm"))
+        assertNull(decodeOutline("2000|1500|-|-|1,2|STANDS_OUT:1,2:3,4:22.27:yes"))
+    }
+
     @Test fun theAdjustmentNoticeIsShownOnlyAboveTheSilentLimitAndCarriesTheNumbersWithOneDecimal() {
         // nothing to say: no record, or a disagreement the session marked as needing no notice
         assertNull(adjustmentNotice(null))

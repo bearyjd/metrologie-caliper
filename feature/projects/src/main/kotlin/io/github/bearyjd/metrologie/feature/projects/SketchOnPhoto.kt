@@ -55,6 +55,7 @@ import io.github.bearyjd.metrologie.export.CaseBumpout
 import io.github.bearyjd.metrologie.export.CaseCutout
 import io.github.bearyjd.metrologie.export.CaseSketch
 import io.github.bearyjd.metrologie.export.CutoutRole
+import io.github.bearyjd.metrologie.export.ProtrusionStatus
 import io.github.bearyjd.metrologie.perception.shape.EdgeSnap
 import io.github.bearyjd.metrologie.perception.shape.PhoneFrame
 import io.github.bearyjd.metrologie.perception.shape.PhoneOutline
@@ -66,7 +67,11 @@ import java.util.Locale
 
 private enum class CutRole(val label: Int) { CAMERA(R.string.sketch_camera), BUTTON(R.string.sketch_button), PORT(R.string.sketch_port), SPEAKER(R.string.sketch_speaker), BUMPOUT(R.string.sketch_bumpout) }
 /** [protrusion] is the text the user typed for a bump-out (ADR-0017); unused for the other roles. */
-private class Cut(val role: CutRole, val r: EdgeSnap.Rect) { var protrusion by mutableStateOf("") }
+private class Cut(val role: CutRole, val r: EdgeSnap.Rect) {
+    var protrusion by mutableStateOf("")
+    /** The user answered "Yes, use it" to the check that the typed number is in millimetres; cleared whenever the text changes. */
+    var unitChecked by mutableStateOf(false)
+}
 private class Analysed(val frame: PhoneFrame, val radiusMm: Double, val radiusUnsure: Boolean)
 
 /** Decodes [file] to grey, longest side at most [maxSide]. */
@@ -159,7 +164,7 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (C
         caseSketchOf(
             a.radiusMm,
             cuts.filter { it.role != CutRole.BUMPOUT }.map { c -> CaseCutout(CutoutRole.valueOf(c.role.name), a.frame.xMm(c.r.x0), a.frame.yMm(c.r.y0), a.frame.xMm(c.r.x1), a.frame.yMm(c.r.y1)) },
-            cuts.filter { it.role == CutRole.BUMPOUT }.map { c -> CaseBumpout(BumpoutKind.EDGE, a.frame.xMm(c.r.x0), a.frame.yMm(c.r.y0), a.frame.xMm(c.r.x1), a.frame.yMm(c.r.y1), typedProtrusionMm(c.protrusion) ?: Double.NaN) },
+            cuts.filter { it.role == CutRole.BUMPOUT }.map { c -> CaseBumpout(BumpoutKind.EDGE, a.frame.xMm(c.r.x0), a.frame.yMm(c.r.y0), a.frame.xMm(c.r.x1), a.frame.yMm(c.r.y1), typedProtrusionMm(c.protrusion) ?: Double.NaN, c.unitChecked) },
         )
     }
     LaunchedEffect(current) { onSketchChange(current) }
@@ -252,19 +257,26 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (C
                         }
                         if (c.role == CutRole.BUMPOUT) {
                             // The number is what the user typed from a caliper depth reading; it is shown back as typed and never called measured.
+                            val typedMm = typedProtrusionMm(c.protrusion)
+                            val askUnit = typedMm != null && CaseSketch.protrusionStatus(typedMm) == ProtrusionStatus.NEEDS_UNIT_CHECK
                             OutlinedTextField(
-                                value = c.protrusion, onValueChange = { c.protrusion = it.take(8) }, singleLine = true,
+                                value = c.protrusion, onValueChange = { c.protrusion = it.take(8); c.unitChecked = false }, singleLine = true,
                                 label = { Text(stringResource(R.string.sketch_bumpout_protrusion)) },
-                                supportingText = { Text(stringResource(if (typedProtrusionMm(c.protrusion) == null) R.string.sketch_bumpout_missing else R.string.sketch_bumpout_typed, c.protrusion.trim())) },
-                                isError = typedProtrusionMm(c.protrusion) == null,
+                                supportingText = { Text(stringResource(when { typedMm == null -> R.string.sketch_bumpout_missing; askUnit && c.unitChecked -> R.string.sketch_bumpout_typed_checked; else -> R.string.sketch_bumpout_typed }, c.protrusion.trim())) },
+                                isError = typedMm == null,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 modifier = Modifier.fillMaxWidth(),
                             )
+                            // A number above the limit that needs a question is used only after this one-line check; the sketch cannot be saved before.
+                            if (askUnit && !c.unitChecked) {
+                                Text(stringResource(R.string.photo_cap_out_check, c.protrusion.trim(), limitText(CaseSketch.PROTRUSION_CHECK_ABOVE)), style = MaterialTheme.typography.bodyMedium)
+                                OutlinedButton(onClick = { c.unitChecked = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.photo_cap_confirm)) }
+                            }
                         }
                     }
                     if (cuts.any { it.role == CutRole.BUMPOUT }) Text(stringResource(R.string.sketch_bumpout_hint), style = MaterialTheme.typography.bodySmall)
                     // The same checks the export makes, against the sizes typed so far (a guess until measured): said now, in plain words, not only at export.
-                    current?.problems(lengthMm, widthMm)?.filter { it.startsWith("bump-out") && "not a number" !in it }?.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                    current?.problems(lengthMm, widthMm)?.filter { it.startsWith("bump-out") && "not a number" !in it && CaseSketch.UNIT_CHECK_PHRASE !in it }?.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 }
             val done = analysed
             if (done != null) TextButton(onClick = {

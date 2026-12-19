@@ -26,6 +26,9 @@ import io.github.bearyjd.metrologie.export.CutoutRole
  *
  * - `sketch-bumpout-N` (ADR-0017): kind OTHER, role `bumpout:KIND:protrusion-mm:VALUE`, geometry Outline2D = the footprint corners. The
  *   protrusion is a number the user TYPED from a caliper reading: it is ESTIMATED with a PLACEHOLDER uncertainty and is not a Measurement.
+ *   `:mm-checked` is added at the end when the user confirmed that a number above 20 mm is in millimetres (`CaseBumpout.unitChecked`,
+ *   step F6); nothing is added otherwise, so other records are the same text as before. An app from before F6 reads the number,
+ *   ignores the addition and refuses the number at export (its limit was 20 mm).
  *   A project that holds one needs a reader that knows bump-outs ([BUMPOUT_MIN_READER]); see PROJECT_FORMAT 5.
  *
  * Saving again writes new revisions under the same ids; a cut-out that is no longer in the sketch gets a REJECTED
@@ -38,6 +41,7 @@ internal object SketchFeatures {
     /** The format version that first stores bump-outs (PROJECT_FORMAT 5.1: additive field, MINOR bump); older readers must not open such a project. */
     const val BUMPOUT_MIN_READER = "1.1"
     private const val BUMPOUT_ROLE_PREFIX = "bumpout:"
+    private const val BUMPOUT_CHECKED = "mm-checked"
     private const val BUMPOUT_BASIS = "photo sketch; footprint ESTIMATED from pixels, not measured; protrusion typed by the user from a caliper reading, not captured as a reading, PLACEHOLDER uncertainty; not confirmed by the user"
     private const val CORNER_ROLE_PREFIX = "corner-radius-mm:"
     private const val CUTOUT_ROLE_PREFIX = "cutout:"
@@ -83,7 +87,7 @@ internal object SketchFeatures {
     )
 
     private fun bumpoutFeature(id: String, rev: Int, b: CaseBumpout, frame: FrameRef) = Feature(
-        id = FeatureId(id), revision = rev, kind = FeatureKind.OTHER, templateRole = "$BUMPOUT_ROLE_PREFIX${b.kind.name}:protrusion-mm:${b.protrusionMm}",
+        id = FeatureId(id), revision = rev, kind = FeatureKind.OTHER, templateRole = "$BUMPOUT_ROLE_PREFIX${b.kind.name}:protrusion-mm:${b.protrusionMm}" + (if (b.unitChecked) ":$BUMPOUT_CHECKED" else ""),
         origin = FeatureOrigin.USER_DRAWN, decision = FeatureDecision.PROPOSED, frame = frame,
         geometry = FeatureGeometry.Outline2D(
             listOf(Vec3(b.x0, b.y0, 0.0), Vec3(b.x1, b.y0, 0.0), Vec3(b.x1, b.y1, 0.0), Vec3(b.x0, b.y1, 0.0)), NORMAL,
@@ -115,7 +119,7 @@ internal object SketchFeatures {
                 val prot = parts?.getOrNull(2)?.toDoubleOrNull()?.takeIf { parts.getOrNull(1) == "protrusion-mm" }
                 val pts = (f.geometry as? FeatureGeometry.Outline2D)?.pointsMm?.takeIf { it.size == 4 }
                 if (kind == null || prot == null || pts == null) CaseBumpout(kind ?: BumpoutKind.EDGE, Double.NaN, Double.NaN, Double.NaN, Double.NaN, Double.NaN)
-                else CaseBumpout(kind, pts[0].x, pts[0].y, pts[2].x, pts[2].y, prot)
+                else CaseBumpout(kind, pts[0].x, pts[0].y, pts[2].x, pts[2].y, prot, parts?.getOrNull(3) == BUMPOUT_CHECKED)
             }
         return CaseSketch(radius, cuts, bumps)
     }

@@ -24,7 +24,10 @@ import io.github.bearyjd.metrologie.core.model.Vec3
  *   record is read with F4's rule ([PhotoOutline.fromStored]), so its readings stay on the edges they were taken on.
  * - `tap-mark-N`: kind OTHER, no geometry; role `tap-mark:v1;kind=KIND;protrusion-mm=V;box=x0,y0 x1,y1` (picture pixels; `-` when the
  *   protrusion was not typed yet). The protrusion is a number the user TYPED from a caliper reading (ADR-0017): ESTIMATED, not a
- *   captured reading. A mark that is no longer in the outline gets a REJECTED revision, kept as history.
+ *   captured reading. `;mm-checked=true` follows the box when the user confirmed that a number above 20 mm is in millimetres
+ *   ([OutlineMark.protrusionChecked], step F6); the field is left out otherwise, so older records and records without the
+ *   confirmation are the same text. An app from before F6 does not know the field and refuses such a number at export (its limit
+ *   was 20 mm), so it cannot make a case from it. A mark that is no longer in the outline gets a REJECTED revision, kept as history.
  * - `tap-outline-derived`: written when a case is made. Geometry Outline2D = the outline in millimetres, with its PLACEHOLDER
  *   uncertainty; role `tap-outline-derived:v1;shape=BOX|POLYGON;corner-radius-mm=R;readings=ids;adjustment=KIND;disagreement-percent=D;stretch-percent=S;notice=true|false`.
  *   The last four fields are the adjustment record ([OutlineAdjustmentInfo], step F5): how far the outline was moved to meet the two
@@ -48,6 +51,7 @@ internal object TapOutlineFeatures {
     private const val OUTLINE_ROLE = "tap-outline:v1;"
     private const val MARK_ROLE = "tap-mark:v1;"
     private const val DERIVED_ROLE = "tap-outline-derived:v1;"
+    private const val MARK_CHECKED = "mm-checked"
     private const val BASIS = "taps on a photo, in picture pixels; raw input, not a size; ESTIMATED, not measured; the photo is not stored; not confirmed by the user"
     private const val MARK_BASIS = "rectangle dragged on a photo, in picture pixels; ESTIMATED, not measured; a protrusion is typed by the user from a caliper reading, not captured as a reading, PLACEHOLDER uncertainty; not confirmed by the user"
     private val NORMAL = Vec3(0.0, 0.0, 1.0)
@@ -79,7 +83,7 @@ internal object TapOutlineFeatures {
             val id = MARK_PREFIX + (i + 1)
             out += Feature(
                 id = FeatureId(id), revision = next(id), kind = FeatureKind.OTHER,
-                templateRole = MARK_ROLE + "kind=${m.kind.name};protrusion-mm=${m.protrusionMm ?: "-"};box=${pt(m.a)} ${pt(m.b)}",
+                templateRole = MARK_ROLE + "kind=${m.kind.name};protrusion-mm=${m.protrusionMm ?: "-"};box=${pt(m.a)} ${pt(m.b)}" + (if (m.protrusionChecked) ";$MARK_CHECKED=true" else ""),
                 origin = FeatureOrigin.USER_DRAWN, decision = FeatureDecision.PROPOSED, frame = frame, valueClass = ValueClass.ESTIMATED, basis = MARK_BASIS,
             )
         }
@@ -108,7 +112,7 @@ internal object TapOutlineFeatures {
                 val kind = MarkKind.entries.firstOrNull { it.name == mk?.get("kind") }
                 val box = mk?.get("box")?.let(::pts)?.takeIf { it.size == 2 }
                 if (kind == null || box == null) OutlineMark(MarkKind.STANDS_OUT, OutlinePoint(Double.NaN, Double.NaN), OutlinePoint(Double.NaN, Double.NaN), null)
-                else OutlineMark(kind, box[0], box[1], mk["protrusion-mm"]?.toDoubleOrNull())
+                else OutlineMark(kind, box[0], box[1], mk["protrusion-mm"]?.toDoubleOrNull(), mk[MARK_CHECKED] == "true")
             }
         // A record without a second edge (step F4) gets the edge F4 suggested, not today's suggestion: its reading was taken there.
         return PhotoOutline.fromStored(TappedOutline(size[0], size[1], taps, marks, kv["scale"]?.toIntOrNull(), kv["check"]?.toIntOrNull()))

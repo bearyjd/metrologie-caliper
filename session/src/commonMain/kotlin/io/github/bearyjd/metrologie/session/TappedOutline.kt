@@ -13,6 +13,7 @@ import io.github.bearyjd.metrologie.export.CaseReading
 import io.github.bearyjd.metrologie.export.CaseSketch
 import io.github.bearyjd.metrologie.export.CutoutRole
 import io.github.bearyjd.metrologie.export.OutlinePointMm
+import io.github.bearyjd.metrologie.export.ProtrusionStatus
 import io.github.bearyjd.metrologie.perception.shape.AdjustmentKind
 import io.github.bearyjd.metrologie.perception.shape.AdjustmentLevel
 import io.github.bearyjd.metrologie.perception.shape.BoxFit
@@ -46,8 +47,13 @@ public enum class MarkKind {
  * A feature the user marked on the photo: two opposite corners of a dragged rectangle, in picture pixels. [protrusionMm] is how far a
  * [MarkKind.STANDS_OUT] feature stands out: a number the user TYPED from a caliper reading (as in ADR-0017). It is not a captured
  * reading and is never called measured. Null until typed.
+ *
+ * The rectangle of a [MarkKind.STANDS_OUT] mark is kept as dragged. It marks the place where the thing meets the edge of the object
+ * and may lie over the visible plug, outside the outline: the generator uses only its extent along that edge
+ * (`CaseBumpout`, ADR-0017 note of 2026-12-19). [protrusionChecked]: the user confirmed, on the screen where the number is typed,
+ * that it is in millimetres. Asked only for a number above `CaseSketch.PROTRUSION_CHECK_ABOVE`; it does not make the number a reading.
  */
-public data class OutlineMark(val kind: MarkKind, val a: OutlinePoint, val b: OutlinePoint, val protrusionMm: Double? = null)
+public data class OutlineMark(val kind: MarkKind, val a: OutlinePoint, val b: OutlinePoint, val protrusionMm: Double? = null, val protrusionChecked: Boolean = false)
 
 /**
  * The outline of an object as the user tapped it on a photo (ADR-0018). Only pixels and the picture's pixel size: the photo itself is
@@ -333,7 +339,10 @@ public object PhotoOutline {
             if (m.kind != MarkKind.STANDS_OUT) return@forEachIndexed
             val p = m.protrusionMm
             val ok = p != null && p.isFinite() && p > 0
-            needs += NeedItem(NeedKind.STANDS_OUT, if (ok) NeedState.DONE else NeedState.MISSING, null, i, p?.takeIf { ok })
+            // A number above the limit that needs a question is "entered, not confirmed" until the user has said it is in millimetres.
+            // The reason is in the problems of the generator below, which refuses the case until then.
+            val unconfirmed = ok && CaseSketch.protrusionStatus(p!!) == ProtrusionStatus.NEEDS_UNIT_CHECK && !m.protrusionChecked
+            needs += NeedItem(NeedKind.STANDS_OUT, if (!ok) NeedState.MISSING else if (unconfirmed) NeedState.NOT_CONFIRMED else NeedState.DONE, null, i, p?.takeIf { ok })
             if (!ok) problems += "A number is missing: how far marked feature ${i + 1} stands out. Measure it with the caliper and type it."
         }
         if (shape is OutlineShape.Polygon && shape.secondEdge == null) {
@@ -363,7 +372,7 @@ public object PhotoOutline {
                 est.basis + "; corner radius: " + radius.basis, listOf(first.id, second.id), est.uncertainty,
                 OutlineAdjustmentInfo(OutlineAdjustmentKind.BOX_BOTH_READINGS, est.adjustment.disagreementPercent, null, est.adjustment.level == AdjustmentLevel.NOTICE),
             )
-            val (cuts, bumps) = features(o.marks, ::frame)
+            val (cuts, bumps) = features(o.marks, first.valueMm to second.valueMm, ::frame)
             val sketch = CaseSketch(radius.valueMm, cuts, bumps)
             // Nothing is left out silently: a feature or a radius that does not fit the measured box refuses the case (ADR-0018 decision 7).
             val bad = sketch.problems(first.valueMm, second.valueMm).map { plain(it) }
@@ -387,7 +396,7 @@ public object PhotoOutline {
                 adj.disagreementPercent, adj.stretchPercent, adj.level == AdjustmentLevel.NOTICE,
             )
             derived = OutlineDerived(scaled.verticesMm.map { OutlinePoint(it.x, it.y) }, null, false, scaled.uncertainty.standard, basis, scaled.readingIds, scaled.uncertainty, info)
-            val (cuts, bumps) = features(o.marks, ::frame)
+            val (cuts, bumps) = features(o.marks, frame = ::frame)
             val outline = CaseOutline(scaled.verticesMm.map { OutlinePointMm(it.x, it.y) }, height?.let(::caseReading), listOf(caseReading(first), caseReading(second)), basis)
             if (height != null) {
                 val bad = outline.problems(cuts, bumps).map { plain(it) }
@@ -399,8 +408,17 @@ public object PhotoOutline {
         return OutlineEvaluation(shape, needs, problems.distinct(), derived, plan.takeIf { problems.isEmpty() })
     }
 
-    /** The marks as the generator's cut-outs and bump-out, in the case frame: the bounding box of each dragged rectangle after mapping. ESTIMATED. */
-    private fun features(marks: List<OutlineMark>, frame: (TapPoint) -> OutlinePoint): Pair<List<CaseCutout>, List<CaseBumpout>> {
+    /**
+     * The marks as the generator's cut-outs and bump-out, in the case frame: the bounding box of each dragged rectangle after mapping. ESTIMATED.
+     * A "sticks out" rectangle is passed on as dragged, also when it lies over the visible plug outside the outline: the generator
+     * takes the footprint from its extent along the edge it meets and refuses a rectangle that meets no edge.
+     *
+     * [boxMm] (box case: length and width): the object may lie at an angle in the photo, and the bounding box of the turned
+     * rectangle is wider along the edge the farther the rectangle reaches across it. For a "sticks out" rectangle the extent along
+     * the edge is therefore taken from the part near the edge ([CaseSketch.bumpoutBox]); for an object that is not turned that is the
+     * bounding box. In the outline case the picture is not turned by the mapping, and the generator does the same on its slanted edges.
+     */
+    private fun features(marks: List<OutlineMark>, boxMm: Pair<Double, Double>? = null, frame: (TapPoint) -> OutlinePoint): Pair<List<CaseCutout>, List<CaseBumpout>> {
         val cuts = ArrayList<CaseCutout>(); val bumps = ArrayList<CaseBumpout>()
         for (m in marks) {
             val pts = listOf(TapPoint(m.a.x, m.a.y), TapPoint(m.b.x, m.a.y), TapPoint(m.b.x, m.b.y), TapPoint(m.a.x, m.b.y)).map(frame)
@@ -408,7 +426,11 @@ public object PhotoOutline {
             when (m.kind) {
                 MarkKind.OPENING_BACK -> cuts += CaseCutout(CutoutRole.CAMERA, x0, y0, x1, y1)
                 MarkKind.OPENING_SIDE -> cuts += CaseCutout(CutoutRole.PORT, x0, y0, x1, y1)
-                MarkKind.STANDS_OUT -> bumps += CaseBumpout(BumpoutKind.EDGE, x0, y0, x1, y1, m.protrusionMm ?: Double.NaN)
+                MarkKind.STANDS_OUT -> {
+                    val r = if (boxMm == null) doubleArrayOf(x0, y0, x1, y1)
+                    else CaseSketch.bumpoutBox(DoubleArray(4) { pts[it].x }, DoubleArray(4) { pts[it].y }, boxMm.first, boxMm.second)
+                    bumps += CaseBumpout(BumpoutKind.EDGE, r[0], r[1], r[2], r[3], m.protrusionMm ?: Double.NaN, m.protrusionChecked)
+                }
             }
         }
         return cuts to bumps

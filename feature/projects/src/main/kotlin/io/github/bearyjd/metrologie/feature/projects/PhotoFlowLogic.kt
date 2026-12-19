@@ -1,5 +1,7 @@
 package io.github.bearyjd.metrologie.feature.projects
 
+import io.github.bearyjd.metrologie.export.CaseSketch
+import io.github.bearyjd.metrologie.export.ProtrusionStatus
 import io.github.bearyjd.metrologie.session.MarkKind
 import io.github.bearyjd.metrologie.session.NeedItem
 import io.github.bearyjd.metrologie.session.NeedKind
@@ -125,7 +127,7 @@ private fun point(p: OutlinePoint) = "${n(p.x)},${n(p.y)}"
 internal fun encodeOutline(o: TappedOutline): String = listOf(
     o.imageWidth.toString(), o.imageHeight.toString(), o.scaleEdge?.toString() ?: "-", o.checkEdge?.toString() ?: "-",
     o.taps.joinToString(" ", transform = ::point),
-    o.marks.joinToString(" ") { "${it.kind.name}:${point(it.a)}:${point(it.b)}:${it.protrusionMm?.let(::n) ?: "-"}" },
+    o.marks.joinToString(" ") { "${it.kind.name}:${point(it.a)}:${point(it.b)}:${it.protrusionMm?.let(::n) ?: "-"}${if (it.protrusionChecked) ":mm" else ""}" },
 ).joinToString("|")
 
 /** Null when [s] is not what [encodeOutline] writes, or holds a number that is not finite, or more points or marks than allowed. */
@@ -144,10 +146,11 @@ internal fun decodeOutline(s: String): TappedOutline? {
     val taps = if (f[4].isEmpty()) emptyList() else f[4].split(' ').map { pt(it) ?: return null }
     val marks = if (f[5].isEmpty()) emptyList() else f[5].split(' ').map { m ->
         val p = m.split(':')
-        if (p.size != 4) return null
+        // The fifth part is there only when the user confirmed that the number is in millimetres.
+        if (p.size != 4 && !(p.size == 5 && p[4] == "mm")) return null
         val kind = MarkKind.entries.firstOrNull { it.name == p[0] } ?: return null
         val prot = if (p[3] == "-") null else (p[3].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null)
-        OutlineMark(kind, pt(p[1]) ?: return null, pt(p[2]) ?: return null, prot)
+        OutlineMark(kind, pt(p[1]) ?: return null, pt(p[2]) ?: return null, prot, p.size == 5)
     }
     if (taps.size > MAX_TAPS || marks.size > TappedOutline.MAX_MARKS) return null
     return TappedOutline(w, h, taps, marks, edge(f[2]), edge(f[3]))
@@ -277,6 +280,40 @@ internal fun estimateText(mm: Double): String {
 
 /** The number a user typed for "how far it stands out", in millimetres; comma or point. Null when blank, not a number, or not above zero. */
 internal fun typedMm(text: String): Double? = text.trim().replace(',', '.').toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+
+/** What the screen where "how far it stands out" is typed does with the text in the field. */
+internal enum class TypedOut {
+    /** Blank or not a number above zero: nothing can be used. */
+    NOTHING,
+    /** Below the lower limit or above the hard limit: refused, with the limits said. */
+    OUT_OF_RANGE,
+    /** Used as typed, no question. */
+    USE,
+    /** Above the limit that needs a question: used only after "Yes, use it" to the one-line check that it is in millimetres. */
+    ASK_UNIT,
+}
+
+/** See [TypedOut]. The limits are the generator's ([CaseSketch.protrusionStatus]), so the screen and the export cannot disagree. */
+internal fun typedOut(text: String): TypedOut {
+    val mm = typedMm(text) ?: return TypedOut.NOTHING
+    return when (CaseSketch.protrusionStatus(mm)) {
+        ProtrusionStatus.PLAIN -> TypedOut.USE
+        ProtrusionStatus.NEEDS_UNIT_CHECK -> TypedOut.ASK_UNIT
+        else -> TypedOut.OUT_OF_RANGE
+    }
+}
+
+/**
+ * [o] with [mm] as the typed number of mark [index]. [confirmedMm] is true when the user answered "Yes, use it" to the check that the
+ * number is in millimetres. The answer is kept only for a number that needs the check, and a new number never inherits it.
+ */
+internal fun withTypedOut(o: TappedOutline, index: Int, mm: Double, confirmedMm: Boolean): TappedOutline {
+    val checked = confirmedMm && CaseSketch.protrusionStatus(mm) == ProtrusionStatus.NEEDS_UNIT_CHECK
+    return o.copy(marks = o.marks.mapIndexed { i, m -> if (i == index) m.copy(protrusionMm = mm, protrusionChecked = checked) else m })
+}
+
+/** A limit as text for a sentence: no trailing ".0". */
+internal fun limitText(mm: Double): String = mm.toString().removeSuffix(".0")
 
 /** How many lines of the list still need something. */
 internal fun openNeeds(needs: List<NeedItem>): Int = needs.count { it.state != NeedState.DONE }

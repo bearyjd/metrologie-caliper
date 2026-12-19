@@ -110,7 +110,7 @@ internal fun phoneCaseRequest(name: String, l: String, w: String, t: String): Ne
 internal fun caseSketchOf(radiusMm: Double, cutouts: List<CaseCutout>, bumpouts: List<CaseBumpout> = emptyList()): CaseSketch = CaseSketch(
     radiusMm,
     cutouts.map { CaseCutout(it.role, minOf(it.x0, it.x1), minOf(it.y0, it.y1), maxOf(it.x0, it.x1), maxOf(it.y0, it.y1)) },
-    bumpouts.map { CaseBumpout(it.kind, minOf(it.x0, it.x1), minOf(it.y0, it.y1), maxOf(it.x0, it.x1), maxOf(it.y0, it.y1), it.protrusionMm) },
+    bumpouts.map { CaseBumpout(it.kind, minOf(it.x0, it.x1), minOf(it.y0, it.y1), maxOf(it.x0, it.x1), maxOf(it.y0, it.y1), it.protrusionMm, it.unitChecked) },
 )
 
 /**
