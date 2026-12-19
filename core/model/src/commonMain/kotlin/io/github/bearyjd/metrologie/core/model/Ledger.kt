@@ -15,8 +15,10 @@ public object ModelJson {
     /**
      * Format version written to manifests and the version of this reader. 1.1 (MINOR, additive; PROJECT_FORMAT 5.1): case bump-outs
      * (ADR-0017) are stored as features. A project gets `minReaderVersion` 1.1 only when it holds one, so every other project still opens in a 1.0 reader.
+     * 1.2 (MINOR, additive): an outline tapped on a photo (ADR-0018) is stored as features `tap-outline`, `tap-mark-N` and
+     * `tap-outline-derived`. A project gets `minReaderVersion` 1.2 only when it holds a tapped outline.
      */
-    public const val FORMAT_VERSION: String = "1.1"
+    public const val FORMAT_VERSION: String = "1.2"
 
     /** The `minReaderVersion` of a project that needs nothing newer than the first format. */
     public const val BASE_MIN_READER: String = "1.0"

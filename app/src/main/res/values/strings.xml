@@ -51,4 +51,8 @@
     <string name="demo_project_name">Demo plate (4 holes)</string>
 
     <!-- Placeholder screens (delete with Screens.kt when the feature modules are merged). -->
+    <string name="home_photo_title">Photograph something</string>
+    <string name="home_photo_body">Tap its outline on a photo, then finish with your caliper. For a box-shaped object; other outlines are experimental.</string>
+    <string name="home_resume_photo">Photographed part, not finished</string>
+    <string name="home_resume_photo_points">%1$d outline points tapped. Continue where you left off.</string>
 </resources>

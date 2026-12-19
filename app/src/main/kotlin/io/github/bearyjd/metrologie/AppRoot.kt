@@ -93,6 +93,12 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
         androidx.compose.runtime.LaunchedEffect(dest) { if (dest != Dest.PROJECTS) phoneCaseFrom = null }
         // LF-6: the phone wizard's entries live here so Back, rotation and process death keep them; Cancel clears them.
         var wizardDraft by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.listSaver<WizardDraft, String>(save = { it.encode() }, restore = { WizardDraft.decode(it) })) { mutableStateOf(WizardDraft.EMPTY) }
+        // "Photograph something" (ADR-0018): its step, taps and project id live here like the wizard draft. The photo is not part of it.
+        var photoDraft by rememberSaveable(stateSaver = androidx.compose.runtime.saveable.listSaver<io.github.bearyjd.metrologie.feature.projects.PhotoDraft, String>(save = { it.encode() }, restore = { io.github.bearyjd.metrologie.feature.projects.PhotoDraft.decode(it) })) { mutableStateOf(io.github.bearyjd.metrologie.feature.projects.PhotoDraft.EMPTY) }
+        var launchPhoto by rememberSaveable { mutableStateOf(false) }
+        var confirmReplacePhoto by rememberSaveable { mutableStateOf(false) }
+        var photoFrom by rememberSaveable { mutableStateOf<Dest?>(null) }
+        androidx.compose.runtime.LaunchedEffect(dest) { if (dest != Dest.PROJECTS) photoFrom = null }
         // Set when measuring continues the phone wizard (it keeps the step dots and, if the user chose to type, no Connect button); cleared on leaving.
         var wizardRun by rememberSaveable { mutableStateOf<Boolean?>(null) } // null: not from the wizard; else typeOnly
         // Any way out of the measure screen (Back, See case, demo, tab bar) ends the wizard run, so a later unrelated open never inherits it.
@@ -236,10 +242,28 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                             onConfirm = { confirmReplaceDraft = false; wizardDraft = WizardDraft.EMPTY; phoneCaseFrom = Dest.HOME; launchPhoneCase = true; dest = Dest.PROJECTS },
                             onDismiss = { confirmReplaceDraft = false },
                         )
+                        fun openPhotoProject() {
+                            val o = state.outline; val id = state.project?.id
+                            if (o != null && id != null) { photoDraft = io.github.bearyjd.metrologie.feature.projects.PhotoDraft.forProject(o.outline, id); photoFrom = Dest.HOME; launchPhoto = true; dest = Dest.PROJECTS }
+                        }
+                        if (confirmReplacePhoto) io.github.bearyjd.metrologie.feature.projects.ReplacePhotoDraftDialog(
+                            onConfirm = { confirmReplacePhoto = false; openPhotoProject() },
+                            onDismiss = { confirmReplacePhoto = false },
+                        )
                         when (dest) {
-                            Dest.HOME -> HomeScreen(state, draft = wizardDraft, onStart = { if (wizardDraft.isEmpty) { phoneCaseFrom = Dest.HOME; launchPhoneCase = true; dest = Dest.PROJECTS } else confirmReplaceDraft = true }, onResumeDraft = { phoneCaseFrom = Dest.HOME; launchPhoneCase = true; dest = Dest.PROJECTS }, onResumeProject = { dest = Dest.GUIDED }, onOpenLibrary = { dest = Dest.PROJECTS }, onPairCaliper = { showPairing = true }, modifier = body)
+                            Dest.HOME -> HomeScreen(state, draft = wizardDraft, photoDraft = photoDraft, onPhoto = { photoFrom = Dest.HOME; launchPhoto = true; dest = Dest.PROJECTS }, onStart = { if (wizardDraft.isEmpty) { phoneCaseFrom = Dest.HOME; launchPhoneCase = true; dest = Dest.PROJECTS } else confirmReplaceDraft = true }, onResumeDraft = { phoneCaseFrom = Dest.HOME; launchPhoneCase = true; dest = Dest.PROJECTS }, onResumeProject = {
+                                // A photographed part continues in its own flow (its readings are asked there by what they are); any other project in the measure screen.
+                                val id = state.project?.id
+                                if (state.outline == null || id == null) dest = Dest.GUIDED
+                                // A draft in progress is never replaced silently: its own project continues it, and work that is in no project is asked about.
+                                else when (io.github.bearyjd.metrologie.feature.projects.photoOpen(photoDraft, id)) {
+                                    io.github.bearyjd.metrologie.feature.projects.PhotoOpen.RESUME -> { photoFrom = Dest.HOME; launchPhoto = true; dest = Dest.PROJECTS }
+                                    io.github.bearyjd.metrologie.feature.projects.PhotoOpen.REPLACE -> openPhotoProject()
+                                    io.github.bearyjd.metrologie.feature.projects.PhotoOpen.ASK -> confirmReplacePhoto = true
+                                }
+                            }, onOpenLibrary = { dest = Dest.PROJECTS }, onPairCaliper = { showPairing = true }, modifier = body)
                             Dest.SETTINGS -> SettingsScreen(onOpen = { dest = it }, modifier = body)
-                            Dest.PROJECTS -> ProjectsScreen(state, send, draft = wizardDraft, onDraftChange = { wizardDraft = it }, bluetoothPrompt = { BluetoothPermissionBanner() }, openPhoneCase = launchPhoneCase, onPhoneCaseOpened = { launchPhoneCase = false }, onPhoneCaseClosed = { dest = phoneWizardCloseDest(phoneCaseFrom); phoneCaseFrom = null }, onOpenGuided = { dest = Dest.GUIDED }, onWizardFinished = { wizardRun = it }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive, phoneAssist = remember { phoneAssistFor(context) })
+                            Dest.PROJECTS -> ProjectsScreen(state, send, draft = wizardDraft, onDraftChange = { wizardDraft = it }, bluetoothPrompt = { BluetoothPermissionBanner() }, openPhoneCase = launchPhoneCase, onPhoneCaseOpened = { launchPhoneCase = false }, onPhoneCaseClosed = { dest = phoneWizardCloseDest(phoneCaseFrom); phoneCaseFrom = null }, onOpenGuided = { dest = Dest.GUIDED }, onWizardFinished = { wizardRun = it }, photoDraft = photoDraft, onPhotoDraftChange = { photoDraft = it }, openPhoto = launchPhoto, onPhotoOpened = { launchPhoto = false }, onPhotoClosed = { dest = phoneWizardCloseDest(photoFrom); photoFrom = null }, onCaseMade = { dest = Dest.RESULT }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive, phoneAssist = remember { phoneAssistFor(context) })
                             Dest.GUIDED -> GuidedScreen(state, send, modifier = body, onSeeCase = { dest = Dest.RESULT }, offerConnect = wizardRun != true)
                             Dest.CAMERA -> CameraDestination(state, body, shareBoard)
                             Dest.INSTRUMENTS -> InstrumentsScreen(state, send, modifier = body, rawLog = vm.rawLog.lines, onClearRawLog = vm.rawLog::clear)
@@ -285,7 +309,8 @@ private const val MaxPreviewStlBytes = 150L * 1024 * 1024
 private fun loadCaseMesh(state: io.github.bearyjd.metrologie.session.SessionViewState, projectsRoot: java.io.File): io.github.bearyjd.metrologie.geometry.Mesh? {
     val pid = state.project?.id ?: return null
     val last = state.export.last ?: return null
-    val f = last.files.firstOrNull { it.path.endsWith("_phone_case.stl") } ?: return null
+    // The case of a tapped outline that is not a box is `_outline_case.stl` (ADR-0018); a bundle holds one of the two, never both.
+    val f = last.files.firstOrNull { it.path.endsWith("_phone_case.stl") || it.path.endsWith("_outline_case.stl") } ?: return null
     val file = ShareFiles.resolveExportFile(projectsRoot, pid, last.exportId, f.path) ?: return null
     if (file.length() > MaxPreviewStlBytes) return null
     return runCatching { io.github.bearyjd.metrologie.export.Stl.parseBinaryPreview(file.readBytes()) }.getOrNull()

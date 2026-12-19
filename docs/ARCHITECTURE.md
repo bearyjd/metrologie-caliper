@@ -266,6 +266,8 @@ Modules are created when their first code lands, not up front; the table in §3.
 | feature:* | X | | | | | | | | | | X (+ session, viewfinder:*) |
 | app | all | all | all | all | all | all | all | all | all | all | X |
 
+Addition (2026-12-18, ADR-0018 step F4): `session` also depends on `perception:shape` (not a column above). That module is pure Kotlin with only `core:model` behind it; the session uses it to turn a saved tapped outline and the confirmed readings into what the export needs, and to refuse the export. No type of `perception:shape` appears in the session's public signatures.
+
 ### 5.3 Licence tiers (summary; decision in ADR-0008)
 
 | Tier | Licence (PROPOSED) | Modules | Reason |

@@ -15,6 +15,8 @@ kotlin {
             implementation(project(":engine:constraints"))
             implementation(project(":drivers:decoders"))
             implementation(project(":export"))
+            // Pure Kotlin (core:model only, no camera types): the tapped outline (ADR-0018) is turned into export input here, the only module that sees both.
+            implementation(project(":perception:shape"))
         }
         commonTest.dependencies {
             implementation(project(":testing:fixtures"))

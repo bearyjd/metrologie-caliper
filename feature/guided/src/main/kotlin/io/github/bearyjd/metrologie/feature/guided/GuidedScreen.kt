@@ -103,7 +103,7 @@ private val TwoPaneWidth = 720.dp
 
 /** True when an export bundle holds a phone-case STL or SCAD (`<stem>_phone_case.stl|scad`). */
 internal fun hasCaseFiles(paths: List<String>): Boolean =
-    paths.any { val n = it.substringAfterLast('/'); "_phone_case." in n && (n.endsWith(".stl") || n.endsWith(".scad")) }
+    paths.any { val n = it.substringAfterLast('/'); ("_phone_case." in n || "_outline_case." in n) && (n.endsWith(".stl") || n.endsWith(".scad")) }
 
 /** The only template whose export holds phone-case files (ExportSuite builds them from a Block geometry). */
 internal const val PHONE_CASE_TEMPLATE = "block"

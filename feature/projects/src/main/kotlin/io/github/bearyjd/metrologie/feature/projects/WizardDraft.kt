@@ -46,10 +46,14 @@ sealed interface ResumeCard {
     data class Draft(val name: String, val step: Int) : ResumeCard
     /** A project that is open in the session. */
     data class OpenProject(val title: String) : ResumeCard
+    /** An unfinished "Photograph something" (ADR-0018); [points] is how many outline points were tapped so far. */
+    data class Photo(val points: Int) : ResumeCard
 }
 
 /** Cards to show on Home, draft first. Empty when nothing is in progress. */
-fun resumeCards(draft: WizardDraft, openProject: ProjectListItem?): List<ResumeCard> = buildList {
+fun resumeCards(draft: WizardDraft, openProject: ProjectListItem?, photo: PhotoDraft = PhotoDraft.EMPTY): List<ResumeCard> = buildList {
     if (!draft.isEmpty) add(ResumeCard.Draft(draft.name.trim(), resumeStep(draft.step)))
-    if (openProject != null) add(ResumeCard.OpenProject(openProject.title))
+    if (!photo.isEmpty) add(ResumeCard.Photo(photo.outline?.taps?.size ?: 0))
+    // The photographed part's own project is the same piece of work as its draft: one card, not two.
+    if (openProject != null && (photo.isEmpty || photo.projectId != openProject.id)) add(ResumeCard.OpenProject(openProject.title))
 }

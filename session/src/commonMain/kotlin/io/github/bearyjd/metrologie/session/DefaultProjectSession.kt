@@ -321,6 +321,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         UserEvent.Undo -> withDoc { undoLast() }
         is UserEvent.SetConfirmationPolicy -> { opts = opts.copy(confirmation = e.policy); CommandResult.Done() }
         is UserEvent.SaveSketch -> withDoc { saveSketch(it, e.sketch) }
+        is UserEvent.SaveTappedOutline -> withDoc { saveTappedOutline(it, e.outline, e.retakeMovedReadings) }
         is UserEvent.Export -> withDoc { export(it, e.request) }
         UserEvent.CancelExport -> CommandResult.Done()
         is UserEvent.SharePackage -> withDoc { share(it, e) }
@@ -353,6 +354,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             captures = if (d == null) emptyList() else captureViews(d, now), export = exportView, undo = undo.lastOrNull()?.label,
             settings = SettingsView(opts.confirmation), templates = cfg.templates.templates, notices = notices.toList(),
             sketch = d?.let { SketchFeatures.current(it.features) },
+            outline = d?.let { outlineView(it) },
         )
     }
 
@@ -659,7 +661,8 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     }
 
     private fun readiness(d: ProjectDoc, ir: ModelIR): ExportReadiness {
-        val blockers = ExportBridge.blockers(ir, d.instance, d.accepted())
+        // A tapped outline adds its own reasons (a missing reading, the tilt check, a feature that does not fit): ADR-0018 decision 7.
+        val blockers = (outlineView(d)?.evaluation?.problems.orEmpty() + ExportBridge.blockers(ir, d.instance, d.accepted())).distinct()
         val placeholder = d.accepted().any { it.uncertainty.isPlaceholder } || d.plan.snapshot.items.any { it.expectedUncertainty.isPlaceholder }
         return ExportReadiness(blockers.isEmpty(), blockers, placeholder, ExportBridge.statusStatement(ir.status, placeholder))
     }
@@ -1124,6 +1127,64 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         return CommandResult.Done("sketch saved")
     }
 
+    // ============================================================ tapped outline (ADR-0018 step F4)
+
+    /** The accepted reading on the plan item that measures template parameter [param] alone, else the one waiting to be confirmed. */
+    private fun outlineItem(d: ProjectDoc, param: String): PlannedMeasurement? = d.plan.snapshot.items.firstOrNull { it.targets.map { t -> t.name } == listOf(param) }
+
+    private fun outlineReading(d: ProjectDoc, param: String): OutlineReading? {
+        val item = outlineItem(d, param) ?: return null
+        val m = d.accepted().lastOrNull { d.liveAssociation(it.id)?.planItemId == item.id } ?: d.pendingFor(item.id) ?: return null
+        return OutlineReading(m.id.v, m.value.magnitude.asDouble, m.confirmation, m.source)
+    }
+
+    private var outlineMemo: Pair<Pair<TappedOutline, OutlineReadings>, OutlineEvaluation>? = null
+
+    /**
+     * The tapped outline of [d] judged against its readings, or null when the project has none. The first reading is the block
+     * template's length, the second its width and the third its height (for an outline that is not a box they hold the two outline
+     * edges and the height; see ADR-0018 "Consequences of F4").
+     */
+    private fun outlineView(d: ProjectDoc): OutlineView? {
+        val o = TapOutlineFeatures.current(d.features) ?: return null
+        val r = OutlineReadings(outlineReading(d, "L"), outlineReading(d, "W"), outlineReading(d, "T"))
+        val key = o to r
+        val eval = outlineMemo?.takeIf { it.first == key }?.second ?: PhotoOutline.evaluate(o, r).also { outlineMemo = key to it }
+        return OutlineView(o, eval, outlineItem(d, "L")?.id, outlineItem(d, "W")?.id, outlineItem(d, "T")?.id)
+    }
+
+    /** The readings (accepted or waiting to be confirmed) bound to the plan item of the first or the second side. */
+    private fun sideReadings(d: ProjectDoc, kind: NeedKind): List<Measurement> {
+        val item = outlineItem(d, if (kind == NeedKind.FIRST_SIDE) "L" else "W") ?: return emptyList()
+        return d.active().filter { d.liveAssociation(it.id)?.planItemId == item.id }
+    }
+
+    private suspend fun saveTappedOutline(d: ProjectDoc, o: TappedOutline, retakeMoved: Boolean): CommandResult {
+        if (d.template.id != "block") return CommandResult.Rejected("a tapped outline can only be saved into a project made by Photograph something")
+        val numbers = o.taps.flatMap { listOf(it.x, it.y) } + o.marks.flatMap { listOf(it.a.x, it.a.y, it.b.x, it.b.y) } + o.marks.mapNotNull { it.protrusionMm }
+        if (numbers.any { !it.isFinite() }) return CommandResult.Rejected("a point of the outline has a value that is not a number")
+        if (o.marks.size > TappedOutline.MAX_MARKS) return CommandResult.Rejected("there are more than ${TappedOutline.MAX_MARKS} marked features; remove some")
+        (PhotoOutline.shape(o) as? OutlineShape.Invalid)?.let { return CommandResult.Rejected(it.message) }
+        val saved = TapOutlineFeatures.current(d.features)
+        if (saved == o) return CommandResult.Done("no change")
+        // A side reading belongs to the edge it was taken on. Which edge that is, is worked out from the outline, so a change that puts
+        // side A or side B on another edge may not leave a reading behind on it: the reading is taken again, or the save is refused.
+        val moved = if (saved == null) setOf(NeedKind.FIRST_SIDE, NeedKind.SECOND_SIDE) else PhotoOutline.movedSides(saved, o)
+        val stale = moved.associateWith { sideReadings(d, it) }.filterValues { it.isNotEmpty() }
+        if (stale.isNotEmpty() && !retakeMoved) return CommandResult.Rejected(stale.keys.sortedBy { it.ordinal }.map { PhotoOutline.movedReason(it) })
+        // Before the first record is written: an older app must refuse to open (and so to export) a project that holds a tapped outline.
+        // It would otherwise make a plain box from the three readings, without the outline and without its checks (PROJECT_FORMAT 5.2).
+        d.store.requireReader(TapOutlineFeatures.MIN_READER)
+        // Nothing is deleted: the reading stays in the ledger as a rejected revision with this reason, after the outline it was taken on.
+        for (m in stale.values.flatten()) rejectCapture(d, m, "the tapped outline changed under this reading; it was taken on the outline as it was before")
+        // An undo step from before the change could put a reading back on an edge it was not taken on.
+        if (moved.isNotEmpty()) undo.clear()
+        for (f in TapOutlineFeatures.revisions(o, d.features, FrameRef.Part(d.instance.id))) d.putFeature(f, userActor, "tapped outline saved")
+        replan(d, persist = stale.values.flatten().any { it.confirmation.isAccepted }) // the export readiness now includes the outline's own reasons
+        refreshActive(d, afterConfirm = false)
+        return CommandResult.Done(if (stale.isEmpty()) "outline saved" else "outline saved; ${stale.values.sumOf { it.size }} reading(s) to take again")
+    }
+
     // ============================================================ export, share, import
 
     private suspend fun currentIr(d: ProjectDoc): ModelIR {
@@ -1142,20 +1203,55 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         measurements.mapNotNull { m ->
             val a = liveAssociation(m.id)
             a ?: return@mapNotNull null
-            val dims = a.targets.mapNotNull { r -> template.params.firstOrNull { it.name == r.name }?.label }.distinct()
+            val poly = TapOutlineFeatures.current(features)?.let { PhotoOutline.shape(it) as? OutlineShape.Polygon }
+            // An outline that is not a box keeps its readings on the block template: say what each one really is, not "length" and "width".
+            fun label(param: String): String? = when {
+                poly == null -> template.params.firstOrNull { it.name == param }?.label
+                param == "L" -> "outline edge ${poly.firstEdge + 1} (sets the scale of the tapped outline)"
+                param == "W" -> "outline edge ${(poly.secondEdge ?: -1) + 1} (checks the scale of the tapped outline)"
+                else -> "height of the object"
+            }
+            val dims = a.targets.mapNotNull { r -> label(r.name) }.distinct()
             val name = if (dims.isNotEmpty()) dims.joinToString(" / ") else a.featureId?.let { fid -> features.lastOrNull { it.id == fid } }?.templateRole
             m.id to io.github.bearyjd.metrologie.export.ReadingTarget(a.featureId?.v, name, a.planItemId?.v)
         }.toMap()
 
     private suspend fun export(d: ProjectDoc, req: ExportRequest): CommandResult {
         runtimes.values.forEach { it.recorder.flush() }
-        val ir = currentIr(d)
-        val evidence = d.accepted()
+        // A project with a tapped outline (ADR-0018): a missing or unconfirmed reading, a failed tilt check or a feature that does not fit
+        // refuses the whole export with plain reasons. Nothing falls back to a plain shape (decision 7).
+        val tapped = outlineView(d)
+        if (tapped != null && !tapped.evaluation.ready) {
+            val reasons = tapped.evaluation.problems.ifEmpty { listOf("the tapped outline cannot be made into a case yet") }
+            exportView = exportView.copy(refusal = reasons)
+            return CommandResult.Rejected(reasons)
+        }
+        val casePlan = tapped?.evaluation?.plan
         val policy = if (req.refusePlaceholder) PlaceholderPolicy.REFUSE else PlaceholderPolicy.LABEL
-        val model = ExportBridge.model(ir, d.instance, evidence, policy).getOrElse { e ->
+        // A case from a tapped outline always rests on PLACEHOLDER uncertainty (ADR-0018 decision 3), box or not and whatever budgets
+        // the readings carry, so "refuse placeholder" refuses it here, before anything is written.
+        if (tapped != null && policy == PlaceholderPolicy.REFUSE) {
+            val reasons = listOf("the outline was tapped on a photo and rests on PLACEHOLDER uncertainty, so no case is built from it (policy REFUSE)")
+            exportView = exportView.copy(refusal = reasons)
+            return CommandResult.Rejected(reasons)
+        }
+        fun refused(e: Throwable): CommandResult.Rejected {
             val reasons = (e as? io.github.bearyjd.metrologie.export.ExportRefused)?.reasons ?: listOf(e.message ?: "export refused")
             exportView = exportView.copy(refusal = reasons)
             return CommandResult.Rejected(reasons)
+        }
+        var ir = currentIr(d)
+        var evidence = d.accepted()
+        var model = ExportBridge.model(ir, d.instance, evidence, policy).getOrElse { return refused(it) }
+        // What was derived from the taps for this export goes into the ledger before the files are made (ESTIMATED, PLACEHOLDER
+        // uncertainty), so the export's ledger heads cover it. It is written only once the model has passed every check above, so a
+        // refused export leaves no derived record. An export that fails or is cancelled after this point withdraws it (below).
+        val derived = tapped?.evaluation?.derived?.let { der -> TapOutlineFeatures.derivedRevision(der, casePlan is OutlineCasePlan.BoxCase, d.features, FrameRef.Part(d.instance.id)) }
+        if (derived != null) {
+            d.putFeature(derived, appActor, "derived from the taps and the readings for an export")
+            try { ir = currentIr(d) } catch (e: Throwable) { withdrawDerived(d, derived); throw e }
+            evidence = d.accepted()
+            model = ExportBridge.model(ir, d.instance, evidence, policy).getOrElse { e -> withdrawDerived(d, derived); return refused(e) }
         }
         val frames = if (req.readings) d.store.fold().state.rawFrames else emptyList()
         val targets = if (req.readings) d.readingTargets() else emptyMap()
@@ -1165,7 +1261,13 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val job = coroutineContext[Job]
         var lastPublished = 0f
         val bundle = try {
-            ExportSuite.generate(model, ctx, evidence, frames, ExportFormats(req.scripts, req.drawings, req.meshes, false, req.readings, policy = policy, caseSketch = SketchFeatures.current(d.features)), targets) { p ->
+            val caseSketch = when (casePlan) {
+                is OutlineCasePlan.BoxCase -> casePlan.sketch
+                is OutlineCasePlan.PolygonCase -> casePlan.features
+                null -> SketchFeatures.current(d.features)
+            }
+            val caseOutline = (casePlan as? OutlineCasePlan.PolygonCase)?.outline
+            ExportSuite.generate(model, ctx, evidence, frames, ExportFormats(req.scripts, req.drawings, req.meshes, false, req.readings, policy = policy, caseSketch = caseSketch), targets, caseOutline, outlineOnly = caseOutline != null) { p ->
                 cfg.onExportProgress?.invoke(p)
                 job?.ensureActive()   // cooperative cancel
                 val stage = when {
@@ -1180,24 +1282,42 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
                 }
             }
         } catch (e: io.github.bearyjd.metrologie.export.ExportRefused) {
+            withdrawDerived(d, derived)
             exportView = exportView.copy(refusal = e.reasons, running = false, progress = 0f, stage = ExportStage.MAKING)
             return CommandResult.Rejected(e.reasons)
         } catch (e: Throwable) {
             // cancelled or failed: nothing was stored; the busy state ends and the caller gets the exception
+            withdrawDerived(d, derived)
             exportView = exportView.copy(running = false, progress = 0f, stage = ExportStage.MAKING); publish()
             throw e
         }
         // Storing is part of the busy state (a tens-of-MB mesh is hashed and written) and is not cancelled half way.
+        if (job?.isActive == false) withdrawDerived(d, derived)
         job?.ensureActive()
         exportStoring = true
         exportView = exportView.copy(progress = 1f, stage = ExportStage.SAVING); publish()
         return kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-            try { storeBundle(d, model, ir, bundle).also { exportStored = it } }
+            try { storeBundle(d, model, ir, bundle, tapped != null).also { exportStored = it } }
             finally { exportStoring = false; exportView = exportView.copy(running = false, progress = 0f, stage = ExportStage.MAKING); publish() }
         }
     }
 
-    private suspend fun storeBundle(d: ProjectDoc, model: io.github.bearyjd.metrologie.export.ExportModel, ir: ModelIR, bundle: io.github.bearyjd.metrologie.export.ExportBundle): CommandResult {
+    /**
+     * The export a derived record was written for was not made (refused, failed or cancelled): the record gets a REJECTED revision
+     * saying so. The ledger only grows, so the record cannot be taken out; without this it would read as the snapshot of an export
+     * that does not exist. The next export writes a fresh PROPOSED revision. Runs to the end even when the command was cancelled.
+     */
+    private suspend fun withdrawDerived(d: ProjectDoc, derived: Feature?) {
+        derived ?: return
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+            d.putFeature(derived.copy(revision = derived.revision + 1, decision = FeatureDecision.REJECTED), appActor, "the export this was derived for was not made; no file was written from it")
+        }
+    }
+
+    private suspend fun storeBundle(d: ProjectDoc, model: io.github.bearyjd.metrologie.export.ExportModel, ir: ModelIR, bundle: io.github.bearyjd.metrologie.export.ExportBundle, tappedOutline: Boolean = false): CommandResult {
+        // A case from a tapped outline always rests on PLACEHOLDER uncertainty (ADR-0018 decision 3), whatever the readings carry.
+        val placeholder = model.hasPlaceholder || tappedOutline
+        val tappedNote = if (tappedOutline) "The outline, the corner radius and the marked features were tapped on a photo: unmeasured estimates with PLACEHOLDER uncertainty. Only the caliper readings are measurements. Nothing has been printed; no fit or accuracy claim." else null
         val dir = "exports/${bundle.exportId}"
         val listed = d.store.blobs("export").map { it.path }.toSet()
         for (f in bundle.files) {
@@ -1207,13 +1327,13 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         d.store.appendEvent("exportBundle", kotlinx.serialization.json.JsonObject(mapOf(
             "exportId" to kotlinx.serialization.json.JsonPrimitive(bundle.exportId),
             "status" to kotlinx.serialization.json.JsonPrimitive(ir.status.name),
-            "placeholder" to kotlinx.serialization.json.JsonPrimitive(model.hasPlaceholder),
+            "placeholder" to kotlinx.serialization.json.JsonPrimitive(placeholder),
         )))
         exportView = exportView.copy(
             refusal = emptyList(),
             last = ExportSummary(
                 bundle.exportId, dir, bundle.files.map { ExportFileView(it.path, it.level.name, it.bytes.size, it.sha256) },
-                model.hasPlaceholder, (listOf(model.statusLine()) + bundle.warnings).filter { it.isNotBlank() }.joinToString("\n"),
+                placeholder, (listOfNotNull(model.statusLine(), tappedNote) + bundle.warnings).filter { it.isNotBlank() }.joinToString("\n"),
             ),
         )
         return CommandResult.Done(bundle.exportId)

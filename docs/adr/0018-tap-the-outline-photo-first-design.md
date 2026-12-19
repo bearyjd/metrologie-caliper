@@ -2,14 +2,14 @@
 
 Date: 2026-12-18. Related: ADR-0001 (caliper-authoritative dimensions, PLACEHOLDER uncertainty), ADR-0002, ADR-0003, ADR-0013 (photo-assisted template proposals, Proposed), ADR-0015 (photo-sketched case features), ADR-0016 (wizard and three tabs), ADR-0017 (bump-out), DATA_MODEL I-1, I-4, I-20, [PHOTO_FIRST_DESIGN.md](../PHOTO_FIRST_DESIGN.md), [PHOTO_SKETCH_PLAN.md](../PHOTO_SKETCH_PLAN.md), [PROJECT_FORMAT.md](../PROJECT_FORMAT.md) section 5, [results/2026-12-13-arcore-scale-spike.md](../results/2026-12-13-arcore-scale-spike.md).
 
-Evidence labels: VERIFIED / DEMONSTRATED / PLAUSIBLE / HYPOTHESIS / FUTURE. This ADR is a decision record. Nothing in it is built, run on a device, tried on a real photo or printed. No accuracy or fit claim is made.
+Evidence labels: VERIFIED / DEMONSTRATED / PLAUSIBLE / HYPOTHESIS / FUTURE. This ADR is a decision record. When it was written nothing in it was built; what has been built since is under "Consequences of F3" and "Consequences of F4". Nothing has been tried on a real object or printed. No accuracy or fit claim is made.
 
 ## Status
 
 - **Accepted for the box case, 2026-12-18:** an object whose outline from above is a rectangle with rounded corners.
 - **Proposed for general polygons, 2026-12-18:** the owner named any polygon as the goal; the design for it (decision 9) is not settled and is not accepted here.
 
-Docs only, plus one JVM test that pins how today's four-corner path behaves (decision 4). No code of the new flow exists when this ADR is written. Build steps F2 to F4 are listed under "Build order". Since then F2 and F3 have been built as library code that the app does not call; what F3 showed is under "Consequences of F3". Neither changes the status above.
+Docs only, plus one JVM test that pins how today's four-corner path behaves (decision 4). No code of the new flow exists when this ADR is written. Build steps F2 to F4 are listed under "Build order". Since then F2 and F3 have been built as library code and F4 as the flow in the app; what they showed is under "Consequences of F3" and "Consequences of F4". None changes the status above: F4 lets an outline that is not a box through as an experimental path and says so on screen, which does not accept decision 9.
 
 ## Owner decisions (2026-12-18)
 
@@ -92,7 +92,7 @@ The owner did not type these. They are this ADR's own decisions, each with its b
 
 ## Build order
 
-Each step is its own reviewed PR. None is started when this ADR is written. (Later: F2 merged as PR #131; F3 built, see "Consequences of F3"; F4 not started.)
+Each step is its own reviewed PR. None is started when this ADR is written. (Later: F2 merged as PR #131; F3 as PR #132, see "Consequences of F3"; F4 built, see "Consequences of F4".)
 
 | # | Step | Module | Test |
 |---|---|---|---|
@@ -149,6 +149,33 @@ F3 is library code in `export`; the app does not call it. It was tested on the J
 - **Limits are ASSUMED:** 3 to 64 points, neighbouring points at least 0.5 mm apart, sides 5 to 250 mm (of the bounding box), height 1 to 100 mm, at most 40 million grid points. None comes from data. The memory guard was not tried on a device.
 - **Time:** 521 to 603 ms on the JVM for a ten-sided outline the size of a phone (154 x 75 x 10 mm), two runs, after the corner rounding; the simplify budget was not hit. Before the rounding it was 537 to 834 ms over five runs. Two runs are too few to say the rounding costs or saves time. No device timing (UNVERIFIED; a phone is much slower).
 
+### Consequences of F4 (added 2026-12-18, when the flow was built)
+
+F4 is the flow "Photograph something" in the app (Home and Library menu). It was tested on the JVM with made-up taps. What was seen on a device is in STATUS.md "F4". No real object was measured with it and nothing was printed.
+
+Built:
+
+- **Four steps, one question each:** photo (take or pick), tap the outline, the needs-a-reading list, make the case. The list is computed by a pure function from the saved taps and the readings (`PhotoOutline.evaluate`); the same function gives the export's refusal sentences, so the list and the refusal cannot disagree.
+- **The project is a `block`.** The session ties every reading to a plan item of a template, so the three readings are the block's length, width and thickness. For the box that is what they are (side A is the pair of sides longer in the picture; when the first reading is the smaller one the frame is turned a quarter). For an outline that is not a box, "length" is the reading on the edge that sets the scale and "width" the one that checks it. That is a wart, not a design: the block is then not the object. The export therefore writes only the outline case (`outlineOnly`), relabels the two readings in `readings.csv`, says in `export.json` that the block is not the object (`model.describesObject` false, a `meaning` on each parameter; second review of PR #133), and the Library opens such a project in this flow, not in the measure screen. A proper answer needs a template or a reading kind for "length of this edge"; not designed here (OQ-21 is not decided).
+- **The box goes through the rounded-rectangle generator** (decision 8), with the radius from the rounding taps or 0 for corners tapped sharp (ASSUMED, said on screen). F3 is used only for an outline that is not a box.
+- **Decision 7 is enforced in the session:** export is refused with a plain sentence while a reading is missing or not confirmed, when the tilt check fails, and when a marked feature cannot be built or lacks its number.
+- **Persistence, format 1.2** (MINOR, additive; PROJECT_FORMAT 5.2a): raw taps and marks as features outside the template (`tap-outline`, `tap-mark-N`), the derived outline in mm as `tap-outline-derived` at export; all ESTIMATED with PLACEHOLDER uncertainty; readings are MEASURED captures. A project with a tapped outline gets `minReaderVersion` 1.2, so an older app refuses it and cannot export the bare block.
+- **The photo is not kept** (decision 6, the default while OQ-44 is open): process memory only, never in the project, gone after process death; the taps stay.
+- **A side reading stays on the edge it was taken on** (added after review of PR #133). The two side readings sit on the block's length and width items; which outline edge each belongs to is worked out from the saved outline. So the session refuses to save an outline that would put side A or side B on another edge while that side has a reading, confirmed or not (`PhotoOutline.movedSides`: another picture size, another number of points or corners, another kind of shape, the other pair of a box becoming the longer one in the picture, or another edge chosen or now suggested). The flow asks first; if the owner goes on, those readings are rejected as retakes in the same command (kept in the ledger with the reason, after the outline revision they were taken on) and asked for again. The height is not bound to an edge and stays. Limit: a point that is only moved keeps the edge numbers and the chosen edges (the tap screen drops a chosen edge only when a point is added or removed), so the readings stay; that the moved point still marks the same corner of the object cannot be seen from taps, and only the scale check tests it. The edge is not written into the reading's own record; it follows from the outline revision that was current when the reading was taken.
+- **The picture in memory belongs to one draft.** It is held under a token that the draft carries and is shown only to that draft, so a picture from other work is never drawn under another project's points (two photos from one camera have the same pixel size). A project opened from the Library has no picture.
+- **A draft with work that is in no project is not replaced without a question** when a saved project with a tapped outline is opened from Home or the Library; the draft of that same project is continued as it is.
+- **Module rule:** `session` depends on `perception:shape`; its public types are its own.
+
+Not built, or built less than the task named:
+
+- **Feature readings are not captured readings.** "How far it sticks out" is a number the owner types, stored with the mark as an estimate (the E1 precedent). The size of an opening comes only from the dragged box. Storing these as captures with provenance needs plan items that the block template does not have.
+- **BACK-kind bump-outs** and a second bump-out: not built (as in E1).
+- **Side cut-outs and bump-outs across a rounding or a corner** are refused by the generator with its message; the flow shows the refusal and does not work around it.
+- **General polygons beyond this:** curved edges, per-vertex rounding, any check that the photo was taken from straight above. The path stays experimental and Proposed.
+- No zoom or magnifier while tapping; no automatic detection as a helper; the measure screen is not relabelled for a project whose outline is not a box.
+
+Time on the JVM, whole export including storing, two runs each (not a benchmark; the second while the whole build ran in parallel): 1023 and 1709 ms for a box outline 150 x 70 x 9 mm with rounded corners and one opening, 1249 and 2026 ms for an L-shaped outline 120 x 90 x 12 mm. No device timing.
+
 ## Revisit if
 
 - The real-photo experiment shows tap-derived radius or positions too poor to be useful even as estimates.
@@ -176,6 +203,8 @@ F3 is library code in `export`; the app does not call it. It was tested on the J
 - The gate values of the tilt check, and whether its two numbers are the right ones: ASSUMED until the experiment. Whether the check should block export or only warn is decided here as blocking (decision 7) without data.
 - Tap accuracy on a real device and photo: UNVERIFIED. No real photo has been processed by any of the sketch code.
 - Lens distortion and thickness parallax: sizes of the effects UNVERIFIED.
-- Whether persistence needs a project format version bump: decided in F4.
+- Whether persistence needs a project format version bump: decided in F4: yes, 1.2 (MINOR), with `minReaderVersion` 1.2 on projects that hold a tapped outline.
+- Which template or reading kind an outline that is not a box should use in place of the block (see "Consequences of F4"): open, tied to OQ-21.
+- Whether the size of an opening and "how far it sticks out" should be captured caliper readings: not built in F4; needs plan items outside the block template.
 - Whether the existing wizard sketch (scale from typed sizes) should move to confirmed readings as well: not changed by this ADR.
 - ADR-0013 and ADR-0015 still carry the status Proposed although parts of ADR-0015 are built; reconciling their status lines is the owner's call.

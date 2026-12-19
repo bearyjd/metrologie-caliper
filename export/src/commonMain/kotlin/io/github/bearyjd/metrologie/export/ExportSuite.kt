@@ -66,9 +66,10 @@ public object ExportSuite {
     private fun text(path: String, s: String, level: ExportLevel, media: String) = ExportFile(path, s.encodeToByteArray(), level, media)
 
     /** The export id is a deterministic function of what is exported: `ex-` + 12 hex of SHA-256(model id, ledger heads, options, readings count). */
-    public fun exportId(model: ExportModel, options: ExportOptions = ExportOptions(), caseOutline: CaseOutline? = null): String =
+    public fun exportId(model: ExportModel, options: ExportOptions = ExportOptions(), caseOutline: CaseOutline? = null, outlineOnly: Boolean = false): String =
         // The outline is appended only when there is one, so every export without an outline keeps the id it had before outlines existed.
-        "ex-" + Sha256.hex((listOf(model.modelId, model.templateHash, model.ledgerHeads.entries.joinToString(",") { it.key + "=" + it.value }, options.toString()) + listOfNotNull(caseOutline?.toString())).joinToString("\u001f")).substring(0, 12)
+        // The same holds for "outline-only": it is appended only when set, so the ids of F3 exports do not change.
+        "ex-" + Sha256.hex((listOf(model.modelId, model.templateHash, model.ledgerHeads.entries.joinToString(",") { it.key + "=" + it.value }, options.toString()) + listOfNotNull(caseOutline?.toString(), if (outlineOnly && caseOutline != null) "outline-only" else null)).joinToString("\u001f")).substring(0, 12)
 
     public fun stl(model: ExportModel, chordTolMm: Double = 0.005): ByteArray =
         Stl.binary(PartGeometry.from(model).mesh(chordTolMm), stlHeader(model))
@@ -104,6 +105,13 @@ public object ExportSuite {
          * whole export; it never falls back to a plain shape (ADR-0018 decision 7). Null leaves every output as it was.
          */
         caseOutline: CaseOutline? = null,
+        /**
+         * With a [caseOutline]: leave out every file that describes the template part itself (`<stem>.scad`, the CadQuery and build123d
+         * scripts, the drawings, `<stem>.stl`, `<stem>.3mf`). The session sets this for a tapped outline that is not a box (ADR-0018
+         * step F4): such a project carries its three readings (two outline edges and the height) on the block template, and a block of
+         * those three numbers is not the object, so no file of it is written. Ignored without an outline.
+         */
+        outlineOnly: Boolean = false,
         /** Fraction 0..1 of the slow part (the phone-case mesh); may throw `CancellationException` to abort. Not part of the export id. */
         onProgress: ((Float) -> Unit)? = null,
     ): ExportBundle {
@@ -130,21 +138,23 @@ public object ExportSuite {
                 caseSketch = null
             }
         }
+        val partFiles = !(outlineOnly && caseOutline != null)
+        if (!partFiles) warnings += "only the case around the tapped outline was written: the project's three readings are two outline edges and the height, so the template part (a block of those numbers) is not the object and no file of it is made"
         if (options.scripts) {
-            files += text("$stem.scad", Scripts.openScad(model), ExportLevel.PARAMETRIC_SCRIPT, "text/plain")
+            if (partFiles) files += text("$stem.scad", Scripts.openScad(model), ExportLevel.PARAMETRIC_SCRIPT, "text/plain")
             if (caseOutline != null) files += text("${stem}_outline_case.scad", Scripts.outlineCaseOpenScad(model, caseOutline, outlineCuts, outlineBumps), ExportLevel.PARAMETRIC_SCRIPT, "text/plain")
             else Scripts.phoneCaseOpenScad(model, caseSketch)?.let { files += text("${stem}_phone_case.scad", it, ExportLevel.PARAMETRIC_SCRIPT, "text/plain") }
-            files += text("${stem}_cadquery.py", Scripts.cadQuery(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
-            files += text("${stem}_build123d.py", Scripts.build123d(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
+            if (partFiles) files += text("${stem}_cadquery.py", Scripts.cadQuery(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
+            if (partFiles) files += text("${stem}_build123d.py", Scripts.build123d(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
         }
-        if (options.freeCadMacro) files += text("$stem.FCMacro", Scripts.freeCadMacro(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
-        if (options.drawings) {
+        if (options.freeCadMacro && partFiles) files += text("$stem.FCMacro", Scripts.freeCadMacro(model), ExportLevel.PARAMETRIC_SCRIPT, "text/x-python")
+        if (options.drawings && partFiles) {
             val d = Drawings.of(model)
             files += text("$stem.svg", Svg.write(d), ExportLevel.DIMENSIONED_SKETCH, "image/svg+xml")
             files += text("$stem.dxf", Dxf.write(d), ExportLevel.DIMENSIONED_SKETCH, "image/vnd.dxf")
         }
         if (options.meshes) {
-            files += ExportFile("$stem.stl", stl(model, options.chordTolMm), ExportLevel.MESH, "model/stl")
+            if (partFiles) files += ExportFile("$stem.stl", stl(model, options.chordTolMm), ExportLevel.MESH, "model/stl")
             if (caseOutline != null) {
                 val simplifyStats = FlatSimplify.Stats()
                 val mesh = CaseMesh.buildOutline(caseOutline, outlineCuts, outlineBumps, onProgress = onProgress, stats = simplifyStats)
@@ -160,14 +170,14 @@ public object ExportSuite {
                 // The time budget can cut the simplification short: same shape, more triangles, bytes differ from a full run. Say so in the file itself.
                 files += ExportFile("${stem}_phone_case.stl", Stl.binary(caseMesh, caseStlHeaderText(simplifyStats.budgetHit, caseSketch?.bumpouts?.isNotEmpty() == true)), ExportLevel.MESH, "model/stl")
             }
-            files += ExportFile("$stem.3mf", threeMf(model, options.chordTolMm), ExportLevel.MESH, "model/3mf")
+            if (partFiles) files += ExportFile("$stem.3mf", threeMf(model, options.chordTolMm), ExportLevel.MESH, "model/3mf")
         }
         if (options.readings && measurements.isNotEmpty()) {
             files += text("readings.json", MeasurementExport.json(measurements, rawFrames, options.policy, targets), ExportLevel.DATA, "application/json")
             files += text("readings.csv", MeasurementExport.csv(measurements, rawFrames, options.policy, targets), ExportLevel.DATA, "text/csv")
         }
-        val id = exportId(model, options, caseOutline)
-        files += ExportFile("export.json", ExportHeader.build(id, model, context, files, measurements, caseOutline).encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
+        val id = exportId(model, options, caseOutline, outlineOnly)
+        files += ExportFile("export.json", ExportHeader.build(id, model, context, files, measurements, caseOutline, outlineOnly).encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
         return ExportBundle(id, files, warnings)
     }
 }
@@ -185,7 +195,20 @@ public object ExportHeader {
          * built from even without the script and without a readings file. Null adds nothing.
          */
         caseOutline: CaseOutline? = null,
+        /**
+         * With a [caseOutline]: the bundle holds no file of the template part ([ExportSuite.generate]'s `outlineOnly`), because the
+         * template is not the object and only carried the readings. The `model` entry then says so: `describesObject` false, a
+         * statement in place of the status sentence, and for every parameter what its reading really is. Ignored without an outline.
+         */
+        outlineOnly: Boolean = false,
     ): String {
+        // The template only carried the readings: its parameters are not sizes of a part of that shape, and the header must not say they are.
+        val carrier = outlineOnly && caseOutline != null
+        fun meaning(p: ExportParam): String = when {
+            caseOutline?.height?.id in p.evidence -> "the height of the object, read with the caliper"
+            caseOutline?.scaleReadings.orEmpty().any { it.id in p.evidence } -> "the length of one edge of the tapped outline, read with the caliper; it sets or checks the outline's scale and is not a length or a width of the object"
+            else -> "a value carried on the template; not a size of the object and not used for the case"
+        }
         val readingsPlaceholder = measurements.any { it.uncertainty.isPlaceholder }
         val placeholder = model.hasPlaceholder || readingsPlaceholder || caseOutline != null
         val instruments = (model.params.mapNotNull { it.instrument }.flatMap { it.split("; ") }).distinct().sorted()
@@ -200,15 +223,15 @@ public object ExportHeader {
             "model" to linkedMapOf<String, Any?>(
                 "id" to model.modelId, "templateId" to model.templateId, "templateHash" to model.templateHash,
                 "geometryProgramHash" to model.geometryProgramHash, "status" to model.status, "accuracyClass" to model.accuracyClass,
-                "statement" to model.statusLine(), "assumptions" to model.assumptions, "discrete" to model.discrete,
+                "statement" to if (carrier) CARRIER_STATEMENT else model.statusLine(), "assumptions" to model.assumptions, "discrete" to model.discrete,
                 "parameters" to model.params.map { p ->
                     linkedMapOf<String, Any?>(
                         "name" to p.name, "valueMm" to JsonOut.Raw(Fmt.num(p.valueMm, 9)), "sigmaMm" to JsonOut.Raw(Fmt.num(p.sigmaMm, 9)),
                         "valueClass" to p.valueClass, "uncertaintyBasis" to p.uncertaintyBasis, "placeholder" to p.placeholder,
                         "instrument" to p.instrument, "evidence" to p.evidence,
-                    )
+                    ).also { if (carrier) it["meaning"] = meaning(p) }
                 },
-            ),
+            ).also { if (carrier) it["describesObject"] = false },
             "placeholderUncertainty" to placeholder,
             "placeholderParameters" to model.placeholderParams.map { it.name },
             "placeholderStatement" to if (placeholder) "This export contains values whose uncertainty is a PLACEHOLDER; they are unverified and make no accuracy claim." else null,
@@ -231,6 +254,15 @@ public object ExportHeader {
         )
         return JsonOut.write(header)
     }
+
+    /**
+     * The `model.statement` of a bundle that holds only the case around a tapped outline. It stands in for the status sentence
+     * ("determined, unverified"), which would say that a part of the template's shape was determined.
+     */
+    public const val CARRIER_STATEMENT: String =
+        "The object is not a part of this template and no part of this template was determined. The template only carried the caliper readings " +
+            "through the estimator: each parameter is one reading (see its meaning), and status says only that every reading has a value. " +
+            "The object's shape is the tapped outline in caseOutline (ESTIMATED, PLACEHOLDER uncertainty). Unverified; not an accuracy claim."
 
     /** A reading the outline case used: its value and what made it usable (accepted, from the instrument or typed from it). No uncertainty is known here, so none is written. */
     private fun outlineReading(r: CaseReading): Map<String, Any?> =

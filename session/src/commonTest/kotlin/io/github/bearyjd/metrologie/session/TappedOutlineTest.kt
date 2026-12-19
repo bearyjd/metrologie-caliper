@@ -1,0 +1,498 @@
+package io.github.bearyjd.metrologie.session
+
+import io.github.bearyjd.metrologie.core.model.Confirmation
+import io.github.bearyjd.metrologie.core.model.FeatureDecision
+import io.github.bearyjd.metrologie.core.model.FeatureGeometry
+import io.github.bearyjd.metrologie.core.model.FeatureOrigin
+import io.github.bearyjd.metrologie.core.model.ModelJson
+import io.github.bearyjd.metrologie.core.model.UncertaintyBasis
+import io.github.bearyjd.metrologie.core.model.ValueClass
+import io.github.bearyjd.metrologie.core.model.ValueSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.TimeSource
+
+/** Made-up taps with a known truth: 10 picture pixels per millimetre, photographed from straight above. No real photo is involved. */
+internal object Taps {
+    const val W = 2000; const val H = 1500
+    private fun p(x: Double, y: Double) = OutlinePoint(x, y)
+
+    /** A 150 x 70 mm box with sharp corners. */
+    val sharpBox = TappedOutline(W, H, listOf(p(250.0, 400.0), p(1750.0, 400.0), p(1750.0, 1100.0), p(250.0, 1100.0)))
+
+    /** The same box with every corner tapped as a rounding of 10 mm: the two ends of the straight sides and one point on the arc. */
+    val roundedBox = TappedOutline(
+        W, H,
+        listOf(
+            p(350.0, 400.0), p(1650.0, 400.0), p(1720.71, 429.29), p(1750.0, 500.0), p(1750.0, 1000.0), p(1720.71, 1070.71),
+            p(1650.0, 1100.0), p(350.0, 1100.0), p(279.29, 1070.71), p(250.0, 1000.0), p(250.0, 500.0), p(279.29, 429.29),
+        ),
+    )
+
+    /** An L: 120 mm along the top (edge 1), 90 mm down the left (edge 6), arms 40 and 50 mm wide. */
+    val ell = TappedOutline(W, H, listOf(p(300.0, 300.0), p(1500.0, 300.0), p(1500.0, 700.0), p(800.0, 700.0), p(800.0, 1200.0), p(300.0, 1200.0)))
+
+    fun reading(id: String, mm: Double, c: Confirmation = Confirmation.CONFIRMED_BY_USER, s: ValueSource = ValueSource.MANUAL_ENTRY) = OutlineReading(id, mm, c, s)
+}
+
+/** The needs-a-reading reducer on its own: no session, no files. */
+class TappedOutlineTest {
+    private val l = Taps.reading("m-0001", 150.0); private val w = Taps.reading("m-0002", 70.0); private val t = Taps.reading("m-0003", 9.0)
+
+    @Test fun aBoxIsSaidToBeABoxAndAsksForTheLongSideTheShortSideAndTheHeightInThatOrder() {
+        val shape = assertIs<OutlineShape.Box>(PhotoOutline.shape(Taps.sharpBox))
+        assertEquals(0, shape.roundedCorners)
+        // edge 0 runs along the top (1500 px), edge 1 down the right (700 px): the first reading is the longer pair
+        assertEquals(0 to 1, shape.firstEdge % 2 to shape.secondEdge % 2)
+        val e = PhotoOutline.evaluate(Taps.sharpBox, OutlineReadings())
+        assertEquals(listOf(NeedKind.FIRST_SIDE, NeedKind.SECOND_SIDE, NeedKind.HEIGHT), e.needs.map { it.kind })
+        assertTrue(e.needs.all { it.state == NeedState.MISSING && it.valueMm == null })
+        assertEquals(3, e.problems.size, e.problems.toString())
+        assertTrue(e.problems.all { it.startsWith("A reading is missing: measure") }, e.problems.toString())
+        assertFalse(e.ready)
+        assertNull(e.derived, "no reading, no size: nothing is derived from pixels alone")
+    }
+
+    @Test fun everyMissingOrUnconfirmedReadingKeepsTheCaseFromBeingMade() {
+        for (r in listOf(OutlineReadings(l, w, null), OutlineReadings(l, null, t), OutlineReadings(null, w, t))) {
+            val e = PhotoOutline.evaluate(Taps.sharpBox, r)
+            assertFalse(e.ready, r.toString())
+            assertEquals(1, e.needs.count { it.state == NeedState.MISSING })
+            assertEquals(1, e.problems.size, e.problems.toString())
+        }
+        val pending = PhotoOutline.evaluate(Taps.sharpBox, OutlineReadings(l, w, t.copy(confirmation = Confirmation.PROPOSED)))
+        assertFalse(pending.ready)
+        assertEquals(NeedState.NOT_CONFIRMED, pending.needs.single { it.kind == NeedKind.HEIGHT }.state)
+        assertEquals(9.0, pending.needs.single { it.kind == NeedKind.HEIGHT }.valueMm)
+        assertTrue(pending.problems.single().contains("not confirmed yet"), pending.problems.toString())
+        // a guess is not a reading, however it is confirmed
+        val guess = PhotoOutline.evaluate(Taps.sharpBox, OutlineReadings(l.copy(source = ValueSource.USER_ASSUMPTION), w, t))
+        assertFalse(guess.ready)
+        assertTrue(guess.problems.single().contains("not a caliper reading"), guess.problems.toString())
+    }
+
+    @Test fun aBoxWithItsThreeReadingsIsReadyAndItsRadiusIsAnEstimateNeverAMeasurement() {
+        val sharp = PhotoOutline.evaluate(Taps.sharpBox, OutlineReadings(l, w, t))
+        assertTrue(sharp.ready, sharp.problems.toString())
+        val d = assertNotNull(sharp.derived)
+        assertEquals(0.0, d.cornerRadiusMm); assertTrue(d.cornerRadiusAssumed, "no rounding tapped: the radius is the ASSUMED default, not an estimate")
+        assertEquals(UncertaintyBasis.PLACEHOLDER, d.uncertainty.basis)
+        assertEquals(OutlineCasePlan.BoxCase(io.github.bearyjd.metrologie.export.CaseSketch(0.0, emptyList(), emptyList())), sharp.plan)
+
+        val round = PhotoOutline.evaluate(Taps.roundedBox, OutlineReadings(l, w, t))
+        assertTrue(round.ready, round.problems.toString())
+        assertEquals(4, assertIs<OutlineShape.Box>(round.shape).roundedCorners)
+        val rd = assertNotNull(round.derived)
+        assertFalse(rd.cornerRadiusAssumed)
+        assertTrue(abs(rd.cornerRadiusMm!! - 10.0) < 0.05, "tapped on a 10 mm rounding: ${rd.cornerRadiusMm}")
+        assertTrue(rd.basis.contains("ESTIMATED") && rd.basis.contains("not measured") && rd.basis.contains("PLACEHOLDER") && rd.basis.contains("m-0001") && rd.basis.contains("m-0002"), rd.basis)
+        assertEquals(listOf("m-0001", "m-0002"), rd.readingIds)
+        assertTrue(rd.sigmaMm > 0)
+    }
+
+    @Test fun readingsThatDisagreeWithTheTapsRefuseWithThePlainTiltMessageAndNothingIsDerived() {
+        val e = PhotoOutline.evaluate(Taps.sharpBox, OutlineReadings(l, Taps.reading("m-0002", 80.0), t))
+        assertFalse(e.ready); assertNull(e.derived); assertNull(e.plan)
+        assertTrue(e.problems.single().contains("disagree") && e.problems.single().contains("Nothing was averaged or adjusted"), e.problems.toString())
+        // a picture taken at a slant: opposite sides differ in the picture, whatever the readings are
+        val slant = Taps.sharpBox.copy(taps = listOf(OutlinePoint(250.0, 400.0), OutlinePoint(1750.0, 400.0), OutlinePoint(1700.0, 1100.0), OutlinePoint(300.0, 1100.0)))
+        assertIs<OutlineShape.Box>(PhotoOutline.shape(slant), "a slight slant is still read as a box, and then refused by the tilt check")
+        val s = PhotoOutline.evaluate(slant, OutlineReadings(l, w, t))
+        assertFalse(s.ready)
+        assertTrue(s.problems.any { it.contains("straight above") }, s.problems.toString())
+    }
+
+    @Test fun aNearSquareBoxWhoseFirstReadingIsTheSmallerOneStillPutsItsFeaturesOnTheRightSide() {
+        // 100.5 px/10 by 100 px/10: the top side is the longer in the picture, but the user's reading of it is the smaller number.
+        val sq = TappedOutline(Taps.W, Taps.H, listOf(OutlinePoint(500.0, 300.0), OutlinePoint(1505.0, 300.0), OutlinePoint(1505.0, 1300.0), OutlinePoint(500.0, 1300.0)),
+            marks = listOf(OutlineMark(MarkKind.OPENING_SIDE, OutlinePoint(900.0, 300.0), OutlinePoint(1100.0, 350.0))))
+        val e = PhotoOutline.evaluate(sq, OutlineReadings(Taps.reading("m-0001", 100.0), Taps.reading("m-0002", 100.4), t))
+        assertTrue(e.ready, e.problems.toString())
+        val cut = assertIs<OutlineCasePlan.BoxCase>(e.plan).sketch.cutouts.single()
+        // the mark sits in the middle of a side that runs along the first reading (x), at one end of the second (y): about 20 mm wide, 5 mm deep
+        assertTrue(abs((cut.x1 - cut.x0) - 20.0) < 0.5 && abs((cut.y1 - cut.y0) - 5.0) < 0.5, cut.toString())
+        assertTrue(abs((cut.x0 + cut.x1) / 2) < 1.0 && abs(abs((cut.y0 + cut.y1) / 2) - 47.7) < 0.5, cut.toString())
+    }
+
+    @Test fun marksBecomeFeaturesAndAFeatureThatStandsOutNeedsItsNumber() {
+        val marked = Taps.sharpBox.copy(marks = listOf(
+            OutlineMark(MarkKind.OPENING_BACK, OutlinePoint(400.0, 500.0), OutlinePoint(600.0, 700.0)),
+            OutlineMark(MarkKind.STANDS_OUT, OutlinePoint(1650.0, 700.0), OutlinePoint(1750.0, 800.0)),
+        ))
+        val missing = PhotoOutline.evaluate(marked, OutlineReadings(l, w, t))
+        assertFalse(missing.ready)
+        assertEquals(NeedItem(NeedKind.STANDS_OUT, NeedState.MISSING, null, 1, null), missing.needs.last())
+        assertTrue(missing.problems.any { it.contains("how far marked feature 2 stands out") }, missing.problems.toString())
+        val done = PhotoOutline.evaluate(marked.copy(marks = marked.marks.map { if (it.kind == MarkKind.STANDS_OUT) it.copy(protrusionMm = 4.5) else it }), OutlineReadings(l, w, t))
+        assertTrue(done.ready, done.problems.toString())
+        val sketch = assertIs<OutlineCasePlan.BoxCase>(done.plan).sketch
+        val cam = sketch.cutouts.single()
+        assertEquals(io.github.bearyjd.metrologie.export.CutoutRole.CAMERA, cam.role)
+        assertTrue(abs(cam.x0 + 60.0) < 1e-6 && abs(cam.x1 + 40.0) < 1e-6 && abs(cam.y0 + 25.0) < 1e-6 && abs(cam.y1 + 5.0) < 1e-6, cam.toString())
+        assertEquals(4.5, sketch.bumpouts.single().protrusionMm)
+        // a feature that does not fit refuses the case; it is never left out
+        val off = PhotoOutline.evaluate(Taps.sharpBox.copy(marks = listOf(OutlineMark(MarkKind.OPENING_SIDE, OutlinePoint(1850.0, 100.0), OutlinePoint(1950.0, 200.0)))), OutlineReadings(l, w, t))
+        assertFalse(off.ready); assertNull(off.plan)
+        assertTrue(off.problems.single().contains("outside the object"), off.problems.toString())
+    }
+
+    @Test fun anOutlineThatIsNotABoxSaysWhyAndAsksForTwoEdgesAndTheHeight() {
+        val shape = assertIs<OutlineShape.Polygon>(PhotoOutline.shape(Taps.ell))
+        assertTrue(shape.whyNotABox.isNotBlank())
+        assertEquals(0 to 5, shape.firstEdge to shape.secondEdge, "the longest edge sets the scale, the long edge across it checks it")
+        val a = Taps.reading("m-0001", 120.0); val b = Taps.reading("m-0002", 90.0); val h = Taps.reading("m-0003", 12.0)
+        val e = PhotoOutline.evaluate(Taps.ell, OutlineReadings(a, b, h))
+        assertTrue(e.ready, e.problems.toString())
+        val plan = assertIs<OutlineCasePlan.PolygonCase>(e.plan)
+        assertEquals(6, plan.outline.vertices.size)
+        assertEquals(120.0, plan.outline.vertices.maxOf { it.x } - plan.outline.vertices.minOf { it.x }, 1e-9)
+        assertEquals(listOf("m-0001", "m-0002"), plan.outline.scaleReadings.map { it.id }); assertEquals("m-0003", plan.outline.height?.id)
+        val d = assertNotNull(e.derived)
+        assertNull(d.cornerRadiusMm)
+        assertTrue(d.basis.contains("ASSUMED taken from straight above") && d.basis.contains("Proposed in ADR-0018"), d.basis)
+        // the check reading is only compared, never averaged in: a wrong one refuses
+        val bad = PhotoOutline.evaluate(Taps.ell, OutlineReadings(a, Taps.reading("m-0002", 100.0), h))
+        assertFalse(bad.ready)
+        assertTrue(bad.problems.single().contains("disagree with the tapped outline"), bad.problems.toString())
+        // another edge can be chosen for either reading
+        val chosen = assertIs<OutlineShape.Polygon>(PhotoOutline.shape(Taps.ell.copy(scaleEdge = 5, checkEdge = 2)))
+        assertEquals(5 to 2, chosen.firstEdge to chosen.secondEdge)
+        val e2 = PhotoOutline.evaluate(Taps.ell.copy(scaleEdge = 5, checkEdge = 2), OutlineReadings(Taps.reading("m-0001", 90.0), Taps.reading("m-0002", 70.0), h))
+        assertTrue(e2.ready, e2.problems.toString())
+    }
+
+    @Test fun tapsThatMakeNoOutlineGiveThePlainRefusalAndNoList() {
+        val two = PhotoOutline.evaluate(TappedOutline(Taps.W, Taps.H, Taps.sharpBox.taps.take(2)), OutlineReadings(l, w, t))
+        assertIs<OutlineShape.Invalid>(two.shape); assertFalse(two.ready); assertTrue(two.needs.isEmpty())
+        assertEquals(listOf("Tap at least three different points to make an outline."), two.problems)
+        val crossed = Taps.sharpBox.copy(taps = listOf(Taps.sharpBox.taps[0], Taps.sharpBox.taps[2], Taps.sharpBox.taps[1], Taps.sharpBox.taps[3]))
+        assertTrue(assertIs<OutlineShape.Invalid>(PhotoOutline.shape(crossed)).message.contains("crosses itself"))
+    }
+}
+
+/** Which side readings a change of the outline leaves on another edge. Pixels only. */
+class MovedSidesTest {
+    private fun p(x: Double, y: Double) = OutlinePoint(x, y)
+    private val both = setOf(NeedKind.FIRST_SIDE, NeedKind.SECOND_SIDE)
+    private fun TappedOutline.moved(i: Int, dx: Double, dy: Double) = copy(taps = taps.mapIndexed { k, t -> if (k == i) p(t.x + dx, t.y + dy) else t })
+
+    @Test fun theSameOutlineAMarkOrANudgedPointLeavesTheReadingsWhereTheyWereTaken() {
+        assertEquals(emptySet(), PhotoOutline.movedSides(Taps.sharpBox, Taps.sharpBox))
+        assertEquals(emptySet(), PhotoOutline.movedSides(Taps.sharpBox, Taps.sharpBox.copy(marks = listOf(OutlineMark(MarkKind.OPENING_BACK, p(400.0, 500.0), p(600.0, 700.0))))))
+        assertEquals(emptySet(), PhotoOutline.movedSides(Taps.sharpBox, Taps.sharpBox.moved(0, 6.0, -4.0)))
+        assertEquals(emptySet(), PhotoOutline.movedSides(Taps.ell, Taps.ell.moved(3, 5.0, 5.0)))
+        // naming the suggested edges changes nothing
+        assertEquals(emptySet(), PhotoOutline.movedSides(Taps.ell, Taps.ell.copy(scaleEdge = 0, checkEdge = 5)))
+    }
+
+    @Test fun aNearSquareBoxWhoseOtherPairBecomesTheLongerOneMovesBothSides() {
+        val wide = TappedOutline(Taps.W, Taps.H, listOf(p(500.0, 300.0), p(1500.0, 300.0), p(1500.0, 1280.0), p(500.0, 1280.0)))
+        val tall = TappedOutline(Taps.W, Taps.H, listOf(p(500.0, 300.0), p(1480.0, 300.0), p(1480.0, 1300.0), p(500.0, 1300.0)))
+        val a = assertIs<OutlineShape.Box>(PhotoOutline.shape(wide)); val b = assertIs<OutlineShape.Box>(PhotoOutline.shape(tall))
+        assertEquals(a.firstEdge, b.secondEdge, "the fixture swaps the pairs")
+        assertEquals(both, PhotoOutline.movedSides(wide, tall))
+    }
+
+    @Test fun anotherChosenEdgeMovesOnlyThatSideAndAnyOtherChangeMovesBoth() {
+        assertEquals(setOf(NeedKind.FIRST_SIDE), PhotoOutline.movedSides(Taps.ell, Taps.ell.copy(scaleEdge = 1, checkEdge = 5)))
+        assertEquals(setOf(NeedKind.SECOND_SIDE), PhotoOutline.movedSides(Taps.ell, Taps.ell.copy(scaleEdge = 0, checkEdge = 1)))
+        assertEquals(both, PhotoOutline.movedSides(Taps.ell.copy(scaleEdge = 5, checkEdge = 2), Taps.ell))
+        // a point more or less renumbers the edges; a box that is no longer one has other sides; another picture is another outline
+        assertEquals(both, PhotoOutline.movedSides(Taps.sharpBox, Taps.sharpBox.copy(taps = Taps.sharpBox.taps + p(100.0, 750.0))))
+        assertEquals(both, PhotoOutline.movedSides(Taps.sharpBox, Taps.sharpBox.moved(2, -500.0, 0.0)))
+        assertEquals(both, PhotoOutline.movedSides(Taps.sharpBox, Taps.sharpBox.copy(imageWidth = 2400)))
+        assertEquals(both, PhotoOutline.movedSides(TappedOutline(0, 0, emptyList()), Taps.sharpBox))
+    }
+}
+
+/** Taps -> session -> ledger -> export, end to end on the JVM. */
+class TappedOutlineSessionTest {
+    private suspend fun Rig.project(o: TappedOutline): String {
+        val id = (ok(UserEvent.CreateProject(NewProjectRequest("Photographed part", "block"))) as CommandResult.Done).message!!
+        ok(UserEvent.SaveTappedOutline(o))
+        return id
+    }
+
+    /** Types a reading on one of the three items and confirms it, as the flow does. */
+    private suspend fun Rig.type(kind: NeedKind, text: String) {
+        val v = assertNotNull(state.outline)
+        val item = assertNotNull(when (kind) { NeedKind.FIRST_SIDE -> v.firstItem; NeedKind.SECOND_SIDE -> v.secondItem; else -> v.heightItem })
+        ok(UserEvent.EnterManualReading(text, item))
+        pending.singleOrNull { it.planItemId == item }?.let { ok(UserEvent.ConfirmCapture(it.id)) }
+    }
+
+    private fun Rig.exportFile(id: String, suffix: String): ByteArray {
+        val last = assertNotNull(state.export.last)
+        return reopen(id).readBlob("${last.directory}/${last.files.single { it.path.endsWith(suffix) }.path}")
+    }
+
+    @Test fun theTapsAreStoredAsEstimatedFeaturesOutsideTheTemplateAndSurviveReopen() = runTest {
+        val rig = Rig(this)
+        val o = Taps.roundedBox.copy(marks = listOf(OutlineMark(MarkKind.STANDS_OUT, OutlinePoint(1650.0, 700.0), OutlinePoint(1750.0, 800.0), 4.5), OutlineMark(MarkKind.OPENING_BACK, OutlinePoint(400.0, 500.0), OutlinePoint(600.0, 700.0))))
+        val id = rig.project(o)
+        assertEquals(o, rig.state.outline?.outline)
+        rig.ok(UserEvent.CloseProject)
+        assertNull(rig.state.outline)
+        val store = rig.reopen(id)
+        assertEquals(emptyList(), store.verify().map { it.message })
+        val features = store.fold().state.features
+        val f = features.single { it.id.v == "tap-outline" }
+        assertEquals(ValueClass.ESTIMATED, f.valueClass); assertEquals(FeatureDecision.PROPOSED, f.decision); assertEquals(FeatureOrigin.USER_DRAWN, f.origin)
+        assertNull(f.geometry, "taps are picture pixels: they are not written into a millimetre field")
+        assertTrue(f.templateRole!!.startsWith("tap-outline:v1;picture=2000x1500;scale=-;check=-;taps=350.0,400.0 1650.0,400.0 "), f.templateRole)
+        assertTrue(f.basis.contains("not measured") && f.basis.contains("the photo is not stored"), f.basis)
+        assertEquals("tap-mark:v1;kind=STANDS_OUT;protrusion-mm=4.5;box=1650.0,700.0 1750.0,800.0", features.single { it.id.v == "tap-mark-1" }.templateRole)
+        // the template instance is untouched: tapping cannot change what "determined" means (ADR-0018 decision 10)
+        assertTrue(store.fold().state.templateInstances.single().features.none { it.v.startsWith("tap-") })
+        assertTrue(store.blobs("photo").isEmpty(), "no photo is stored (default until OQ-44 is decided)")
+        rig.ok(UserEvent.OpenProject(id))
+        assertEquals(o, rig.state.outline?.outline)
+    }
+
+    @Test fun aProjectWithATappedOutlineNeedsAReaderOfFormat12AndAnOlderReaderRefusesIt() = runTest {
+        val rig = Rig(this)
+        val id = (rig.ok(UserEvent.CreateProject(NewProjectRequest("Photographed part", "block"))) as CommandResult.Done).message!!
+        assertEquals("1.0", rig.reopen(id).manifestSnapshot.minReaderVersion, "no outline: any 1.x reader may open it")
+        rig.ok(UserEvent.SaveTappedOutline(Taps.sharpBox))
+        rig.ok(UserEvent.CloseProject)
+        val m = rig.reopen(id).manifestSnapshot
+        assertEquals("1.2", m.minReaderVersion); assertEquals("1.2", ModelJson.FORMAT_VERSION)
+        // What an older reader does with that manifest is pinned in the project module (StoreTest.aReaderOlderThanTheTappedOutlineFormatRefusesTheProject).
+        rig.ok(UserEvent.OpenProject(id)) // this reader opens it
+        assertEquals(Taps.sharpBox, rig.state.outline?.outline)
+    }
+
+    @Test fun removingAMarkKeepsARejectedRevisionAndAnOutlineThatIsNoneIsRefused() = runTest {
+        val rig = Rig(this)
+        val mark = OutlineMark(MarkKind.OPENING_BACK, OutlinePoint(400.0, 500.0), OutlinePoint(600.0, 700.0))
+        val id = rig.project(Taps.sharpBox.copy(marks = listOf(mark)))
+        rig.ok(UserEvent.SaveTappedOutline(Taps.sharpBox))
+        assertEquals(emptyList(), rig.state.outline!!.outline.marks)
+        assertEquals("no change", (rig.ok(UserEvent.SaveTappedOutline(Taps.sharpBox)) as CommandResult.Done).message)
+        val bad = rig.send(UserEvent.SaveTappedOutline(Taps.sharpBox.copy(taps = Taps.sharpBox.taps.take(2))))
+        assertEquals(listOf("Tap at least three different points to make an outline."), (bad as CommandResult.Rejected).reasons)
+        assertEquals(Taps.sharpBox, rig.state.outline!!.outline, "a refused save changes nothing")
+        rig.ok(UserEvent.CloseProject)
+        val revs = rig.reopen(id).fold().state.features.filter { it.id.v == "tap-mark-1" }.sortedBy { it.revision }
+        assertEquals(listOf(FeatureDecision.PROPOSED, FeatureDecision.REJECTED), revs.map { it.decision })
+        // a plate project is not a photographed part
+        val plate = Rig(this)
+        plate.createPlate()
+        assertTrue(plate.send(UserEvent.SaveTappedOutline(Taps.sharpBox)) is CommandResult.Rejected)
+    }
+
+    @Test fun exportRefusesWithAPlainMessageWhileAReadingIsMissingOrNotConfirmedAndNeverMakesAPlainCase() = runTest {
+        val rig = Rig(this)
+        rig.project(Taps.roundedBox)
+        val none = rig.send(UserEvent.Export()) as CommandResult.Rejected
+        assertEquals(3, none.reasons.size, none.reasons.toString())
+        assertTrue(none.reasons.all { it.startsWith("A reading is missing: measure") }, none.reasons.toString())
+        assertFalse(rig.state.export.readiness.canExport)
+        assertTrue(rig.state.export.readiness.blockers.containsAll(none.reasons))
+        rig.type(NeedKind.FIRST_SIDE, "150"); rig.type(NeedKind.SECOND_SIDE, "70")
+        val item = rig.state.outline!!.heightItem!!
+        rig.ok(UserEvent.EnterManualReading("9", item))
+        // typed but not confirmed: a first reading of a dimension waits for a tap, and the export waits with it
+        assertEquals(NeedState.NOT_CONFIRMED, rig.state.outline!!.evaluation.needs.single { it.kind == NeedKind.HEIGHT }.state)
+        val pendingRefusal = rig.send(UserEvent.Export()) as CommandResult.Rejected
+        assertTrue(pendingRefusal.reasons.single().contains("the height of the object is not confirmed yet"), pendingRefusal.reasons.toString())
+        assertNull(rig.state.export.last, "nothing was written")
+        rig.ok(UserEvent.ConfirmCapture(rig.pending.single { it.planItemId == item }.id))
+        assertTrue(rig.state.outline!!.evaluation.ready)
+        assertTrue(rig.state.export.readiness.canExport, rig.state.export.readiness.blockers.toString())
+    }
+
+    @Test fun aBoxOutlineMakesTheCaseWithTheTappedRadiusFromRealReadingsAndIsLabelledPlaceholder() = runTest {
+        val rig = Rig(this)
+        val id = rig.project(Taps.roundedBox.copy(marks = listOf(OutlineMark(MarkKind.OPENING_BACK, OutlinePoint(400.0, 500.0), OutlinePoint(600.0, 700.0)))))
+        rig.type(NeedKind.FIRST_SIDE, "150"); rig.type(NeedKind.SECOND_SIDE, "70"); rig.type(NeedKind.HEIGHT, "9")
+        // the three sizes are ordinary readings with provenance, not numbers kept by the flow
+        val readings = rig.state.captures.filter { it.status == CaptureStatus.CONFIRMED }
+        assertEquals(listOf(150.0, 70.0, 9.0), readings.map { it.valueMm })
+        assertTrue(readings.all { it.method == io.github.bearyjd.metrologie.core.model.CaptureMethod.MANUAL_ENTRY && it.confirmation == Confirmation.CONFIRMED_BY_USER })
+        val t0 = TimeSource.Monotonic.markNow()
+        rig.ok(UserEvent.Export())
+        println("F4-TIMING box outline 150 x 70 x 9 mm, rounded corners, one opening: export ${t0.elapsedNow().inWholeMilliseconds} ms on the JVM")
+        val last = assertNotNull(rig.state.export.last)
+        assertTrue(last.placeholderLabelled)
+        assertTrue(last.statement.contains("tapped on a photo") && last.statement.contains("PLACEHOLDER") && last.statement.contains("no fit or accuracy claim"), last.statement)
+        val scad = rig.exportFile(id, "_phone_case.scad").decodeToString()
+        val radius = Regex("""corner = ([0-9.]+);""").find(scad)!!.groupValues[1].toDouble()
+        assertTrue(abs(radius - 10.0) < 0.05, "corner = $radius")
+        assertTrue(scad.contains("ESTIMATED") && scad.contains("CAMERA"), scad.take(800))
+        assertTrue(rig.exportFile(id, "_phone_case.stl").size > 84)
+        // what was derived is in the ledger as an estimate with PLACEHOLDER uncertainty, naming the readings used
+        rig.ok(UserEvent.CloseProject)
+        val store = rig.reopen(id)
+        assertNoProblemsExceptHistoricSnapshots(rig.problems(id))
+        val d = store.fold().state.features.single { it.id.v == "tap-outline-derived" }
+        assertEquals(ValueClass.ESTIMATED, d.valueClass); assertEquals(UncertaintyBasis.PLACEHOLDER, d.geometryUncertainty?.basis)
+        assertEquals(12, (d.geometry as FeatureGeometry.Outline2D).pointsMm.size)
+        assertTrue(d.templateRole!!.startsWith("tap-outline-derived:v1;shape=BOX;corner-radius-mm=10.0") || d.templateRole!!.startsWith("tap-outline-derived:v1;shape=BOX;corner-radius-mm=9.99"), d.templateRole)
+        assertTrue(d.templateRole!!.endsWith(";readings=${readings[0].measurementId.v},${readings[1].measurementId.v}"), d.templateRole)
+        // a second export of the same state writes no second derived record
+        rig.ok(UserEvent.OpenProject(id)); rig.ok(UserEvent.Export()); rig.ok(UserEvent.CloseProject)
+        assertEquals(1, rig.reopen(id).fold().state.features.count { it.id.v == "tap-outline-derived" })
+    }
+
+    @Test fun aReadingStaysOnTheEdgeItWasTakenOnOrIsTakenAgainNeverMovedToAnotherEdge() = runTest {
+        val rig = Rig(this)
+        // the user chose the left edge (6) for the first reading and the inner edge (3) for the second, and measured them
+        val chosen = Taps.ell.copy(scaleEdge = 5, checkEdge = 2)
+        val id = rig.project(chosen)
+        rig.type(NeedKind.FIRST_SIDE, "90"); rig.type(NeedKind.SECOND_SIDE, "70"); rig.type(NeedKind.HEIGHT, "12")
+        assertTrue(rig.state.outline!!.evaluation.ready, rig.state.outline!!.evaluation.problems.toString())
+        fun states() = rig.state.outline!!.evaluation.needs.map { it.state }
+        // The same points with the chosen edges dropped (what a moved point does on the tap screen): the suggestion is edges 1 and 6,
+        // so the 90 mm reading taken on edge 6 would set the scale on edge 1. Refused, and nothing changes.
+        val refused = rig.send(UserEvent.SaveTappedOutline(Taps.ell)) as CommandResult.Rejected
+        assertEquals(2, refused.reasons.size, refused.reasons.toString())
+        assertTrue(refused.reasons[0].contains("Take the reading for side A again") && refused.reasons[1].contains("Take the reading for side B again"), refused.reasons.toString())
+        assertEquals(chosen, rig.state.outline!!.outline)
+        assertEquals(listOf(NeedState.DONE, NeedState.DONE, NeedState.DONE), states())
+        // a mark, or a point nudged with the edges kept, moves no reading
+        val marked = chosen.copy(marks = listOf(OutlineMark(MarkKind.OPENING_BACK, OutlinePoint(400.0, 400.0), OutlinePoint(600.0, 600.0))))
+        rig.ok(UserEvent.SaveTappedOutline(marked))
+        rig.ok(UserEvent.SaveTappedOutline(chosen.copy(taps = chosen.taps.mapIndexed { i, t -> if (i == 3) OutlinePoint(t.x + 4, t.y + 4) else t })))
+        assertEquals(listOf(NeedState.DONE, NeedState.DONE, NeedState.DONE), states())
+        // only the side that moves is refused
+        val one = rig.send(UserEvent.SaveTappedOutline(chosen.copy(checkEdge = 0))) as CommandResult.Rejected
+        assertTrue(one.reasons.single().contains("side B"), one.reasons.toString())
+        // The user says "take them again": the two side readings are set aside in the same command, the height stays.
+        val before = rig.state.captures.filter { it.status == CaptureStatus.CONFIRMED }.map { it.measurementId.v }
+        rig.ok(UserEvent.SaveTappedOutline(Taps.ell, retakeMovedReadings = true))
+        assertEquals(Taps.ell, rig.state.outline!!.outline)
+        assertEquals(listOf(NeedState.MISSING, NeedState.MISSING, NeedState.DONE), states())
+        assertNull(rig.state.undo, "an undo could put a reading back on an edge it was not taken on")
+        assertTrue(rig.send(UserEvent.Export()) is CommandResult.Rejected)
+        // nothing was deleted: the two readings are in the ledger, rejected, with the reason
+        rig.ok(UserEvent.CloseProject)
+        val ms = rig.reopen(id).fold().state.measurements
+        val rejected = ms.filter { it.confirmation == Confirmation.REJECTED }
+        assertEquals(listOf(90.0, 70.0), rejected.map { it.value.magnitude.asDouble })
+        assertTrue(ms.any { it.id.v == before[0] } && ms.any { it.id.v == before[1] })
+        // taken again on the edges now shown, the case can be made and the file names the edges the readings are on
+        rig.ok(UserEvent.OpenProject(id))
+        rig.type(NeedKind.FIRST_SIDE, "120"); rig.type(NeedKind.SECOND_SIDE, "90")
+        assertTrue(rig.state.outline!!.evaluation.ready, rig.state.outline!!.evaluation.problems.toString())
+        rig.ok(UserEvent.Export())
+        val csv = rig.exportFile(id, "readings.csv").decodeToString()
+        assertTrue(csv.contains("outline edge 1 (sets the scale of the tapped outline)") && csv.contains("outline edge 6 (checks the scale of the tapped outline)"), csv)
+        assertFalse(csv.lines().any { it.contains("outline edge") && (it.contains(before[0]) || it.contains(before[1])) }, csv)
+    }
+
+    @Test fun aNearSquareBoxWhoseSidesSwapInThePictureDoesNotSwapItsReadings() = runTest {
+        val rig = Rig(this)
+        fun box(w: Double, h: Double) = TappedOutline(Taps.W, Taps.H, listOf(OutlinePoint(500.0, 300.0), OutlinePoint(500.0 + w, 300.0), OutlinePoint(500.0 + w, 300.0 + h), OutlinePoint(500.0, 300.0 + h)))
+        rig.project(box(1000.0, 980.0))
+        rig.type(NeedKind.FIRST_SIDE, "100"); rig.type(NeedKind.SECOND_SIDE, "98")
+        // re-tapped so that the other pair is the longer one in the picture: side A would become the side the 98 was taken on
+        val swapped = box(980.0, 1000.0)
+        assertEquals(2, (rig.send(UserEvent.SaveTappedOutline(swapped)) as CommandResult.Rejected).reasons.size)
+        assertEquals(listOf(100.0, 98.0), rig.state.outline!!.evaluation.needs.take(2).map { it.valueMm })
+        // a reading that only waits to be confirmed is bound to its edge all the same
+        rig.ok(UserEvent.SaveTappedOutline(swapped, retakeMovedReadings = true))
+        val item = rig.state.outline!!.firstItem!!
+        rig.ok(UserEvent.EnterManualReading("100", item))
+        if (rig.state.outline!!.evaluation.needs[0].state == NeedState.NOT_CONFIRMED) assertTrue(rig.send(UserEvent.SaveTappedOutline(box(1000.0, 980.0))) is CommandResult.Rejected)
+        // with no reading on a side the outline is free to change
+        rig.ok(UserEvent.SaveTappedOutline(box(1000.0, 980.0), retakeMovedReadings = true))
+        rig.ok(UserEvent.SaveTappedOutline(swapped))
+        assertEquals(swapped, rig.state.outline!!.outline)
+    }
+
+    @Test fun aTiltedBoxOrAWrongReadingRefusesTheExportWithTheReason() = runTest {
+        val rig = Rig(this)
+        rig.project(Taps.sharpBox)
+        rig.type(NeedKind.FIRST_SIDE, "150"); rig.type(NeedKind.SECOND_SIDE, "80"); rig.type(NeedKind.HEIGHT, "9")
+        val r = rig.send(UserEvent.Export()) as CommandResult.Rejected
+        assertTrue(r.reasons.single().contains("disagree by"), r.reasons.toString())
+        assertNull(rig.state.export.last)
+        assertEquals(r.reasons, rig.state.export.refusal)
+    }
+
+    @Test fun anLShapedOutlineMakesOnlyTheOutlineCaseAndNamesItsReadingsForWhatTheyAre() = runTest {
+        val rig = Rig(this)
+        val id = rig.project(Taps.ell)
+        rig.type(NeedKind.FIRST_SIDE, "120"); rig.type(NeedKind.SECOND_SIDE, "90"); rig.type(NeedKind.HEIGHT, "12")
+        assertTrue(rig.state.outline!!.evaluation.ready, rig.state.outline!!.evaluation.problems.toString())
+        val t0 = TimeSource.Monotonic.markNow()
+        rig.ok(UserEvent.Export())
+        println("F4-TIMING L-shaped outline 120 x 90 x 12 mm, six points: export ${t0.elapsedNow().inWholeMilliseconds} ms on the JVM")
+        val last = assertNotNull(rig.state.export.last)
+        val names = last.files.map { it.path.substringAfterLast('/') }
+        assertEquals(1, names.count { it.endsWith("_outline_case.stl") }); assertEquals(1, names.count { it.endsWith("_outline_case.scad") })
+        // no file of a 120 x 90 x 12 block, which is not the object
+        assertTrue(names.none { it.endsWith(".3mf") || it.endsWith(".svg") || it.endsWith(".dxf") || it.endsWith("_phone_case.stl") || it.endsWith("_cadquery.py") }, names.toString())
+        assertEquals(2, names.count { it.endsWith(".stl") || it.endsWith(".scad") }, names.toString())
+        assertTrue(last.placeholderLabelled && last.statement.contains("only the case around the tapped outline"), last.statement)
+        val csv = rig.exportFile(id, "readings.csv").decodeToString()
+        assertTrue(csv.contains("outline edge 1 (sets the scale of the tapped outline)") && csv.contains("outline edge 6 (checks the scale of the tapped outline)") && csv.contains("height of the object"), csv)
+        assertFalse(csv.contains("width"), csv)
+        val header = rig.exportFile(id, "export.json").decodeToString()
+        assertTrue(header.contains("\"caseOutline\"") && header.contains("\"placeholderUncertainty\": true"), header.take(400))
+        // the header does not say a 120 x 90 x 12 block was determined: the block only carried the readings, and each one is named for what it is
+        val modelEntry = header.substring(header.indexOf("\"model\": {"), header.indexOf("\"placeholderUncertainty\""))
+        assertTrue(modelEntry.contains("\"describesObject\": false") && modelEntry.contains("The object is not a part of this template"), modelEntry)
+        assertFalse(modelEntry.contains("determined, unverified"), modelEntry)
+        fun meaningOf(param: String) = modelEntry.substring(modelEntry.indexOf("\"name\": \"$param\"")).substringAfter("\"meaning\": \"").substringBefore("\"")
+        val meanings = listOf("L", "W", "H").map(::meaningOf)
+        assertTrue(meanings[0].contains("one edge of the tapped outline") && meanings[0].contains("not a length or a width of the object"), meanings[0])
+        assertEquals(meanings[0], meanings[1]); assertEquals("the height of the object, read with the caliper", meanings[2])
+        val stl = rig.exportFile(id, "_outline_case.stl")
+        assertTrue(stl.copyOfRange(0, 80).decodeToString().contains("OUTLINE ESTIMATED from taps"))
+    }
+
+    private fun Rig.derivedRevisions(id: String) = reopen(id).fold().state.features.filter { it.id.v == "tap-outline-derived" }.sortedBy { it.revision }
+
+    @Test fun refusePlaceholderRefusesATappedBoxBeforeAnythingIsWrittenToTheLedger() = runTest {
+        val rig = Rig(this)
+        val id = rig.project(Taps.roundedBox)
+        rig.type(NeedKind.FIRST_SIDE, "150"); rig.type(NeedKind.SECOND_SIDE, "70"); rig.type(NeedKind.HEIGHT, "9")
+        assertTrue(rig.state.outline!!.evaluation.ready)
+        val refused = rig.send(UserEvent.Export(ExportRequest(refusePlaceholder = true))) as CommandResult.Rejected
+        // the tapped outline is itself a reason, whatever budgets the readings carry
+        assertTrue(refused.reasons.any { "tapped on a photo" in it && "PLACEHOLDER" in it && "policy REFUSE" in it }, refused.reasons.toString())
+        assertNull(rig.state.export.last, "nothing was written")
+        rig.ok(UserEvent.CloseProject)
+        assertEquals(emptyList(), rig.derivedRevisions(id), "a refused export leaves no derived record")
+        // the same project exports once the policy allows it, and then has its one derived record
+        rig.ok(UserEvent.OpenProject(id)); rig.ok(UserEvent.Export()); rig.ok(UserEvent.CloseProject)
+        assertEquals(listOf(FeatureDecision.PROPOSED), rig.derivedRevisions(id).map { it.decision })
+    }
+
+    @Test fun aCancelledExportWithdrawsItsDerivedRecordAndTheNextExportWritesAFreshOne() = runTest {
+        val reached = java.util.concurrent.CountDownLatch(1); val open = java.util.concurrent.CountDownLatch(1)
+        val first = java.util.concurrent.atomic.AtomicBoolean(true)
+        val rig = Rig(this, onExportProgress = { _ ->
+            if (first.compareAndSet(true, false)) { reached.countDown(); check(open.await(60, java.util.concurrent.TimeUnit.SECONDS)) { "gate never released" } }
+        })
+        val id = rig.project(Taps.roundedBox)
+        rig.type(NeedKind.FIRST_SIDE, "150"); rig.type(NeedKind.SECOND_SIDE, "70"); rig.type(NeedKind.HEIGHT, "9")
+        val pending = async { rig.session.send(UserEvent.Export()) }
+        rig.run()
+        withContext(Dispatchers.Default) { check(reached.await(60, java.util.concurrent.TimeUnit.SECONDS)) { "export never started" } } // mid-generation: the derived record is in the ledger
+        assertTrue(rig.session.send(UserEvent.CancelExport).ok)
+        open.countDown()
+        assertFalse(pending.await().ok)
+        assertNull(rig.state.export.last, "nothing stored for a cancelled export")
+        rig.ok(UserEvent.CloseProject)
+        // the record of the export that was not made is kept, marked as withdrawn; it is not left reading as the snapshot of an export
+        assertEquals(listOf(FeatureDecision.PROPOSED, FeatureDecision.REJECTED), rig.derivedRevisions(id).map { it.decision })
+        assertNoProblemsExceptHistoricSnapshots(rig.problems(id))
+        rig.ok(UserEvent.OpenProject(id)); rig.ok(UserEvent.Export()); rig.ok(UserEvent.CloseProject)
+        val all = rig.derivedRevisions(id)
+        assertEquals(listOf(FeatureDecision.PROPOSED, FeatureDecision.REJECTED, FeatureDecision.PROPOSED), all.map { it.decision })
+        assertEquals(all[0].geometry, all[2].geometry)
+    }
+}

@@ -107,6 +107,19 @@ public sealed interface UserEvent {
      */
     public data class SaveSketch(val sketch: CaseSketch) : UserEvent
 
+    // ---- tapped outline
+    /**
+     * Saves the outline tapped on a photo (ADR-0018 step F4) into the open project as ESTIMATED features the template does not own,
+     * decision PROPOSED: the taps and the picture's pixel size, never the photo. A second save replaces the first as new revisions;
+     * nothing is deleted. Refused when the taps do not make an outline. The three sizes are not part of it: they are caliper
+     * readings, captured like any other. The project then needs a reader of format 1.2.
+     *
+     * A side reading belongs to the outline edge it was taken on. A save that puts side A or side B on another edge
+     * ([PhotoOutline.movedSides]) while that side has a reading is refused, unless [retakeMovedReadings] is true: then that reading
+     * is rejected as a retake (kept in the ledger) in the same command, and the side is asked for again.
+     */
+    public data class SaveTappedOutline(val outline: TappedOutline, val retakeMovedReadings: Boolean = false) : UserEvent
+
     // ---- export and sharing
     public data class Export(val request: ExportRequest = ExportRequest()) : UserEvent
 
