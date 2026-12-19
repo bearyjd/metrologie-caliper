@@ -312,7 +312,16 @@ internal class OutlinePlan(
                 if (b.kind == BumpoutKind.BACK) { problems += "$name: a plug that stands out of the back is not built yet; only a plug on an edge is"; return@forEachIndexed }
                 val rangeOk = CaseSketch.protrusionUsable(b)
                 CaseSketch.protrusionProblem(name, b)?.let { problems += it }
-                cutouts.forEachIndexed { j, c -> if (c.x0 < b.x1 && b.x0 < c.x1 && c.y0 < b.y1 && b.y0 < c.y1) problems += "$name overlaps cut-out ${j + 1} (${c.role}): move one of them" }
+                // Overlap with a cut-out: the drawn boxes overlap, or the bump-out and an opening in the wall are built on the same edge
+                // and their extents along it overlap (both are built at the edge wherever their boxes lie across it; the same two
+                // tests as [CaseSketch.problems]).
+                val at = if (b.x1 - b.x0 < minSize || b.y1 - b.y0 < minSize) null else place(b.x0, b.y0, b.x1, b.y1).takeIf { -it.nMax <= slack && it.nMin <= slack }
+                cutouts.forEachIndexed { j, c ->
+                    val boxes = c.x0 < b.x1 && b.x0 < c.x1 && c.y0 < b.y1 && b.y0 < c.y1
+                    val onEdge = at != null && c.role != CutoutRole.CAMERA && listOf(c.x0, c.y0, c.x1, c.y1).all { it.isFinite() } &&
+                        place(c.x0, c.y0, c.x1, c.y1).let { q -> q.edge == at.edge && q.s0 < at.s1 && at.s0 < q.s1 }
+                    if (boxes || onEdge) problems += "$name overlaps cut-out ${j + 1} (${c.role}): move one of them"
+                }
                 when {
                     b.x1 - b.x0 < minSize || b.y1 - b.y0 < minSize -> problems += "$name is smaller than $minSize mm"
                     else -> {

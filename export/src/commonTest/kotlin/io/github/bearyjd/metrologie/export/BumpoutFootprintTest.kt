@@ -86,13 +86,60 @@ class BumpoutFootprintTest {
         assertEquals(emptyList(), probs(b(-6.0, hw - 10, 6.0, hw - CaseSketch.EDGE_SLACK)))
         // off a corner, beside the end of the edge: refused, a bump-out is built on one edge
         assertTrue(probs(b(hl + 4, hw + 0.5, hl + 14, hw + 20)).single().contains("runs past the end of the edge"))
-        // the count and the overlap rules are unchanged
+        // the count rule is unchanged
         val over = b(-6.0, hw + 0.5, 6.0, hw + 22)
         assertTrue(sketch(over, over).problems(len, wid).any { it.contains("more than ${CaseSketch.MAX_BUMPOUTS}") })
-        val port = CaseCutout(CutoutRole.PORT, 0.0, hw - 2, 8.0, hw + 1)
-        assertTrue(CaseSketch(0.0, listOf(port), listOf(over)).problems(len, wid).single().contains("overlaps cut-out 1"))
         // a refused box never gives a plain case
         kotlin.test.assertFailsWith<ExportRefused> { CaseMesh.build(len, wid, thick, sketch(cases[0].second)) }
+    }
+
+    @Test fun aPortOnTheSameStretchOfTheEdgeIsRefusedWhereverTheBumpoutBoxLiesAcrossTheEdge() {
+        // The plug sits in the port. The port is drawn on the phone, the plug box on the phone, across the edge or only over the
+        // visible plug: the opening and the bulge would be built on the same stretch of the same wall, so all three are refused.
+        val hl = len / 2; val hw = wid / 2
+        fun ports(side: Side, lo: Double, hi: Double): List<CaseCutout> = when (side) {
+            // fully on the phone and touching the edge; reaching 1 mm past it; on the phone, 2 mm in from the edge
+            Side.BOTTOM -> listOf(CaseCutout(CutoutRole.PORT, lo, hw - 2, hi, hw), CaseCutout(CutoutRole.PORT, lo, hw - 2, hi, hw + 1), CaseCutout(CutoutRole.PORT, lo, hw - 4, hi, hw - 2))
+            Side.TOP -> listOf(CaseCutout(CutoutRole.PORT, lo, -hw, hi, -hw + 2), CaseCutout(CutoutRole.PORT, lo, -hw - 1, hi, -hw + 2), CaseCutout(CutoutRole.PORT, lo, -hw + 2, hi, -hw + 4))
+            Side.LEFT -> listOf(CaseCutout(CutoutRole.PORT, -hl, lo, -hl + 2, hi), CaseCutout(CutoutRole.PORT, -hl - 1, lo, -hl + 2, hi), CaseCutout(CutoutRole.PORT, -hl + 2, lo, -hl + 4, hi))
+            Side.RIGHT -> listOf(CaseCutout(CutoutRole.PORT, hl - 2, lo, hl, hi), CaseCutout(CutoutRole.PORT, hl - 1, lo, hl + 1, hi), CaseCutout(CutoutRole.PORT, hl - 4, lo, hl - 2, hi))
+        }
+        for (t in trios()) for ((name, box) in listOf("on the edge" to t.on, "across the edge" to t.across, "over the plug" to t.over)) {
+            for (port in ports(t.side, 0.0, 8.0)) { // the bump-out runs from -6 to 6 along the edge
+                val p = CaseSketch(0.0, listOf(port), listOf(box)).problems(len, wid)
+                assertEquals(1, p.size, "${t.side} $name $port: $p"); assertTrue(p.single().contains("bump-out 1 overlaps cut-out 1 (PORT): move one of them"), p.single())
+                kotlin.test.assertFailsWith<ExportRefused> { CaseMesh.build(len, wid, thick, CaseSketch(0.0, listOf(port), listOf(box))) }
+            }
+            // beside the bump-out on the same edge, and at the same place on another edge: not an overlap
+            for (port in ports(t.side, 6.0, 12.0) + ports(t.side, -20.0, -6.0)) assertEquals(emptyList(), CaseSketch(0.0, listOf(port), listOf(box)).problems(len, wid), "${t.side} $name beside $port")
+        }
+        val over = trios()[0].over // below the bottom edge, -6..6 along it
+        assertEquals(emptyList(), CaseSketch(0.0, ports(Side.TOP, 0.0, 8.0).take(1), listOf(over)).problems(len, wid))
+        // a camera opening goes through the back, not through the wall: only the drawn boxes count for it
+        assertEquals(emptyList(), CaseSketch(0.0, listOf(CaseCutout(CutoutRole.CAMERA, 0.0, hw - 6, 8.0, hw - 1)), listOf(over)).problems(len, wid))
+        assertTrue(CaseSketch(0.0, listOf(CaseCutout(CutoutRole.CAMERA, 0.0, hw - 6, 8.0, hw - 1)), listOf(trios()[0].on)).problems(len, wid).single().contains("overlaps cut-out 1 (CAMERA)"))
+        // a box that meets no edge gets its own refusal only, not an overlap with a port it is nowhere near
+        val far = CaseBumpout(BumpoutKind.EDGE, -6.0, hw + 10, 6.0, hw + 30, 4.0)
+        assertTrue(CaseSketch(0.0, ports(Side.BOTTOM, 0.0, 8.0).take(1), listOf(far)).problems(len, wid).single().contains("is not at an edge of the phone"))
+        // while a sketch is saved before the phone is measured, the edge is not known: only the drawn boxes count
+        assertEquals(emptyList(), CaseSketch(0.0, ports(Side.BOTTOM, 0.0, 8.0).take(1), listOf(over)).problems(1000.0, 1000.0, dimensionFree = true))
+    }
+
+    @Test fun onAnOutlineAPortOnTheSameStretchOfTheEdgeIsRefusedWhereverTheBumpoutBoxLies() {
+        val house = outline(-30.0, 20.0, -30.0, -5.0, 0.0, -25.0, 30.0, -5.0, 30.0, 20.0)
+        fun b(x0: Double, y0: Double, x1: Double, y1: Double) = CaseBumpout(BumpoutKind.EDGE, x0, y0, x1, y1, 4.0)
+        val boxes = listOf(b(-6.0, 15.0, 6.0, 20.0), b(-6.0, 18.0, 6.0, 42.0), b(-6.0, 20.5, 6.0, 42.0)) // on, across, over the plug
+        val port = CaseCutout(CutoutRole.PORT, 0.0, 18.0, 8.0, 20.0) // fully on the object, at the bottom edge
+        val beside = CaseCutout(CutoutRole.PORT, 10.0, 18.0, 16.0, 20.0)
+        assertEquals(emptyList(), house.problems(listOf(port))); assertEquals(emptyList(), house.problems(listOf(beside)))
+        for (x in boxes) {
+            val p = house.problems(listOf(port), listOf(x))
+            assertEquals(1, p.size, "$x: $p"); assertTrue(p.single().contains("bump-out 1 overlaps cut-out 1 (PORT): move one of them"), p.single())
+            kotlin.test.assertFailsWith<ExportRefused> { CaseMesh.buildOutline(house, listOf(port), listOf(x)) }
+            assertEquals(emptyList(), house.problems(listOf(beside), listOf(x)), "$x beside")
+        }
+        // a port on another edge (the left wall) is not an overlap
+        assertEquals(emptyList(), house.problems(listOf(CaseCutout(CutoutRole.PORT, -30.0, 4.0, -28.0, 12.0)), listOf(boxes[2])))
     }
 
     @Test fun theOldCeilingIsAQuestionAndTheHardLimitStillRefuses() {

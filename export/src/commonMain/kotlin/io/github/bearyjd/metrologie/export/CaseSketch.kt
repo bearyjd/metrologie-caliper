@@ -117,6 +117,7 @@ public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseC
         bumpouts.forEachIndexed { i, b ->
             val n = i + 1
             val v = listOf(b.x0, b.y0, b.x1, b.y1, b.protrusionMm)
+            var placed: BumpPlacement? = null // set when the box meets an edge
             when {
                 v.any { !it.isFinite() } -> { add("bump-out $n has a value that is not a number"); return@forEachIndexed }
                 b.kind == BumpoutKind.BACK -> { add("bump-out $n: a plug that stands out of the back is not built yet; only a plug on an edge is"); return@forEachIndexed }
@@ -125,6 +126,7 @@ public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseC
                 else -> {
                     // The dragged box may lie on the phone, across the edge or over the visible plug outside it: see [bumpPlacement].
                     val p = bumpPlacement(b, lengthMm, widthMm)
+                    if (-p.outer <= EDGE_SLACK && p.inner <= EDGE_SLACK) placed = p
                     when {
                         -p.outer > EDGE_SLACK -> add(notAtAnEdge("bump-out $n", "the phone", "it ends ${Fmt.num(-p.outer)} mm short of the nearest edge"))
                         p.inner > EDGE_SLACK -> add(notAtAnEdge("bump-out $n", "the phone", "it is ${Fmt.num(p.inner)} mm away from the nearest edge"))
@@ -134,8 +136,19 @@ public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseC
                 }
             }
             protrusionProblem("bump-out $n", b)?.let { add(it) }
+            // Overlap with a cut-out. Two tests, one sentence:
+            // (a) the drawn boxes overlap (the E1 rule);
+            // (b) the bump-out and an opening in a side wall are built on the same edge and their extents along it overlap. Both are
+            //     built at the edge wherever their boxes lie across it, so (a) alone misses a box drawn only over the visible plug
+            //     with the port drawn on the phone at the same place: the usual case, the plug sits in the port. The opening would
+            //     cut through the walls of the bulge. Needs the phone's size, so it is skipped with [dimensionFree].
+            val at = placed
             cutouts.forEachIndexed { j, c ->
-                if (c.x0 < b.x1 && b.x0 < c.x1 && c.y0 < b.y1 && b.y0 < c.y1) add("bump-out $n overlaps cut-out ${j + 1} (${c.role}): move one of them")
+                val boxes = c.x0 < b.x1 && b.x0 < c.x1 && c.y0 < b.y1 && b.y0 < c.y1
+                val onEdge = at != null && c.role != CutoutRole.CAMERA && listOf(c.x0, c.y0, c.x1, c.y1).all { it.isFinite() } &&
+                    nearestSide((c.x0 + c.x1) / 2, (c.y0 + c.y1) / 2, lengthMm, widthMm) == at.side &&
+                    (if (at.side == Side.LEFT || at.side == Side.RIGHT) c.y0 < at.hi && at.lo < c.y1 else c.x0 < at.hi && at.lo < c.x1)
+                if (boxes || onEdge) add("bump-out $n overlaps cut-out ${j + 1} (${c.role}): move one of them")
             }
         }
     }
