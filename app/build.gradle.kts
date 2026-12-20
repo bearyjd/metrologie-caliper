@@ -75,7 +75,8 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.navigation.compose)
     // H1: not used directly. Raises the version Compose UI and Activity bring in (1.1.2), which crashed on a back swipe with a
-    // menu open. Remove once the Compose BOM itself brings 1.2.0 or later. See BackGestureAfterPopupClosedTest.
+    // menu open. Version alignment moves navigationevent-compose to the same version. Remove once the Compose BOM itself brings
+    // 1.2.0 or later. See BackGestureAfterPopupClosedTest.
     constraints { implementation(libs.androidx.navigationevent) { because("H1: 1.1.2 throws when a back gesture reports to a closed popup") } }
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
