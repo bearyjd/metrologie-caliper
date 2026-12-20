@@ -21,7 +21,7 @@
     <string name="export_format_drawings">SVG and DXF drawings</string>
     <string name="export_format_drawings_body">Flat 2D outlines for viewing, printing or laser cutting. Dimensions are the measured values.</string>
     <string name="export_format_meshes">STL and 3MF meshes</string>
-    <string name="export_format_meshes_body">3D shapes for a slicer. Meshes are approximations of curves, so only the parameters in the scripts are exact.</string>
+    <string name="export_format_meshes_body">3D shapes for a slicer. Meshes are approximations of curves, so only the parameters in the scripts are exact. The 3MF files have not been checked in a slicer yet.</string>
     <string name="export_format_readings">JSON and CSV readings</string>
     <string name="export_format_readings_body">Every reading with its value, instrument, uncertainty and how it was captured, for your own spreadsheets or tools.</string>
     <string name="export_format_selected">%1$s, included</string>
@@ -48,6 +48,8 @@
     <string name="export_result_back">Back to export</string>
     <string name="export_share_stl">Share STL</string>
     <string name="export_share_scad">Share OpenSCAD</string>
+    <string name="export_share_3mf">Share 3MF</string>
+    <string name="export_share_3mf_note">Same shape as the STL. Not yet checked in a slicer: if it does not open, use the STL.</string>
     <string name="export_share_files_note">These files are geometry and text only: they contain no photo, so there is no EXIF to carry. The full bundle with provenance is on the Export tab (More, then Go to full bundle).</string>
     <string name="export_result_title">Latest bundle</string>
     <string name="export_result_dir">Folder: %1$s</string>

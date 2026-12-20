@@ -73,18 +73,24 @@ internal enum class LevelKind { PARAMETRIC_SCRIPT, DIMENSIONED_SKETCH, MESH, DAT
 
 internal fun levelKind(level: String): LevelKind? = LevelKind.entries.firstOrNull { it.name == level }
 
-/** The two phone-case files of a bundle that the result card offers to share (either may be missing, e.g. meshes not requested). */
-internal data class CaseShare(val stl: ExportFileView?, val scad: ExportFileView?) {
-    val any: Boolean get() = stl != null || scad != null
+/**
+ * The case files of a bundle that the result card offers to share (any may be missing, e.g. meshes not requested, or a bundle
+ * written before the case 3MF existed). [threeMf] is the same mesh as [stl] in another container; no slicer has been tried on it.
+ */
+internal data class CaseShare(val stl: ExportFileView?, val scad: ExportFileView?, val threeMf: ExportFileView? = null) {
+    val any: Boolean get() = stl != null || scad != null || threeMf != null
 }
 
 internal const val CASE_FILE_MARKER = "_phone_case."
 /** The case built around a tapped outline that is not a box (ADR-0018); a bundle holds this or the phone case, never both. */
 internal const val OUTLINE_CASE_FILE_MARKER = "_outline_case."
 
-/** Finds `<stem>_phone_case.stl` and `<stem>_phone_case.scad` among the files of [last]; null when the bundle has neither. */
+/**
+ * Finds `<stem>_phone_case.stl`, `.scad` and `.3mf` (or the `_outline_case` ones) among the files of [last]; null when the bundle
+ * has none of them. The 3MF of the plain part (`<stem>.3mf`) has no case marker in its name and is never taken for the case.
+ */
 internal fun caseShare(last: ExportSummary?): CaseShare? {
     val files = last?.files ?: return null
     fun find(ext: String) = files.firstOrNull { val n = fileName(it.path); (CASE_FILE_MARKER in n || OUTLINE_CASE_FILE_MARKER in n) && n.endsWith(".$ext") }
-    return CaseShare(find("stl"), find("scad")).takeIf { it.any }
+    return CaseShare(find("stl"), find("scad"), find("3mf")).takeIf { it.any }
 }

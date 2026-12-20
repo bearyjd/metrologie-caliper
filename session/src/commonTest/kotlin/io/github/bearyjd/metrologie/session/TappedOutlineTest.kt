@@ -857,7 +857,9 @@ class TappedOutlineSessionTest {
         val names = last.files.map { it.path.substringAfterLast('/') }
         assertEquals(1, names.count { it.endsWith("_outline_case.stl") }); assertEquals(1, names.count { it.endsWith("_outline_case.scad") })
         // no file of a 120 x 90 x 12 block, which is not the object
-        assertTrue(names.none { it.endsWith(".3mf") || it.endsWith(".svg") || it.endsWith(".dxf") || it.endsWith("_phone_case.stl") || it.endsWith("_cadquery.py") }, names.toString())
+        // the one 3MF is the case's own (step G1); the block's 3MF is not written
+        assertEquals(listOf(true), names.filter { it.endsWith(".3mf") }.map { it.endsWith("_outline_case.3mf") }, names.toString())
+        assertTrue(names.none { it.endsWith(".svg") || it.endsWith(".dxf") || it.endsWith("_phone_case.stl") || it.endsWith("_cadquery.py") }, names.toString())
         assertEquals(2, names.count { it.endsWith(".stl") || it.endsWith(".scad") }, names.toString())
         assertTrue(last.placeholderLabelled && last.statement.contains("only the case around the tapped outline"), last.statement)
         val csv = rig.exportFile(id, "readings.csv").decodeToString()

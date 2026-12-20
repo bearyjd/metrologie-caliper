@@ -1321,7 +1321,16 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val placeholder = model.hasPlaceholder || tappedOutline
         val tappedNote = if (tappedOutline) "The outline, the corner radius and the marked features were tapped on a photo: unmeasured estimates with PLACEHOLDER uncertainty. Only the caliper readings are measurements. Nothing has been printed; no fit or accuracy claim." else null
         val dir = "exports/${bundle.exportId}"
-        val listed = d.store.blobs("export").map { it.path }.toSet()
+        val listed = d.store.blobs("export").associateBy { it.path }
+        // Stored files are never rewritten, so a folder that already has its export.json is a finished bundle and that header lists
+        // its files. A file added next to it would be in the folder without a hash or provenance entry. The export id changes with the
+        // set of files (ExportSuite.exportId), so this is not expected to happen; if it does, nothing is written and the export says why.
+        val unlisted = filesMissingFromStoredBundle(listed.keys, dir, bundle.files.map { it.path })
+        if (unlisted.isNotEmpty()) {
+            val reasons = listOf("an export with the id ${bundle.exportId} is already stored and its export.json does not list ${unlisted.joinToString(", ")}; stored files are not rewritten, so nothing was written. This is a fault in the app, not in the readings")
+            exportView = exportView.copy(refusal = reasons)
+            return CommandResult.Rejected(reasons)
+        }
         for (f in bundle.files) {
             val path = "$dir/${f.path}"
             if (path !in listed) d.store.putBlob(path, f.bytes, "export", f.mediaType)
@@ -1334,7 +1343,9 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         exportView = exportView.copy(
             refusal = emptyList(),
             last = ExportSummary(
-                bundle.exportId, dir, bundle.files.map { ExportFileView(it.path, it.level.name, it.bytes.size, it.sha256) },
+                // What is in the folder: a file stored by an earlier export of the same id was kept, so its size and hash are the stored
+                // ones (export.json differs on every run: it holds the manifest hash and the time).
+                bundle.exportId, dir, bundle.files.map { f -> listed["$dir/${f.path}"]?.let { ExportFileView(f.path, f.level.name, it.size.toInt(), it.sha256) } ?: ExportFileView(f.path, f.level.name, f.bytes.size, f.sha256) },
                 placeholder, (listOfNotNull(model.statusLine(), tappedNote) + bundle.warnings).filter { it.isNotBlank() }.joinToString("\n"),
             ),
         )
@@ -1407,6 +1418,14 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
  * wording may say about where it came from depends on the source only, so it never claims a confirmation or a published
  * origin the source does not record.
  */
+/**
+ * The files of a new bundle ([bundlePaths], relative to [dir]) that a bundle already stored in [dir] does not hold. Empty when [dir]
+ * has no `export.json` yet (nothing stored, or a store that stopped before its last file), and empty when every file is there.
+ * Stored files are not rewritten, so a file added to a finished bundle would not be listed in that bundle's `export.json`.
+ */
+internal fun filesMissingFromStoredBundle(storedPaths: Set<String>, dir: String, bundlePaths: List<String>): List<String> =
+    if ("$dir/export.json" !in storedPaths) emptyList() else bundlePaths.filter { "$dir/$it" !in storedPaths }
+
 internal fun priorBasis(source: ValueSource): String = when (source) {
     ValueSource.VISION -> "rough size from a photo of the part; ESTIMATED, not measured"
     ValueSource.USER_ASSUMPTION -> "size the user entered or accepted (for example a published or looked-up size), not measured; ESTIMATED, source USER_ASSUMPTION"

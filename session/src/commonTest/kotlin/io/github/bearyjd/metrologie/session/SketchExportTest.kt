@@ -52,6 +52,42 @@ class SketchExportTest {
         assertTrue(assertNotNull(rig.state.export.last).placeholderLabelled)
     }
 
+    /** The stored export.json of the last export, as the set of (path, sha256) it lists. */
+    private fun listedInHeader(header: String): Set<Pair<String, String>> =
+        Regex(""""path": "([^"]+)",\s*"size": \d+,\s*"sha256": "([0-9a-f]{64})"""").findAll(header).map { it.groupValues[1] to it.groupValues[2] }.toSet()
+
+    @Test fun theStoredHeaderListsEveryFileInItsFolderAlsoAfterASecondExport() = runTest {
+        val rig = Rig(this)
+        val id = rig.measuredPhone()
+        suspend fun check(round: String) {
+            rig.ok(UserEvent.Export())
+            val last = assertNotNull(rig.state.export.last)
+            val store = rig.reopen(id)
+            val stored = store.blobs("export").filter { it.path.startsWith(last.directory + "/") }
+            val others = stored.filter { !it.path.endsWith("/export.json") }.map { it.path.removePrefix(last.directory + "/") to it.sha256 }.toSet()
+            assertTrue(others.any { it.first.endsWith("_phone_case.3mf") } && others.any { it.first.endsWith("_phone_case.stl") }, "$round: $others")
+            // every file in the folder is in the stored header with the hash of the stored bytes, and the header lists nothing else
+            assertEquals(others, listedInHeader(store.readBlob("${last.directory}/export.json").decodeToString()), round)
+            // the result card names the stored files: the hash it shows for each one, export.json included, is the hash on disk
+            assertEquals(stored.map { it.path.removePrefix(last.directory + "/") to it.sha256 }.toSet(), last.files.map { it.path to it.sha256 }.toSet(), round)
+            assertEquals(stored.map { it.size }.sorted(), last.files.map { it.sizeBytes.toLong() }.sorted(), round)
+        }
+        check("first export")
+        // Nothing changed: the same id and folder. The stored files are kept (export.json would differ: it holds the manifest hash).
+        check("second export")
+    }
+
+    @Test fun aFinishedBundleIsNotGivenAFileItsHeaderDoesNotList() {
+        val dir = "exports/ex-0"
+        val old = setOf("$dir/p.scad", "$dir/p_phone_case.stl", "$dir/export.json")
+        // a bundle from before the case 3MF, exported again into the same folder: the 3MF would not be in the stored export.json
+        assertEquals(listOf("p_phone_case.3mf"), filesMissingFromStoredBundle(old, dir, listOf("p.scad", "p_phone_case.stl", "p_phone_case.3mf", "export.json")))
+        assertEquals(emptyList(), filesMissingFromStoredBundle(old, dir, listOf("p.scad", "p_phone_case.stl", "export.json")))
+        // no header yet: nothing stored, or a store that stopped before its last file; the rest is written
+        assertEquals(emptyList(), filesMissingFromStoredBundle(old - "$dir/export.json", dir, listOf("p.scad", "p_phone_case.3mf", "export.json")))
+        assertEquals(emptyList(), filesMissingFromStoredBundle(setOf("exports/ex-1/export.json"), dir, listOf("p_phone_case.3mf", "export.json")))
+    }
+
     @Test fun aSketchThatDoesNotFitIsLeftOutWithAWarningAndEverythingElseIsExported() = runTest {
         val rig = Rig(this)
         val id = rig.measuredPhone()

@@ -4,6 +4,7 @@ import io.github.bearyjd.metrologie.core.model.Measurement
 import io.github.bearyjd.metrologie.core.model.MeasurementId
 import io.github.bearyjd.metrologie.core.model.RawFrame
 import io.github.bearyjd.metrologie.core.model.Sha256
+import io.github.bearyjd.metrologie.geometry.Mesh
 
 /** What a file is (ADR-0005 item 3: the UI states the level of every output). */
 public enum class ExportLevel { PARAMETRIC_SCRIPT, DIMENSIONED_SKETCH, MESH, DATA, PROVENANCE }
@@ -61,15 +62,74 @@ private fun outlineStlHeaderText(budgetHit: Boolean, bumpout: Boolean): String =
     else if (budgetHit) "PARTLY SIMPLIFIED; OUTLINE ESTIMATED from taps, fit ASSUMED; not printed"
     else "OUTLINE ESTIMATED from taps, fit ASSUMED; case mm; not print-verified"
 
+/**
+ * Metadata of the case 3MF (step G1). A 3MF has room for whole sentences, so it says what the 80-byte STL header says and more:
+ * the header sentence itself ([caseStlHeaderText], so the two files cannot disagree), the banner of every other export
+ * ([ExportModel.bannerLines]: units, status, the PLACEHOLDER warning), what is ESTIMATED and what is ASSUMED, and the [notes] of
+ * the export (`caseNotes` plus the near-miss notices, the same list the case script and `export.json` get). Everything goes into
+ * the three well-known names `Title`, `Description` and `Application`, as in the 3MF of the plain part; the core specification
+ * as recalled wants other names to carry a namespace, and no slicer has been tried on either file (OQ-9).
+ */
+internal fun case3mfMetadata(model: ExportModel, budgetHit: Boolean, bumpout: Boolean, outline: Boolean, sketched: Boolean, notes: List<String>): List<Pair<String, String>> {
+    val lines = ArrayList<String>()
+    lines += caseStlHeaderText(budgetHit, bumpout, outline)
+    lines += model.bannerLines()
+    if (outline) lines += "The outline and the features marked on it were tapped on a photo: ESTIMATED with PLACEHOLDER uncertainty, never measured. Only the caliper readings are measurements."
+    else if (sketched) lines += "Corner radius and cut-outs were sketched on a photo: ESTIMATED, not measured."
+    lines += "Fit constants (gap, wall, lip, cut-out margin) are ASSUMED, not measured."
+    if (bumpout) lines += "BUMP-OUT ESTIMATED: its footprint was marked on a photo and its protrusion is a number the user typed; the room around the plug (margin) is ASSUMED."
+    if (budgetHit) lines += "PARTLY SIMPLIFIED: the time budget was hit, so this mesh has the same shape as a full run but more triangles."
+    notes.forEach { lines += "NOTE: " + Fmt.oneLine(it) }
+    lines += "Not print-verified: nothing has been printed and the fit is untested. This 3MF has not been opened in a slicer (import UNVERIFIED)."
+    lines += "Mesh built on the device by the Metrologie case generator (CaseMesh); a mesh approximates curves."
+    return listOf(
+        "Title" to model.modelId + if (outline) " case around a tapped outline" else " phone case",
+        "Description" to lines.joinToString(" | "),
+        "Application" to "Metrologie",
+    )
+}
+
+/**
+ * The two mesh files of a case, `<stem>_<name>.stl` and `<stem>_<name>.3mf`, both written from the one [mesh] (building it is the
+ * slow step of an export and is done once by the caller). With [mustBeClosed] a mesh that is not one closed surface throws
+ * [ExportRefused] before any byte is written, so neither file exists for it.
+ */
+internal fun caseMeshFiles(stem: String, name: String, mesh: Mesh, stlHeader: String, metadata: List<Pair<String, String>>, mustBeClosed: Boolean): List<ExportFile> {
+    if (mustBeClosed) {
+        // Surface nets can give a surface that is not a clean closed one where a part of the case is narrower than about a mesh step
+        // (CaseMesh.buildOutline rounds the corners where this was seen). Such a file is not written. The cause is not known here, so none is named.
+        val report = mesh.validate()
+        if (!report.valid) throw ExportRefused(listOf("the case for this outline did not come out as one closed surface (${report.problems.joinToString("; ")}), so no file was written. This is a limit of the app's mesh builder, not a fault in the readings; a very pointed corner or a very narrow part of the outline can cause it"))
+    }
+    return listOf(
+        ExportFile("${stem}_$name.stl", Stl.binary(mesh, stlHeader), ExportLevel.MESH, "model/stl"),
+        ExportFile("${stem}_$name.3mf", ThreeMf.package3mf(mesh, metadata), ExportLevel.MESH, "model/3mf"),
+    )
+}
+
 /** Pure single-call export: ModelIR-derived [ExportModel] in, bytes out. No I/O, no clock, no randomness. */
 public object ExportSuite {
     private fun text(path: String, s: String, level: ExportLevel, media: String) = ExportFile(path, s.encodeToByteArray(), level, media)
 
-    /** The export id is a deterministic function of what is exported: `ex-` + 12 hex of SHA-256(model id, ledger heads, options, readings count). */
+    /**
+     * The export id is a deterministic function of what is exported: `ex-` + 12 hex of SHA-256(model id, template hash, ledger heads,
+     * options, and the marks below). The session stores a bundle in `exports/<id>/` and never rewrites a stored file, so two bundles
+     * with different sets of files must not share an id.
+     */
     public fun exportId(model: ExportModel, options: ExportOptions = ExportOptions(), caseOutline: CaseOutline? = null, outlineOnly: Boolean = false): String =
         // The outline is appended only when there is one, so every export without an outline keeps the id it had before outlines existed.
         // The same holds for "outline-only": it is appended only when set, so the ids of F3 exports do not change.
-        "ex-" + Sha256.hex((listOf(model.modelId, model.templateHash, model.ledgerHeads.entries.joinToString(",") { it.key + "=" + it.value }, options.toString()) + listOfNotNull(caseOutline?.toString(), if (outlineOnly && caseOutline != null) "outline-only" else null)).joinToString("\u001f")).substring(0, 12)
+        // [CASE_3MF_MARK] is appended when the bundle holds a case 3MF (step G1). Such a bundle has one file more than the bundle the
+        // same project gave before G1, so it gets a new id and with it a new folder: in the old folder the stored export.json would stay
+        // (stored files are not rewritten) and would not list the 3MF written next to it. A bundle without a case mesh keeps its id.
+        "ex-" + Sha256.hex((listOf(model.modelId, model.templateHash, model.ledgerHeads.entries.joinToString(",") { it.key + "=" + it.value }, options.toString()) + listOfNotNull(caseOutline?.toString(), if (outlineOnly && caseOutline != null) "outline-only" else null, if (hasCaseMesh(model, options, caseOutline)) CASE_3MF_MARK else null)).joinToString("\u001f")).substring(0, 12)
+
+    internal const val CASE_3MF_MARK: String = "case-3mf"
+
+    /** Whether [generate] writes the two case mesh files for these inputs: meshes selected, and an outline or a block to build the case around. */
+    internal fun hasCaseMesh(model: ExportModel, options: ExportOptions, caseOutline: CaseOutline?): Boolean =
+        // A model that has no geometry is refused by generate before any id is used; here it only means "no case".
+        options.meshes && (caseOutline != null || try { PartGeometry.from(model) is PartGeometry.Block } catch (e: ExportRefused) { false })
 
     public fun stl(model: ExportModel, chordTolMm: Double = 0.005): ByteArray =
         Stl.binary(PartGeometry.from(model).mesh(chordTolMm), stlHeader(model))
@@ -99,8 +159,8 @@ public object ExportSuite {
         /** Which feature each reading was taken for (from live associations); empty leaves the feature columns blank. */
         targets: Map<MeasurementId, ReadingTarget> = emptyMap(),
         /**
-         * A tapped outline (ADR-0018 step F3). When given, the case files are built around this polygon (`<stem>_outline_case.scad` and
-         * `.stl`) instead of the rounded-rectangle phone case, with the cut-outs and bump-outs of [ExportOptions.caseSketch] (its corner
+         * A tapped outline (ADR-0018 step F3). When given, the case files are built around this polygon (`<stem>_outline_case.scad`,
+         * `.stl` and `.3mf`) instead of the rounded-rectangle phone case, with the cut-outs and bump-outs of [ExportOptions.caseSketch] (its corner
          * radius is not used: the outline has its own corners). Any problem with the outline, its readings or a feature refuses the
          * whole export; it never falls back to a plain shape (ADR-0018 decision 7). Null leaves every output as it was.
          */
@@ -177,17 +237,17 @@ public object ExportSuite {
             if (caseOutline != null) {
                 val simplifyStats = FlatSimplify.Stats()
                 val mesh = CaseMesh.buildOutline(caseOutline, outlineCuts, outlineBumps, onProgress = onProgress, stats = simplifyStats)
-                // Surface nets can give a surface that is not a clean closed one where a part of the case is narrower than about a mesh step
-                // (CaseMesh.buildOutline rounds the corners where this was seen). Such a file is not written. The cause is not known here, so none is named.
-                val report = mesh.validate()
-                if (!report.valid) throw ExportRefused(listOf("the case for this outline did not come out as one closed surface (${report.problems.joinToString("; ")}), so no file was written. This is a limit of the app's mesh builder, not a fault in the readings; a very pointed corner or a very narrow part of the outline can cause it"))
-                files += ExportFile("${stem}_outline_case.stl", Stl.binary(mesh, caseStlHeaderText(simplifyStats.budgetHit, outlineBumps.isNotEmpty(), outline = true)), ExportLevel.MESH, "model/stl")
+                // The STL and the 3MF come from this one mesh; one that is not a closed surface refuses the export and writes neither.
+                files += caseMeshFiles(stem, "outline_case", mesh, caseStlHeaderText(simplifyStats.budgetHit, outlineBumps.isNotEmpty(), outline = true),
+                    case3mfMetadata(model, simplifyStats.budgetHit, outlineBumps.isNotEmpty(), outline = true, sketched = false, notes = allNotes), mustBeClosed = true)
             } else (PartGeometry.from(model) as? PartGeometry.Block)?.let { b ->
                 // The phone case, ready to slice: built on the device from the same sizes and constants as the OpenSCAD script (ASSUMED fit and wall).
                 val simplifyStats = FlatSimplify.Stats()
                 val caseMesh = CaseMesh.build(b.l, b.w, b.h, caseSketch, onProgress = onProgress, stats = simplifyStats)
-                // The time budget can cut the simplification short: same shape, more triangles, bytes differ from a full run. Say so in the file itself.
-                files += ExportFile("${stem}_phone_case.stl", Stl.binary(caseMesh, caseStlHeaderText(simplifyStats.budgetHit, caseSketch?.bumpouts?.isNotEmpty() == true)), ExportLevel.MESH, "model/stl")
+                // The time budget can cut the simplification short: same shape, more triangles, bytes differ from a full run. Say so in the files themselves.
+                val bump = caseSketch?.bumpouts?.isNotEmpty() == true
+                files += caseMeshFiles(stem, "phone_case", caseMesh, caseStlHeaderText(simplifyStats.budgetHit, bump),
+                    case3mfMetadata(model, simplifyStats.budgetHit, bump, outline = false, sketched = caseSketch != null, notes = allNotes), mustBeClosed = false)
             }
             if (partFiles) files += ExportFile("$stem.3mf", threeMf(model, options.chordTolMm), ExportLevel.MESH, "model/3mf")
         }
