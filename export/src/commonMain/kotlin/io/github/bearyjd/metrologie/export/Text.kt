@@ -75,6 +75,18 @@ internal class ByteSink(initial: Int = 1024) {
         while (frac != 0) { u8('0'.code + frac / div); frac %= div; div /= 10 }
     }
 
+    /** CRC-32 of the bytes written from [from] on, read in place (no copy of them is made). */
+    fun crc32From(from: Int): Long {
+        require(from in 0..size) { "crc32From($from) of $size bytes" }
+        return Crc32.of(buf, from, size)
+    }
+
+    /** Overwrites the four bytes at [at] (already written) with [v], little-endian: for a field whose value is only known later. */
+    fun patchU32(at: Int, v: Long) {
+        require(at >= 0 && at + 4 <= size) { "patchU32($at) of $size bytes" }
+        for (k in 0 until 4) buf[at + k] = (v ushr (8 * k)).toByte()
+    }
+
     /** The bytes written so far may fill the sink exactly: true when [toByteArray] would hand out the sink's own array without a copy. */
     val exactlyFull: Boolean get() = size == buf.size
 

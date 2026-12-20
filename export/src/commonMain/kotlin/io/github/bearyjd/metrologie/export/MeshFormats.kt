@@ -11,34 +11,55 @@ public object Crc32 {
         c
     }
 
-    public fun of(data: ByteArray): Long {
+    public fun of(data: ByteArray): Long = of(data, 0, data.size)
+
+    /** CRC-32 of `data[from until to]`, read in place. */
+    public fun of(data: ByteArray, from: Int, to: Int): Long {
+        require(from in 0..to && to <= data.size) { "range $from..$to of ${data.size} bytes" }
         var c = -1
-        for (b in data) c = table[(c xor b.toInt()) and 0xff] xor (c ushr 8)
+        for (i in from until to) c = table[(c xor data[i].toInt()) and 0xff] xor (c ushr 8)
         return (c.inv().toLong()) and 0xffffffffL
     }
 }
 
 /** Hand-written ZIP writer using method 0 (stored) only: no compression, no ZIP64, fixed timestamp 1980-01-01 so output is deterministic. */
 public object StoredZip {
-    public fun write(entries: List<Pair<String, ByteArray>>): ByteArray {
-        require(entries.map { it.first }.toSet().size == entries.size) { "duplicate zip entry names" }
+    /**
+     * One entry whose bytes are written straight into the zip: [length] is the exact number of bytes [write] appends. The entry's
+     * bytes then exist once, inside the zip, and not a second time as an array of their own (the model part of a case 3MF is tens of
+     * megabytes; step G1).
+     */
+    internal class Part(val name: String, val length: Int, val write: (ByteSink) -> Unit)
+
+    public fun write(entries: List<Pair<String, ByteArray>>): ByteArray =
+        writeParts(entries.map { (name, data) -> Part(name, data.size) { it.bytes(data) } })
+
+    internal fun writeParts(entries: List<Part>): ByteArray {
+        require(entries.map { it.name }.toSet().size == entries.size) { "duplicate zip entry names" }
         // The exact size of the file, so the sink is allocated once and never copied (a case 3MF is tens of megabytes).
         var total = 22L
-        for ((name, data) in entries) total += 30L + 46L + 2L * name.length + data.size
-        require(total <= Int.MAX_VALUE) { "zip too large (no ZIP64 here)" }
+        for (e in entries) { require(e.length >= 0) { "negative entry length" }; total += 30L + 46L + 2L * e.name.length + e.length }
+        require(total <= Int.MAX_VALUE - 16) { "zip too large (no ZIP64 here)" }
         val out = ByteSink(total.toInt())
         val central = ByteSink(1024)
-        for ((name, data) in entries) {
+        for (e in entries) {
+            val name = e.name
             require(name.all { it.code in 0x20..0x7e }) { "zip names are limited to printable ASCII here" }
             val nameBytes = name.encodeToByteArray()
-            val crc = Crc32.of(data)
-            val offset = out.size.toLong()
+            val length = e.length.toLong()
+            val offset = out.size
+            // The CRC stands before the data in the file but is only known after it: 0 is written, then the data, then the field is set.
             out.u32(0x04034b50); out.u16(20); out.u16(0); out.u16(0); out.u16(0); out.u16(0x21)
-            out.u32(crc); out.u32(data.size.toLong()); out.u32(data.size.toLong()); out.u16(nameBytes.size); out.u16(0)
-            out.bytes(nameBytes); out.bytes(data)
+            out.u32(0); out.u32(length); out.u32(length); out.u16(nameBytes.size); out.u16(0)
+            out.bytes(nameBytes)
+            val dataStart = out.size
+            e.write(out)
+            check(out.size - dataStart == e.length) { "zip entry $name: announced ${e.length} bytes, wrote ${out.size - dataStart}" }
+            val crc = out.crc32From(dataStart)
+            out.patchU32(offset + 14, crc)
             central.u32(0x02014b50); central.u16(20); central.u16(20); central.u16(0); central.u16(0); central.u16(0); central.u16(0x21)
-            central.u32(crc); central.u32(data.size.toLong()); central.u32(data.size.toLong()); central.u16(nameBytes.size)
-            central.u16(0); central.u16(0); central.u16(0); central.u16(0); central.u32(0); central.u32(offset)
+            central.u32(crc); central.u32(length); central.u32(length); central.u16(nameBytes.size)
+            central.u16(0); central.u16(0); central.u16(0); central.u16(0); central.u32(0); central.u32(offset.toLong())
             central.bytes(nameBytes)
         }
         val cdOffset = out.size.toLong()
@@ -46,6 +67,7 @@ public object StoredZip {
         out.bytes(cd)
         out.u32(0x06054b50); out.u16(0); out.u16(0); out.u16(entries.size); out.u16(entries.size)
         out.u32(cd.size.toLong()); out.u32(cdOffset); out.u16(0)
+        check(out.exactlyFull) { "zip: counted $total bytes, wrote ${out.size}" }
         return out.toByteArray()
     }
 }
@@ -334,10 +356,17 @@ public object ThreeMf {
      */
     public fun modelBytes(mesh: Mesh, metadata: List<Pair<String, String>>): ByteArray {
         val head = head(metadata).encodeToByteArray()
-        val vs = mesh.vertices; val ts = mesh.triangles
         val total = modelLength(mesh, head.size)
         require(total <= Int.MAX_VALUE - 16) { "3MF model part too large ($total bytes)" }
         val out = ByteSink(total.toInt())
+        writeModel(out, mesh, head)
+        check(out.exactlyFull) { "3MF model part: counted $total bytes, wrote ${out.size}" }
+        return out.toByteArray()
+    }
+
+    /** Appends the model part to [out]: [head] (the encoded text up to `<vertices>`), then the vertex and triangle lines and the tail. */
+    private fun writeModel(out: ByteSink, mesh: Mesh, head: ByteArray) {
+        val vs = mesh.vertices; val ts = mesh.triangles
         out.bytes(head)
         val vx = V1.encodeToByteArray(); val y = V2.encodeToByteArray(); val z = V3.encodeToByteArray()
         val end = LINE_END.encodeToByteArray()
@@ -350,16 +379,24 @@ public object ThreeMf {
             out.bytes(t1); out.digits(ts[3 * t].toLong()); out.bytes(t2); out.digits(ts[3 * t + 1].toLong()); out.bytes(t3); out.digits(ts[3 * t + 2].toLong()); out.bytes(end)
         }
         out.ascii(TAIL)
-        check(out.exactlyFull) { "3MF model part: counted $total bytes, wrote ${out.size}" }
-        return out.toByteArray()
     }
 
-    /** Complete package bytes: `[Content_Types].xml`, `_rels/.rels`, `3D/3dmodel.model`, stored. */
-    public fun package3mf(mesh: Mesh, metadata: List<Pair<String, String>>): ByteArray = StoredZip.write(
-        listOf(
-            "[Content_Types].xml" to contentTypes().encodeToByteArray(),
-            "_rels/.rels" to rels().encodeToByteArray(),
-            MODEL_PATH to modelBytes(mesh, metadata),
-        ),
-    )
+    /**
+     * Complete package bytes: `[Content_Types].xml`, `_rels/.rels`, `3D/3dmodel.model`, stored. The model part is written straight
+     * into the package ([StoredZip.Part]) and never exists as an array of its own, so the package costs its own size in memory and
+     * not twice that. The bytes are those of the three parts handed to [StoredZip.write] (tested).
+     */
+    public fun package3mf(mesh: Mesh, metadata: List<Pair<String, String>>): ByteArray {
+        val head = head(metadata).encodeToByteArray()
+        val modelLength = modelLength(mesh, head.size)
+        require(modelLength <= Int.MAX_VALUE - 1024) { "3MF model part too large ($modelLength bytes)" }
+        val types = contentTypes().encodeToByteArray(); val rels = rels().encodeToByteArray()
+        return StoredZip.writeParts(
+            listOf(
+                StoredZip.Part("[Content_Types].xml", types.size) { it.bytes(types) },
+                StoredZip.Part("_rels/.rels", rels.size) { it.bytes(rels) },
+                StoredZip.Part(MODEL_PATH, modelLength.toInt()) { writeModel(it, mesh, head) },
+            ),
+        )
+    }
 }

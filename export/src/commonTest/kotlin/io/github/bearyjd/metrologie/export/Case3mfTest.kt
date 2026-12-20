@@ -260,6 +260,37 @@ class Case3mfTest {
     }
 
     /**
+     * Found in the second review of G1: the model part was made as an array of its own and then copied into the zip, so about twice
+     * the size of the 3MF was held while the zip was written (beside the STL and the mesh). The part is now written straight into
+     * the zip and its CRC is set afterwards. This shows the file is byte for byte the one the copying writer gave, and that a part
+     * which writes another number of bytes than it announced is refused; it does not show what the phone's memory holds.
+     */
+    @Test fun thePackageWrittenInPlaceIsByteForByteThePackageOfThreeCopiedParts() {
+        val meta = listOf("Title" to "a <b> & \"c\" 'd' é中", "Description" to "two\nlines", "Application" to "Metrologie")
+        val empty = Mesh(DoubleArray(0), IntArray(0))
+        for (mesh in listOf(CaseMesh.build(60.0, 40.0, 8.0, stepMm = 0.6), empty)) {
+            val copied = StoredZip.write(listOf(
+                "[Content_Types].xml" to ThreeMf.contentTypes().encodeToByteArray(),
+                "_rels/.rels" to ThreeMf.rels().encodeToByteArray(),
+                ThreeMf.MODEL_PATH to ThreeMf.modelBytes(mesh, meta),
+            ))
+            val inPlace = ThreeMf.package3mf(mesh, meta)
+            assertContentEquals(copied, inPlace)
+            val model = unzip(inPlace).single { it.name == ThreeMf.MODEL_PATH }
+            assertEquals(Crc32.of(model.data), model.crc)
+            assertContentEquals(ThreeMf.modelBytes(mesh, meta), model.data)
+        }
+        // the CRC of a range is the CRC of a copy of that range
+        val data = ByteArray(1000) { (it * 31 + 7).toByte() }
+        assertEquals(Crc32.of(data.copyOfRange(13, 900)), Crc32.of(data, 13, 900))
+        assertEquals(0L, Crc32.of(data, 5, 5))
+        assertFailsWith<IllegalArgumentException> { Crc32.of(data, 5, 1001) }
+        // a part must write exactly what it announced: one byte more or less is an error, not a damaged file
+        assertFailsWith<IllegalStateException> { StoredZip.writeParts(listOf(StoredZip.Part("a", 3) { it.ascii("ab") })) }
+        assertFailsWith<IllegalStateException> { StoredZip.writeParts(listOf(StoredZip.Part("a", 3) { it.ascii("abcd") }, StoredZip.Part("b", 1) { it.ascii("x") })) }
+    }
+
+    /**
      * Found in review of G1: the size of the model part was a guess of 64 bytes a vertex and 56 a triangle. A triangle line with
      * six-digit indices is 58 bytes or more, so for every mesh with 100,000 or more vertices the guess was short; the array then
      * grew to twice its size and was copied once more at the end. A case whose simplification ran out of its time budget is such a
