@@ -253,8 +253,30 @@ Evidence. JVM (DEMONSTRATED, made-up inputs): `Case3mfTest` (the package has the
 
 **UNVERIFIED (the phone was not used at all for G1: no install, no input, no screenshot):** that a slicer (Snapmaker Orca or any other) opens the 3MF, reads its unit and shows the same shape as the STL (OQ-9, Exp 12); how long writing it takes on the phone and whether memory holds when the time budget is hit (the size count and the in-place writer remove the growth and both extra copies of the model part, shown on the JVM by equal bytes only, not by a memory measurement; for the unsimplified case of about 737k triangles the 3MF is estimated at about 65 MB, the STL is 36.9 MB by its format and the mesh arrays about 18 MB, so about 120 MB are held at the end of the mesh step where it was about 185 MB before this change and about 55 MB before G1: HYPOTHESIS from line lengths and array sizes, not measured. The test phone reports `dalvik.vm.heapgrowthlimit` 256m (MEASURED with `getprop`, 2026-12-20) and the app does not ask for a large heap; what the rest of the app holds at that moment is not known); how the More menu with the two-line item looks and wraps, with large font and TalkBack; that the share sheet offers a slicer for `model/3mf`. Nothing was printed. No accuracy or fit claim.
 
+### H1: back swipe with the More menu open crashed the app (2026-12-20)
+
+Found by the owner on the Pixel 8 Pro, debug and release build of `main` at 9ec5784, twice.
+
+Repro: make a case so that the "Your case" screen shows (the result card with Share STL and More); tap More so the menu is open; swipe back from the screen edge. The app died with `java.lang.IllegalStateException: This input is not added to any dispatcher`, thrown from `androidx.navigationevent.NavigationEventInput.dispatchOnBackProgressed`, called from `OnBackInvokedInput.createOnBackAnimationCallback.onBackProgressed`, from the system's `BackProgressAnimator` in a frame callback.
+
+| Topic | Finding | Label |
+|---|---|---|
+| Our code | one `BackHandler` in `AppRoot.kt`; no `PredictiveBackHandler`, no `NavigationEventHandler`, no `onBackPressed`, no `enableOnBackInvokedCallback` in the manifest (target SDK 36). The menu is a plain Material 3 `DropdownMenu`. Nothing of ours is in the stack | VERIFIED (read) |
+| Versions in the app before the fix | Compose BOM 2026.12.00 (Compose UI 1.13.1, Material 3 1.5.0), Activity 1.13.0, `androidx.navigationevent` 1.1.2 (asked for by Compose UI 1.13.1) | VERIFIED (`:app:dependencies`) |
+| Where the exception comes from | Compose UI's popup (`PopupLayout`, under every `DropdownMenu`) gives the system a back callback (`OnBackInvokedOverlayInput`) when it is attached and takes it out of its dispatcher when it is detached. In 1.1.2 a callback that is called after that throws this exception | VERIFIED (class files read; `BackGestureAfterPopupClosedTest` on the JVM gets the same exception with the same message from the same callback class on 1.1.2) |
+| Why the callback was still called on the phone | the menu closed while the swipe was still running (the touch at the screen edge is a touch outside the menu, which closes it), and the system went on reporting the swipe to the callback it started with | HYPOTHESIS (not seen; the Android source was not on disk and the phone was not used) |
+| Fixed version | `androidx.navigationevent` 1.2.0 (in Google Maven on 2026-12-20): the same methods return without doing anything when the input is no longer in a dispatcher. No release note was read; the fix was found in the class files | VERIFIED (class files read; the test passes on 1.2.0) |
+| The change | `app/build.gradle.kts` raises `androidx.navigationevent` to 1.2.0 with a dependency constraint; nothing else in the dependency graph changed. No code of ours changed | VERIFIED (`:app:dependencies` before and after) |
+| Does 1.2.0 fit the libraries built against 1.1.2 | every method and field of `androidx.navigationevent` that Compose UI 1.13.1, Activity 1.13.0, Activity Compose 1.13.0, UI Tooling 1.13.1 and Navigation Compose 2.10.2 use (67) is in 1.2.0 with the same signature, and the methods they override are still there and still called | VERIFIED for signatures (class files compared); that the app behaves the same at run time is UNVERIFIED |
+| Other places | the same popup is under the two menus of the Library (`ProjectsScreen.kt`: top bar and per-card). Dialogs (`AlertDialog`, `Dialog`) and the pairing bottom sheet use the same library for back. They get the same library change; none was changed by hand, and none was reported to crash | VERIFIED (read) that they use it; whether they crashed before is not known |
+
+**UNVERIFIED (the phone was not used at all for H1: no install, no input):** that the back swipe with the More menu open no longer crashes; that back still works everywhere else with 1.2.0 (Back from the wizard, the measure screen, the result screen, dialogs, the pairing sheet, the menus of the Library; gesture and three-button navigation). The owner or the main session repeats the repro above after the merge.
+
+If it still crashes: setting `android:enableOnBackInvokedCallback="false"` on `<application>` stops the app from giving the system any back callback; back then arrives the old way. Cost: no predictive back animation in the app (the look-ahead to the home screen while swiping). Not done here, and not tried.
+
 ## Not done yet
 
+- H1 (back swipe with a menu open): the library change is not run on a device; the repro is in "H1" above.
 - G1 (case 3MF): not opened in any slicer, not run on a device; stored, not compressed (about 1.6 times the STL).
 - The result screen has not been run on a device; it is reached from the Export tab (after an export with phone-case files, or its "Open the phone case result" button), not yet as the last step of the wizard itself, because the export needs measured values first (UI_PLAN PR 10).
 - A sketch is dropped if you go back from wizard step 4 (the photo is not kept) and if the screen is recreated (rotation) before Start measuring, since it is not saved across that; no screen yet to view or edit a saved sketch after the project exists.
