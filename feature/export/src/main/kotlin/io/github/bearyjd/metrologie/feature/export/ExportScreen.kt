@@ -204,6 +204,18 @@ public fun CaseResultScreen(
                         OutlinedButton(onClick = { menu = true }) { Text(stringResource(R.string.export_share_more)) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             c.scad?.let { f -> DropdownMenuItem(text = { Text(stringResource(R.string.export_share_scad)) }, onClick = { menu = false; onShare(f) }) }
+                            // The 3MF holds the same mesh as the STL. No slicer has been tried on it, and the item says so (OQ-9).
+                            c.threeMf?.let { f ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(stringResource(R.string.export_share_3mf))
+                                            Text(stringResource(R.string.export_share_3mf_note), style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    },
+                                    onClick = { menu = false; onShare(f) },
+                                )
+                            }
                             DropdownMenuItem(text = { Text(stringResource(R.string.export_share_bundle)) }, onClick = { menu = false; onBack() })
                         }
                     }

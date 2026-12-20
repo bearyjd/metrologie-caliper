@@ -287,7 +287,7 @@ Exports are produced from a ledger head and are themselves recorded as artefacts
 | Readings | CSV, JSON | Columns include id, revision, timestamp, instrument, quantity, contact mode, value (mm, exact), resolution, standard uncertainty (k = 1), uncertainty basis, confirmation, capture method, raw text, feature, plan item, parameter, value class |
 | Dimensioned drawing | SVG, DXF | Dimensions drawn as explicit geometry; layers coloured by value class; sigma in text or an attribute layer (CAD_INTEGRATION §5) |
 | Parametric scripts | `.scad`, CadQuery `.py`, build123d `.py` | Parameter block with names matching the template and comments for class and sigma |
-| Meshes | STL, 3MF (millimetre units) | Gated by Experiment 12 (ARCHITECTURE challenge W2-8) |
+| Meshes | STL, 3MF (millimetre units) | Gated by Experiment 12 (ARCHITECTURE challenge W2-8). As built: `<stem>.stl` and `<stem>.3mf` for the template part; for the case `<stem>_phone_case.stl` and `<stem>_phone_case.3mf`, or `<stem>_outline_case.stl` and `<stem>_outline_case.3mf` for a tapped outline that is not a box (never both pairs). The two case files hold the same mesh. Media types `model/stl` and `model/3mf`, level `MESH`. The 3MF is a stored (uncompressed) zip of `[Content_Types].xml`, `_rels/.rels` and `3D/3dmodel.model` with `unit="millimeter"`; its `Description` metadata carries the STL header sentence, the export banner (PLACEHOLDER warning), what is ESTIMATED and ASSUMED, and the export's `caseNotes`. Import of these 3MF files into a slicer is UNVERIFIED (OQ-9) |
 | Companion job | declarative model JSON + manifest | Features and readings, not images, for `cad_generate` |
 
 ---

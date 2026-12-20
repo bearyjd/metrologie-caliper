@@ -22,7 +22,11 @@ public object Crc32 {
 public object StoredZip {
     public fun write(entries: List<Pair<String, ByteArray>>): ByteArray {
         require(entries.map { it.first }.toSet().size == entries.size) { "duplicate zip entry names" }
-        val out = ByteSink(4096)
+        // The exact size of the file, so the sink is allocated once and never copied (a case 3MF is tens of megabytes).
+        var total = 22L
+        for ((name, data) in entries) total += 30L + 46L + 2L * name.length + data.size
+        require(total <= Int.MAX_VALUE) { "zip too large (no ZIP64 here)" }
+        val out = ByteSink(total.toInt())
         val central = ByteSink(1024)
         for ((name, data) in entries) {
             require(name.all { it.code in 0x20..0x7e }) { "zip names are limited to printable ASCII here" }
@@ -249,7 +253,10 @@ public object Stl {
     }
 }
 
-/** 3MF core package (OPC zip). Format facts are from the 3MF core specification as recalled; unverified in Snapmaker Orca (U9). */
+/**
+ * 3MF core package (OPC zip). Format facts are from the 3MF core specification as recalled; import into a slicer is UNVERIFIED
+ * (OQ-9, U9, Exp 12): no file written here has been opened in Snapmaker Orca or any other slicer. The zip is stored, not compressed.
+ */
 public object ThreeMf {
     public const val MODEL_PATH: String = "3D/3dmodel.model"
 
@@ -266,24 +273,58 @@ public object ThreeMf {
             "  <Relationship Target=\"/$MODEL_PATH\" Id=\"rel0\" Type=\"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel\"/>\n" +
             "</Relationships>\n"
 
-    /** The model part; [metadata] entries become `<metadata name=...>` (name/value, escaped). */
-    public fun modelXml(mesh: Mesh, metadata: List<Pair<String, String>>): String {
+    private fun head(metadata: List<Pair<String, String>>): String {
         val sb = StringBuilder()
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
         sb.append("<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">\n")
         for ((k, v) in metadata) sb.append("  <metadata name=\"${Fmt.xmlEscape(k)}\">${Fmt.xmlEscape(Fmt.oneLine(v))}</metadata>\n")
         sb.append("  <resources>\n    <object id=\"1\" type=\"model\">\n      <mesh>\n        <vertices>\n")
+        return sb.toString()
+    }
+
+    private const val MIDDLE = "        </vertices>\n        <triangles>\n"
+    private const val TAIL = "        </triangles>\n      </mesh>\n    </object>\n  </resources>\n  <build>\n    <item objectid=\"1\"/>\n  </build>\n</model>\n"
+
+    /** The model part; [metadata] entries become `<metadata name=...>` (name/value, escaped). */
+    public fun modelXml(mesh: Mesh, metadata: List<Pair<String, String>>): String {
+        val sb = StringBuilder()
+        sb.append(head(metadata))
         for (i in 0 until mesh.vertexCount) {
             val v = mesh.vertex(i)
             sb.append("          <vertex x=\"${Fmt.num(v.x)}\" y=\"${Fmt.num(v.y)}\" z=\"${Fmt.num(v.z)}\"/>\n")
         }
-        sb.append("        </vertices>\n        <triangles>\n")
+        sb.append(MIDDLE)
         for (t in 0 until mesh.triangleCount) {
             val (a, b, c) = mesh.triangle(t)
             sb.append("          <triangle v1=\"$a\" v2=\"$b\" v3=\"$c\"/>\n")
         }
-        sb.append("        </triangles>\n      </mesh>\n    </object>\n  </resources>\n  <build>\n    <item objectid=\"1\"/>\n  </build>\n</model>\n")
+        sb.append(TAIL)
         return sb.toString()
+    }
+
+    /**
+     * The bytes of [modelXml] (UTF-8), written straight from the mesh arrays: no text of the whole part and no object per vertex or
+     * triangle. The case mesh has hundreds of thousands of triangles, and the part as a String would take several times its size.
+     * Tested to be byte for byte the encoding of [modelXml].
+     */
+    public fun modelBytes(mesh: Mesh, metadata: List<Pair<String, String>>): ByteArray {
+        val head = head(metadata).encodeToByteArray()
+        val vs = mesh.vertices; val ts = mesh.triangles
+        // Room for an ordinary case (coordinates below 1000 mm with six decimals, indices below ten million); the sink grows if this is short.
+        val out = ByteSink((head.size + MIDDLE.length + TAIL.length + 64L * mesh.vertexCount + 56L * mesh.triangleCount).coerceAtMost(Int.MAX_VALUE.toLong() - 16).toInt())
+        out.bytes(head)
+        val vx = "          <vertex x=\"".encodeToByteArray(); val y = "\" y=\"".encodeToByteArray(); val z = "\" z=\"".encodeToByteArray()
+        val end = "\"/>\n".encodeToByteArray()
+        for (i in 0 until mesh.vertexCount) {
+            out.bytes(vx); out.num6(vs[3 * i]); out.bytes(y); out.num6(vs[3 * i + 1]); out.bytes(z); out.num6(vs[3 * i + 2]); out.bytes(end)
+        }
+        out.ascii(MIDDLE)
+        val t1 = "          <triangle v1=\"".encodeToByteArray(); val t2 = "\" v2=\"".encodeToByteArray(); val t3 = "\" v3=\"".encodeToByteArray()
+        for (t in 0 until mesh.triangleCount) {
+            out.bytes(t1); out.digits(ts[3 * t].toLong()); out.bytes(t2); out.digits(ts[3 * t + 1].toLong()); out.bytes(t3); out.digits(ts[3 * t + 2].toLong()); out.bytes(end)
+        }
+        out.ascii(TAIL)
+        return out.toByteArray()
     }
 
     /** Complete package bytes: `[Content_Types].xml`, `_rels/.rels`, `3D/3dmodel.model`, stored. */
@@ -291,7 +332,7 @@ public object ThreeMf {
         listOf(
             "[Content_Types].xml" to contentTypes().encodeToByteArray(),
             "_rels/.rels" to rels().encodeToByteArray(),
-            MODEL_PATH to modelXml(mesh, metadata).encodeToByteArray(),
+            MODEL_PATH to modelBytes(mesh, metadata),
         ),
     )
 }

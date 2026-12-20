@@ -46,7 +46,37 @@ internal class ByteSink(initial: Int = 1024) {
     fun f32(v: Float) { u32(v.toRawBits().toLong() and 0xffffffffL) }
     fun bytes(b: ByteArray) { ensure(b.size); b.copyInto(buf, size); size += b.size }
     fun ascii(s: String) = bytes(s.encodeToByteArray())
-    fun toByteArray(): ByteArray = buf.copyOf(size)
+
+    /** The decimal digits of a non-negative [v], as ASCII. */
+    fun digits(v: Long) {
+        require(v >= 0) { "digits of a negative number" }
+        if (v < 10) { u8('0'.code + v.toInt()); return }
+        var n = 0; var x = v
+        while (x != 0L) { n++; x /= 10 }
+        ensure(n)
+        x = v
+        for (i in size + n - 1 downTo size) { buf[i] = ('0'.code + (x % 10).toInt()).toByte(); x /= 10 }
+        size += n
+    }
+
+    /**
+     * The text of `Fmt.num(v, 6)` as ASCII, written without making a String (tested to be the same text). The model part of a
+     * case 3MF holds about a million of these numbers.
+     */
+    fun num6(v: Double) {
+        require(v.isFinite() && abs(v) < 1e12) { "cannot format $v" }
+        val scaled = round(abs(v) * 1_000_000L).toLong()
+        if (v < 0 && scaled != 0L) u8('-'.code)
+        digits(scaled / 1_000_000L)
+        var frac = (scaled % 1_000_000L).toInt()
+        if (frac == 0) return
+        u8('.'.code)
+        var div = 100_000
+        while (frac != 0) { u8('0'.code + frac / div); frac %= div; div /= 10 }
+    }
+
+    /** The bytes written. A sink that is exactly full hands out its own array (no copy); any later write moves the sink to a new one. */
+    fun toByteArray(): ByteArray = if (size == buf.size) buf else buf.copyOf(size)
 }
 
 /** Minimal deterministic pretty JSON writer: keys in insertion order, 2-space indent, LF, trailing newline. */

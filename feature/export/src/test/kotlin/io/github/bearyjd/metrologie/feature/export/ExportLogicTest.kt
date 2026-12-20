@@ -92,6 +92,25 @@ class ExportLogicTest {
         assertTrue(c.any)
     }
 
+    @Test fun caseShareFindsTheCase3mfAndNeverThePlainPartsOne() {
+        val c = caseShare(bundle("exports/e1/p.3mf", "exports/e1/p_phone_case.3mf", "exports/e1/p_phone_case.scad", "exports/e1/p_phone_case.stl"))!!
+        assertEquals("exports/e1/p_phone_case.3mf", c.threeMf?.path)
+        assertEquals("exports/e1/p_phone_case.stl", c.stl?.path)
+        assertEquals("exports/e1/p_phone_case.scad", c.scad?.path)
+        val o = caseShare(bundle("exports/e1/p_outline_case.stl", "exports/e1/p_outline_case.3mf"))!!
+        assertEquals("exports/e1/p_outline_case.3mf", o.threeMf?.path)
+        assertEquals("exports/e1/p_outline_case.stl", o.stl?.path)
+    }
+
+    @Test fun caseShareStillWorksWithoutA3mf() {
+        // a bundle written before the case 3MF existed, or one whose 3MF is the plain part's only
+        val c = caseShare(bundle("exports/e1/p.3mf", "exports/e1/p_phone_case.scad", "exports/e1/p_phone_case.stl"))!!
+        assertNull(c.threeMf)
+        assertEquals("exports/e1/p_phone_case.stl", c.stl?.path)
+        assertEquals("exports/e1/p_phone_case.scad", c.scad?.path)
+        assertNull(caseShare(bundle("exports/e1/p.3mf", "exports/e1/p.stl")))
+    }
+
     @Test fun caseShareIsNullWithoutCaseFiles() {
         assertNull(caseShare(null))
         assertNull(caseShare(bundle("exports/e1/plate.scad", "exports/e1/plate.stl")))

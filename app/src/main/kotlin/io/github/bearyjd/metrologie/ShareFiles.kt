@@ -57,14 +57,14 @@ object ShareFiles {
     }
 
     /**
-     * Name for a shared copy of an exported file. Geometry files (`stl`, `scad`) from a PLACEHOLDER-labelled bundle get
+     * Name for a shared copy of an exported file. Geometry files (`stl`, `scad`, `3mf`) from a PLACEHOLDER-labelled bundle get
      * `_PLACEHOLDER` before the extension so the label survives outside the app; other files and unlabelled bundles keep
      * their name. Only the shared copy is renamed: the bundle on disk and its manifest are unchanged.
      */
     fun shareName(name: String, placeholderLabelled: Boolean): String {
         val ext = name.substringAfterLast('.', "").lowercase()
         val stem = name.substringBeforeLast('.')
-        if (!placeholderLabelled || ext !in setOf("stl", "scad") || name.indexOf('.') < 0 || stem.endsWith(PLACEHOLDER_SUFFIX)) return name
+        if (!placeholderLabelled || ext !in setOf("stl", "scad", "3mf") || name.indexOf('.') < 0 || stem.endsWith(PLACEHOLDER_SUFFIX)) return name
         return "$stem$PLACEHOLDER_SUFFIX.${name.substringAfterLast('.')}"
     }
 
@@ -112,6 +112,7 @@ object ShareFiles {
         "svg" -> "image/svg+xml"
         "dxf" -> "image/vnd.dxf"
         "stl" -> "model/stl"
+        "3mf" -> "model/3mf"
         "pdf" -> "application/pdf"
         "jsonl" -> "application/x-ndjson"
         else -> "application/octet-stream"

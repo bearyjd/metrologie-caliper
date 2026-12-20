@@ -71,10 +71,18 @@ class OutlineCaseTest {
         val ctx = ExportContext("p", null, "0", createdWall = "2026-12-18T00:00:00Z")
         val plain = ExportSuite.generate(model, ctx)
         assertEquals("ex-327581625ab2", plain.exportId)
-        assertEquals("57cef17d7e3cddb78c28953b3f7c32b69cd462ea88ca490ace285b385e65c539", plain.file("export.json").sha256)
+        // Step G1 added one file to the bundle, the case 3MF, so the header lists one more entry. With that entry taken out it is the header of
+        // main at 023f01e, so every file that existed then is byte for byte what it was.
+        fun withoutCase3mf(header: ByteArray): ByteArray {
+            val entry = Regex("""    \{\n      "path": "[^"]*_phone_case\.3mf",\n(      "[^\n]*\n)*?    },\n""")
+            val text = header.decodeToString()
+            assertEquals(1, entry.findAll(text).count(), text)
+            return entry.replace(text, "").encodeToByteArray()
+        }
+        assertEquals("57cef17d7e3cddb78c28953b3f7c32b69cd462ea88ca490ace285b385e65c539", sha(withoutCase3mf(plain.file("export.json").bytes)))
         val sketched = ExportSuite.generate(model, ctx, options = ExportOptions(caseSketch = sk))
         assertEquals("ex-e13bd27d7397", sketched.exportId)
-        assertEquals("fcce0cf0ec050e1b37898fd1501c8aae115739fb17f8e8651981358caef5a621", sketched.file("export.json").sha256)
+        assertEquals("fcce0cf0ec050e1b37898fd1501c8aae115739fb17f8e8651981358caef5a621", sha(withoutCase3mf(sketched.file("export.json").bytes)))
         assertEquals("phone case, units mm, ASSUMED fit and wall, not verified on a print", caseStlHeaderText(false))
         assertEquals("BUMP-OUT ESTIMATED, margin ASSUMED; phone case mm; not print-verified", caseStlHeaderText(false, true))
         assertEquals("PARTLY SIMPLIFIED (time budget hit), ASSUMED fit, not print-verified", caseStlHeaderText(true))
@@ -364,7 +372,7 @@ class OutlineCaseTest {
         val both = ExportSuite.generate(model, ctx, caseOutline = ell)
         val only = ExportSuite.generate(model, ctx, caseOutline = ell, outlineOnly = true)
         val stem = model.stem
-        assertEquals(setOf("${stem}_outline_case.scad", "${stem}_outline_case.stl", "export.json"), only.files.map { it.path }.toSet())
+        assertEquals(setOf("${stem}_outline_case.scad", "${stem}_outline_case.stl", "${stem}_outline_case.3mf", "export.json"), only.files.map { it.path }.toSet())
         assertTrue(only.warnings.single().contains("only the case around the tapped outline"), only.warnings.toString())
         // the case itself is the same file; only the id (and so the header) differs
         assertTrue(both.file("${stem}_outline_case.stl").bytes.contentEquals(only.file("${stem}_outline_case.stl").bytes))
