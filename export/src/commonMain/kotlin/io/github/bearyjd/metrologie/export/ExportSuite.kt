@@ -111,11 +111,25 @@ internal fun caseMeshFiles(stem: String, name: String, mesh: Mesh, stlHeader: St
 public object ExportSuite {
     private fun text(path: String, s: String, level: ExportLevel, media: String) = ExportFile(path, s.encodeToByteArray(), level, media)
 
-    /** The export id is a deterministic function of what is exported: `ex-` + 12 hex of SHA-256(model id, ledger heads, options, readings count). */
+    /**
+     * The export id is a deterministic function of what is exported: `ex-` + 12 hex of SHA-256(model id, template hash, ledger heads,
+     * options, and the marks below). The session stores a bundle in `exports/<id>/` and never rewrites a stored file, so two bundles
+     * with different sets of files must not share an id.
+     */
     public fun exportId(model: ExportModel, options: ExportOptions = ExportOptions(), caseOutline: CaseOutline? = null, outlineOnly: Boolean = false): String =
         // The outline is appended only when there is one, so every export without an outline keeps the id it had before outlines existed.
         // The same holds for "outline-only": it is appended only when set, so the ids of F3 exports do not change.
-        "ex-" + Sha256.hex((listOf(model.modelId, model.templateHash, model.ledgerHeads.entries.joinToString(",") { it.key + "=" + it.value }, options.toString()) + listOfNotNull(caseOutline?.toString(), if (outlineOnly && caseOutline != null) "outline-only" else null)).joinToString("\u001f")).substring(0, 12)
+        // [CASE_3MF_MARK] is appended when the bundle holds a case 3MF (step G1). Such a bundle has one file more than the bundle the
+        // same project gave before G1, so it gets a new id and with it a new folder: in the old folder the stored export.json would stay
+        // (stored files are not rewritten) and would not list the 3MF written next to it. A bundle without a case mesh keeps its id.
+        "ex-" + Sha256.hex((listOf(model.modelId, model.templateHash, model.ledgerHeads.entries.joinToString(",") { it.key + "=" + it.value }, options.toString()) + listOfNotNull(caseOutline?.toString(), if (outlineOnly && caseOutline != null) "outline-only" else null, if (hasCaseMesh(model, options, caseOutline)) CASE_3MF_MARK else null)).joinToString("\u001f")).substring(0, 12)
+
+    internal const val CASE_3MF_MARK: String = "case-3mf"
+
+    /** Whether [generate] writes the two case mesh files for these inputs: meshes selected, and an outline or a block to build the case around. */
+    internal fun hasCaseMesh(model: ExportModel, options: ExportOptions, caseOutline: CaseOutline?): Boolean =
+        // A model that has no geometry is refused by generate before any id is used; here it only means "no case".
+        options.meshes && (caseOutline != null || try { PartGeometry.from(model) is PartGeometry.Block } catch (e: ExportRefused) { false })
 
     public fun stl(model: ExportModel, chordTolMm: Double = 0.005): ByteArray =
         Stl.binary(PartGeometry.from(model).mesh(chordTolMm), stlHeader(model))

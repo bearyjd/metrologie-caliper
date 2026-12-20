@@ -70,19 +70,24 @@ class OutlineCaseTest {
         // The whole bundle, export.json included (it lists the hash of every other file), and the export id.
         val ctx = ExportContext("p", null, "0", createdWall = "2026-12-18T00:00:00Z")
         val plain = ExportSuite.generate(model, ctx)
-        assertEquals("ex-327581625ab2", plain.exportId)
-        // Step G1 added one file to the bundle, the case 3MF, so the header lists one more entry. With that entry taken out it is the header of
+        // Step G1 added one file to the bundle, the case 3MF. A bundle with that file has a new id (a stored bundle is never rewritten, so
+        // the folder of the old id must not get the new file); the id by the rule from before G1 is still the pinned one.
+        assertEquals("ex-327581625ab2", idBeforeCase3mf(model))
+        assertTrue(plain.exportId != "ex-327581625ab2" && plain.exportId == ExportSuite.exportId(model), plain.exportId)
+        // The header lists one more entry and holds the new id. With that entry taken out and the old id put back it is the header of
         // main at 023f01e, so every file that existed then is byte for byte what it was.
-        fun withoutCase3mf(header: ByteArray): ByteArray {
+        fun asBeforeCase3mf(b: ExportBundle, oldId: String): ByteArray {
             val entry = Regex("""    \{\n      "path": "[^"]*_phone_case\.3mf",\n(      "[^\n]*\n)*?    },\n""")
-            val text = header.decodeToString()
+            val text = b.file("export.json").bytes.decodeToString()
             assertEquals(1, entry.findAll(text).count(), text)
-            return entry.replace(text, "").encodeToByteArray()
+            assertEquals(1, text.split(b.exportId).size - 1, text)
+            return entry.replace(text, "").replace(b.exportId, oldId).encodeToByteArray()
         }
-        assertEquals("57cef17d7e3cddb78c28953b3f7c32b69cd462ea88ca490ace285b385e65c539", sha(withoutCase3mf(plain.file("export.json").bytes)))
+        assertEquals("57cef17d7e3cddb78c28953b3f7c32b69cd462ea88ca490ace285b385e65c539", sha(asBeforeCase3mf(plain, "ex-327581625ab2")))
         val sketched = ExportSuite.generate(model, ctx, options = ExportOptions(caseSketch = sk))
-        assertEquals("ex-e13bd27d7397", sketched.exportId)
-        assertEquals("fcce0cf0ec050e1b37898fd1501c8aae115739fb17f8e8651981358caef5a621", sha(withoutCase3mf(sketched.file("export.json").bytes)))
+        assertEquals("ex-e13bd27d7397", idBeforeCase3mf(model, ExportOptions(caseSketch = sk)))
+        assertTrue(sketched.exportId != "ex-e13bd27d7397", sketched.exportId)
+        assertEquals("fcce0cf0ec050e1b37898fd1501c8aae115739fb17f8e8651981358caef5a621", sha(asBeforeCase3mf(sketched, "ex-e13bd27d7397")))
         assertEquals("phone case, units mm, ASSUMED fit and wall, not verified on a print", caseStlHeaderText(false))
         assertEquals("BUMP-OUT ESTIMATED, margin ASSUMED; phone case mm; not print-verified", caseStlHeaderText(false, true))
         assertEquals("PARTLY SIMPLIFIED (time budget hit), ASSUMED fit, not print-verified", caseStlHeaderText(true))

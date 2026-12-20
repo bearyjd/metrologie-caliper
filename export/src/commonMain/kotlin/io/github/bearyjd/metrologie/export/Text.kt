@@ -75,8 +75,35 @@ internal class ByteSink(initial: Int = 1024) {
         while (frac != 0) { u8('0'.code + frac / div); frac %= div; div /= 10 }
     }
 
+    /** The bytes written so far may fill the sink exactly: true when [toByteArray] would hand out the sink's own array without a copy. */
+    val exactlyFull: Boolean get() = size == buf.size
+
     /** The bytes written. A sink that is exactly full hands out its own array (no copy); any later write moves the sink to a new one. */
     fun toByteArray(): ByteArray = if (size == buf.size) buf else buf.copyOf(size)
+}
+
+/** Lengths of what [ByteSink.digits] and [ByteSink.num6] write, so a writer can allocate the exact size first (tested against both). */
+internal object TextLength {
+    /** The number of bytes `ByteSink.digits(v)` writes. */
+    fun digits(v: Long): Int {
+        require(v >= 0) { "digits of a negative number" }
+        var n = 1; var x = v / 10
+        while (x != 0L) { n++; x /= 10 }
+        return n
+    }
+
+    /** The number of bytes `ByteSink.num6(v)` writes. */
+    fun num6(v: Double): Int {
+        require(v.isFinite() && abs(v) < 1e12) { "cannot format $v" }
+        val scaled = round(abs(v) * 1_000_000L).toLong()
+        var n = digits(scaled / 1_000_000L)
+        if (v < 0 && scaled != 0L) n++
+        var frac = (scaled % 1_000_000L).toInt()
+        if (frac == 0) return n
+        var places = 6
+        while (frac % 10 == 0) { places--; frac /= 10 }
+        return n + 1 + places
+    }
 }
 
 /** Minimal deterministic pretty JSON writer: keys in insertion order, 2-space indent, LF, trailing newline. */

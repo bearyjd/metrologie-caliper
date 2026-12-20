@@ -132,8 +132,36 @@ class Case3mfTest {
         val header = old.file("export.json").bytes.decodeToString()
         val entry = Regex("""    \{\n      "path": "[^"]*_phone_case\.3mf",\n(      "[^\n]*\n)*?    },\n""")
         assertEquals(1, entry.findAll(header).count(), header)
-        assertEquals("57cef17d7e3cddb78c28953b3f7c32b69cd462ea88ca490ace285b385e65c539", sha(entry.replace(header, "").encodeToByteArray()))
-        assertEquals("ex-327581625ab2", old.exportId, "a new file does not change the export id")
+        // The id is the one thing besides the new entry that differs (next test); with the old id put back the header has its old hash.
+        assertEquals("ex-327581625ab2", idBeforeCase3mf(model))
+        assertEquals("57cef17d7e3cddb78c28953b3f7c32b69cd462ea88ca490ace285b385e65c539", sha(entry.replace(header, "").replace(old.exportId, "ex-327581625ab2").encodeToByteArray()))
+    }
+
+    /**
+     * Found in review of G1: the session stores a bundle in `exports/<id>/` and never rewrites a stored file. With an unchanged id, a
+     * project exported before G1 and exported again would have kept its old export.json, which does not list the 3MF written next to
+     * it. So a bundle that holds a case 3MF has another id than the same export had before, and every other bundle keeps its id.
+     */
+    @Test fun aBundleWithACase3mfHasANewIdAndABundleWithoutOneKeepsItsId() {
+        val sketch = ExportOptions(caseSketch = nearMiss)
+        val noMesh = ExportOptions(meshes = false)
+        val cylinder = modelOf(GoldenProjects.cylinder())
+        class Case(val name: String, val m: ExportModel, val o: ExportOptions, val outline: CaseOutline?, val only: Boolean)
+        val cases = listOf(
+            Case("phone case", model, ExportOptions(), null, false), Case("phone case with a bump-out", model, sketch, null, false),
+            Case("outline case beside the part", model, ExportOptions(), ell, false), Case("outline case only", model, ExportOptions(), ell, true),
+            Case("no meshes", model, noMesh, null, false), Case("outline, no meshes", model, noMesh, ell, true),
+            Case("a part that gets no case", cylinder, ExportOptions(), null, false),
+        )
+        for (c in cases) {
+            val b = ExportSuite.generate(c.m, ctx, options = c.o, caseOutline = c.outline, outlineOnly = c.only)
+            val has3mf = b.files.any { it.path.endsWith("_case.3mf") }
+            val before = idBeforeCase3mf(c.m, c.o, c.outline, c.only)
+            assertEquals(b.exportId, ExportSuite.exportId(c.m, c.o, c.outline, c.only), c.name)
+            if (has3mf) assertTrue(b.exportId != before, "${c.name}: one file more than before G1, so not the id from before G1")
+            else assertEquals(before, b.exportId, "${c.name}: the same files as before G1, so the same id")
+        }
+        assertEquals(listOf(true, true, true, true, false, false, false), cases.map { ExportSuite.hasCaseMesh(it.m, it.o, it.outline) })
     }
 
     private fun sha(b: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
@@ -224,9 +252,49 @@ class Case3mfTest {
         for (x in values) assertEquals(Fmt.num(x), ByteSink(1).also { it.num6(x) }.toByteArray().decodeToString(), "value $x")
         for (n in listOf(0L, 7L, 10L, 99L, 100L, 1234567L, Int.MAX_VALUE.toLong(), Long.MAX_VALUE)) assertEquals(n.toString(), ByteSink(1).also { it.digits(n) }.toByteArray().decodeToString())
         assertFailsWith<IllegalArgumentException> { ByteSink().num6(Double.NaN) }
+        for (x in values) assertEquals(Fmt.num(x).length, TextLength.num6(x), "length of $x")
+        for (n in listOf(0L, 7L, 9L, 10L, 99L, 100L, 99999L, 100000L, 1234567L, Int.MAX_VALUE.toLong(), Long.MAX_VALUE)) assertEquals(n.toString().length, TextLength.digits(n), "digits of $n")
         // a sink that is exactly full hands out its array; writing on does not change what was handed out
         val sink = ByteSink(3).also { it.ascii("abc") }; val first = sink.toByteArray(); sink.ascii("d")
         assertEquals("abc", first.decodeToString()); assertEquals("abcd", sink.toByteArray().decodeToString())
+    }
+
+    /**
+     * Found in review of G1: the size of the model part was a guess of 64 bytes a vertex and 56 a triangle. A triangle line with
+     * six-digit indices is 58 bytes or more, so for every mesh with 100,000 or more vertices the guess was short; the array then
+     * grew to twice its size and was copied once more at the end. A case whose simplification ran out of its time budget is such a
+     * mesh. The size is now counted first. This shows the count is exact for such a mesh; it does not show what the phone's memory holds.
+     */
+    @Test fun theModelPartIsCountedExactlyAlsoForAMeshWithSixAndSevenDigitIndices() {
+        val rnd = kotlin.random.Random(20261220)
+        val nv = 1_050_000; val nt = 400_000
+        // coordinates as long as a case can give them (-123.456789), short ones (0, 12.5) and ones that round to a whole number
+        val vs = DoubleArray(3 * nv) { i -> when (i % 5) { 0 -> 0.0; 1 -> -(100 + rnd.nextDouble() * 60); 2 -> rnd.nextInt(-300, 300) / 8.0; 3 -> 42.0 - 1e-9; else -> (rnd.nextDouble() - 0.5) * 160 } }
+        // indices of every length from one to seven digits
+        val ts = IntArray(3 * nt) { i -> when (i % 4) { 0 -> rnd.nextInt(10); 1 -> rnd.nextInt(90_000, 110_000); 2 -> rnd.nextInt(990_000, nv); else -> rnd.nextInt(nv) } }
+        val mesh = Mesh(vs, ts)
+        val meta = listOf("Title" to "é <t>", "Description" to "d")
+        val bytes = ThreeMf.modelBytes(mesh, meta)
+        val head = bytes.decodeToString(0, 2000).substringBefore("          <vertex").encodeToByteArray().size // 2000 bytes end inside ASCII
+        assertEquals(bytes.size.toLong(), ThreeMf.modelLength(mesh, head))
+        // the first and last lines are the text writer's and there is one line for every vertex and triangle (the whole part is not
+        // made into a String here: it is tens of megabytes; the small mesh below and the test above compare every byte)
+        val start = bytes.decodeToString(head, head + 200); val end = bytes.decodeToString(bytes.size - 300, bytes.size)
+        assertTrue(start.startsWith("          <vertex x=\"${Fmt.num(vs[0])}\" y=\"${Fmt.num(vs[1])}\" z=\"${Fmt.num(vs[2])}\"/>\n"), start)
+        assertTrue(end.endsWith("          <triangle v1=\"${ts[3 * nt - 3]}\" v2=\"${ts[3 * nt - 2]}\" v3=\"${ts[3 * nt - 1]}\"/>\n        </triangles>\n      </mesh>\n    </object>\n  </resources>\n  <build>\n    <item objectid=\"1\"/>\n  </build>\n</model>\n"), end)
+        var lines = 0
+        for (k in head until bytes.size) if (bytes[k] == '\n'.code.toByte()) lines++
+        assertEquals(nv + nt + 2 + 8, lines)
+        // a small mesh and an empty one are exact too
+        val small = CaseMesh.build(60.0, 40.0, 8.0, stepMm = 0.6)
+        assertEquals(ThreeMf.modelXml(small, meta).encodeToByteArray().size.toLong(), ThreeMf.modelLength(small, head))
+        // The earlier guess (64 bytes a vertex, 56 a triangle) against the count, for a made-up mesh with the counts of the unsimplified
+        // case (about 370k vertices, 737k triangles) and coordinates with six decimals: the guess is short, so that writer grew.
+        val big = Mesh(DoubleArray(3 * 370_000) { (rnd.nextDouble() - 0.5) * 160 }, IntArray(3 * 737_000) { rnd.nextInt(370_000) })
+        val counted = ThreeMf.modelLength(big, 0)
+        assertTrue(64L * big.vertexCount + 56L * big.triangleCount < counted, "guess ${64L * big.vertexCount + 56L * big.triangleCount}, counted $counted")
+        val empty = Mesh(DoubleArray(0), IntArray(0))
+        assertEquals(ThreeMf.modelXml(empty, meta).encodeToByteArray().size.toLong(), ThreeMf.modelLength(empty, head))
     }
 
     /**
@@ -257,3 +325,10 @@ class Case3mfTest {
         }
     }
 }
+
+/**
+ * The export id by the rule from before step G1 (main at 31f9313), written out again here so the ids pinned then can still be checked.
+ * A bundle without a case 3MF must still have exactly this id.
+ */
+internal fun idBeforeCase3mf(model: ExportModel, options: ExportOptions = ExportOptions(), caseOutline: CaseOutline? = null, outlineOnly: Boolean = false): String =
+    "ex-" + io.github.bearyjd.metrologie.core.model.Sha256.hex((listOf(model.modelId, model.templateHash, model.ledgerHeads.entries.joinToString(",") { it.key + "=" + it.value }, options.toString()) + listOfNotNull(caseOutline?.toString(), if (outlineOnly && caseOutline != null) "outline-only" else null)).joinToString("\u001f")).substring(0, 12)

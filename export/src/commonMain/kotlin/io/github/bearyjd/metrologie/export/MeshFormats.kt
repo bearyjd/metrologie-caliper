@@ -302,28 +302,55 @@ public object ThreeMf {
         return sb.toString()
     }
 
+    // The fixed text of one vertex line and of one triangle line; the numbers go between the pieces.
+    private const val V1 = "          <vertex x=\""
+    private const val V2 = "\" y=\""
+    private const val V3 = "\" z=\""
+    private const val T1 = "          <triangle v1=\""
+    private const val T2 = "\" v2=\""
+    private const val T3 = "\" v3=\""
+    private const val LINE_END = "\"/>\n"
+
+    /**
+     * The exact number of bytes of [modelBytes] for a head of [headBytes] bytes, counted from the mesh arrays without writing
+     * anything. A guess per vertex and per triangle was short for every mesh with 100,000 or more vertices (six-digit indices), and a
+     * short guess makes the sink grow to twice its size while the old array is still alive, then copy once more at the end.
+     */
+    internal fun modelLength(mesh: Mesh, headBytes: Int): Long {
+        val vs = mesh.vertices; val ts = mesh.triangles
+        var n = headBytes.toLong() + MIDDLE.length + TAIL.length
+        n += (V1.length + V2.length + V3.length + LINE_END.length).toLong() * mesh.vertexCount
+        for (i in 0 until 3 * mesh.vertexCount) n += TextLength.num6(vs[i])
+        n += (T1.length + T2.length + T3.length + LINE_END.length).toLong() * mesh.triangleCount
+        for (i in 0 until 3 * mesh.triangleCount) n += TextLength.digits(ts[i].toLong())
+        return n
+    }
+
     /**
      * The bytes of [modelXml] (UTF-8), written straight from the mesh arrays: no text of the whole part and no object per vertex or
      * triangle. The case mesh has hundreds of thousands of triangles, and the part as a String would take several times its size.
+     * The array is allocated once at its exact size ([modelLength]) and handed out without a copy, whatever the size of the mesh.
      * Tested to be byte for byte the encoding of [modelXml].
      */
     public fun modelBytes(mesh: Mesh, metadata: List<Pair<String, String>>): ByteArray {
         val head = head(metadata).encodeToByteArray()
         val vs = mesh.vertices; val ts = mesh.triangles
-        // Room for an ordinary case (coordinates below 1000 mm with six decimals, indices below ten million); the sink grows if this is short.
-        val out = ByteSink((head.size + MIDDLE.length + TAIL.length + 64L * mesh.vertexCount + 56L * mesh.triangleCount).coerceAtMost(Int.MAX_VALUE.toLong() - 16).toInt())
+        val total = modelLength(mesh, head.size)
+        require(total <= Int.MAX_VALUE - 16) { "3MF model part too large ($total bytes)" }
+        val out = ByteSink(total.toInt())
         out.bytes(head)
-        val vx = "          <vertex x=\"".encodeToByteArray(); val y = "\" y=\"".encodeToByteArray(); val z = "\" z=\"".encodeToByteArray()
-        val end = "\"/>\n".encodeToByteArray()
+        val vx = V1.encodeToByteArray(); val y = V2.encodeToByteArray(); val z = V3.encodeToByteArray()
+        val end = LINE_END.encodeToByteArray()
         for (i in 0 until mesh.vertexCount) {
             out.bytes(vx); out.num6(vs[3 * i]); out.bytes(y); out.num6(vs[3 * i + 1]); out.bytes(z); out.num6(vs[3 * i + 2]); out.bytes(end)
         }
         out.ascii(MIDDLE)
-        val t1 = "          <triangle v1=\"".encodeToByteArray(); val t2 = "\" v2=\"".encodeToByteArray(); val t3 = "\" v3=\"".encodeToByteArray()
+        val t1 = T1.encodeToByteArray(); val t2 = T2.encodeToByteArray(); val t3 = T3.encodeToByteArray()
         for (t in 0 until mesh.triangleCount) {
             out.bytes(t1); out.digits(ts[3 * t].toLong()); out.bytes(t2); out.digits(ts[3 * t + 1].toLong()); out.bytes(t3); out.digits(ts[3 * t + 2].toLong()); out.bytes(end)
         }
         out.ascii(TAIL)
+        check(out.exactlyFull) { "3MF model part: counted $total bytes, wrote ${out.size}" }
         return out.toByteArray()
     }
 
