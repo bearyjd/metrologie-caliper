@@ -1,0 +1,84 @@
+package io.github.bearyjd.metrologie.session.replay
+
+import io.github.bearyjd.metrologie.core.model.Confirmation
+import io.github.bearyjd.metrologie.core.model.ModelStatus
+import io.github.bearyjd.metrologie.core.model.RawFrame
+import io.github.bearyjd.metrologie.core.model.RawFrameRef
+import io.github.bearyjd.metrologie.drivers.api.Hex
+import io.github.bearyjd.metrologie.drivers.api.RawFrameJsonl
+import kotlin.math.abs
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.test.runTest
+
+/** Every log used here is SYNTHETIC (resources/replay/README.md). */
+class ReplayHarnessTest {
+    private val spec = ReplaySpec("plate_rect_holes", mapOf("nx" to 2, "ny" to 2))
+    private val retakeRef = RawFrameRef("synthetic-plate-2x2-retake", 3)
+    private val retakeSpec = spec.copy(decisions = mapOf(retakeRef to ReplayDecision.RETAKE))
+
+    private fun log(name: String) = javaClass.getResource("/replay/synthetic-$name.jsonl")!!.readText()
+
+    /** What the acceptance is about: parameters, readings and problems, without the text copied straight from the frames. */
+    private fun ReplayOutcome.results() = copy(readings = readings.map { it.copy(rawText = null) })
+
+    @Test fun plateSessionReplayedTwiceIsIdentical() = runTest {
+        for ((name, s) in listOf("plate-2x2" to spec, "plate-2x2-retake" to retakeSpec)) {
+            val first = replayLog(log(name), s)
+            assertEquals(first, replayLog(log(name), s), name)
+            assertEquals(emptyList(), first.problems, name)
+            assertTrue(first.synthetic, "a replayed synthetic log marks the project synthetic (I-14)")
+            assertEquals(ModelStatus.DETERMINED_UNVERIFIED, first.status)
+            assertTrue(first.parameters.isNotEmpty() && first.parameters.all { it.determined }, name)
+            assertTrue(abs(first.parameters.single { it.name == "d" }.valueMm - 5.03) < 0.05)
+            assertEquals(RawFrameJsonl.decodeAll(log(name)).frames.map { listOf(it.ref) }, first.readings.map { it.frames })
+            assertTrue(first.readings.all { it.placeholder })
+        }
+    }
+
+    @Test fun theRetakenReadingIsKeptAndDoesNotReachTheParameters() = runTest {
+        val clean = replayLog(log("plate-2x2"), spec)
+        val retaken = replayLog(log("plate-2x2-retake"), retakeSpec)
+        assertEquals("4.42", retaken.readings.single { it.confirmation == Confirmation.REJECTED }.value)
+        assertEquals(clean.parameters.map { it.name }, retaken.parameters.map { it.name })
+        clean.parameters.zip(retaken.parameters).forEach { (a, b) -> assertTrue(abs(a.valueMm - b.valueMm) < 1e-9, "${a.name}: $a $b") }
+    }
+
+    @Test fun aLogReplayedWithoutItsDecisionsIsNotSilent() = runTest {
+        assertNotEquals(emptyList(), replayLog(log("plate-2x2-retake"), spec).problems)
+        val absent = spec.copy(decisions = mapOf(RawFrameRef("synthetic-plate-2x2", 99) to ReplayDecision.RETAKE))
+        assertTrue(replayLog(log("plate-2x2"), absent).problems.single().contains("completed no capture"))
+    }
+
+    /** One bit of every raw byte, one replay each: the result differs, problems included, or nothing is produced. */
+    @Test fun anyChangedRawByteChangesOrFailsTheResult() = runTest(timeout = 5.minutes) {
+        val frames = RawFrameJsonl.decodeAll(log("plate-2x2")).frames
+        val clean = replayLog(log("plate-2x2"), spec).results()
+        var changed = 0
+        for ((i, frame) in frames.withIndex()) {
+            for (byte in 0 until frame.bytesHex.length / 2) {
+                val bytes = Hex.decode(frame.bytesHex)!!
+                bytes[byte] = (bytes[byte].toInt() xor 1).toByte()
+                val edited: List<RawFrame> = frames.toMutableList().also { it[i] = frame.copy(bytesHex = Hex.encode(bytes)) }
+                val outcome = try { replayLog(RawFrameJsonl.encodeAll(edited), spec).results() } catch (e: ReplayRefused) { null }
+                assertNotEquals(clean, outcome, "frame ${frame.seq}, byte $byte")
+                changed++
+            }
+        }
+        assertEquals(frames.sumOf { it.bytesHex.length / 2 }, changed)
+    }
+
+    @Test fun aDamagedLogFails() = runTest {
+        val text = log("plate-2x2")
+        val lines = text.trim().lines()
+        for (bad in listOf("", text.dropLast(20), text + lines.first() + "\n", text.replace("synthetic-caliper\",\"session\":\"synthetic-plate-2x2\",\"seq\":2,", "other\",\"session\":\"synthetic-plate-2x2\",\"seq\":2,"))) {
+            assertFailsWith<ReplayRefused> { replayLog(bad, spec) }
+        }
+        val notHex = text.replaceFirst("\"bytesHex\":\"2b", "\"bytesHex\":\"zz")
+        assertNotEquals(emptyList(), replayLog(notHex, spec).problems)
+    }
+}
