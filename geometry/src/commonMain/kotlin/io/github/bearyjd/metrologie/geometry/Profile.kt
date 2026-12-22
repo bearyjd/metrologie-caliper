@@ -48,8 +48,12 @@ public object Profiles {
     }
 
     /** Counter-clockwise circle; vertices at the quadrant points are exact. Vertices lie on the circle (inscribed polygon). */
-    public fun circle(cx: Double, cy: Double, radius: Double, chordTol: Double = 0.005): List<Vec2> {
-        val n = circleSegments(radius, chordTol)
+    public fun circle(cx: Double, cy: Double, radius: Double, chordTol: Double = 0.005): List<Vec2> =
+        regular(cx, cy, radius, circleSegments(radius, chordTol))
+
+    /** The regular polygon behind [circle] with a given number of corners [n], a multiple of 4. */
+    internal fun regular(cx: Double, cy: Double, radius: Double, n: Int): List<Vec2> {
+        if (n < 4 || n % 4 != 0) throw GeometryException("segments must be a positive multiple of 4")
         val q = n / 4
         return (0 until n).map { i ->
             val (c, s) = if (i % q == 0) {

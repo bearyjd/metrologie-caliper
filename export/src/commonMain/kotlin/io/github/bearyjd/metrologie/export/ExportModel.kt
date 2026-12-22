@@ -71,6 +71,9 @@ public class ExportModel private constructor(
     public val placeholderParams: List<ExportParam> get() = params.filter { it.placeholder }
     public val hasPlaceholder: Boolean get() = placeholderParams.isNotEmpty()
 
+    /** What the part's shape takes for granted ([PartGeometry.assumedShape]); null for a shape that says nothing, or that is refused. */
+    public val assumedShape: String? get() = try { PartGeometry.from(this).assumedShape } catch (e: ExportRefused) { null }
+
     /** File-name safe stem. */
     public val stem: String get() = modelId.map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '_' }.joinToString("")
 
@@ -92,6 +95,7 @@ public class ExportModel private constructor(
             add("WARNING: PLACEHOLDER uncertainty. The sigma of " + placeholderParams.joinToString(", ") { it.name } +
                 " rests on a PLACEHOLDER budget and is unverified; do not rely on these dimensions for fit or tolerance.")
         } else add("Uncertainty budgets of all parameters are non-placeholder; this is still not an accuracy claim.")
+        assumedShape?.let { add("ASSUMED shape, not measured: $it.") }
         if (assumptions.isNotEmpty()) add("Assumptions: " + assumptions.joinToString("; "))
         add("Estimator " + estimatorVersion + ", generated " + generatedAtWall + ", geometry program " + geometryProgramHash)
     }
