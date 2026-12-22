@@ -321,6 +321,8 @@ internal class OutlinePlan(
             cutouts.forEachIndexed { i, c ->
                 val name = "cut-out ${i + 1} (${c.role})"
                 when {
+                    // Not reachable from the app: marks on a tapped outline are boxes (ADR-0019). Refused, never cut as the bounding box.
+                    c.isPolygon -> problems += "$name was tapped as a shape, which is not built in a case around a tapped outline yet; mark it with a box"
                     listOf(c.x0, c.y0, c.x1, c.y1).any { !it.isFinite() } -> problems += "cut-out ${i + 1} has a value that is not a number"
                     c.x1 - c.x0 < minSize || c.y1 - c.y0 < minSize -> problems += "$name is smaller than $minSize mm"
                     sd(ox - (c.x0 + c.x1) / 2, oy - (c.y0 + c.y1) / 2) > 0 -> problems += "$name is centred outside the outline"
@@ -535,7 +537,26 @@ internal class OffsetShape(private val xs: DoubleArray, private val ys: DoubleAr
         return if (p <= level) -d else d
     }
 
+    /** Number of closed curves the boundary consists of: pieces that share an end belong to one curve. */
+    fun loops(): Int {
+        val n = ns + na
+        val ends = DoubleArray(4 * n) // two ends (x, y) per piece
+        for (i in 0 until ns) for (k in 0 until 4) ends[4 * i + k] = seg[4 * i + k]
+        for (i in 0 until na) for (k in 0 until 2) {
+            ends[4 * (ns + i) + 2 * k] = arc[6 * i] + r * arc[6 * i + 2 + 2 * k]; ends[4 * (ns + i) + 2 * k + 1] = arc[6 * i + 1] + r * arc[6 * i + 3 + 2 * k]
+        }
+        val parent = IntArray(n) { it }
+        fun find(i: Int): Int { var a = i; while (parent[a] != a) a = parent[a]; return a }
+        for (i in 0 until n) for (j in 0 until i) for (a in 0..1) for (b in 0..1) {
+            val dx = ends[4 * i + 2 * a] - ends[4 * j + 2 * b]; val dy = ends[4 * i + 2 * a + 1] - ends[4 * j + 2 * b + 1]
+            if (dx * dx + dy * dy < SAME_END * SAME_END) parent[find(i)] = find(j)
+        }
+        return (0 until n).count { parent[it] == it }
+    }
+
     companion object {
+        /** Ends of two boundary pieces closer than this (mm) are one point: far above rounding, far below anything that is built. */
+        private const val SAME_END: Double = 1e-4
         /** Distance reported for an empty set: far outside anything the case generator builds. */
         const val EMPTY: Double = 1e6
     }

@@ -107,6 +107,19 @@ internal fun caseMeshFiles(stem: String, name: String, mesh: Mesh, stlHeader: St
     )
 }
 
+/**
+ * Why the mesh of a case with a cut-out tapped point by point (ADR-0019) must not be written, or null when it is one closed surface in one piece. The
+ * two case mesh files are then left out with this warning (a triangle without area on a straight edge leaves the surface closed and is no reason); the rest of the bundle, the case script included, is still written.
+ */
+internal fun polygonCaseMeshProblem(mesh: Mesh): String? {
+    val report = mesh.validate()
+    val pieces = CaseMesh.pieces(mesh)
+    return if (!report.manifold || report.volume <= 0) "the phone case STL and 3MF were not written: the case with the tapped cut-out did not come out as one closed surface (${report.problems.joinToString("; ")}). " +
+        "This is a limit of the app's mesh builder. The OpenSCAD script of the case is in the export"
+    else if (pieces != 1) "the phone case STL and 3MF were not written: the cut-outs would cut the case into $pieces separate pieces. The OpenSCAD script of the case is in the export and has the same fault"
+    else null
+}
+
 /** Pure single-call export: ModelIR-derived [ExportModel] in, bytes out. No I/O, no clock, no randomness. */
 public object ExportSuite {
     private fun text(path: String, s: String, level: ExportLevel, media: String) = ExportFile(path, s.encodeToByteArray(), level, media)
@@ -259,7 +272,9 @@ public object ExportSuite {
                 val caseMesh = CaseMesh.build(b.l, b.w, b.h, caseSketch, onProgress = onProgress, stats = simplifyStats)
                 // The time budget can cut the simplification short: same shape, more triangles, bytes differ from a full run. Say so in the files themselves.
                 val bump = caseSketch?.bumpouts?.isNotEmpty() == true
-                files += caseMeshFiles(stem, "phone_case", caseMesh, caseStlHeaderText(simplifyStats.budgetHit, bump),
+                val meshProblem = if (caseSketch?.cutouts?.any { it.isPolygon } == true) polygonCaseMeshProblem(caseMesh) else null
+                if (meshProblem != null) warnings += meshProblem
+                else files += caseMeshFiles(stem, "phone_case", caseMesh, caseStlHeaderText(simplifyStats.budgetHit, bump),
                     case3mfMetadata(model, simplifyStats.budgetHit, bump, outline = false, sketched = caseSketch != null, notes = allNotes), mustBeClosed = false)
             }
             if (partFiles) files += ExportFile("$stem.3mf", threeMf(model, options.chordTolMm), ExportLevel.MESH, "model/3mf")
