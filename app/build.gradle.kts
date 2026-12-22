@@ -35,12 +35,21 @@ android {
             keyPassword = releaseKeyPass
         }
     }
+    // Reproducible release (BACKLOG E7-1; checked by scripts/reproducible-release). AGP otherwise adds a dependency list, encrypted
+    // for Google Play, to the signing block of a signed APK: nobody else can read it or rebuild it. It does not touch an unsigned APK.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
     buildTypes {
         // Minified (R8) and resource-shrunk release. Unsigned unless the four METROLOGIE_RELEASE_* variables are set.
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // META-INF/version-control-info.textproto depends on the checkout, not on the sources: it holds the commit in a normal
+            // clone and an error text in a git worktree (seen) or outside git. A release is identified by its tag and hash instead.
+            vcsInfo { include = false }
             if (signRelease) signingConfig = signingConfigs.getByName("release")
         }
         // Non-debuggable, debug-signed build for on-device timing only (debug builds run slower); not a release and not distributable.
