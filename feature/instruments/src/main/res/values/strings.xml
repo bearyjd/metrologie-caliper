@@ -60,12 +60,13 @@
 
     <string name="check_title">Gauge-block check</string>
     <string name="check_none">No check in this project. Uncertainties of this caliper are placeholders.</string>
+    <string name="check_no_identity">No gauge-block check for keyboard-type calipers: the app cannot tell one from another, so a check of one would be used for all. Their uncertainties stay placeholders.</string>
     <string name="check_start">Enter a gauge-block check</string>
     <string name="check_again">Enter a new check</string>
     <string name="check_summary">Check %1$s: %2$d blocks, %3$d readings, %4$s to %5$s mm, outside jaws, recorded %6$s.</string>
     <string name="check_summary_error">It read %1$s mm at zero length and %2$s mm more per 100 mm. Repeats scattered by %3$s mm (one standard deviation).</string>
     <string name="check_summary_u">Uncertainty of an uncorrected reading: U = %1$s mm (k = 2), from the typed readings only.</string>
-    <string name="check_summary_scope">Used for outside readings this caliper sends after the check, within the block lengths. Inside, depth, wall and edge readings, typed readings and earlier readings stay placeholders. Values are never changed. Soft parts, temperature and jaw tilt are not covered.</string>
+    <string name="check_summary_scope">Used for outside readings this caliper sends after the check, within the block lengths. Inside, depth, wall and edge readings, typed readings and earlier readings stay placeholders. Values are never changed. Measuring a size again does not make its uncertainty smaller, because the caliper\'s error is the same each time. Soft parts, temperature and jaw tilt are not covered.</string>
     <string name="check_intro">Measure steel gauge blocks with the outside jaws and type what the display shows. The app works out the zero offset, the scale error and the scatter. Your readings are never corrected; the error is only shown beside them.</string>
     <string name="check_how">At least 3 different blocks, the longest 20 mm or more longer than the shortest, and at least 3 readings of each. Six blocks up to the longest part you measure, 10 readings each, is better. Let caliper and blocks reach room temperature, clean and zero the jaws, and take the block out between readings.</string>
     <string name="check_disconnect">Disconnect the caliper while you do this: each press of its button would otherwise add a reading to the open part.</string>

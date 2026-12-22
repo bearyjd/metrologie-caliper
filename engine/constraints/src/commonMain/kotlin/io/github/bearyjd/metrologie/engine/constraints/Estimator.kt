@@ -49,11 +49,25 @@ public data class Reading(
     val valueMm: Double,
     val uncertainty: Uncertainty,
     val confirmation: Confirmation = Confirmation.CONFIRMED_BY_USER,
+    /**
+     * The part of the standard uncertainty that other readings share (an instrument's bias), from 0 to `uncertainty.standard`. It never averages
+     * down: in a parameter or output it adds up linearly, as if every shared error had its worst sign (DATA_MODEL I-16).
+     */
+    val sharedMm: Double = 0.0,
 ) {
+    init { require(sharedMm.isFinite() && sharedMm >= 0.0) { "the shared part of an uncertainty must be finite and not negative" } }
+
+    /** What is left for independent scatter; with [sharedMm] it adds up to the standard uncertainty of a single reading. */
+    internal val independentMm: Double get() = (uncertainty.standard - sharedMm).coerceAtLeast(0.0)
+
     public companion object {
-        /** Builds a reading from a stored [Measurement] associated with [techniqueId] (the association is :session's job). */
+        /**
+         * Builds a reading from a stored [Measurement] associated with [techniqueId] (the association is :session's job). A budget taken from a
+         * calibration record is common to every reading that cites the record: its bias is not corrected, and how much of the rest is
+         * independent from reading to reading is not known. So all of it is [sharedMm].
+         */
         public fun of(m: Measurement, techniqueId: String): Reading =
-            Reading(m.id, techniqueId, m.value.magnitude.asDouble, m.uncertainty, m.confirmation)
+            Reading(m.id, techniqueId, m.value.magnitude.asDouble, m.uncertainty, m.confirmation, if (m.calibrationRefs.isEmpty()) 0.0 else m.uncertainty.standard)
     }
 }
 
@@ -141,7 +155,7 @@ public class Analysis internal constructor(
     public val options: EstimatorOptions,
     public val parameterNames: List<String>,
     public val thetaHat: List<Double>,
-    /** Posterior covariance (with the prior) in parameter units, row-major as nested lists. */
+    /** Posterior covariance (with the prior) in parameter units, row-major as nested lists. Treats every reading as independent ([Reading.sharedMm] is not in it). */
     public val posteriorCovariance: List<List<Double>>,
     public val parameters: List<ParameterState>,
     public val eliminated: Map<String, String>,
@@ -239,7 +253,9 @@ private fun weakestBasis(bases: List<UncertaintyBasis>): UncertaintyBasis = base
  * starting at the prior means, with minimum-norm steps, so determined directions fit the readings exactly (the prior
  * does not pull them) and undetermined directions stay at their prior values. Rank, null space and "determined"
  * come from the readings' Jacobian alone. Posterior covariance adds the prior as ordinary whitened rows; the
- * measurement-only (pseudo-inverse) covariance is used for determined quantities.
+ * measurement-only (pseudo-inverse) covariance is used for determined quantities. The covariance takes readings as independent, so
+ * [Reading.sharedMm] is taken out of it and added linearly to the sigma of every parameter and output. The consistency test keeps the
+ * full sigma: a bias that all readings share is invisible to it, and a large one makes it less sensitive.
  *
  * Thresholds are in [EstimatorOptions] and are HYPOTHESES (Experiments 9 and 10).
  */
@@ -342,6 +358,23 @@ private fun analyseInternal(model: ConstraintModel, all: List<Reading>, o: Estim
         Suspect(it.id, it.techniqueId, it.standardisedResidual!!, it.redundancyNumber, chi2 - wres[i] * wres[i] / (1.0 - lev[i]))
     }.sortedWith(compareByDescending<Suspect> { abs(it.standardisedResidual) }.thenBy { it.redundancyNumber }.thenBy { it.id.v })
 
+    /** Standard deviation of `gz . z` under the covariance [c], with the part the readings share added linearly instead of averaged. */
+    fun sigmaOf(gz: DoubleArray, c: Matrix): Double {
+        val cg = DoubleArray(n) { a -> var s = 0.0; for (b in 0 until n) s += c[a, b] * gz[b]; s }
+        var v = 0.0
+        for (a in 0 until n) v += gz[a] * cg[a]
+        var shared = 0.0
+        for ((i, r) in rows.withIndex()) if (r.reading.sharedMm > 0.0) {
+            var gain = 0.0   // change of the quantity per millimetre of error in reading i
+            for (a in 0 until n) gain += jw[i, a] * cg[a]
+            gain /= r.sigma
+            val independent = r.reading.independentMm
+            v -= gain * gain * (r.sigma * r.sigma - independent * independent)
+            shared += abs(gain) * (r.sigma - independent)
+        }
+        return sqrt(v.coerceAtLeast(0.0)) + shared
+    }
+
     // Parameters.
     val names = model.parameters.map { it.name }
     val tol = ParameterState.DETERMINED_TOLERANCE
@@ -352,7 +385,7 @@ private fun analyseInternal(model: ConstraintModel, all: List<Reading>, o: Estim
         val direct = rows.indices.filter { r -> abs(abs(jTheta[r][i]) - 1.0) < 1e-9 && jTheta[r].indices.all { k -> k == i || abs(jTheta[r][k]) < 1e-9 } }
         val involved = rows.indices.filter { r -> abs(jTheta[r][i]) > 1e-12 }
         val cls = when { !determined -> ValueClass.ESTIMATED; direct.isNotEmpty() -> ValueClass.MEASURED; else -> ValueClass.INFERRED }
-        val sigma = if (determined) sqrt(scaled(meas, i, i).coerceAtLeast(0.0)) else sqrt(post[i][i].coerceAtLeast(0.0))
+        val sigma = sigmaOf(DoubleArray(n) { if (it == i) s0[i] else 0.0 }, if (determined) meas else postZ)
         val evidence = if (determined) involved.map { EvidenceRef(EvidenceKind.MEASUREMENT, rows[it].reading.id.v) }
         else listOf(EvidenceRef(EvidenceKind.ESTIMATE, "prior:${ps.name}")) + involved.map { EvidenceRef(EvidenceKind.MEASUREMENT, rows[it].reading.id.v) }
         states += ParameterState(
@@ -368,10 +401,7 @@ private fun analyseInternal(model: ConstraintModel, all: List<Reading>, o: Estim
         var frac = 0.0
         for (k in 0 until nullBasis.cols) { var d = 0.0; for (i in 0 until n) d += nullBasis[i, k] * gz[i] / nrm; frac += d * d }
         val determined = frac <= tol
-        val c = if (determined) meas else postZ
-        var v = 0.0
-        for (a in 0 until n) for (b in 0 until n) v += gz[a] * c[a, b] * gz[b]
-        return sqrt(v.coerceAtLeast(0.0)) to determined
+        return sigmaOf(gz, if (determined) meas else postZ) to determined
     }
 
     // Eliminated parameters are ASSUMED: value follows the tie expression.
@@ -387,6 +417,7 @@ private fun analyseInternal(model: ConstraintModel, all: List<Reading>, o: Estim
     }
 
     val baseBasis = weakestBasis(rows.map { it.reading.uncertainty.basis })
+    val sharedBias = rows.any { it.reading.sharedMm > 0.0 }
     val anyPlaceholderReading = rows.any { it.reading.uncertainty.isPlaceholder }
     val readParams = rows.flatMap { model.template.technique(it.reading.techniqueId)!!.expr.params() }.toSet()
     val outputs = model.template.outputs.map { od ->
@@ -410,9 +441,9 @@ private fun analyseInternal(model: ConstraintModel, all: List<Reading>, o: Estim
             standard = sigma.coerceAtLeast(1e-12), effectiveDof = null,
             terms = listOf(UncertaintyTerm(
                 "first-order propagation", TermType.TYPE_B, Distribution.NORMAL, sigma.coerceAtLeast(1e-12), sigma.coerceAtLeast(1e-12),
-                if (placeholder) "PLACEHOLDER: propagated from placeholder reading uncertainties" else if (determined) "propagated from reading uncertainties" else "template prior",
+                if (placeholder) "PLACEHOLDER: propagated from placeholder reading uncertainties" else if (determined) "propagated from reading uncertainties" + (if (sharedBias) "; what readings share (instrument bias) is added linearly, not averaged" else "") else "template prior",
             )),
-            basis = if (placeholder) UncertaintyBasis.PLACEHOLDER else basis, modelVersion = "propagation-1",
+            basis = if (placeholder) UncertaintyBasis.PLACEHOLDER else basis, modelVersion = if (sharedBias) "propagation-2" else "propagation-1",
         )
         val target = o.outputTargetsMm[od.name]
         val gradient = lin.gradient

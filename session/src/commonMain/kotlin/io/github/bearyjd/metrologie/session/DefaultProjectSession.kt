@@ -377,8 +377,8 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
                 link = linkView(link), linkText = linkText(link), battery = rt?.battery, capabilities = rt?.instrument?.capabilities.orEmpty(),
                 live = rt?.live?.takeIf { it.valid && it.value != null }?.let { LiveReading(it.value.toString(), it.display?.unit ?: "mm", it.at.bootNanos, it.kind.name) },
                 declaredJaw = rt?.declaredJaw, simulated = o.transport == TransportKind.SIMULATED || o.driverId == "sim",
-                check = doc?.checks?.lastOrNull { it.instrument == o.id }?.let(InstrumentChecks::view),
-                canRecordCheck = doc?.store?.latest(Ledgers.INSTRUMENTS, o.id.v) != null,
+                check = doc?.checks?.lastOrNull { it.instrument == o.id && InstrumentChecks.isOneDevice(o.transport) }?.let(InstrumentChecks::view),
+                canRecordCheck = InstrumentChecks.isOneDevice(o.transport) && doc?.store?.latest(Ledgers.INSTRUMENTS, o.id.v) != null,
             )
         }
     }
@@ -631,7 +631,10 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
 
     /** E2-7. The observations are written before the record that cites them; no measurement is touched. */
     private suspend fun recordCheck(d: ProjectDoc, e: UserEvent.RecordInstrumentCheck): CommandResult {
-        if (d.store.latest(Ledgers.INSTRUMENTS, e.id.v) == null) return CommandResult.Rejected("connect ${e.id.v} in this project first, so that the check names a known instrument")
+        val known = d.store.latest(Ledgers.INSTRUMENTS, e.id.v)?.payload
+            ?: return CommandResult.Rejected("connect ${e.id.v} in this project first, so that the check names a known instrument")
+        if (!InstrumentChecks.isOneDevice(ModelJson.json.decodeFromJsonElement(InstrumentRef.serializer(), known).transport))
+            return CommandResult.Rejected("the app cannot tell one keyboard-type caliper from another, so a check of one would also be used for the others; readings over this connection stay PLACEHOLDER")
         val parsed = try { InstrumentChecks.parse(e.request) } catch (r: InstrumentChecks.Refused) { return CommandResult.Rejected(r.reasons) }
         // Numbered from the ledger and the stored files: a file left by a write that stopped before its record keeps its name.
         val used = d.store.entries(Ledgers.CALIBRATIONS).map { it.entityId } +
@@ -776,7 +779,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         d: ProjectDoc, item: PlannedMeasurement?, source: ValueSource, instrument: InstrumentRef?, valueMm: Double, sequence: Long, mode: InstrumentMode, resolution: Quantity?,
     ): Pair<Uncertainty, List<CalibrationRef>> {
         val tech = item?.let { d.template.technique(it.technique.id) }
-        val check = instrument?.takeIf { source == ValueSource.INSTRUMENT && tech != null }?.let { InstrumentChecks.at(d.checks, it.id, sequence) }
+        val check = instrument?.takeIf { source == ValueSource.INSTRUMENT && tech != null }?.let { InstrumentChecks.at(d.checks, it, sequence) }
         if (check == null || !InstrumentChecks.covers(check, tech!!, valueMm, mode, resolution?.magnitude?.asDouble)) return uncertaintyFor(d, item) to emptyList()
         return check.derivedUncertainty to listOf(InstrumentChecks.ref(check))
     }
@@ -1364,7 +1367,8 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         // A case from a tapped outline always rests on PLACEHOLDER uncertainty (ADR-0018 decision 3), whatever the readings carry.
         // The same holds for a photo sketch: its cut-outs and bump-outs are estimates without a measured budget (ADR-0015, 0017).
         val placeholder = model.hasPlaceholder || tappedOutline || SketchFeatures.current(d.features) != null
-        val tappedNote = if (tappedOutline) "The outline, the corner radius and the marked features were tapped on a photo: unmeasured estimates with PLACEHOLDER uncertainty. Only the caliper readings are measurements. Nothing has been printed; no fit or accuracy claim." else null
+        val sketched = !tappedOutline && SketchFeatures.current(d.features) != null
+        val tappedNote = if (sketched && !model.hasPlaceholder) "The corner radius and cut-outs were sketched on a photo: unmeasured estimates with PLACEHOLDER uncertainty. Only the caliper readings are measurements." else if (tappedOutline) "The outline, the corner radius and the marked features were tapped on a photo: unmeasured estimates with PLACEHOLDER uncertainty. Only the caliper readings are measurements. Nothing has been printed; no fit or accuracy claim." else null
         val dir = "exports/${bundle.exportId}"
         val listed = d.store.blobs("export").associateBy { it.path }
         // Stored files are never rewritten, so a folder that already has its export.json is a finished bundle and that header lists
@@ -1391,7 +1395,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
                 // What is in the folder: a file stored by an earlier export of the same id was kept, so its size and hash are the stored
                 // ones (export.json differs on every run: it holds the manifest hash and the time).
                 bundle.exportId, dir, bundle.files.map { f -> listed["$dir/${f.path}"]?.let { ExportFileView(f.path, f.level.name, it.size.toInt(), it.sha256) } ?: ExportFileView(f.path, f.level.name, f.bytes.size, f.sha256) },
-                placeholder, (listOfNotNull(model.statusLine(), tappedNote) + bundle.warnings).filter { it.isNotBlank() }.joinToString("\n"),
+                placeholder, (listOfNotNull(model.statusLine(photoShape = sketched || tappedOutline), tappedNote) + bundle.warnings).filter { it.isNotBlank() }.joinToString("\n"),
             ),
         )
         return CommandResult.Done(bundle.exportId)

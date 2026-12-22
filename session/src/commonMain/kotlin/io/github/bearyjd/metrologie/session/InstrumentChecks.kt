@@ -15,9 +15,11 @@ import io.github.bearyjd.metrologie.core.model.Decimal
 import io.github.bearyjd.metrologie.core.model.Distribution
 import io.github.bearyjd.metrologie.core.model.InstrumentId
 import io.github.bearyjd.metrologie.core.model.InstrumentMode
+import io.github.bearyjd.metrologie.core.model.InstrumentRef
 import io.github.bearyjd.metrologie.core.model.ReferenceArtefact
 import io.github.bearyjd.metrologie.core.model.ResidualStats
 import io.github.bearyjd.metrologie.core.model.TermType
+import io.github.bearyjd.metrologie.core.model.TransportKind
 import io.github.bearyjd.metrologie.core.model.Uncertainty
 import io.github.bearyjd.metrologie.core.model.UncertaintyBasis
 import io.github.bearyjd.metrologie.core.model.UncertaintyTerm
@@ -121,11 +123,21 @@ internal object InstrumentChecks {
     }
 
     /**
+     * Whether an instrument id over [transport] stands for one physical caliper. All keyboard-type calipers share one id (Android's key path gives the
+     * app no caliper identity, and any external keyboard may be behind it), so a check of one would be applied to another: they have none.
+     * The serial and RFCOMM transports have no driver yet; they join when their ids are shown to be per device.
+     */
+    fun isOneDevice(transport: TransportKind): Boolean = when (transport) {
+        TransportKind.BLE_GATT, TransportKind.SIMULATED, TransportKind.REPLAY -> true
+        TransportKind.BLE_HID_KEYS, TransportKind.BT_CLASSIC_RFCOMM, TransportKind.USB_SERIAL -> false
+    }
+
+    /**
      * The newest check of [instrument] recorded before the reading whose first revision has number [sequence]: a later one never reaches
      * back. Ordered by the project's own numbering, because stamps of different boots cannot be compared (I-9).
      */
-    fun at(checks: List<InstrumentCheck>, instrument: InstrumentId, sequence: Long): InstrumentCheck? =
-        checks.lastOrNull { c -> c.instrument == instrument && c.conditions[AFTER]?.toLongOrNull()?.let { it < sequence } == true }
+    fun at(checks: List<InstrumentCheck>, instrument: InstrumentRef, sequence: Long): InstrumentCheck? = if (!isOneDevice(instrument.transport)) null else
+        checks.lastOrNull { c -> c.instrument == instrument.id && c.conditions[AFTER]?.toLongOrNull()?.let { it < sequence } == true }
 
     /**
      * Whether [check] covers a reading: outside jaws closed flat on the part, inside the range of block lengths, a plain (not min/max/hold/delta)

@@ -61,7 +61,11 @@ A capture first recorded after the check carries its `CalibrationRef` and its un
 it and the check covers it: outside jaws, not a ligament (web, wall, edge distance), within the block lengths, not MIN/MAX/HOLD/DELTA.
 Everything else stays PLACEHOLDER: typed values, inside and depth readings, earlier readings (also when they are confirmed or reassigned
 later). No value is corrected: `captures[].check.errorMm` is the error found at that length, for display, and the uncertainty is the one of an
-uncorrected reading. A photo sketch or tapped outline keeps the project and its exports labelled PLACEHOLDER.
+uncorrected reading. A photo sketch or tapped outline keeps the project, `export.json` and the case files labelled PLACEHOLDER; files that hold
+only the measured part (its script, drawings and mesh) state the budgets of the readings.
+
+Keyboard-type (HID) calipers get no check: they all share one instrument id, so a check of one would be used for another. The record is refused and
+their readings stay PLACEHOLDER.
 
 ### Captures
 
@@ -113,8 +117,9 @@ import. Archives for other projects, new ids and forks are unaffected.
   superseded evidence; `project.verify()` reports I-3/I-7 findings on those historic blobs (tests tolerate exactly
   these two checks).
 - A gauge-block check belongs to one project; it is not carried over to another. Inside-jaw offset and depth mode have no entry.
-- The estimator treats readings as independent. The bias of a checked caliper is shared by all its readings, so the sigma of a size read
-  several times shrinks more than it should (DATA_MODEL I-16). Judge by the U of a single reading.
+- The whole uncertainty of a checked reading counts as shared by all readings of that check (DATA_MODEL I-16): it adds linearly and repeats never
+  shrink it, not even the part that is independent scatter. The consistency test uses the same sigma, so it cannot see a bias that all
+  readings share, and a caliper with a large bias is cross-checked less sharply.
 - Templates are code-defined and hash-checked on open.
 - Evidence labels: the behaviour above is DEMONSTRATED by the simulator tests only; nothing was exercised with real
   instruments in this module.

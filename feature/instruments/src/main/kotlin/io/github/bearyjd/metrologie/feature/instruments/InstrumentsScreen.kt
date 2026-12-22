@@ -258,6 +258,7 @@ private fun InstrumentCard(i: InstrumentView, onConnect: () -> Unit, onDisconnec
             }
             if (i.connected) JawPicker(i, onJaw)
             if (canOfferCheck(i)) CheckSection(i, onCheck)
+            else if (isHid(i)) Text(stringResource(R.string.check_no_identity), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

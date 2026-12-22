@@ -77,9 +77,10 @@ public class ExportModel private constructor(
     /** File-name safe stem. */
     public val stem: String get() = modelId.map { if (it.isLetterOrDigit() || it == '-' || it == '_') it else '_' }.joinToString("")
 
-    /** Status sentence; "determined, unverified" unless the model is VERIFIED and carries no placeholder. */
-    public fun statusLine(): String = when {
-        status == ModelStatus.VERIFIED && !hasPlaceholder -> "model status VERIFIED" + (accuracyClass?.let { " (accuracy class $it)" } ?: "")
+    /** Status sentence; "determined, unverified" unless the model is VERIFIED and carries no placeholder.
+     * [photoShape]: the file also uses a shape marked on a photo (sketch or tapped outline), which never has a measured budget. */
+    public fun statusLine(photoShape: Boolean = false): String = when {
+        status == ModelStatus.VERIFIED && !hasPlaceholder && !photoShape -> "model status VERIFIED" + (accuracyClass?.let { " (accuracy class $it)" } ?: "")
         else -> "model status: determined, unverified (not an accuracy claim)"
     }
 
@@ -87,13 +88,16 @@ public class ExportModel private constructor(
      * Banner lines shared by every human-readable format. Always states units and sigma convention; states the
      * PLACEHOLDER warning whenever any parameter rests on placeholder uncertainty.
      */
-    public fun bannerLines(): List<String> = buildList {
+    public fun bannerLines(photoShape: Boolean = false): List<String> = buildList {
         add("Metrologie export: model $modelId, template $templateId")
-        add(statusLine())
+        add(statusLine(photoShape))
         add("Units: millimetres. sigma = standard uncertainty (k = 1). Display resolution is not accuracy.")
         if (hasPlaceholder) {
             add("WARNING: PLACEHOLDER uncertainty. The sigma of " + placeholderParams.joinToString(", ") { it.name } +
                 " rests on a PLACEHOLDER budget and is unverified; do not rely on these dimensions for fit or tolerance.")
+        } else if (photoShape) {
+            add("WARNING: PLACEHOLDER uncertainty. Only the readings " + params.joinToString(", ") { it.name } +
+                " have a non-placeholder budget; what was marked on a photo (outline, corner radius, cut-outs) is ESTIMATED, unverified and not to be relied on for fit or tolerance.")
         } else add("Uncertainty budgets of all parameters are non-placeholder; this is still not an accuracy claim.")
         assumedShape?.let { add("ASSUMED shape, not measured: $it.") }
         if (assumptions.isNotEmpty()) add("Assumptions: " + assumptions.joinToString("; "))

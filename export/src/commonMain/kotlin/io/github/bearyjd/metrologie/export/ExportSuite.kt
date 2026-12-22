@@ -46,12 +46,15 @@ public data class ExportContext(
 /**
  * Header text of the phone-case STL. [Stl.binary] keeps only 80 bytes ("bin " plus this text), so each text is at most 76 characters (tested) and
  * the partial-run note comes FIRST: appended at the end it was cut off. A run cut short by the time budget has the same shape but more
- * triangles, so its bytes differ from a full run.
+ * triangles, so its bytes differ from a full run. A photo sketch (every bump-out is part of one) is named with its PLACEHOLDER label, whatever
+ * the readings carry.
  */
-internal fun caseStlHeaderText(budgetHit: Boolean, bumpout: Boolean = false, outline: Boolean = false): String =
+internal fun caseStlHeaderText(budgetHit: Boolean, bumpout: Boolean = false, outline: Boolean = false, sketched: Boolean = bumpout): String =
     if (outline) outlineStlHeaderText(budgetHit, bumpout)
-    else if (bumpout && budgetHit) "PARTLY SIMPLIFIED; BUMP-OUT ESTIMATED, margin ASSUMED; not print-verified"
-    else if (bumpout) "BUMP-OUT ESTIMATED, margin ASSUMED; phone case mm; not print-verified"
+    else if (bumpout && budgetHit) "PARTLY SIMPLIFIED; BUMP-OUT ESTIMATED (PLACEHOLDER); not print-verified"
+    else if (bumpout) "BUMP-OUT ESTIMATED (PLACEHOLDER); phone case mm; not print-verified"
+    else if (sketched && budgetHit) "PARTLY SIMPLIFIED; SKETCH ESTIMATED (PLACEHOLDER); not print-verified"
+    else if (sketched) "SKETCHED SHAPE ESTIMATED (PLACEHOLDER); phone case mm; not print-verified"
     else if (budgetHit) "PARTLY SIMPLIFIED (time budget hit), ASSUMED fit, not print-verified"
     else "phone case, units mm, ASSUMED fit and wall, not verified on a print"
 
@@ -72,8 +75,8 @@ private fun outlineStlHeaderText(budgetHit: Boolean, bumpout: Boolean): String =
  */
 internal fun case3mfMetadata(model: ExportModel, budgetHit: Boolean, bumpout: Boolean, outline: Boolean, sketched: Boolean, notes: List<String>): List<Pair<String, String>> {
     val lines = ArrayList<String>()
-    lines += caseStlHeaderText(budgetHit, bumpout, outline)
-    lines += model.bannerLines()
+    lines += caseStlHeaderText(budgetHit, bumpout, outline, sketched || bumpout)
+    lines += model.bannerLines(photoShape = outline || sketched)
     if (outline) lines += "The outline and the features marked on it were tapped on a photo: ESTIMATED with PLACEHOLDER uncertainty, never measured. Only the caliper readings are measurements."
     else if (sketched) lines += "Corner radius and cut-outs were sketched on a photo: ESTIMATED, not measured."
     lines += "Fit constants (gap, wall, lip, cut-out margin) are ASSUMED, not measured."
@@ -136,6 +139,8 @@ public object ExportSuite {
             if (part is PartGeometry.Plate && (part.eyMm != null || part.pyMm != null)) "plate-rows-from-readings" else null,
             if (part is PartGeometry.Cylinder && PartGeometry.stockChordTol(part.d / 2, options.chordTolMm) < options.chordTolMm) "cylinder-finer" else null,
             if (hasCaseMesh(model, options, caseOutline)) "case-edges-kept" else null,
+            // Not the shape but the label of a sketched case: a stored bundle would keep the STL and 3MF whose header does not say PLACEHOLDER.
+            if (options.caseSketch != null && caseOutline == null && hasCaseMesh(model, options, null)) "sketch-labelled" else null,
         )
     }
 
@@ -260,7 +265,7 @@ public object ExportSuite {
                 val caseMesh = CaseMesh.build(b.l, b.w, b.h, caseSketch, onProgress = onProgress, stats = simplifyStats)
                 // The time budget can cut the simplification short: same shape, more triangles, bytes differ from a full run. Say so in the files themselves.
                 val bump = caseSketch?.bumpouts?.isNotEmpty() == true
-                files += caseMeshFiles(stem, "phone_case", caseMesh, caseStlHeaderText(simplifyStats.budgetHit, bump),
+                files += caseMeshFiles(stem, "phone_case", caseMesh, caseStlHeaderText(simplifyStats.budgetHit, bump, sketched = caseSketch != null),
                     case3mfMetadata(model, simplifyStats.budgetHit, bump, outline = false, sketched = caseSketch != null, notes = allNotes), mustBeClosed = false)
             }
             if (partFiles) files += ExportFile("$stem.3mf", threeMf(model, options.chordTolMm), ExportLevel.MESH, "model/3mf")
@@ -320,7 +325,7 @@ public object ExportHeader {
             "model" to linkedMapOf<String, Any?>(
                 "id" to model.modelId, "templateId" to model.templateId, "templateHash" to model.templateHash,
                 "geometryProgramHash" to model.geometryProgramHash, "status" to model.status, "accuracyClass" to model.accuracyClass,
-                "statement" to if (carrier) CARRIER_STATEMENT else model.statusLine(), "assumptions" to model.assumptions, "discrete" to model.discrete,
+                "statement" to if (carrier) CARRIER_STATEMENT else model.statusLine(photoShape = caseOutline != null || sketched), "assumptions" to model.assumptions, "discrete" to model.discrete,
                 "parameters" to model.params.map { p ->
                     linkedMapOf<String, Any?>(
                         "name" to p.name, "valueMm" to JsonOut.Raw(Fmt.num(p.valueMm, 9)), "sigmaMm" to JsonOut.Raw(Fmt.num(p.sigmaMm, 9)),

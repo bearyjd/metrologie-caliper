@@ -529,7 +529,7 @@ class TappedOutlineSessionTest {
         val scad = rig.exportFile(id, "_phone_case.scad").decodeToString()
         assertTrue(scad.contains("protrusion typed: 22.27 mm (ESTIMATED)") && scad.contains("TYPED from a caliper reading (not a captured reading)") && scad.contains("Nothing has been printed"), scad.take(1500))
         val stl = rig.exportFile(id, "_phone_case.stl")
-        assertTrue(stl.copyOfRange(0, 80).decodeToString().contains("BUMP-OUT ESTIMATED, margin ASSUMED"))
+        assertTrue(stl.copyOfRange(0, 80).decodeToString().contains("BUMP-OUT ESTIMATED (PLACEHOLDER)"))
         // the case is longer than the plain one by the typed number plus the ASSUMED clearance, at one end
         val mesh = assertNotNull(io.github.bearyjd.metrologie.export.Stl.parseBinary(stl))
         val lengthX = mesh.bounds().max.x - mesh.bounds().min.x

@@ -91,9 +91,9 @@ class OutlineCaseTest {
         assertTrue(sketched.exportId != "ex-e13bd27d7397", sketched.exportId)
         assertEquals("fcce0cf0ec050e1b37898fd1501c8aae115739fb17f8e8651981358caef5a621", sha(asBeforeCase3mf(sketched, "ex-e13bd27d7397", sk)))
         assertEquals("phone case, units mm, ASSUMED fit and wall, not verified on a print", caseStlHeaderText(false))
-        assertEquals("BUMP-OUT ESTIMATED, margin ASSUMED; phone case mm; not print-verified", caseStlHeaderText(false, true))
+        assertEquals("BUMP-OUT ESTIMATED (PLACEHOLDER); phone case mm; not print-verified", caseStlHeaderText(false, true))
         assertEquals("PARTLY SIMPLIFIED (time budget hit), ASSUMED fit, not print-verified", caseStlHeaderText(true))
-        assertEquals("PARTLY SIMPLIFIED; BUMP-OUT ESTIMATED, margin ASSUMED; not print-verified", caseStlHeaderText(true, true))
+        assertEquals("PARTLY SIMPLIFIED; BUMP-OUT ESTIMATED (PLACEHOLDER); not print-verified", caseStlHeaderText(true, true))
     }
 
     @Test fun signedDistanceToAPolygonIsExact() {

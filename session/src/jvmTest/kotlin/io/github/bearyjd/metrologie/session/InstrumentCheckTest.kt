@@ -9,6 +9,11 @@ import io.github.bearyjd.metrologie.core.model.ModelJson
 import io.github.bearyjd.metrologie.core.model.ModelStatus
 import io.github.bearyjd.metrologie.core.model.Sha256
 import io.github.bearyjd.metrologie.core.model.UncertaintyBasis
+import io.github.bearyjd.metrologie.core.model.TransportKind
+import io.github.bearyjd.metrologie.drivers.api.FakeConfig
+import io.github.bearyjd.metrologie.drivers.api.FakeInstrument
+import io.github.bearyjd.metrologie.drivers.api.Instrument
+import io.github.bearyjd.metrologie.drivers.api.RawFrameRecorder
 import io.github.bearyjd.metrologie.project.Ledgers
 import io.github.bearyjd.metrologie.project.ZipArchiveCodec
 import kotlin.test.Test
@@ -19,6 +24,7 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import okio.Path.Companion.toPath
@@ -42,10 +48,10 @@ class InstrumentCheckTest {
     }
 
     /** Measures the active item of a block; returns the live capture. */
-    private suspend fun Rig.read(confirm: Boolean = true): CaptureView {
+    private suspend fun Rig.read(confirm: Boolean = true, offset: Double = 0.0): CaptureView {
         val item = guidance.active!!
         if (state.instruments.first { it.id == SIM }.declaredJaw != item.jaw) ok(UserEvent.DeclareJawMode(SIM, item.jaw))
-        press(size.getValue(item.techniqueId.removePrefix("len_").take(1)))
+        press(size.getValue(item.techniqueId.removePrefix("len_").take(1)) + offset)
         val c = pending.single { it.planItemId == item.id }
         if (confirm) ok(UserEvent.ConfirmCapture(c.id))
         return capture(c.id)
@@ -183,6 +189,82 @@ class InstrumentCheckTest {
         assertTrue(refuse.reasons.any { "sketched" in it }, refuse.toString())
         rig.ok(UserEvent.Export(ExportRequest(meshes = false)))
         assertTrue(rig.state.export.last!!.placeholderLabelled)
+    }
+
+    @Test fun theBiasOfACheckedCaliperDoesNotAverageDownWithRepeats() = runTest {
+        for (offset in listOf(0.03, 0.10, 0.30)) {
+            val (rig, pid) = block()
+            val biased = table.copy(blocks = listOf("5", "50", "100").map { n -> GaugeBlockRow(n, List(3) { "%.2f".format(java.util.Locale.ROOT, n.toDouble() + offset) }) })
+            rig.ok(UserEvent.RecordInstrumentCheck(SIM, biased))
+            while (rig.guidance.active != null) rig.read(offset = offset)
+            val single = rig.measurements(pid).last().uncertainty.standard
+            val outputs = rig.guidance.outputs.filter { it.name in size }
+            assertEquals(size.keys, outputs.map { it.name }.toSet())
+            assertTrue(rig.guidance.completed.size > size.size, "every size was read more than once")
+            for (o in outputs) {
+                assertEquals(UncertaintyBasis.GAUGE_BLOCK_CHECK, o.basis)
+                assertEquals(single, o.sigmaMm, 1e-7, "offset $offset, ${o.name}: repeats do not shrink the budget of the check")
+                assertTrue(kotlin.math.abs(o.valueMm - size.getValue(o.name)) <= 2 * o.sigmaMm, "offset $offset, ${o.name}: the true size is inside U")
+            }
+            rig.ok(UserEvent.Export(ExportRequest(meshes = false)))
+            val scad = rig.reopen(pid).let { s -> s.blobs("export").first { it.path.endsWith(".scad") && "_phone_case" !in it.path }.let { s.readBlob(it.path).decodeToString() } }
+            val sigma = Regex("""\nL = [^\n]*sigma ([0-9.]+) mm""").find(scad)!!.groupValues[1].toDouble()
+            assertEquals(single, sigma, 1e-5)
+            assertNoProblems(rig.problems(pid))
+        }
+    }
+
+    @Test fun aKeyboardTypeCaliperHasNoIdentitySoNoCheckIsAcceptedOrApplied() = runTest {
+        val hid = InstrumentId("hid-keyboard")
+        val fakes = ArrayList<FakeInstrument>()
+        lateinit var rig: Rig
+        val factory = object : InstrumentFactory {
+            override fun offers() = listOf(InstrumentOffer(hid, "Keyboard-type caliper", "hid-wedge", TransportKind.BLE_HID_KEYS))
+            override fun create(id: InstrumentId, recorder: RawFrameRecorder, scope: CoroutineScope): Instrument? {
+                if (id != hid) return null
+                val fake = FakeInstrument(hid, clock = rig.clock, config = FakeConfig(session = "hid-${fakes.size}")).also { fakes += it }
+                return object : Instrument by fake { override val transportKind = TransportKind.BLE_HID_KEYS }
+            }
+        }
+        rig = Rig(this, codec = ZipArchiveCodec, extraFactories = listOf(factory))
+        val pid = (rig.ok(UserEvent.CreateProject(NewProjectRequest("Block", "block"))) as CommandResult.Done).message!!
+        rig.ok(UserEvent.ConnectInstrument(hid)); rig.run()
+        val heads = rig.heads(pid)
+        val r = assertIs<CommandResult.Rejected>(rig.send(UserEvent.RecordInstrumentCheck(hid, table)))
+        assertTrue("PLACEHOLDER" in r.reasons.single(), r.toString())
+        assertEquals(heads, rig.heads(pid))
+        val view = rig.state.instruments.first { it.id == hid }
+        assertFalse(view.canRecordCheck); assertNull(view.check)
+        rig.ok(UserEvent.DeclareJawMode(hid, rig.guidance.active!!.jaw))
+        rig.tick(1500); fakes.last().setTrueValueMm(60.12); fakes.last().pressButton(); rig.run()
+        val m = rig.measurements(pid).last()
+        assertEquals(hid, m.instrument!!.id)
+        assertTrue(m.uncertainty.isPlaceholder && m.calibrationRefs.isEmpty())
+        // A record that names such an instrument all the same (an imported project) covers nothing.
+        rig.connect(); rig.ok(UserEvent.RecordInstrumentCheck(SIM, table))
+        val c = assertIs<InstrumentCheck>(rig.reopen(pid).fold().state.calibrations.single()).copy(instrument = hid)
+        assertNull(InstrumentChecks.at(listOf(c), m.instrument!!, Long.MAX_VALUE))
+        assertNotNull(InstrumentChecks.at(listOf(c), m.instrument!!.copy(transport = TransportKind.BLE_GATT), Long.MAX_VALUE))
+    }
+
+    @Test fun theCaseFilesOfASketchedCaseSayPlaceholderAlthoughEveryReadingIsChecked() = runTest {
+        val (rig, pid) = block()
+        rig.ok(UserEvent.RecordInstrumentCheck(SIM, table))
+        while (rig.guidance.active != null) rig.read()
+        rig.ok(UserEvent.SaveSketch(io.github.bearyjd.metrologie.export.CaseSketch(3.0, emptyList())))
+        rig.ok(UserEvent.Export())
+        val s = rig.reopen(pid)
+        val files = s.blobs("export").associate { it.path.substringAfterLast('/') to s.readBlob(it.path) }
+        fun text(end: String) = files.entries.single { it.key.endsWith(end) }.value.decodeToString()
+        for (end in listOf("_phone_case.scad", "_phone_case.3mf")) {
+            val t = text(end)
+            assertTrue("WARNING: PLACEHOLDER uncertainty" in t && "determined, unverified" in t, "$end: ${t.take(600)}")
+            assertFalse("status VERIFIED" in t || "are non-placeholder" in t, end)
+        }
+        assertTrue("PLACEHOLDER" in text("_phone_case.stl").take(80))
+        assertFalse("status VERIFIED" in text("export.json"))
+        assertFalse("status VERIFIED" in rig.state.export.last!!.statement, rig.state.export.last!!.statement)
+        assertTrue("PLACEHOLDER" in rig.state.export.last!!.statement)
     }
 
     @Test fun recordInstrumentAndCitationsRoundTripThroughAPackage() = runTest {
