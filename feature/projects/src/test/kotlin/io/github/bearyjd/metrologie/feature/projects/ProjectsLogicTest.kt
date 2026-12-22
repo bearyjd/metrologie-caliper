@@ -103,6 +103,31 @@ class CaseSketchOfTest {
     }
 }
 
+class TappedShapeTest {
+    private fun pts(vararg xy: Double) = (0 until xy.size / 2).map { io.github.bearyjd.metrologie.export.OutlinePointMm(xy[2 * it], xy[2 * it + 1]) }
+
+    @Test fun aFinishedShapeReachesTheSketchWithItsPointsAsTapped() {
+        var p = emptyList<io.github.bearyjd.metrologie.export.OutlinePointMm>()
+        val taps = pts(-60.0, -25.0, -40.0, -25.0, -40.0, -15.0, -50.0, -15.0, -60.0, -5.0)
+        for (t in taps) { p = addShapePoint(p, t); p = addShapePoint(p, t.copy(x = t.x + 0.1)) } // every tap a double tap
+        assertEquals(taps, p)
+        val r = finishShape(p, 150.0, 70.0)
+        assertNull(r.message)
+        val c = caseSketchOf(8.0, listOf(r.cutout!!)).cutouts.single()
+        assertEquals(taps, c.points)
+        assertEquals(listOf(-60.0, -25.0, -40.0, -5.0), listOf(c.x0, c.y0, c.x1, c.y1))
+        assertTrue(sketchComplete(caseSketchOf(8.0, listOf(c))))
+    }
+
+    @Test fun aShapeThatCannotBeUsedSaysWhyInAPlainSentence() {
+        fun message(vararg xy: Double) = finishShape(pts(*xy), 150.0, 70.0).also { assertNull(it.cutout) }.message!!
+        assertEquals("The shape needs at least 3 points (it has 2).", message(0.0, 0.0, 9.0, 9.0))
+        assertEquals("The shape crosses or touches itself (the line after point 1 and the line after point 3); tap the points in order, going round the opening once.", message(0.0, 0.0, 9.0, 9.0, 9.0, 0.0, 0.0, 9.0))
+        assertEquals("The shape is too small: it covers less than 1 square mm.", message(0.0, 0.0, 1.0, 0.0, 0.5, 1.0))
+        assertTrue(message(60.0, 0.0, 90.0, 0.0, 70.0, 20.0).startsWith("The shape sticks out of the phone"))
+    }
+}
+
 class SketchHandOffTest {
     private val sketch = io.github.bearyjd.metrologie.export.CaseSketch(9.0, emptyList())
 

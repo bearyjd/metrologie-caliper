@@ -17,8 +17,10 @@ public object ModelJson {
      * (ADR-0017) are stored as features. A project gets `minReaderVersion` 1.1 only when it holds one, so every other project still opens in a 1.0 reader.
      * 1.2 (MINOR, additive): an outline tapped on a photo (ADR-0018) is stored as features `tap-outline`, `tap-mark-N` and
      * `tap-outline-derived`. A project gets `minReaderVersion` 1.2 only when it holds a tapped outline.
+     * 1.3 (MINOR, additive): a photo-sketch cut-out tapped point by point (ADR-0019), role `cutout-polygon:ROLE` on `sketch-cutout-N`. A
+     * project gets `minReaderVersion` 1.3 only when it holds one.
      */
-    public const val FORMAT_VERSION: String = "1.2"
+    public const val FORMAT_VERSION: String = "1.3"
 
     /** The `minReaderVersion` of a project that needs nothing newer than the first format. */
     public const val BASE_MIN_READER: String = "1.0"

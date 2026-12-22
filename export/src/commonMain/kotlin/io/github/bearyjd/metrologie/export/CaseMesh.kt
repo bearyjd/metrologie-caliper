@@ -81,9 +81,11 @@ public object CaseMesh {
         val cx = outL / 2; val cy = outW / 2
         val m = CaseDesign.CUT_MARGIN
         val cuts = ArrayList<Box>()
+        val shapes = ArrayList<CutoutPolygon.Opening>() // cut-outs tapped point by point (ADR-0019), through the floor
         sketch?.cutouts?.forEach { c ->
             val xa = cx - c.x1 - m; val xb = cx - c.x0 + m; val ya = cy - c.y1 - m; val yb = cy - c.y0 + m
-            if (c.role == CutoutRole.CAMERA) cuts += Box(xa, xb, ya, yb, -1.0, wall + 1)
+            if (c.isPolygon) shapes += CutoutPolygon.Opening(c, cx, cy, outlineRound(stepMm))
+            else if (c.role == CutoutRole.CAMERA) cuts += Box(xa, xb, ya, yb, -1.0, wall + 1)
             else {
                 val mx = (c.x0 + c.x1) / 2; val my = (c.y0 + c.y1) / 2
                 val dLeft = mx + lengthMm / 2; val dRight = lengthMm / 2 - mx; val dTop = my + widthMm / 2; val dBottom = widthMm / 2 - my
@@ -119,10 +121,16 @@ public object CaseMesh {
             d = max(d, -cav)
             d = max(d, -slab(rrect(x, y, cx, cy, cavL - 2 * lip, cavW - 2 * lip, max(0.01, corner + fit - lip)), z, wall - 0.01, totalH + 1))
             for (b in cuts) d = max(d, -b.sdf(x, y, z))
+            if (shapes.isNotEmpty()) {
+                // -slab(sd, z, -1, wall + 1) = min(-sd, inZ), so where d is at least inZ already the polygon need not be measured.
+                val inZ = min(z + 1, wall + 1 - z)
+                if (d < inZ) for (s in shapes) d = max(d, min(-s.sd(x, y), inZ))
+            }
             d
         }
-        val dense = surfaceNets(fn, -2 * stepMm - padLo, -2 * stepMm - padFront, -2 * stepMm, outL + 2 * stepMm + padHi, outW + 2 * stepMm + padBack, totalH + 2 * stepMm, stepMm, prune,
+        val raw = surfaceNets(fn, -2 * stepMm - padLo, -2 * stepMm - padFront, -2 * stepMm, outL + 2 * stepMm + padHi, outW + 2 * stepMm + padBack, totalH + 2 * stepMm, stepMm, prune,
             if (!simplify || onProgress == null) onProgress else { p -> onProgress(p * SIMPLIFY_START) })
+        val dense = if (shapes.isEmpty()) raw else weldCoincident(raw) // without a tapped shape the bytes are those from before ADR-0019
         if (!simplify) return dense
         val slim = FlatSimplify.run(dense, budgetMs = simplifyBudgetMs, stats = stats, onProgress = onProgress?.let { cb -> { q -> cb(SIMPLIFY_START + (SIMPLIFY_DONE - SIMPLIFY_START) * q) } })
         onProgress?.invoke(1f)

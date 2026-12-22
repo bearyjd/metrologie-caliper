@@ -11,7 +11,27 @@ public enum class CutoutRole { CAMERA, BUTTON, PORT, SPEAKER }
  * A cut-out sketched on a photo of the phone's back, in millimetres from the phone's centre: x along the length (right in the
  * picture), y along the width (down in the picture), as the picture shows it. ESTIMATED from pixels, never measured.
  */
-public data class CaseCutout(val role: CutoutRole, val x0: Double, val y0: Double, val x1: Double, val y1: Double)
+public data class CaseCutout(
+    val role: CutoutRole, val x0: Double, val y0: Double, val x1: Double, val y1: Double,
+    /**
+     * Corners of a cut-out tapped point by point (ADR-0019), in the order tapped, same millimetres as the box; empty for a box.
+     * When not empty the box is the bounding box of these points: make one with [polygon]. Only a [CutoutRole.CAMERA] opening may have them.
+     */
+    val points: List<OutlinePointMm> = emptyList(),
+) {
+    public val isPolygon: Boolean get() = points.isNotEmpty()
+
+    /** The export id is hashed from this text (`ExportSuite.exportId`): for a box it is the text from before [points] existed, so no id changes. */
+    override fun toString(): String = "CaseCutout(role=$role, x0=$x0, y0=$y0, x1=$x1, y1=$y1${if (points.isEmpty()) "" else ", points=$points"})"
+
+    public companion object {
+        /** A cut-out through the tapped [points] with its bounding box. Whether the points make a usable shape is said by [CaseSketch.problems]. */
+        public fun polygon(role: CutoutRole, points: List<OutlinePointMm>): CaseCutout {
+            require(points.isNotEmpty()) { "a polygon cut-out needs points" }
+            return CaseCutout(role, points.minOf { it.x }, points.minOf { it.y }, points.maxOf { it.x }, points.maxOf { it.y }, points)
+        }
+    }
+}
 
 /** Where an attached plug stands out of the phone. Only [EDGE] is built (ADR-0017); [BACK] is kept so the data model can hold it, and is refused at export. */
 public enum class BumpoutKind { EDGE, BACK }
@@ -187,6 +207,7 @@ public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseC
         if (cutouts.size > MAX_CUTOUTS) add("more than $MAX_CUTOUTS cut-outs")
         cutouts.forEachIndexed { i, c ->
             val v = listOf(c.x0, c.y0, c.x1, c.y1)
+            if (c.isPolygon) CutoutPolygon.problem(c)?.let { add("cut-out ${i + 1} (${c.role}) $it"); return@forEachIndexed }
             when {
                 v.any { !it.isFinite() } -> add("cut-out ${i + 1} has a value that is not a number")
                 c.x1 - c.x0 < MIN_SIZE || c.y1 - c.y0 < MIN_SIZE -> add("cut-out ${i + 1} (${c.role}) is smaller than $MIN_SIZE mm")

@@ -5,6 +5,9 @@ import io.github.bearyjd.metrologie.session.CommandResult
 import io.github.bearyjd.metrologie.export.CaseBumpout
 import io.github.bearyjd.metrologie.export.CaseCutout
 import io.github.bearyjd.metrologie.export.CaseSketch
+import io.github.bearyjd.metrologie.export.CutoutPolygon
+import io.github.bearyjd.metrologie.export.CutoutRole
+import io.github.bearyjd.metrologie.export.OutlinePointMm
 import io.github.bearyjd.metrologie.session.NewProjectRequest
 import io.github.bearyjd.metrologie.session.ProjectListItem
 import io.github.bearyjd.metrologie.session.TemplateOption
@@ -109,9 +112,29 @@ internal fun phoneCaseRequest(name: String, l: String, w: String, t: String): Ne
  */
 internal fun caseSketchOf(radiusMm: Double, cutouts: List<CaseCutout>, bumpouts: List<CaseBumpout> = emptyList()): CaseSketch = CaseSketch(
     radiusMm,
-    cutouts.map { CaseCutout(it.role, minOf(it.x0, it.x1), minOf(it.y0, it.y1), maxOf(it.x0, it.x1), maxOf(it.y0, it.y1)) },
+    cutouts.map { if (it.isPolygon) it else CaseCutout(it.role, minOf(it.x0, it.x1), minOf(it.y0, it.y1), maxOf(it.x0, it.x1), maxOf(it.y0, it.y1)) },
     bumpouts.map { CaseBumpout(it.kind, minOf(it.x0, it.x1), minOf(it.y0, it.y1), maxOf(it.x0, it.x1), maxOf(it.y0, it.y1), it.protrusionMm, it.unitChecked) },
 )
+
+/** Adds a tap to a cut-out shape being drawn (ADR-0019), in phone millimetres. A second tap on the spot of the last one (a double tap) is left out. */
+internal fun addShapePoint(points: List<OutlinePointMm>, p: OutlinePointMm): List<OutlinePointMm> {
+    val last = points.lastOrNull()
+    return if (last != null && kotlin.math.hypot(p.x - last.x, p.y - last.y) < CutoutPolygon.MIN_EDGE_MM) points else points + p
+}
+
+/** What came of finishing a tapped shape: the cut-out, or the reason it cannot be used as a sentence for the user. */
+internal class ShapeResult(val cutout: CaseCutout?, val message: String?)
+
+/**
+ * Finishes a camera cut-out tapped point by point (ADR-0019), with the checks of the save and the export, against the phone size typed so far. The points are ESTIMATED from
+ * taps and are never changed here: a shape that cannot be used is refused, not repaired.
+ */
+internal fun finishShape(points: List<OutlinePointMm>, lengthMm: Double, widthMm: Double): ShapeResult {
+    if (points.size < CutoutPolygon.MIN_POINTS) return ShapeResult(null, "The shape needs at least ${CutoutPolygon.MIN_POINTS} points (it has ${points.size}).")
+    val c = CaseCutout.polygon(CutoutRole.CAMERA, points)
+    val problem = CaseSketch(0.0, listOf(c)).problems(lengthMm, widthMm).firstOrNull() ?: return ShapeResult(c, null)
+    return ShapeResult(null, problem.replace("cut-out 1 (${CutoutRole.CAMERA})", "The shape").replaceFirstChar { it.uppercase() } + ".")
+}
 
 /**
  * The protrusion the user typed for a bump-out (ADR-0017), in millimetres; comma or point. Null when blank or not a plain finite number.

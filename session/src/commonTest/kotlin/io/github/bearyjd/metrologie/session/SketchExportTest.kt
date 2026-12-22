@@ -101,6 +101,25 @@ class SketchExportTest {
         assertTrue(rig.exportFile(id, "_phone_case.scad").decodeToString().contains("NOT included"))
     }
 
+    @Test fun aTappedShapeReachesTheScriptTheStlAndThe3mfAfterReopening() = runTest {
+        val rig = Rig(this)
+        val id = rig.measuredPhone()
+        val shape = CaseCutout.polygon(CutoutRole.CAMERA, listOf(-70.0 to -30.0, -45.0 to -30.0, -45.0 to -20.0, -58.0 to -20.0, -58.0 to -8.0, -70.0 to -8.0).map { io.github.bearyjd.metrologie.export.OutlinePointMm(it.first, it.second) })
+        rig.ok(UserEvent.SaveSketch(CaseSketch(11.0, listOf(cam))))
+        rig.ok(UserEvent.Export())
+        val boxStl = rig.exportFile(id, "_phone_case.stl")
+        rig.ok(UserEvent.SaveSketch(CaseSketch(11.0, listOf(shape))))
+        rig.ok(UserEvent.CloseProject)
+        rig.ok(UserEvent.OpenProject(id))
+        rig.ok(UserEvent.Export())
+        assertFalse(assertNotNull(rig.state.export.last).statement.contains("not applied"))
+        assertTrue(rig.exportFile(id, "_phone_case.scad").decodeToString().contains("[cx - (-58), cy - (-20)]"))
+        val stl = rig.exportFile(id, "_phone_case.stl")
+        assertFalse(boxStl.contentEquals(stl), "the shape is not cut as its bounding box")
+        assertTrue(io.github.bearyjd.metrologie.export.Stl.parseBinary(stl)!!.validate().valid)
+        assertTrue(rig.exportFile(id, "_phone_case.3mf").isNotEmpty())
+    }
+
     @Test fun sketchSavedBeforeMeasuringSurvivesIntoTheExport() = runTest {
         val rig = Rig(this)
         val id = (rig.ok(UserEvent.CreateProject(NewProjectRequest("Phone case", "block"))) as CommandResult.Done).message!!
