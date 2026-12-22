@@ -48,8 +48,51 @@ class ScrubberMacTest {
         s.learn(obj("serial" to "123456"))
         s.learn(obj("serial" to "AB-7.1(x)"))
         assertEquals("caliper instrument-1, spare instrument-2.", s.text("caliper 123456, spare ab-7.1(X)."))
-        for (kept in listOf("0.123456", "123456.7", "a123456b", "2026-12-22T06:24:07.123456Z")) assertEquals(kept, s.text(kept))
+        for (kept in listOf("0.123456", "123456.7", "-0,123456 mm", "9123456", "1234567", "2026-12-22T06:24:07.123456Z")) assertEquals(kept, s.text(kept))
         assertEquals(JsonPrimitive("instrument-1"), s.obj(obj("serial" to "123456"))["serial"])
+    }
+
+    @Test fun aKnownSerialIsFoundNextToLettersAndPunctuation() {
+        val s = Scrubber(false, null)
+        s.learn(obj("serial" to "12345678"))
+        s.learn(obj("serial" to "AB12345"))
+        for ((written, shared) in listOf(
+            "Plate SN12345678" to "Plate SNinstrument-1", "Mitutoyo12345678" to "Mitutoyoinstrument-1", "x 12345678.5" to "x instrument-1.5",
+            "12345678mm_plate" to "instrument-1mm_plate", "SNAB12345" to "SNinstrument-2", "7ab12345x" to "7instrument-2x",
+            "S/N 12345678" to "S/N instrument-1", "caliper#AB12345" to "caliper#instrument-2",
+        )) assertEquals(shared, s.text(written))
+        val hash = "12345678ab12345c".repeat(4)
+        for (kept in listOf(hash, "photos/$hash.jpg", "12345678-0000-1000-8000-00805f9b34fb", "ble-1-1712345678000", "2026-12-22T06:24:07.12345678Z")) assertEquals(kept, s.text(kept))
+    }
+
+    @Test fun aShortSerialNextToLettersIsLeftSoThatFieldNamesSurvive() {
+        val s = Scrubber(false, null)
+        s.learn(obj("serial" to "A256"))
+        assertEquals("sourceManifestSha256", s.text("sourceManifestSha256"))
+        assertEquals("caliper instrument-1", s.text("caliper a256"))
+    }
+
+    @Test fun aKnownAddressIsFoundNextToLetters() {
+        val s = Scrubber(false, null)
+        s.learn(obj("address" to "A1B2C3D4E5F6"))
+        assertEquals("MACble-1x", s.text("MACa1b2c3d4e5f6x"))
+    }
+
+    @Test fun aBlankSerialBecomesAnAlias() {
+        val s = Scrubber(false, null)
+        val o = obj("serial" to "")
+        s.learn(o)
+        assertEquals(JsonPrimitive("instrument-1"), s.obj(o)["serial"])
+        assertEquals(JsonPrimitive("instrument-1"), s.obj(obj("serial" to "  "))["serial"])
+        assertEquals("a note", s.text("a note"))
+    }
+
+    @Test fun aliasesOfAnEarlierRedactionKeepTheirNumbers() {
+        val s = Scrubber(false, null)
+        val lines = listOf(obj("serial" to "BBBB-2222", "id" to "11:22:33:44:55:66"), obj("serial" to "instrument-1", "id" to "ble-1"), obj("notes" to "not instrument-2"))
+        lines.forEach { s.learn(it) }
+        assertEquals(listOf("instrument-3", "instrument-1"), lines.take(2).map { (s.obj(it)["serial"] as JsonPrimitive).content })
+        assertEquals(listOf("ble-2", "ble-1"), lines.take(2).map { (s.obj(it)["id"] as JsonPrimitive).content })
     }
 
     @Test fun aSerialTooShortToBeToldApartIsReplacedUnderItsKeyOnly() {

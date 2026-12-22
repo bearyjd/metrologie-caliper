@@ -90,12 +90,18 @@ public object JpegStripper {
  *
  * A value under a serial key is always replaced. The same serial is also looked for in every other text and in raw frame
  * bytes, but only once [learn] has seen it, and only if it is long enough not to be mistaken for something else: at least
- * four characters with a letter and a digit, or at least six digits. A shorter serial typed into a note is not found.
+ * four characters with a letter and a digit, or at least six digits. From six characters on it is also found directly next
+ * to letters ("SN12345678"); a shorter one only as a word of its own. A digit at its end never matches part of a longer number.
+ *
+ * Aliases that an earlier redaction left in the project are kept, and their numbers are not given to anything else.
  */
 internal class Scrubber(private val redactDeviceModel: Boolean, private val salt: String?) {
     private val serials = LinkedHashMap<String, String>()   // trimmed, lower case -> alias
     private val macs = LinkedHashMap<String, String>()      // 12 lower-case hex digits -> alias
     private val knownMacs = linkedSetOf<String>()
+    private val learned = LinkedHashSet<String>()           // serials that wait for an alias until every taken number is known
+    private val takenSerialNumbers = mutableSetOf<Int>()
+    private val takenMacNumbers = mutableSetOf<Int>()
     private var serialText: Regex? = null
     private var macText: Regex? = null
     // Separated (AA:BB:.. / AA-BB-..), or 12 unseparated hex digits only directly after "ble-" (session ids such as
@@ -105,14 +111,31 @@ internal class Scrubber(private val redactDeviceModel: Boolean, private val salt
     private val mac = Regex("(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}|(?<=ble-)[0-9A-Fa-f]{12}(?![0-9A-Fa-f])")
     val saltedUsed: Boolean get() = salt != null
 
-    fun serialAlias(s: String): String =
-        if (s.isBlank() || aliasForm.matches(s)) s   // already replaced by an earlier redaction
-        else serials.getOrPut(s.trim().lowercase()) {
-            serialText = null
-            if (salt != null) ALIAS + Sha256.hex(salt + s).take(8) else "$ALIAS${serials.size + 1}"
-        }
+    /** Never blank and always an alias, also for a serial read as empty text: a package may hold nothing else under a serial key (I-21). */
+    fun serialAlias(s: String): String {
+        settle()
+        return if (aliasForm.matches(s)) s.also(::reserve) else newSerialAlias(s)   // an alias is from an earlier redaction
+    }
 
-    private fun macAlias(hex12: String): String = macs.getOrPut(hex12) { "ble-${macs.size + 1}" }
+    private fun newSerialAlias(s: String): String = serials.getOrPut(s.trim().lowercase()) {
+        serialText = null
+        if (salt != null) ALIAS + Sha256.hex(salt + s).take(8) else ALIAS + takenSerialNumbers.takeNext()
+    }
+
+    private fun settle() {
+        if (learned.isEmpty()) return
+        learned.forEach(::newSerialAlias)
+        learned.clear()
+    }
+
+    private fun macAlias(hex12: String): String = macs.getOrPut(hex12) { "ble-${takenMacNumbers.takeNext()}" }
+
+    private fun MutableSet<Int>.takeNext(): Int = generateSequence(1) { it + 1 }.first(::add)
+
+    private fun reserve(s: String) {
+        serialNumber.findAll(s).forEach { takenSerialNumbers += it.groupValues[1].toInt() }
+        macNumber.findAll(s).forEach { takenMacNumbers += it.groupValues[1].toInt() }
+    }
 
     private fun macDigits(s: String): String = s.filter { it != ':' && it != '-' }.lowercase()
 
@@ -122,19 +145,20 @@ internal class Scrubber(private val redactDeviceModel: Boolean, private val salt
     fun learn(e: JsonElement, key: String? = null) {
         when (e) {
             is JsonObject -> {
-                if (isFrameOf(e, SERIAL_CHANNEL)) e.string("bytesHex")?.let(::bytesOf)?.let { b -> learnSerial(b.trim { it.code <= 0x20 }) }
-                e.forEach { (k, v) -> learnMacs(k); learn(v, k) }
+                if (isFrameOf(e, SERIAL_CHANNEL)) e.string("bytesHex")?.let(::bytesOf)?.trim { it.code <= 0x20 }?.ifEmpty { null }?.let(::learnSerial)
+                e.forEach { (k, v) -> learnMacs(k); reserve(k); learn(v, k) }
             }
             is JsonArray -> e.forEach { learn(it, null) }
             is JsonPrimitive -> if (e.isString) {
                 if (isSerialKey(key)) learnSerial(e.content)
                 if (isAddressKey(key) && bareMac.matches(e.content.trim())) learnMac(e.content.trim())
                 learnMacs(e.content)
+                reserve(e.content)
             }
         }
     }
 
-    private fun learnSerial(s: String) { serialAlias(s) }
+    private fun learnSerial(s: String) { if (!aliasForm.matches(s)) learned += s }
     private fun learnMacs(s: String) { mac.findAll(s).forEach { learnMac(it.value) } }
     private fun learnMac(s: String) { if (knownMacs.add(macDigits(s))) macText = null }
 
@@ -145,24 +169,30 @@ internal class Scrubber(private val redactDeviceModel: Boolean, private val salt
     // ---- replacing
 
     fun text(s: String): String {
+        settle()
         var t = mac.replace(s) { m -> macAlias(macDigits(m.value)) }
         if (knownMacs.isNotEmpty()) {
-            val r = macText ?: Regex("(?<![0-9A-Za-z])(?:${knownMacs.joinToString("|")})(?![0-9A-Za-z])", RegexOption.IGNORE_CASE).also { macText = it }
+            val r = macText ?: Regex(knownMacs.joinToString("|", transform = ::notInLongerNumber), RegexOption.IGNORE_CASE).also { macText = it }
             t = r.replace(t) { m -> macAlias(macDigits(m.value)) }
         }
-        if (serials.isNotEmpty()) {
-            // Not inside a longer word, a hash or a decimal number.
+        // A string that is nothing but a decimal number is a value, not a note.
+        if (serials.isNotEmpty() && !decimalValue.matches(t)) {
             val r = serialText ?: findableSerials.sortedByDescending { it.length }.let { f ->
                 if (f.isEmpty()) NOTHING
-                else Regex("(?<![0-9A-Za-z])(?<![0-9]\\.)(?:${f.joinToString("|") { Regex.escape(it) }})(?![0-9A-Za-z])(?!\\.[0-9])", RegexOption.IGNORE_CASE)
+                else Regex("$KEPT|" + f.joinToString("|") { if (it.length >= 6) notInLongerNumber(it) else "(?<![0-9A-Za-z])(?<![0-9]\\.)${Regex.escape(it)}(?![0-9A-Za-z])(?!\\.[0-9])" }, RegexOption.IGNORE_CASE)
             }.also { serialText = it }
-            t = r.replace(t) { m -> serials.getValue(m.value.lowercase()) }
+            t = r.replace(t) { m -> serials[m.value.lowercase()] ?: serials.entries.firstOrNull { it.key.equals(m.value, ignoreCase = true) }?.value ?: m.value }
         }
         return t
     }
 
+    /** Pattern for [id] anywhere, but not where a digit at its end continues a longer number (a time stamp, another serial). */
+    private fun notInLongerNumber(id: String): String =
+        (if (id.first() in '0'..'9') "(?<![0-9])" else "") + Regex.escape(id) + (if (id.last() in '0'..'9') "(?![0-9])" else "")
+
     /** Whether the bytes hold a known serial as text, an address as text, or a known address as six bytes in either order. */
     fun holdsIdentifier(bytes: ByteArray): Boolean {
+        settle()
         val s = bytes.asChars()
         if (mac.containsMatchIn(s)) return true
         val lower = s.lowercase()
@@ -192,7 +222,13 @@ internal class Scrubber(private val redactDeviceModel: Boolean, private val salt
     private companion object {
         const val ALIAS = "instrument-"
         val aliasForm = Regex("instrument-(?:[0-9]{1,6}|[0-9a-f]{8})")
+        val serialNumber = Regex("instrument-([0-9]{1,6})(?![0-9A-Za-z])")
+        val macNumber = Regex("(?<![0-9A-Za-z])ble-([0-9]{1,6})(?![0-9A-Za-z])")
         val NOTHING = Regex("(?!)")
+        /** Text in which a serial is not looked for, because references and times would break: hashes, UUIDs, instants, and aliases. */
+        const val KEPT = "(?<![0-9A-Za-z])(?:[0-9a-f]{32,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|instrument-(?:[0-9]{1,6}|[0-9a-f]{8}))(?![0-9A-Za-z])|" +
+            "[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]+)?"
+        val decimalValue = Regex("\\s*[+-]?[0-9]+[.,][0-9]+\\s*(?:mm|in|deg)?\\s*")
         val bareMac = Regex("[0-9A-Fa-f]{12}")
         /** Bluetooth SIG Device Information characteristics: 0x2A25 Serial Number String, 0x2A23 System ID. */
         val SERIAL_CHANNEL = Regex("(?:^|[^0-9a-f])(?:0x)?(?:0000)?2a25(?![0-9a-f])", RegexOption.IGNORE_CASE)

@@ -4,6 +4,7 @@ import io.github.bearyjd.metrologie.core.model.ExportProfile
 import io.github.bearyjd.metrologie.core.model.FrameKind
 import io.github.bearyjd.metrologie.core.model.RawFrame
 import io.github.bearyjd.metrologie.project.ImportLimits
+import io.github.bearyjd.metrologie.project.Ledgers
 import io.github.bearyjd.metrologie.project.ProjectStore
 import io.github.bearyjd.metrologie.project.StoreConfig
 import io.github.bearyjd.metrologie.project.ZipArchiveCodec
@@ -136,5 +137,79 @@ class SharePackageTest {
         b.fs.write(archive) { write(a.fs.read(archive) { readByteArray() }) }
         b.ok(UserEvent.ImportPackage(archive))
         assertNoProblems(b.problems(b.state.export.lastImport!!.projectId!!))
+    }
+
+    private val shared = "/out/shared.zip".toPath()
+
+    private suspend fun Rig.share(): ByteArray {
+        fs.createDirectories(shared.parent!!)
+        ok(UserEvent.SharePackage(ExportProfile.SHARE, shared))
+        return fs.read(shared) { readByteArray() }
+    }
+
+    private suspend fun Rig.import(archive: ByteArray): String {
+        fs.createDirectories(shared.parent!!)
+        fs.write(shared) { write(archive) }
+        ok(UserEvent.ImportPackage(shared))
+        val imp = state.export.lastImport!!
+        assertEquals("IMPORTED", imp.outcome, imp.toString())
+        return imp.projectId!!
+    }
+
+    private fun Rig.serials(id: String): List<String> =
+        entries(id, Ledgers.MEASUREMENTS).mapNotNull { Regex("\"serial\":\"([^\"]*)\"").find(it.line)?.groupValues?.get(1) }
+
+    @Test
+    fun aSharePackageOfAnInstrumentWithAnEmptySerialCanBeImported() = runTest {
+        for (serial in listOf("", "  ")) {
+            val a = Rig(this, codec = ZipArchiveCodec, serial = serial)
+            a.createPlate()
+            a.connect()
+            a.measureAndConfirm()
+            val b = Rig(this, codec = ZipArchiveCodec)
+            val id = b.import(a.share())
+            assertNoProblems(b.problems(id))
+            assertEquals(setOf("instrument-1"), b.serials(id).toSet())
+        }
+    }
+
+    @Test
+    fun sharingASharedProjectAgainKeepsItsInstrumentsApart() = runTest {
+        val a = Rig(this, codec = ZipArchiveCodec, serial = "AAAA-1111")
+        a.createPlate()
+        a.connect()
+        a.measureAndConfirm()
+        val b = Rig(this, codec = ZipArchiveCodec, serial = "BBBB-2222", link = "sim-2")
+        val id = b.import(a.share())
+        b.ok(UserEvent.OpenProject(id))
+        b.connect()
+        b.measureAndConfirm()
+        val before = b.serials(id)
+        assertEquals(setOf("instrument-1", "BBBB-2222"), before.toSet())
+        val c = Rig(this, codec = ZipArchiveCodec)
+        assertEquals(before.map { if (it == "BBBB-2222") "instrument-2" else it }, c.serials(c.import(b.share())))
+    }
+
+    @Test
+    fun aSerialWrittenDirectlyAfterLettersIsNotInTheArchive() = runTest {
+        for ((serial, title) in listOf(
+            "12345678" to "Plate SN12345678", "12345678" to "Mitutoyo12345678", "12345678" to "x 12345678.5", "AB12345" to "SNAB12345",
+        )) {
+            val a = Rig(this, codec = ZipArchiveCodec, serial = serial)
+            val pid = a.createPlate()
+            a.connect()
+            a.measureAndConfirm()
+            a.ok(UserEvent.CloseProject)
+            a.ok(UserEvent.RenameProject(pid, title))
+            a.ok(UserEvent.OpenProject(pid))
+            val archive = a.share()
+            val out = "/unzipped".toPath()
+            a.fs.createDirectories(out)
+            val leaks = ZipArchiveCodec.extract(a.fs, shared, out, ImportLimits())
+                .filter { n -> n.contains(serial, ignoreCase = true) || a.fs.read(out / n) { readByteArray() }.decodeToString().contains(serial, ignoreCase = true) }
+            assertEquals(emptyList(), leaks, title)
+            val b = Rig(this, codec = ZipArchiveCodec)
+            assertNoProblems(b.problems(b.import(archive)))
+        }
     }
 }
