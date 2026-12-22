@@ -14,9 +14,10 @@ import io.github.bearyjd.metrologie.export.PlaceholderPolicy
 /**
  * Translates a [ModelIR] of the constraint engine's templates into the vocabulary `:export` builds geometry from.
  *
- * `:export` knows `rect_plate_4_holes` (L W T d ex px, and ey py), `rect_block` (L W H) and `cylinder` (D L); the engine's
- * templates are `plate_rect_holes_2x2` (L W T d ex sx ey sy), `block` (L W T) and `cylinder` (D H). This mapping lives
- * here, in the only module that sees both, rather than in either of them. Templates without a mapping pass through
+ * `:export` knows `rect_plate_4_holes` (L W T d ex px, and ey py), `rect_block` (L W H) and the cylinders (D L, hollow ones
+ * with Di and Hb); the engine's templates are `plate_rect_holes_2x2` (L W T d ex sx ey sy), `block` (L W T) and the cylinders
+ * (D H, Di, Hb). This mapping lives here, in the only module that sees both, rather than in either of them. `stepped_shaft_<n>`
+ * has the same id and names on both sides. Templates without a mapping pass through
  * unchanged and `:export` refuses them with its own "unsupported template" reason.
  */
 internal object ExportBridge {
@@ -25,7 +26,7 @@ internal object ExportBridge {
     private fun mappingOf(templateId: String): Mapping? = when (templateId) {
         "plate_rect_holes_2x2" -> Mapping("rect_plate_4_holes", mapOf("sx" to "px", "sy" to "py"), mapOf("nx" to "2"))
         "block" -> Mapping("rect_block", mapOf("T" to "H"))
-        "cylinder" -> Mapping("cylinder", mapOf("H" to "L"))
+        "cylinder", "cylinder_hollow", "cylinder_hollow_blind" -> Mapping(templateId, mapOf("H" to "L"))
         else -> null
     }
 

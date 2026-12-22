@@ -1,4 +1,7 @@
-plugins { id("metrologie.android.app") }
+plugins {
+    id("metrologie.android.app")
+    id("metrologie.depaudit")
+}
 
 android {
     namespace = "io.github.bearyjd.metrologie"

@@ -1,0 +1,3 @@
+# Model weights bundled in an APK (docs/LICENSING_AND_PRIVACY.md section 8). None today.
+# One line per weight; `./gradlew :app:apkAudit` fails on a weight that is not listed here:
+# file | sha256 | SPDX licence | source URL | date verified (YYYY-MM-DD) | redistributable (yes)
