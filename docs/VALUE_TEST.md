@@ -23,7 +23,7 @@ Does the app (arm A) get a person to a correct CAD model sooner, or with fewer m
 7. **Gate rule for E9-1** (owner, in writing, before session 1): what answers in `after_session.csv` count as "STEP, FCStd or dense reconstruction matters". This page does not set it.
 8. Copy the blank sheets in `value-test/` to a private folder. Do not commit filled sheets unless the owner decides to publish them.
 
-**Known limit of the app (stepped shaft).** The app guides the measuring of a stepped shaft but **cannot export it**: the whole export is refused, readings file included. So in arm A the participant reads the values from the Measure screen and draws the shaft in CAD by hand. Only the plate tests the app's export. Report the two parts separately as well as together. If a later build exports the shaft, use the export and say which build was used.
+**Stepped shaft.** Since 2026-12-22 the app exports the stepped shaft like the plate; earlier builds refused the whole export, readings file included. The export check in CI builds the shaft's scripts from made-up sizes; no shaft has been exported on a phone or printed, so the dry run of step 5 covers it too. Report the two parts separately as well as together, and say which build was used. With an earlier build the participant reads the values from the Measure screen and draws the shaft in CAD by hand.
 
 ## 4. Counterbalancing
 
@@ -64,7 +64,7 @@ Notes only by default, no names, emails, faces or voices. Recordings only with w
 "Here is a part. Make a CAD model of it that has every dimension needed to make another one. Use [the app / your own method] and this caliper. Say **finished measuring** before you go to the computer. Say **done** when the model is open on the computer and you would use it."
 
 - Arm A, plate: template **Rectangular plate with holes**, 2 by 2 holes. The model is a file the app exported (a script or the STL), opened on the computer. Leave **Refuse to export while uncertainty is placeholder** off.
-- Arm A, shaft: template **Stepped shaft**, 3 steps. The model is drawn by hand from the values on the screen (section 3).
+- Arm A, shaft: template **Stepped shaft**, 3 steps. The model is a file the app exported, as for the plate.
 - Arm B: any way of noting values; the model is drawn in the participant's CAD tool.
 
 No hints about what to measure or how. If asked, say "do what you would normally do". If the app or computer fails in a way the participant cannot get past, help, and record it in `help_given`. No think-aloud during a trial, because talking changes the time.
@@ -141,4 +141,4 @@ If arm B also had no missed dimensions, the test cannot show that the app remove
 - Nobody has followed this protocol. Its session length, time limit and 0.20 mm fit limit are untried.
 - The app steps were taken from the code and [FIRST_DAY.md](FIRST_DAY.md), not from a device run.
 - Who the participants are (OQ-28), and the E9-1 gate rule, are the owner's decisions.
-- The stepped shaft has no export, so half of arm A does not test MVP's "guided readings to model" path end to end.
+- The export of the stepped shaft has not been tried on a phone; with a build that lacks it, half of arm A does not test MVP's "guided readings to model" path end to end.

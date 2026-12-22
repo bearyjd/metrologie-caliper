@@ -50,6 +50,9 @@ NAMES = {
     "plate": {"sx": "px", "sy": "py"},
     "block": {"T": "H"},
     "cylinder": {"H": "L"},
+    "hollow": {"H": "L"},
+    "blind": {"H": "L"},
+    "stepped": {},
     "outline": {},
 }
 
@@ -66,9 +69,9 @@ class ToolFailure(Exception):
 
 
 class Expected:
-    def __init__(self, volume, low, high, basis=ANALYTIC, holes=None, box_part=False, centre=None):
+    def __init__(self, volume, low, high, basis=ANALYTIC, holes=None, box_part=False, centre=None, section=None):
         self.volume, self.low, self.high, self.basis = volume, low, high, basis
-        self.holes, self.box_part, self.centre = holes, box_part, centre
+        self.holes, self.box_part, self.centre, self.section = holes, box_part, centre, section
 
 
 def plate(s):
@@ -83,6 +86,39 @@ def block(s):
 def cylinder(s):
     r = s["D"] / 2
     return Expected(math.pi * r * r * s["L"], (-r, -r, 0), (r, r, s["L"]))
+
+
+def turned(pieces, section):
+    """Round pieces (diameter, from z, to z, +1 or -1) on one axis. The centre of mass shows a bore open at the wrong end or steps in the wrong order.
+    [section]: corners (radius, z) of the half section, in order."""
+    volumes = [sign * math.pi * d * d / 4 * (b - a) for d, a, b, sign in pieces]
+    height = sum(v * (a + b) / 2 for v, (_, a, b, _) in zip(volumes, pieces)) / sum(volumes)
+    r = max(p[0] for p in pieces) / 2
+    return Expected(sum(volumes), (-r, -r, 0), (r, r, max(p[2] for p in pieces)), centre=(0, 0, height), section=section)
+
+
+def hollow(s):
+    outer, inner = s["D"] / 2, s["Di"] / 2
+    return turned([(s["D"], 0, s["L"], 1), (s["Di"], 0, s["L"], -1)], [(inner, 0), (outer, 0), (outer, s["L"]), (inner, s["L"])])
+
+
+def blind(s):
+    outer, inner, floor = s["D"] / 2, s["Di"] / 2, s["L"] - s["Hb"]
+    return turned([(s["D"], 0, s["L"], 1), (s["Di"], floor, s["L"], -1)], [(0, 0), (outer, 0), (outer, s["L"]), (inner, s["L"]), (inner, floor), (0, floor)])
+
+
+def steps(s):
+    """(diameter, from z, to z) of every step of a shaft, from the datum end face."""
+    out, z = [], 0.0
+    for k in range(1, len(s) // 2 + 1):
+        out.append((s[f"D_{k}"], z, z + s[f"l_{k}"]))
+        z += s[f"l_{k}"]
+    return out
+
+
+def stepped(s):
+    parts = steps(s)
+    return turned([(*p, 1) for p in parts], [(0, 0), *(c for d, a, b in parts for c in ((d / 2, a), (d / 2, b))), (0, parts[-1][2])])
 
 
 def shell(outer, pocket, opening, height, low, high):
@@ -129,7 +165,7 @@ def outline_case(points, height):
 
 
 def part(kind, s):
-    return {"plate": plate, "block": block, "cylinder": cylinder}[kind](s)
+    return {"plate": plate, "block": block, "cylinder": cylinder, "hollow": hollow, "blind": blind, "stepped": stepped}[kind](s)
 
 
 # ---------------------------------------------------------------- solids and meshes
@@ -146,17 +182,37 @@ def compare(got, want):
     if not max(faces) <= SIZE_LIMIT:
         box = " ".join(f"{v:.3f}" for v in [*got["low"], *got["high"]])
         problems.append(f"bounding box is [{box}], expected [{' '.join(f'{v:.3f}' for v in [*want.low, *want.high])}] (off by {max(faces):.4f} mm, limit {SIZE_LIMIT} mm)")
-    if want.centre is not None:  # sketched cases: volume and box do not see a cut-out in the wrong place, the centre of mass does if it is far off
+    if want.centre is not None:  # volume and box do not see a cut-out in the wrong place, the centre of mass does if it is far off
         off = math.dist(got["centre"], want.centre)
         text += f", centre of mass off by {off:.4f} mm"
         if not off <= SIZE_LIMIT:
             problems.append(f"centre of mass is off by {off:.4f} mm (limit {SIZE_LIMIT} mm)")
+    if want.section is not None:
+        problems += section_problems(np.asarray(got["points"]), want.section)
+        text += ", every corner of the section in place"
     if want.box_part:
         problems += hole_problems(np.asarray(got["points"]), want)
         text += f", {len(want.holes)} holes in place" if want.holes else ""
     if problems:
         raise Mismatch(f"against the {want.basis}: " + "; ".join(problems))
     return text
+
+
+def section_problems(points, section):
+    """Volume and box hardly see a wrong diameter of a small step. Every corner point of a turned part is on its section, and every corner of the section has points."""
+    rz = np.column_stack([np.hypot(points[:, 0], points[:, 1]), points[:, 2]])
+    nearest = np.full(len(rz), np.inf)
+    for a, b in zip(section, [*section[1:], section[0]]):
+        a, along = np.array(a, float), np.array(b, float) - np.array(a, float)
+        t = np.clip((rz - a) @ along / (along @ along), 0, 1)
+        nearest = np.minimum(nearest, np.linalg.norm(rz - a - t[:, None] * along, axis=1))
+    problems = []
+    if not nearest.max() <= SIZE_LIMIT:
+        problems.append(f"{int((nearest > SIZE_LIMIT).sum())} points are off the section, by up to {nearest.max():.4f} mm (limit {SIZE_LIMIT} mm)")
+    for r, z in section:
+        if r > 0 and not np.hypot(rz[:, 0] - r, rz[:, 1] - z).min() <= SIZE_LIMIT:
+            problems.append(f"no edge of radius {r:.3f} at height {z:.3f}")
+    return problems
 
 
 def hole_problems(points, want):
@@ -321,19 +377,37 @@ def check_drawing(name, data, kind, s, placeholder):
     problems = []
     near = lambda a, b: all(abs(p - q) <= SIZE_LIMIT for p, q in zip(a, b))  # noqa: E731
 
-    # the views: rectangles as four outline lines, circles
+    # the views: rectangles as four outline lines, then single outline lines, circles
+    single, own_diameters = [], []  # own_diameters: "DIA" texts with a dimension line across the part
     if kind == "plate":
         views, rounds = [(s["L"], s["W"]), (s["T"], s["W"])], [(x, y, r) for x, y, r in plate(s).holes]
         across, up, diameters = ["L", "T", "ex", "px"], ["W", "ey", "py"], ["d"]
     elif kind == "block":
         views, rounds = [(s["L"], s["W"]), (s["H"], s["W"])], []
         across, up, diameters = ["L", "H"], ["W"], []
+    elif kind == "stepped":
+        middle, views, rounds = max(d for d, _, _ in steps(s)) / 2, [], []
+        for d, a, b in steps(s):
+            single += [(a, middle - d / 2, b, middle - d / 2), (a, middle + d / 2, b, middle + d / 2)]
+        ends = [(a, d) for d, a, _ in steps(s)] + [(b, d) for d, _, b in steps(s)]
+        for z in {round(z, 6) for z, _ in ends}:
+            r = max(d for e, d in ends if abs(e - z) < 1e-5) / 2
+            single.append((z, middle - r, z, middle + r))
+        across, up, diameters, own_diameters = [n for n in s if n[0] == "l"], [], [], [n for n in s if n[0] == "D"]
     else:
         views, rounds = [(s["L"], s["D"])], [(None, s["D"] / 2, s["D"] / 2)]
         across, up, diameters = ["L"], ["D"], ["D"]
+        if kind != "cylinder":  # a section through the axis with the bore
+            rounds.append((None, s["D"] / 2, s["Di"] / 2))
+            low, high, floor = (s["D"] - s["Di"]) / 2, (s["D"] + s["Di"]) / 2, s["L"] - s.get("Hb", s["L"])
+            single = [(floor, low, s["L"], low), (floor, high, s["L"], high)] + ([(floor, low, floor, high)] if kind == "blind" else [])
+            across, up, diameters = across + (["Hb"] if kind == "blind" else []), up + ["Di"], diameters + ["Di"]
     outline = [q[1:] for q in lines if q[0] == "OUTLINE"]
-    if len(outline) != 4 * len(views):
-        problems.append(f"{len(outline)} outline lines, expected {4 * len(views)}")
+    if len(outline) != 4 * len(views) + len(single):
+        problems.append(f"{len(outline)} outline lines, expected {4 * len(views) + len(single)}")
+    for edge in single:
+        if not any(near(q, edge) or near((q[2], q[3], q[0], q[1]), edge) for q in outline):
+            problems.append(f"no outline line {tuple(round(v, 3) for v in edge)}")
     for i, (w, h) in enumerate(views):
         group = outline[4 * i : 4 * i + 4]
         x0 = min((min(q[0], q[2]) for q in group), default=0.0) if i else 0.0
@@ -347,8 +421,8 @@ def check_drawing(name, data, kind, s, placeholder):
             problems.append(f"no circle of radius {r:.3f} at ({x}, {y:.3f})")
 
     # dimension text, and for the lengths a dimension line of that length with two barbs at each end
-    for label, direction in [(n, "across") for n in across] + [(n, "up") for n in up] + [(n, "diameter") for n in diameters]:
-        found = [(q[0], m) for q in texts if (m := re.fullmatch(rf"(DIA )?{label} (\S+) mm ([A-Z]+) s=\S+( \*)?", q[1])) and bool(m[1]) == (direction == "diameter")]
+    for label, direction in [(n, "across") for n in across] + [(n, "up") for n in up] + [(n, "diameter") for n in diameters] + [(n, "own diameter") for n in own_diameters]:
+        found = [(q[0], m) for q in texts if (m := re.fullmatch(rf"(DIA )?{label} (\S+) mm ([A-Z]+) s=\S+( \*)?", q[1])) and bool(m[1]) == direction.endswith("diameter")]
         if len(found) != 1:
             problems.append(f"{len(found)} dimension texts for {label} ({direction}), expected 1")
             continue
@@ -374,7 +448,7 @@ def check_drawing(name, data, kind, s, placeholder):
         problems.append("the PLACEHOLDER warning is missing")
     if problems:
         raise Mismatch(f"against the {ANALYTIC}: " + "; ".join(problems))
-    return f"{len(views)} views, {len(circles)} circles, {len(across) + len(up) + len(diameters)} dimension texts, arrowheads on {len(across) + len(up)}"
+    return f"{max(len(views), 1)} views, {len(circles)} circles, {len(across) + len(up) + len(diameters) + len(own_diameters)} dimension texts, arrowheads on {len(across) + len(up) + len(own_diameters)}"
 
 
 # ---------------------------------------------------------------- one case
@@ -500,6 +574,8 @@ def corruptions(c, name, data):
         text = data.decode()
         for p in ["H", "fit", "wall", "lip_t"] + ([] if c.kind == "outline" else ["L", "W"]) if "_case." in name else list(c.sizes):
             yield f"{p} + 0.2", set_parameter(text, p, get_parameter(text, p) + 0.2).encode()
+        if c.kind == "blind" and name.endswith(".scad"):
+            yield "bore opened at the other end", text.replace("translate([0, 0, L - Hb])", "translate([0, 0, -1])").encode()
         if c.sketched and "_case." in name:
             yield "camera opening 3 mm off", re.sub(r"(// CAMERA.*\n    translate\(\[)", r"\g<1>3 + ", text, count=1).encode()
     elif name.endswith(".stl"):
@@ -523,7 +599,7 @@ def corruptions(c, name, data):
         number = r'x2="([\d.]+)"' if name.endswith(".svg") else r"(?<= 11\n)([\d.]+)"
         first = next(m for m in re.finditer(number, text) if float(m[1]) > 0)
         yield "one line + 0.2", (text[: first.start(1)] + f"{float(first[1]) + 0.2}" + text[first.end(1) :]).encode()
-        if c.kind != "block":
+        if c.kind not in ("block", "stepped"):  # those have no circle
             r = re.search(r'<circle [^>]*r="([\d.]+)"' if name.endswith(".svg") else r"CIRCLE\n(?:.*\n){8} 40\n([\d.]+)", text)
             yield "one circle + 0.2", (text[: r.start(1)] + f"{float(r[1]) + 0.2}" + text[r.end(1) :]).encode()
 

@@ -117,7 +117,7 @@ public class TemplateCatalogue(private val options: List<TemplateOption>) {
     }
 
     public companion object {
-        /** All built-in templates. `exportable` mirrors what `:export` can build today (plate 2x2, block, cylinder). */
+        /** All built-in templates. `exportable` mirrors what `:export` can build today (not the L-bracket and the slot plate, and only the 2x2 plate). */
         public fun default(): TemplateCatalogue = TemplateCatalogue(
             listOf(
                 TemplateOption(
@@ -126,9 +126,9 @@ public class TemplateCatalogue(private val options: List<TemplateOption>) {
                 ),
                 TemplateOption("block", "Rectangular block", exportable = true),
                 TemplateOption("cylinder", "Cylinder", exportable = true),
-                TemplateOption("cylinder_hollow", "Hollow cylinder", exportable = false),
-                TemplateOption("cylinder_hollow_blind", "Cylinder with blind bore", exportable = false),
-                TemplateOption("stepped_shaft", "Stepped shaft", listOf(DiscreteOption("steps", "Number of steps", 2, 8, 3)), exportable = false),
+                TemplateOption("cylinder_hollow", "Hollow cylinder", exportable = true),
+                TemplateOption("cylinder_hollow_blind", "Cylinder with blind bore", exportable = true),
+                TemplateOption("stepped_shaft", "Stepped shaft", listOf(DiscreteOption("steps", "Number of steps", 2, 8, 3)), exportable = true),
                 TemplateOption("l_bracket", "L-bracket", exportable = false),
                 TemplateOption("slot_plate", "Plate with a through slot", exportable = false),
             ),

@@ -14,14 +14,16 @@ Builds or reads every file the app exports, with the real tools, and compares it
 
 Limits: volume 0.1 %, each face of the bounding box 0.05 mm (AC-14). If the check fails, fix the exporter, not the limit.
 
-**What the values are compared with.** Block, plate, cylinder, the plain phone case and the plain outline cases have an analytic
-value: a formula in `check.py`, written without the exporter's code. A case with sketched cut-outs or a bump-out has none. Its
+**What the values are compared with.** Block, plate, cylinder, hollow cylinder (through and blind), stepped shaft, the plain phone
+case and the plain outline cases have an analytic value: a formula in `check.py`, written without the exporter's code. For the hollow
+cylinders and the shafts the centre of mass and every corner of the section (0.05 mm) are compared as well: volume and box do not show a
+bore open at the wrong end, and hardly show a small step of the wrong diameter. A case with sketched cut-outs or a bump-out has none. Its
 script is compared with the app's own mesh and the report says `ON-DEVICE MESH (no analytic value)`; that shows that the two
 agree, not that either is right. The centre of mass is compared too (0.05 mm), which notices a cut-out in the wrong place only when it
 is off by a millimetre or more; a smaller shift of a cut-out is not noticed.
 
 **What it does not show.** Nothing is opened in FreeCAD, LibreCAD or a slicer, and nothing is printed. All sizes are made up. The
-FreeCAD macro is not run (E6-7). Templates the exporter refuses (hollow cylinder, stepped shaft, L-bracket, slot plate) have no
+FreeCAD macro is not run (E6-7). Templates the exporter refuses (L-bracket, slot plate) have no
 files; the report lists them.
 
 ## Run it
