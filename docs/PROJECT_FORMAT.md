@@ -178,6 +178,8 @@ One JSON object per line (JSONL), UTF-8, LF terminated. The envelope is `LedgerE
 
 Each commit appends one line and `fsync`s that ledger before acknowledging the user action; the manifest checkpoint is updated at the moments listed in §4.2. After a crash the ledgers are authoritative: the reader recomputes heads and rewrites the manifest checkpoint. A torn final line (no LF, or invalid JSON) is ignored, kept in place as evidence, and recorded in `project-events` as `tornTail {file, bytes}`; the next append starts on a new line after a single LF.
 
+A crash between the rename of a blob and the manifest checkpoint leaves a file the manifest does not list. It stays on disk, verification reports it as a warning, and it is never overwritten: writing the same bytes to that path lists it, other bytes are refused. New snapshots are numbered past it, and an export whose folder holds a different unlisted file goes to the next free folder.
+
 ### 7.4 Why ledgers rather than rewriting JSON documents
 
 Rewriting a whole document on each edit is simple but loses history, is not append-only evidence, and makes companion sync a whole-file overwrite. Ledgers cost a fold on open (hundreds of entries: negligible) and give crash safety, history and prefix-based sync (`LINUX_COMPANION.md` §8).
