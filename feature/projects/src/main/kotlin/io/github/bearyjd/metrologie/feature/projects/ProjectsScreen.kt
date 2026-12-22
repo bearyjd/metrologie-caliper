@@ -142,6 +142,10 @@ public fun ProjectsScreen(
     androidx.compose.runtime.LaunchedEffect(routeOpened, state.project?.id) {
         if (routeOpened != null && state.project?.id == routeOpened) { routeOpened = null; continueProject() }
     }
+    // The project whose saved sketch is being changed. Its id, so the screen never opens over another project.
+    var sketchOf by rememberSaveable { mutableStateOf<String?>(null) }
+    val sketchProject = editableSketchProject(state)
+    androidx.compose.runtime.LaunchedEffect(sketchProject) { if (sketchOf != sketchProject) sketchOf = null }
     var showShare by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf<ProjectListItem?>(null) }
     var deleting by remember { mutableStateOf<ProjectListItem?>(null) }
@@ -208,6 +212,7 @@ public fun ProjectsScreen(
                     row, busy,
                     onOpen = { run(UserEvent.OpenProject(row.project.id)) { if (it.ok) routeOpened = row.project.id } },
                     onContinue = { continueProject() },
+                    onSketch = if (offersSketch(state, row.project)) ({ sketchOf = row.project.id }) else null,
                     onShare = { showShare = true },
                     onClose = { run(UserEvent.CloseProject) },
                     status = state.project?.takeIf { it.id == row.project.id }?.status,
@@ -277,6 +282,11 @@ public fun ProjectsScreen(
             onMade = { onPhotoDraftChange(PhotoDraft.EMPTY); showPhoto = false; onCaseMade() },
         )
     }
+    val savedSketch = state.sketch
+    if (sketchOf != null && sketchOf == sketchProject && savedSketch != null) SketchEditScreen(
+        savedSketch, state.sketchSize, send,
+        onSaved = { sketchOf = null; message = it }, onClose = { sketchOf = null },
+    )
     renaming?.let { p ->
         RenameDialog(p.title, onDismiss = { renaming = null }, onSave = { t -> renaming = null; run(UserEvent.RenameProject(p.id, t)) })
     }
@@ -319,6 +329,8 @@ private fun statusWords(s: ModelStatus): String = s.name.lowercase().replace('_'
 @Composable
 private fun ProjectRowCard(
     row: ProjectRow, busy: Boolean, status: ModelStatus?,
+    /** Opens the saved sketch; null when this project has none that can be changed. */
+    onSketch: (() -> Unit)?,
     onOpen: () -> Unit, onContinue: () -> Unit, onShare: () -> Unit, onClose: () -> Unit, onRename: () -> Unit, onDelete: () -> Unit,
 ) {
     val p = row.project
@@ -344,6 +356,7 @@ private fun ProjectRowCard(
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (row.isOpen) {
                         DropdownMenuItem(text = { Text(stringResource(R.string.projects_continue_guided)) }, onClick = { menu = false; onContinue() })
+                        if (onSketch != null) DropdownMenuItem(text = { Text(stringResource(R.string.sketch_edit_open)) }, onClick = { menu = false; onSketch() })
                         DropdownMenuItem(text = { Text(stringResource(R.string.projects_share)) }, onClick = { menu = false; onShare() })
                         DropdownMenuItem(text = { Text(stringResource(R.string.projects_close)) }, onClick = { menu = false; onClose() })
                     } else {

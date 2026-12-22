@@ -321,6 +321,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         UserEvent.Undo -> withDoc { undoLast() }
         is UserEvent.SetConfirmationPolicy -> { opts = opts.copy(confirmation = e.policy); CommandResult.Done() }
         is UserEvent.SaveSketch -> withDoc { saveSketch(it, e.sketch) }
+        is UserEvent.EditSketch -> withDoc { editSketch(it, e.base, e.sketch) }
         is UserEvent.SaveTappedOutline -> withDoc { saveTappedOutline(it, e.outline, e.retakeMovedReadings) }
         is UserEvent.Export -> withDoc { export(it, e.request) }
         UserEvent.CancelExport -> CommandResult.Done()
@@ -349,12 +350,14 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         if (d != null && (dirty || guidance == null)) { guidance = GuidanceMapper.build(d, 0, false); dirty = false }
         val settling = d?.activeSince?.nanosSince(now)?.let { it > 0 } ?: false
         val g = if (d == null) null else guidance?.copy(revision = revision, settling = settling)
+        val sketch = d?.let { SketchFeatures.current(it.features) }
         flow.value = SessionViewState(
             revision = revision, projects = projects, project = d?.let { listItem(it) }, instruments = instrumentViews(), guidance = g,
             captures = if (d == null) emptyList() else captureViews(d, now), export = exportView, undo = undo.lastOrNull()?.label,
             settings = SettingsView(opts.confirmation), templates = cfg.templates.templates, notices = notices.toList(),
-            sketch = d?.let { SketchFeatures.current(it.features) },
+            sketch = sketch,
             outline = d?.let { outlineView(it) },
+            sketchSize = if (d != null && sketch != null) sketchSize(d) else null,
         )
     }
 
@@ -1113,21 +1116,57 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         return CommandResult.Done(describeChanges(d, before) ?: "assumption updated")
     }
 
-    private companion object { const val SANE_PHONE_MM = 1000.0 }
-
     private suspend fun saveSketch(d: ProjectDoc, sketch: io.github.bearyjd.metrologie.export.CaseSketch): CommandResult {
         // The sketch is often drawn before the phone is measured, so only dimension-free sanity is checked here
         // (finite numbers, size, count). Whether it fits the measured block is checked again at export, which refuses.
-        val problems = sketch.problems(SANE_PHONE_MM, SANE_PHONE_MM, dimensionFree = true)
+        val problems = sketch.problems(SketchCheck.SANE_PHONE_MM, SketchCheck.SANE_PHONE_MM, dimensionFree = true)
         if (problems.isNotEmpty()) return CommandResult.Rejected(problems)
         if (SketchFeatures.current(d.features) == sketch) return CommandResult.Done("no change")
+        requireSketchReader(d, sketch)
+        for (f in SketchFeatures.revisions(sketch, d.features, FrameRef.Part(d.instance.id))) d.putFeature(f, userActor, "photo sketch saved")
+        refreshActive(d, afterConfirm = false)
+        return CommandResult.Done("sketch saved")
+    }
+
+    private suspend fun requireSketchReader(d: ProjectDoc, sketch: io.github.bearyjd.metrologie.export.CaseSketch) {
         // Before the first bump-out is written: an older app must refuse to open (and so to export) a project that holds one (ADR-0017, PROJECT_FORMAT 5.2).
         if (sketch.bumpouts.isNotEmpty()) d.store.requireReader(SketchFeatures.BUMPOUT_MIN_READER)
         // The same for a cut-out tapped point by point (ADR-0019): an older app would make the case without that opening.
         if (sketch.cutouts.any { it.isPolygon }) d.store.requireReader(SketchFeatures.POLYGON_MIN_READER)
-        for (f in SketchFeatures.revisions(sketch, d.features, FrameRef.Part(d.instance.id))) d.putFeature(f, userActor, "photo sketch saved")
+    }
+
+    private suspend fun editSketch(d: ProjectDoc, base: io.github.bearyjd.metrologie.export.CaseSketch, sketch: io.github.bearyjd.metrologie.export.CaseSketch): CommandResult {
+        val saved = SketchFeatures.current(d.features) ?: return CommandResult.Rejected("this project has no saved sketch")
+        if (TapOutlineFeatures.current(d.features) != null) return CommandResult.Rejected("the case of this project is made from its tapped outline, not from a sketch")
+        if (saved != base) return CommandResult.Rejected("the saved sketch has changed since it was opened; open it again")
+        if (saved == sketch) return CommandResult.Done("no change")
+        val problems = SketchCheck.problems(sketch, sketchSize(d))
+        if (problems.isNotEmpty()) return CommandResult.Rejected(problems)
+        requireSketchReader(d, sketch)
+        val before = d.features.toList()
+        val written = SketchFeatures.edit(sketch, before, FrameRef.Part(d.instance.id))
+        putSketch(d, written, "photo sketch edited")
+        undo += UndoStep("change of the sketch") {
+            if (SketchFeatures.current(d.features) != sketch) return@UndoStep CommandResult.Rejected("the sketch has changed since")
+            putSketch(d, SketchFeatures.restore(written, before, d.features), "undo")
+            refreshActive(d, afterConfirm = false)
+            CommandResult.Done("restored")
+        }
         refreshActive(d, afterConfirm = false)
-        return CommandResult.Done("sketch saved")
+        return CommandResult.Done("sketch changed")
+    }
+
+    /** All of them or none: a caller that goes away half way (a rotation) must not leave a sketch that is neither the old nor the new one. */
+    private suspend fun putSketch(d: ProjectDoc, features: List<Feature>, reason: String) =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { for (f in features) d.putFeature(f, userActor, reason) }
+
+    /** See [SketchSize]. A size that is neither determined by readings nor entered or read from a photo is a template default and says nothing about this phone. */
+    private fun sketchSize(d: ProjectDoc): SketchSize? {
+        if (d.template.id != "block") return null
+        val a = d.plan.analysis
+        fun mm(name: String): Double? = (if (a.isDetermined(name)) a.valueOf(name) else d.instance.priors[name]?.takeIf { it.source == ValueSource.VISION || it.source == ValueSource.USER_ASSUMPTION }?.mean)
+            ?.takeIf { it.isFinite() && it > 0 }
+        return SketchSize(mm("L") ?: return null, mm("W") ?: return null, a.isDetermined("L") && a.isDetermined("W"))
     }
 
     // ============================================================ tapped outline (ADR-0018 step F4)
@@ -1279,7 +1318,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
                 null -> SketchFeatures.current(d.features)
             }
             val caseOutline = (casePlan as? OutlineCasePlan.PolygonCase)?.outline
-            ExportSuite.generate(model, ctx, evidence, frames, ExportFormats(req.scripts, req.drawings, req.meshes, false, req.readings, policy = policy, caseSketch = caseSketch), targets, caseOutline, outlineOnly = caseOutline != null, caseNotes = tapped?.evaluation?.exportNotes.orEmpty()) { p ->
+            ExportSuite.generate(model, ctx, evidence, frames, ExportFormats(req.scripts, req.drawings, req.meshes, false, req.readings, policy = policy, caseSketch = caseSketch), targets, caseOutline, outlineOnly = caseOutline != null, caseNotes = tapped?.evaluation?.exportNotes ?: listOfNotNull(SketchFeatures.EDITED_NOTE.takeIf { d.template.id == "block" && SketchFeatures.edited(d.features) })) { p ->
                 cfg.onExportProgress?.invoke(p)
                 job?.ensureActive()   // cooperative cancel
                 val stage = when {

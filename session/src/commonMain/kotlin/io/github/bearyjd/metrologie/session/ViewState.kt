@@ -51,6 +51,8 @@ public data class SessionViewState(
     val sketch: io.github.bearyjd.metrologie.export.CaseSketch? = null,
     /** The outline tapped on a photo (ADR-0018), with its needs-a-reading list, or null when the open project has none. ESTIMATED; never a measurement. */
     val outline: OutlineView? = null,
+    /** The phone's length and width as far as they are known, for drawing and checking [sketch]; null when there is no sketch or neither size is known. */
+    val sketchSize: SketchSize? = null,
 ) {
     public companion object {
         public val EMPTY: SessionViewState = SessionViewState(
