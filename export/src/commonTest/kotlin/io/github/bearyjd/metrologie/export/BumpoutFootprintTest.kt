@@ -179,7 +179,7 @@ class BumpoutFootprintTest {
     @Test fun theOwnersPlugGivesAClosedCaseThatGrowsAtThatEndByTheTypedNumberPlusTheClearance() {
         val plain = CaseMesh.build(len, wid, thick, sketch()).bounds()
         // No bump-out: still the bytes from before bump-outs existed (hash from BumpoutTest, taken on main before step E1).
-        assertEquals("a84a335581cc587ae9544b7a82d372e4f5489107060e1f68592da7469edfc3b8", sha(Stl.binary(CaseMesh.build(120.0, 70.0, 8.0), "x")))
+        assertEquals("a84a335581cc587ae9544b7a82d372e4f5489107060e1f68592da7469edfc3b8", sha(Stl.binary(CaseMesh.build(120.0, 70.0, 8.0, keepEdges = false), "x")))
         // The plug drawn only over the visible plug, past the short end at the picture's right (x = +length / 2): the case's low-x wall.
         val over = trios(plug, checked = true).single { it.side == Side.RIGHT }.over
         val m = CaseMesh.build(len, wid, thick, sketch(over))
