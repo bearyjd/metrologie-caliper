@@ -30,7 +30,7 @@ class ExtrudedPartExportTest {
         val ir = project.state.modelIRs.single(); val p = ir.parameters.first()
         val params = values.map { (n, v) -> p.copy(name = n, posterior = p.posterior.copy(mean = v)) }
         val instance = project.state.templateInstances.first().copy(discrete = discrete.mapValues { DiscreteChoice(it.value, Confirmation.CONFIRMED_BY_USER, ValueSource.USER_ASSUMPTION) })
-        return ExportModel.from(ir.copy(templateId = templateId, parameters = params), instance, project.state.measurements)
+        return ExportModel.from(ir.copy(templateId = templateId, parameters = params), instance, hardwareReadings(project))
     }
     private fun slot(v: Map<String, Double> = slot) = model("slot_plate", v)
     private fun bracket(v: Map<String, Double> = bracket) = model("l_bracket", v)

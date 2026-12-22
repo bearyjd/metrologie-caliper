@@ -259,7 +259,7 @@ class RecoveryAndTamperTest {
         val fs = fakeFs()
         val store = ProjectStore.create(fs, root, "p-guard", "guard", testConfig())
         assertEquals("1.0", store.manifestSnapshot.minReaderVersion)
-        assertEquals("1.3", store.manifestSnapshot.formatVersion)
+        assertEquals("1.4", store.manifestSnapshot.formatVersion)
         store.requireReader("1.1")
         store.requireReader("1.0")   // never lowers
         assertEquals("1.1", store.manifestSnapshot.minReaderVersion)

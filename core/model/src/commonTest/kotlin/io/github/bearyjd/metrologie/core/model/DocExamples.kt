@@ -120,7 +120,8 @@ internal object DocExamples {
       "tagPose": null, "jawContactsMm": null, "worldEpoch": null
     },
     "conditions": { "temperatureC": null, "material": "6061 aluminium (stated by user)", "softPart": false, "note": null },
-    "notes": null
+    "notes": null,
+    "assumptions": []
   }
 }"""
     /** Verbatim from PROJECT_FORMAT.md (section 13). */

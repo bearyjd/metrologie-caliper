@@ -116,4 +116,21 @@ public data class Measurement(
     val spatial: SpatialContext? = null,
     val conditions: MeasurementConditions? = null,
     val notes: String? = null,
+    /**
+     * What was taken for granted to turn the raw evidence into [value], in the decoder's words ("unit assumed mm (not stated)"), in
+     * the order it was stated. Empty means nothing was recorded: the decoder stated nothing, or the reading was stored before this
+     * field existed (readings written until 2026-12-22 have none).
+     */
+    val assumptions: List<String> = emptyList(),
 )
+
+/**
+ * True when any part of the reading says it came from a simulator and not from an instrument (the markers of I-14, plus the
+ * simulator's driver id). [Measurement.source] alone does not tell: the session stores INSTRUMENT for the simulated caliper too.
+ */
+public val Measurement.isSimulated: Boolean
+    get() = source == ValueSource.SIMULATED || captureMethod == CaptureMethod.SIMULATED || confirmedBy?.kind == Actor.SIMULATOR ||
+        instrument?.let { it.transport == TransportKind.SIMULATED || it.driver.driverId == SIMULATOR_DRIVER_ID } == true
+
+/** Driver id of the simulated instruments. */
+public const val SIMULATOR_DRIVER_ID: String = "sim"

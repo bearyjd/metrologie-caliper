@@ -36,6 +36,14 @@ class SketchEditLogicTest {
         assertTrue(status(e).canSave)
     }
 
+    @Test fun aDefaultRadiusStaysAssumedUntilTheUserTypesOne() {
+        val e = SketchEditor(saved.copy(cornerAssumed = true))
+        assertTrue(e.toCaseSketch().cornerAssumed)
+        assertTrue(e.type(1, EditField.CENTRE_X, "12").toCaseSketch().cornerAssumed)
+        assertFalse(e.withRadius("8").toCaseSketch().cornerAssumed)
+        assertFalse(editor.toCaseSketch().cornerAssumed)
+    }
+
     @Test fun aSizeIsChangedRoundItsMiddleAndAShapeIsMovedPointByPoint() {
         val b = editor.type(1, EditField.CENTRE_X, "12").type(1, EditField.SIZE_X, "6").toCaseSketch().cutouts[1]
         assertEquals(9.0, b.x0, 1e-9); assertEquals(15.0, b.x1, 1e-9)

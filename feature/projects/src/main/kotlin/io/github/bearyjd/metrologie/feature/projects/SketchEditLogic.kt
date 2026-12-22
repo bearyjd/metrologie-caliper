@@ -57,6 +57,9 @@ internal data class SketchEditor(val base: CaseSketch, val radius: String? = nul
     val radiusText: String get() = radius ?: base.cornerRadiusMm.takeIf { it.isFinite() }?.let(::fmtMm).orEmpty()
     val radiusMm: Double get() = if (radius == null) base.cornerRadiusMm else typedProtrusionMm(radius) ?: Double.NaN
 
+    /** The radius is still the default the app took because the photo showed none; a typed number is the user's. */
+    val radiusAssumed: Boolean get() = radius == null && base.cornerAssumed
+
     fun unitConfirmed(m: EditMark): Boolean = if (EditField.PROTRUSION in m.typed) m.unitChecked else m.unitChecked || bumpout(m)?.unitChecked == true
     /** True when the typed protrusion is used only after the user has said that it is in millimetres, and that is still open. */
     fun asksUnit(m: EditMark): Boolean = m.role == SketchRole.BUMPOUT && !unitConfirmed(m) && CaseSketch.protrusionStatus(value(m, EditField.PROTRUSION)) == ProtrusionStatus.NEEDS_UNIT_CHECK
@@ -111,6 +114,7 @@ internal data class SketchEditor(val base: CaseSketch, val radius: String? = nul
             val x = span(m, EditField.CENTRE_X, EditField.SIZE_X, b?.x0, b?.x1); val y = span(m, EditField.CENTRE_Y, EditField.SIZE_Y, b?.y0, b?.y1)
             CaseBumpout(b?.kind ?: BumpoutKind.EDGE, x.first, y.first, x.second, y.second, value(m, EditField.PROTRUSION), unitConfirmed(m))
         },
+        cornerAssumed = radiusAssumed,
     )
 
     /** For saved screen state. The saved sketch itself is not in it, only its text, so entries are never applied to another sketch. */

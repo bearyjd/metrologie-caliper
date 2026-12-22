@@ -109,6 +109,23 @@ class SketchEditTest {
         assertNoProblems(rig.problems(id))
     }
 
+    @Test fun aDefaultRadiusStaysAssumedThroughAnEditAndBecomesTheUsersWhenTyped() = runTest {
+        val rig = Rig(this)
+        val id = rig.createPlate()
+        val hole = CaseCutout(CutoutRole.CAMERA, -20.0, -10.0, -10.0, 0.0)
+        val default = CaseSketch(8.0, listOf(hole), cornerAssumed = true)
+        rig.ok(UserEvent.SaveSketch(default))
+        assertTrue(rig.edit(default.copy(cutouts = listOf(hole.copy(x1 = -9.0)))).ok)
+        assertTrue(rig.state.sketch!!.cornerAssumed, "another number was changed, the default is still one")
+        // the same number, typed: the user stands for it now
+        assertTrue(rig.edit(rig.state.sketch!!.copy(cornerAssumed = false)).ok)
+        assertEquals(false, rig.state.sketch!!.cornerAssumed)
+        rig.ok(UserEvent.CloseProject)
+        val corner = rig.reopen(id).fold().state.features.filter { it.id.v == "sketch-corner" }
+        assertEquals(listOf(ValueClass.ASSUMED, ValueClass.ESTIMATED), corner.map { it.valueClass })
+        assertTrue("typed by the user" in corner.last().basis, corner.last().basis)
+    }
+
     @Test fun invalidEditsAreRefusedAndWriteNothing() = runTest {
         val rig = Rig(this)
         rejected(rig.send(UserEvent.EditSketch(sk, sk)), "project")

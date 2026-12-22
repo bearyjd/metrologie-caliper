@@ -34,7 +34,7 @@ private fun capture(
     expected: Double? = null, placeholder: Boolean = true, choices: List<ItemChoice> = emptyList(),
 ) = CaptureView(
     CaptureId(id), MeasurementId("m-$id"), 1, status, attention, VerdictView.PLAUSIBLE, "8.02", 8.02, CaptureMethod.BUTTON_ON_INSTRUMENT,
-    InstrumentId("sim"), item?.let(::PlanItemId), item, choices, expected, Confirmation.PROPOSED, TimingQuality.FINE, placeholder, 0.5, null, null, 0L,
+    InstrumentId("sim"), item?.let(::PlanItemId), item, choices, expected, Confirmation.PROPOSED, TimingQuality.FINE, placeholder, 0.5, null, null, 0L, io.github.bearyjd.metrologie.core.model.ValueSource.INSTRUMENT,
 )
 
 private fun stateWith(rev: Long, vararg caps: CaptureView) = SessionViewState.EMPTY.copy(revision = rev, captures = caps.toList())

@@ -21,7 +21,7 @@ class TurnedPartExportTest {
     private fun model(templateId: String, values: Map<String, Double>): ExportModel {
         val ir = project.state.modelIRs.single(); val p = ir.parameters.first()
         val params = values.map { (n, v) -> p.copy(name = n, posterior = p.posterior.copy(mean = v)) }
-        return ExportModel.from(ir.copy(templateId = templateId, parameters = params), null, project.state.measurements)
+        return ExportModel.from(ir.copy(templateId = templateId, parameters = params), null, hardwareReadings(project))
     }
     private fun tube(v: Map<String, Double> = tube) = model("cylinder_hollow", v)
     private fun cup(v: Map<String, Double> = cup) = model("cylinder_hollow_blind", v)

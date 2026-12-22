@@ -108,12 +108,13 @@ internal fun phoneCaseRequest(name: String, l: String, w: String, t: String): Ne
 
 /**
  * The saved sketch for the wizard: cut-out corners are put in order (a drag can run either way) and the radius is passed as read.
- * ESTIMATED from pixels; whether it fits the measured phone is checked at export, not here.
+ * ESTIMATED from pixels, except a default radius ([cornerAssumed]); whether it fits the measured phone is checked at export, not here.
  */
-internal fun caseSketchOf(radiusMm: Double, cutouts: List<CaseCutout>, bumpouts: List<CaseBumpout> = emptyList()): CaseSketch = CaseSketch(
+internal fun caseSketchOf(radiusMm: Double, cutouts: List<CaseCutout>, bumpouts: List<CaseBumpout> = emptyList(), cornerAssumed: Boolean = false): CaseSketch = CaseSketch(
     radiusMm,
     cutouts.map { if (it.isPolygon) it else CaseCutout(it.role, minOf(it.x0, it.x1), minOf(it.y0, it.y1), maxOf(it.x0, it.x1), maxOf(it.y0, it.y1)) },
     bumpouts.map { CaseBumpout(it.kind, minOf(it.x0, it.x1), minOf(it.y0, it.y1), maxOf(it.x0, it.x1), maxOf(it.y0, it.y1), it.protrusionMm, it.unitChecked) },
+    cornerAssumed,
 )
 
 /** Adds a tap to a cut-out shape being drawn (ADR-0019), in phone millimetres. A second tap on the spot of the last one (a double tap) is left out. */

@@ -339,7 +339,8 @@ data class Measurement(
     val raw: RawRef?,                                         // non-null iff source == INSTRUMENT
     val spatial: SpatialContext?,
     val conditions: MeasurementConditions?,                   // temperature, material, part state, user notes
-    val notes: String?)
+    val notes: String?,
+    val assumptions: List<String>)                            // what the decoder took for granted ("unit assumed mm"); empty = nothing recorded
 data class MeasurementConditions(val temperatureC: Double?, val material: String?, val softPart: Boolean?, val note: String?)
 ```
 
