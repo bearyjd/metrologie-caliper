@@ -9,7 +9,6 @@ import io.github.bearyjd.metrologie.project.StoreConfig
 import io.github.bearyjd.metrologie.project.ZipArchiveCodec
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -118,8 +117,9 @@ class SharePackageTest {
         a.fs.createDirectories(out)
         val names = ZipArchiveCodec.extract(a.fs, archive, out, ImportLimits())
         val texts = names.associateWith { a.fs.read(out / it) { readByteArray() }.decodeToString() }
-        for ((n, text) in texts) for (secret in listOf(serial, hex(serial), mac, bare, "f6e5d4c3b2a1", "f6e5d4fffec3b2a1"))
-            assertFalse(text.contains(secret, ignoreCase = true) || n.contains(secret, ignoreCase = true), "$n holds $secret")
+        val secrets = listOf(serial, hex(serial), mac, bare, "f6e5d4c3b2a1", "f6e5d4fffec3b2a1")
+        val leaks = texts.flatMap { (n, text) -> secrets.filter { text.contains(it, ignoreCase = true) || n.contains(it, ignoreCase = true) }.map { "$n holds $it" } }
+        assertEquals(emptyList(), leaks)
         val frames = texts.filterKeys { it.startsWith("raw/") }.values.joinToString("").lines().filter { "\"ble-1\"" in it }
         assertEquals(payloads.size, frames.size, "the frames themselves are kept")
         assertTrue(frames.any { "2f7b3903" in it }, "and so is a payload without an identifier")

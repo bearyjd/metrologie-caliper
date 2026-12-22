@@ -48,21 +48,27 @@ private fun Rig.plant(pid: String, path: String, bytes: ByteArray) {
     fs.write(dir / "manifest.sha256") { writeUtf8(Sha256.hex(text) + "\n") }
 }
 
+/** The model snapshot with one more parameter, a copy of the first one called [name]. */
+private fun String.withExtraParameter(name: String): String {
+    val o = Json.parseToJsonElement(this).jsonObject
+    val params = o.getValue("parameters").jsonArray
+    return JsonObject(o + ("parameters" to JsonArray(params + JsonObject(params.first().jsonObject + ("name" to JsonPrimitive(name)))))).toString()
+}
+
 private suspend fun Rig.export(): ExportSummary { ok(UserEvent.Export(ExportRequest())); return assertNotNull(state.export.last) }
 
 class ExportSafetyTest {
     @Test fun aStoredModelSnapshotIsNeverExportedAsItIs() = runTest {
         // What a hostile package may put into its stored model, one at a time: each must be ignored in favour of the readings.
         val attacks = listOf<(String) -> String>(
-            { it.replaceFirst("\"name\":\"D\"", "\"name\":\"D = 1\\nimport os #INJECTED\"") },
+            { it.withExtraParameter("INJECTED = 1\nimport os #") },
             { it.replaceFirst(Regex("\"id\":\"ir-[0-9]+\""), "\"id\":\"zz coding=raw_unicode_escape INJECTED\"") },
             { it.replaceFirst("\"estimatorVersion\":\"", "\"estimatorVersion\":\"INJECTED ") },
             { it.replace("35.5", "36.5") },
         )
         for ((i, attack) in attacks.withIndex()) {
             val rig = Rig(this)
-            val pid = rig.measuredCylinder()
-            rig.export()
+            val pid = rig.measuredCylinder()   // not exported yet: files of an earlier export would hide the attack
             rig.ok(UserEvent.CloseProject)
             val last = rig.fs.list(rig.root / pid / "snapshots/model").maxBy { it.name }
             val original = rig.fs.read(last) { readUtf8() }
@@ -72,11 +78,8 @@ class ExportSafetyTest {
 
             rig.ok(UserEvent.OpenProject(pid))
             val ex = rig.export()
-            for (f in ex.files) {
-                val body = rig.reopen(pid).readBlob("${ex.directory}/${f.path}").decodeToString()
-                assertFalse("INJECTED" in body, "attack $i: ${f.path}")
-                assertFalse("L = 36.5" in body, "attack $i: ${f.path}")
-            }
+            val hit = ex.files.map { it.path }.filter { p -> rig.reopen(pid).readBlob("${ex.directory}/$p").decodeToString().let { "INJECTED" in it || "L = 36.5" in it } }
+            assertEquals(emptyList(), hit, "attack $i")
             assertTrue("L = 35.5" in rig.reopen(pid).readBlob("${ex.directory}/" + ex.files.first { it.path.endsWith("_cadquery.py") }.path).decodeToString())
         }
     }
