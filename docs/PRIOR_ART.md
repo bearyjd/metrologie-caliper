@@ -1,28 +1,28 @@
 # Prior art: academic, patent and hobbyist work, WS-A
 
-Date of research: 2026-12-06. Source numbers [n] refer to docs/sources/WS-A.md. Labels: VERIFIED (read primary text/code), DEMONSTRATED, PLAUSIBLE, HYPOTHESIS, FUTURE. Many academic items below were seen only as search summaries or abstracts; each is tagged "abstract/snippet only" where I did not read the full text. Nothing here has been independently reproduced.
+Date of research: 2026-12-06; re-checked 2026-12-22 (section 7, BACKLOG L-4). Source numbers [n] refer to docs/sources/WS-A.md; [P n] and [R n] refer to [sources/2026-12-22-prior-art-patent.md](sources/2026-12-22-prior-art-patent.md). Labels: VERIFIED (read primary text/code), DEMONSTRATED, PLAUSIBLE, HYPOTHESIS, FUTURE. Many academic items below were seen only as search summaries or abstracts; each is tagged "abstract/snippet only" where I did not read the full text. Nothing here has been independently reproduced.
 
 ## 1. Physical measuring instruments linked to CAD and AR
 
 | Work | What it shows | Evidence level |
 |---|---|---|
-| SPATA: Spatio-tangible tools for fabrication-aware design (Weichel, Alexander, Karnik, Gellersen; Lancaster; TEI 2014/2015, best paper) [15] | Digital calipers and bevel protractors that measure and also transfer values bidirectionally between physical objects and virtual design environments; integrated into mechanical CAD, mesh modelling and 2D (laser-cutting/PCB) design | Abstract/summary only. Correction: it is TEI, not CHI; MixFab is the CHI 2014 paper |
-| Meurs, "From reality to CAD: accurate feature extraction through augmented reality interfaces", Hasselt University (supervisor R. Ramakers) [16] | Master's thesis (Dutch) studying AR to improve precision/efficiency of putting real-world measurements into CAD (e.g. Fusion 360); treats SPATA as key predecessor | Front matter via search summary; full text fetch failed (503). Highest-priority item to read |
-| ARCAD, hackathon (Snap Spectacles, Lens Studio) [14] | Live Bluetooth-caliper dimensions entered into an AR modelling environment on glasses; authors want a fuller AR CAD tool | Devpost summary only; no accuracy data; source availability unknown |
+| SPATA: Spatio-tangible tools for fabrication-aware design (Weichel, Alexander, Karnik, Gellersen; Lancaster; TEI 2014/2015, best paper) [15] | Digital calipers and bevel protractors that measure and also transfer values bidirectionally between physical objects and virtual design environments; integrated into mechanical CAD, mesh modelling and 2D (laser-cutting/PCB) design | Paper not read (server did not answer, 2026-12-22); the chapter on SPATA in the first author's PhD thesis was read [R1], see section 7. Correction: it is TEI, not CHI; MixFab is the CHI 2014 paper |
+| Meurs, "From reality to CAD: accurate feature extraction through augmented reality interfaces", Hasselt University (supervisor R. Ramakers) [16] | Master's thesis (Dutch) studying AR to improve precision/efficiency of putting real-world measurements into CAD (e.g. Fusion 360); treats SPATA as key predecessor | Front matter via search summary; full text **not readable** on 2026-12-06 or 2026-12-22 (the repository restricts outside access). Highest-priority item to read |
+| ARCAD, hackathon (Snap Spectacles, Lens Studio) [14] | Live Bluetooth-caliper dimensions entered into an AR modelling environment on glasses; authors want a fuller AR CAD tool | Search summary only (Devpost returns 403, also on 2026-12-22); no accuracy data; no source repository found |
 | pARam (Stemasov et al., arXiv 2403.09607, HoloLens 2) [59] | Parametric designs configured in XR in the real environment; user study n=20 comparing XR vs desktop; does not use calipers | Abstract fetched. Search summary also quotes an informal tracking error of 0.2-1 cm (not confirmed from the page I fetched) |
 | REEKON and Preiser calipers into Onshape [17] | Keyboard-wedge entry of tape/caliper values into any CAD text field (community, 2025) | Forum thread fetched |
 | Shaper Origin connected caliper [18] | Commercial BT caliper whose button fills the active dimension | Vendor page |
 | InstrumentInput [3] | Caliper value written into FreeCAD sketch dimension field (2026) | Source inspected |
 | Blind-Calipers MCP [10] | LLM requests a named measurement, user answers by caliper; stats returned | README read |
 
-Reading across: the field has repeatedly rediscovered "caliper to active CAD field" (SPATA 2014/15, Shaper, Onshape forum, InstrumentInput 2026), but none of these knows which dimension is needed next, nor ties values to recognised features through a camera. A decade of repetition indicates the transcription step is real pain and the next step (planning/association) is open.
+Reading across: the field has repeatedly rediscovered "caliper to active CAD field" (SPATA 2014/15, Shaper, Onshape forum, InstrumentInput 2026), but as far as read none of these works out which dimension is needed next from what is already known, nor ties values to recognised features through a camera. Two limits on that sentence (corrected 2026-12-22): SPATA does take a **prescribed series** of readings for a box (width, height, depth) or a cylinder (diameter, height) and builds the primitive from them [R1], and Blind-Calipers requests named measurements [10]. The Hasselt thesis is unread. A decade of repetition suggests the transcription step is real pain (PLAUSIBLE); whether planning is open is a HYPOTHESIS.
 
 ## 2. AR for dimensional inspection and measurement planning
 
 - Chung (Virginia Tech, 2002 dissertation) [58]: comparison of manual, 2D-aided, 3D-aided and AR-aided dimensional inspection: AR reduced time, measurement accuracy about equal across conditions; participants preferred 3D/AR-aided. Snippet only. Use as a base-rate: guidance improves speed/confidence, not instrument accuracy.
 - Immersive-metrology framework (Bath/Bristol, Procedia CIRP 2017) [58]: framework for AR in dimensional inspection of case-study parts. Snippet only.
 - Machines (MDPI, March 2022) [58]: low-cost AR assembly-line inspection; ICP alignment of point cloud to CAD; AR display of position errors in live video. Snippet only; relevant to the future Inspect mode, not to reconstruction.
-- US 9342743 "Method for supporting an operator in measuring a part of an object" [57]: AR supporting an operator in metrology, naming Vernier/dial calipers among instruments and proposing a see-through HMD. Claims not read; this is the closest patent hit and needs a freedom-to-operate read before any publication of a similar guided-caliper AR mode (not legal advice; flag for the project owner).
+- US 9342743 "Method for supporting an operator in measuring a part of an object" [57]: AR supporting an operator in metrology, naming Vernier/dial calipers among instruments and proposing a see-through HMD. All claims of the US patent and of EP 2953094 B1 were read on 2026-12-22 [P1, P2]: each has one independent claim, and both require a see-through head mounted display. Element table for counsel, without an opinion: [PATENT_US9342743.md](PATENT_US9342743.md). This is the closest patent hit; it needs counsel's review before any guided-caliper mode on AR glasses (not legal advice).
 - Other patents surfaced: US 9633481, 9824436, 10657637 (AR inspection with articulated-arm CMM data) [58]; claims not read.
 - SuPAR (commercial CAD-overlay quality control app) and NIST AR-PMI (Unity + Vuforia; PMI and QIF inspection data overlay; work in progress) [56]: model-tracked AR on the object; relevant for Inspect mode and for QIF/PMI export ideas.
 - Metrology of the AR devices themselves: Naples paper treating XR head-mounted displays as measuring systems (uncertainty analysis) and a Politecnico di Torino study of AR tooltip tracking accuracy [57 search results]. Snippet only. Helpful for the future XR chapter.
@@ -73,17 +73,34 @@ Observations:
 5. Validate with caliper as ground truth and report AR error separately; do not claim accuracy from vendor numbers.
 6. Plan for a future Inspect mode using model-tracked AR as in SuPAR/NIST AR-PMI and ICP overlay [56][58].
 
+## 7. Re-check of 2026-12-22
+
+| Item | Result |
+|---|---|
+| SPATA (thesis chapter 4) [R1] | VERIFIED as read. Motor-driven calipers (0 to 100 mm) and a protractor, tethered by USB, linked to Autodesk Inventor, Blender and Adobe Illustrator. Prescribed reading sequences build boxes and cylinders; a sprocket example used 12 readings. The author gives a caliper measurement error of 0.5 mm and says the tool is not precise enough for practical use. The chapter shows three worked examples and no controlled user study. No camera, no constraint state, no check for missing or conflicting readings described |
+| "Measurement Patterns" (Ramakers et al., CHI 2023) [R2] | Not in the first pass. Literature survey with ten patterns; includes caliper-to-CAD (pattern 2, citing SPATA) and guiding manual tasks (pattern 9). Its future-work section suggests tools that detect the type of object and offer guidance in context. So the idea of object-aware measuring guidance was **published in 2023**. R. Ramakers, its first author, supervised the Hasselt thesis |
+| StoryStick++ (2026) [R3] | Abstract only. A smartphone clip-on with sensors and step-by-step guidance for measuring and marking, without numbers. Closest recent work on phone-guided hand measuring; does not mention CAD output |
+| MeasureTip, Integrated Calculators, rulAR [R4] | Abstracts only. Finger-worn measuring, calculation in AR, room measuring in AR. No caliper or part model in the abstracts |
+| Hasselt thesis, ARCAD | Still not readable; nothing new learned |
+| GitLab [R6] | No project whose name or description combines a caliper with CAD or guided measuring. "Caliper" alone gave 60 results on the first page, mostly unrelated software of that name; later pages were not read |
+| Codeberg | Site search refused. A web search limited to the site returned InstrumentInput (already known [3]) and no other caliper project |
+| Google Scholar | Not searchable with the tools used. OpenAlex [R5] and web searches found no paper that plans hand-caliper readings for a parametric model; keyword results were mostly unrelated, so this is weak evidence |
+| Patents by web search | US 20160040971 (Bluetooth tape measure with photo, reported lapsed) [P7]; US 20140300722 and US 9208581 (sizes from a photo) not opened [P8]. One query; not a patent search |
+| GitHub [R7, R8] | "bluetooth caliper": four other projects, two of them speak readings aloud, none described as making CAD. `andrefongkc-cyber/caliper` is a CAD program that shares the name, not an instrument tool |
+
+**Effect on the novelty statement.** It gets weaker, not stronger. Reading a caliper into a parametric model in a fixed order (SPATA, 2015) and object-aware measuring guidance (proposed 2023) were both published earlier. What was still not found is one tool that works out the next reading from a constraint state, flags conflicting readings and exports a parametric part. That is a negative result with limited coverage. **Do not write "first", "novel" or "unique".**
+
 ## Recommendations
-1. Obtain and read the full Hasselt thesis and SPATA paper (Lancaster eprints [15]) and extract their evaluation findings and limits before the UX design workstream concludes.
-2. Treat US 9342743 and related AR-inspection patents as a legal check item for the final memo; the project is open source and non-commercial, but defensive publication or review is cheap.
+1. Ask Hasselt University for a copy of the thesis (the owner's step); read the SPATA paper when the Lancaster server answers.
+2. Give [PATENT_US9342743.md](PATENT_US9342743.md) to counsel before any AR-glasses mode, and treat the related AR-inspection patents as unread; the project is open source and non-commercial, but defensive publication or review is cheap.
 3. Do not adopt a neural scan-to-CAD model for the MVP; use deterministic parametric templates plus a constraint solver, and use CAD-Recode/MiCADangelo only as comparison baselines in a Linux research harness.
 4. Choose CadQuery/build123d/FreeCAD output formats (STEP + script) to stay compatible with the research ecosystem.
 5. Add an experiment for ARCore-vs-caliper accuracy at 10-50 cm on a Pixel-class device, since no published study answers it.
 
 ## Open questions / unverified
-- Full text of the Meurs thesis, SPATA, ARCAD (no results beyond summaries); whether the thesis implemented caliper tracking in AR or just transfer.
-- Patent claims of US 9342743 and the AR-inspection patents were not read.
+- Full text of the Meurs thesis, the SPATA paper itself and ARCAD; whether the thesis implemented caliper tracking in AR or just transfer.
+- Claims of the other AR-inspection patents were not read; the legal status of US 9342743 and EP 2953094 was not checked in an official register.
 - Licences of MiCADangelo, cadrille, CADmium and Text-to-CadQuery code; CadQuery's own licence.
 - Details of accuracy studies (phones, distances, protocols) are snippet-level.
-- Google Scholar and Reddit not searched; additional relevant HCI work (e.g. from CHI/UIST on instrument-linked CAD) may exist.
+- Google Scholar not searchable and Reddit not searched; Codeberg not searched directly; GitLab searched by project name and description only; additional relevant HCI work (e.g. from CHI/UIST on instrument-linked CAD) may exist.
 - The "informal 0.2-1 cm" error figure quoted for pARam came from a search summary, not the abstract I fetched.

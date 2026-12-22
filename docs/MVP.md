@@ -181,6 +181,8 @@ Release rule: M1 ships only if AC-01..AC-03, AC-05..AC-10, AC-12..AC-16, AC-20..
 
 ## 8. MVP value test (settles section 1)
 
+Protocol and data sheets: [VALUE_TEST.md](VALUE_TEST.md).
+
 - **Design:** 5 participants (including at least 2 who are not the developer), each measures and models two parts (a plate with 4 holes, a stepped shaft). Arm A: app. Arm B: own tools (pen/paper or spreadsheet) with the same caliper. Counterbalanced order.
 - **Metrics:** minutes to a CAD model that passes a fit check; number of re-measure trips for a missed dimension; number of transcription errors; participant preference.
 - **Threshold:** AC-23 (median >= 30% faster, zero missed-dimension trips in the app arm). The threshold is a HYPOTHESIS; the *direction and effect size* matter more than the p-value at n = 5.
