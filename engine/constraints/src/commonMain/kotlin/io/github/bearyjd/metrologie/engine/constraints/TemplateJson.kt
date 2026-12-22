@@ -38,11 +38,15 @@ public object TemplateJson {
     private const val MAX_FILE = 2_000_000
     private const val MAX_PARAMETERS = 500
     private const val MAX_ITEMS = 2000
-    /** Terms of an expression once every tie is put in. The largest built-in template needs fewer than 20. */
+    /**
+     * Terms, minus signs and roots of an expression once every tie is put in. It bounds the size and so the depth of the
+     * tree, which is walked recursively. The largest built-in template needs fewer than 20.
+     */
     private const val MAX_TERMS = 200
     /** [ConstraintModel.resolve] applies ties this many times at most. */
     private const val MAX_TIE_CHAIN = 12
     private const val MAX_ERRORS = 50
+    private const val TOO_LARGE = "more than $MAX_TERMS terms, minus signs and roots once the ties are put in"
 
     /** A feature that techniques may name without the template declaring it: the part itself (`l_bracket` does this, and declaring it there would change its hash). */
     internal const val WHOLE_PART = "stock"
@@ -249,8 +253,10 @@ public object TemplateJson {
                     ParamDef(id("name"), text("label"), number("priorMm"), if (sigma > 0.0 && sigma.isFinite()) sigma else 1.0, id("group"), if (has("activeWith")) id("activeWith") else null)
                 },
                 f.objects("assumptions", "assumption") {
+                    val before = errors.size
                     val ties = objects("ties", "tie") { id("parameter") to expr("expr") }
-                    unique("tie of parameter", ties, { path("ties[$it].parameter") }) { it.first }
+                    // An entry that is not an object is left out of the list, and the indexes after it no longer match the file.
+                    if (errors.size == before) unique("tie of parameter", ties, { path("ties[$it].parameter") }) { it.first }
                     AssumptionDef(id("id"), choice("kind", AssumptionKind.entries), text("label"), bool("defaultOn"), ties.toMap(), list("testTechniques", item = ::ids), text("relaxHint"))
                 },
                 f.objects("techniques", "technique") {
@@ -325,8 +331,8 @@ public object TemplateJson {
             fun terms(e: Expr): Long = when (e) {
                 is Expr.Const -> 1
                 is Expr.Param -> done[e.name]?.terms ?: 1
-                is Expr.Neg -> terms(e.a)
-                is Expr.Sqrt -> terms(e.a)
+                is Expr.Neg -> terms(e.a) + 1
+                is Expr.Sqrt -> terms(e.a) + 1
                 is Expr.Bin -> minOf(terms(e.a) + terms(e.b), MAX_TERMS + 1L)
             }
 
@@ -344,14 +350,14 @@ public object TemplateJson {
                     }
                     terms = maxOf(terms, terms(e))
                     if (chain > MAX_TIE_CHAIN) { error(path, "more than $MAX_TIE_CHAIN ties follow one another"); return false }
-                    if (terms > MAX_TERMS) { error(path, "more than $MAX_TERMS terms once the ties are put in"); return false }
+                    if (terms > MAX_TERMS) { error(path, TOO_LARGE); return false }
                 }
                 open -= name
                 done[name] = Size(chain, terms)
                 return true
             }
             if (!t.params.all { visit(it.name) }) return
-            fun size(e: Expr?, path: String) { if (e != null && terms(e) > MAX_TERMS) error(path, "more than $MAX_TERMS terms once the ties are put in") }
+            fun size(e: Expr?, path: String) { if (e != null && terms(e) > MAX_TERMS) error(path, TOO_LARGE) }
             t.techniques.forEachIndexed { k, d -> size(d.expr, "techniques[$k].expr"); size(d.range, "techniques[$k].range"); size(d.minOpening, "techniques[$k].minOpening") }
             t.outputs.forEachIndexed { k, d -> size(d.expr, "outputs[$k].expr") }
         }

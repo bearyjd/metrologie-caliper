@@ -200,6 +200,16 @@ class TemplateJsonTest {
         assertRefused(edit("\"group\": \"stock\"", "\"group\": \"stock\", \"activeWith\": \"nothing\""), "parameters[0].activeWith", "assumption 'nothing' is not defined")
     }
 
+    @Test fun repeatedTiesNameTheLineAlsoBesideOtherMistakes() {
+        val tie = "{\"parameter\": \"ey\", \"expr\": \"1.0\"}"
+        fun ties(vararg entries: String) = edit("\"ties\": [", "\"ties\": [" + entries.joinToString("") { "$it, " })
+        assertRefused(ties(tie).let { (text, line) -> text to line + 2 }, "assumptions[0].ties[1].parameter", "'ey' is already defined on line")
+        for (wrong in listOf("5", "null", "[]", "\"ey\"")) {
+            assertRefused(ties(wrong, tie, tie), "assumptions[0].ties[0]", "an object was expected")
+            assertRefused(ties(tie, wrong, tie), "assumptions[0].ties[1]", "an object was expected")
+        }
+    }
+
     @Test fun parametersOfAnAssumptionCannotBeUsedWithoutIt() {
         val plate = TemplateJson.write(Templates.plateWithHoles(2, 2))
         assertRefused(edit("\"expr\": \"d_0_0\"", "\"expr\": \"d\"", text = plate), "techniques[6].expr", "only while assumption 'equal_diameter' is on")
@@ -220,8 +230,24 @@ class TemplateJsonTest {
         })
         load(chain(12, 1))
         assertTrue("ties follow one another" in errors(chain(13, 1)).single().message)
-        assertTrue("terms once the ties" in errors(chain(12, 50)).single().message)
+        assertTrue("terms, minus signs and roots once the ties" in errors(chain(12, 50)).single().message)
         assertTrue("ties follow one another" in errors(chain(450, 1)).single().message)
+    }
+
+    /** Signs and roots add no term but make the tree deeper; without a limit on them, walking it overflowed the stack. */
+    @Test fun tiesThatGrowDeepAreRefused() {
+        fun chain(prefix: String, suffix: String = "") = (0 until 12).fold(TemplateJson.write(template("t", 1, "t") {
+            for (k in 0..12) param("x$k", 1.0, 1.0, "g")
+            technique(TechniqueDef("t", "t", TechniqueKind.OVERALL, ContactMode.OUTSIDE, "stock", p("x0"), "a", "b", "do"))
+            assumption("tie", AssumptionKind.USER_NOMINAL, "tie", "hint", ties = (0 until 12).associate { k -> "x$k" to c(1000.0 + k) })
+        })) { text, k -> edit("\"expr\": \"${1000.0 + k}\"", "\"expr\": \"$prefix x${k + 1}$suffix\"", text = text).first }
+        load(chain("-".repeat(16)))
+        for (deep in listOf(chain("-".repeat(17)), chain("-".repeat(990)), chain("sqrt(".repeat(160), ")".repeat(160)))) {
+            val e = errors(deep).single()
+            assertTrue("terms, minus signs and roots once the ties" in e.message, e.toString())
+            assertTrue(Regex("assumptions\\[0]\\.ties\\[[0-9]+]\\.expr").matches(e.path), e.toString())
+        }
+        assertRefused(edit("\"expr\": \"L\"", "\"expr\": \"${"-".repeat(990)}L\""), "techniques[0].expr", "minus signs")
     }
 
     @Test fun aTemplateNeedsAFreeParameter() {
@@ -246,6 +272,37 @@ class TemplateJsonTest {
             when (val r = TemplateJson.read(slot.replaceRange(at, minOf(slot.length, at + cut), put))) {
                 is TemplateRead.Ok -> r.template.techniques.forEach { t -> ConstraintModel.of(r.template).techniqueExpr(t.id) }
                 is TemplateRead.Invalid -> assertTrue(r.errors.isNotEmpty() && r.errors.all { it.line in 1..slot.length && it.column >= 1 })
+            }
+        }
+    }
+
+    /** As above, with whole values and entries replaced, repeated or removed, so that the text mostly stays valid JSON. */
+    @Test fun rearrangedFilesNeverThrow() {
+        val random = kotlin.random.Random(20261223)
+        for (text in listOf(slot, TemplateJson.write(Templates.plateWithHoles(2, 2)))) {
+            // Start and end of every text (field names too), list and object.
+            val spans = ArrayList<IntRange>()
+            val open = ArrayList<Int>()
+            var i = 0
+            while (i < text.length) {
+                when (text[i]) {
+                    '"' -> { val from = i++; while (text[i] != '"') i += if (text[i] == '\\') 2 else 1; spans += from..i }
+                    '{', '[' -> open += i
+                    '}', ']' -> spans += open.removeAt(open.lastIndex)..i
+                }
+                i++
+            }
+            // Without the long ones: replacing most of the file tests little.
+            val small = spans.filter { it.last - it.first < 400 }
+            repeat(3000) {
+                val at = small.random(random)
+                val old = text.substring(at)
+                val other = text.substring(small.random(random))
+                val put = listOf(other, "5", "null", "[]", "{}", "true", "$old, $old", "$old, 5, $old", "5, $old, $old", "$other, $old").random(random)
+                when (val r = TemplateJson.read(text.replaceRange(at, put))) {
+                    is TemplateRead.Ok -> r.template.techniques.forEach { t -> ConstraintModel.of(r.template).techniqueExpr(t.id) }
+                    is TemplateRead.Invalid -> assertTrue(r.errors.isNotEmpty() && r.errors.all { it.line >= 1 && it.column >= 1 })
+                }
             }
         }
     }
