@@ -25,3 +25,15 @@ kotlin {
         }
     }
 }
+
+// Files for the export check (BACKLOG E6-6): every export of every template, read by scripts/export-check/check.py. Not part of `check`.
+tasks.register<JavaExec>("exportCheckFiles") {
+    description = "Writes the export of every template to build/export-check for scripts/export-check/check.py"
+    val test = kotlin.jvm().compilations["test"]
+    dependsOn(test.compileTaskProvider)
+    classpath(test.output.allOutputs, test.runtimeDependencyFiles)
+    mainClass.set("io.github.bearyjd.metrologie.session.exportcheck.ExportCheckFiles")
+    args(layout.buildDirectory.dir("export-check").get().asFile.path)
+    outputs.dir(layout.buildDirectory.dir("export-check"))
+    outputs.upToDateWhen { false }
+}
