@@ -287,12 +287,12 @@ Addition (2026-12-18, ADR-0018 step F4): `session` also depends on `perception:s
 | `com.google.ar:core` AAR | absent (CI-enforced) | present, ARCore declared "optional" in the manifest so the app installs and runs without Play Services for AR (PLAUSIBLE from general ARCore practice; not re-verified here) |
 | Distribution | F-Droid, GitHub Releases, Obtainium | GitHub Releases, Obtainium, optional Play |
 | `applicationId` | base | base + `.arcore` suffix so both can be installed side by side, same signing key |
-| Network permission | none until `companion:client` exists | same; ARCore cloud features never enabled (`allowNetwork = false`) |
+| Network permission | none until `companion:client` exists | `INTERNET`, for the opt-in phone lookup only (ADR-0014); ARCore cloud features never enabled (`allowNetwork = false`) |
 | Required disclosure | none | ARCore privacy disclosure screen (LICENSING_AND_PRIVACY §7.3) |
 
 Provider selection at runtime is a pure function of the probe result: `arcore` flavour tries `ArCoreSdkPerception.start()`; on `NeedsInstall`, `Unsupported`, `PermissionDenied` or any error it falls back to `MarkerOnlyPerception` and records why. On GrapheneOS without sandboxed Play the `arcore` flavour therefore behaves like `foss`. Because ARCore may not be able to deliver a >= 1080p stream alongside tracking (D-2 unverified), `MarkerOnlyPerception` is the reference implementation that all CI and all acceptance tests target; ARCore is an add-on that must justify itself (challenge W2-4).
 
-Possible later dimension `net` (`airgap` / `companion`) so that the offline build has no `INTERNET` permission, as LICENSING_AND_PRIVACY §7.2 proposes. It is deferred until stage C1; until then no variant declares the permission and no extra dimension is needed.
+The offline build is the `foss` flavour: it declares no `INTERNET` permission, and the `arcore` flavour declares it for the opt-in phone lookup (ADR-0014). A possible later dimension `net`, to keep the companion client's network access out of the offline build (LICENSING_AND_PRIVACY §7.2), is deferred until stage C1.
 
 ---
 
