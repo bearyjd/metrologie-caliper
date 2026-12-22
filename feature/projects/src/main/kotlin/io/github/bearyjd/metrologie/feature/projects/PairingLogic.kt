@@ -57,14 +57,6 @@ internal enum class PhotoButton { SKIP, DONE }
 
 internal fun photoButton(hasSketch: Boolean): PhotoButton = if (hasSketch) PhotoButton.DONE else PhotoButton.SKIP
 
-/**
- * The photo sketch lives only from the photo step to the final step. It survives exactly one move, photo -> go; any other move
- * (Back, or arriving at the photo step again) drops it, because the photo step starts with no picture. Leaving the photo step
- * forward must NOT clear it: the composable is disposed on that move and the sketch is what the wizard hands to onCreate.
- */
-internal fun sketchAfterMove(sketch: io.github.bearyjd.metrologie.export.CaseSketch?, from: Int, to: Int): io.github.bearyjd.metrologie.export.CaseSketch? =
-    if (from == STEP_PHOTO && to == STEP_GO) sketch else null
-
 /** What the Home caliper pill says. Text is always shown, never colour alone. */
 sealed interface CaliperPill {
     /** A length source is connected; [label] is its name; [simulated] keeps the provenance visible. */
