@@ -204,8 +204,16 @@ public data class PlugNearMiss(
             "The place and width of the bulge are an estimate from a box dragged on a photo, not a measurement"
 }
 
-/** Corner radius, cut-outs and bump-outs read from a photo (docs/adr/0015, 0017). All ESTIMATED; the script labels them so. */
-public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseCutout>, val bumpouts: List<CaseBumpout> = emptyList()) {
+/** Corner radius, cut-outs and bump-outs read from a photo (docs/adr/0015, 0017). All ESTIMATED, except a radius with [cornerAssumed]; the script labels them so. */
+public data class CaseSketch(
+    val cornerRadiusMm: Double, val cutouts: List<CaseCutout>, val bumpouts: List<CaseBumpout> = emptyList(),
+    /** No rounding was found or tapped on the photo: [cornerRadiusMm] is a default the app took, ASSUMED and not an estimate. */
+    val cornerAssumed: Boolean = false,
+) {
+    /** The text goes into the export id ([ExportSuite.exportId]), so a sketch with an estimated radius keeps the text, and the id, it always had. */
+    override fun toString(): String =
+        "CaseSketch(cornerRadiusMm=$cornerRadiusMm, cutouts=$cutouts, bumpouts=$bumpouts" + (if (cornerAssumed) ", cornerAssumed=true)" else ")")
+
     /**
      * Reasons this sketch cannot be exported for a phone of [lengthMm] x [widthMm]; empty when fine. With [dimensionFree] (saving a sketch drawn
      * before the phone is measured) the checks that need the real phone size are skipped for bump-outs (on the phone, at an edge); the rest stay.

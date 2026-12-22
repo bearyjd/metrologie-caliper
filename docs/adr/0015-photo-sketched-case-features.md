@@ -43,3 +43,7 @@ Build in the order of the plan: outline and radius (pure Kotlin), scale and edge
 - Does `ProjectValidator` or the planner accept features not listed in `TemplateInstance.features`? Not checked.
 - Which capture path the sketch screen should reuse.
 - Real-photo segmentation of phones: nothing processed yet.
+
+## Note of 2026-12-22: a radius that was not found
+
+When the outline cannot be read from the photo (nothing clear is found, or it runs into the edge of the picture) the sketch takes a default radius of 8 mm. That number does not come from the photo, so decision 3 does not fit it: it is `ASSUMED`, in the feature record, in the case files and on the screen, and only a radius read from the photo is `ESTIMATED`. Before this date the default was stored and exported as `ESTIMATED`; such a record cannot be told from a radius that was read.

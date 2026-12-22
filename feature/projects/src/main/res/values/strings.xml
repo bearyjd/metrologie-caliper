@@ -74,6 +74,7 @@
     <string name="sketch_tilted">The photo does not match your length and width (tilted, or the sizes are off). Retake straight above, or check the sizes.</string>
     <string name="sketch_radius">Corner radius about %1$s mm (estimated from the photo, not measured)</string>
     <string name="sketch_radius_unsure">Corner radius about %1$s mm (unsure: two ways of estimating disagree)</string>
+    <string name="sketch_radius_default">No corner radius found in the photo. The case uses a default of %1$s mm: assumed, not estimated and not measured. Check it against the phone.</string>
     <string name="sketch_camera">Camera</string>
     <string name="sketch_button">Button</string>
     <string name="sketch_port">Port</string>

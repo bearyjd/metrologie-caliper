@@ -4,6 +4,7 @@ import io.github.bearyjd.metrologie.export.BumpoutKind
 import io.github.bearyjd.metrologie.export.CaseBumpout
 import io.github.bearyjd.metrologie.export.CaseSketch
 import io.github.bearyjd.metrologie.export.OutlinePointMm
+import io.github.bearyjd.metrologie.perception.shape.PhoneOutlineFit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -88,6 +89,27 @@ class SketchDraftTest {
             ),
             draft.encode(),
         )
+    }
+
+    private fun fit(radiusPx: Double, agree: Boolean = true, border: Boolean = false) = PhoneOutlineFit(
+        centreX = 0.0, centreY = 0.0, angleRad = 0.0, longPx = 600.0, shortPx = 280.0, areaPx = 1, cornerRadiusPx = radiusPx, radiusEstimatesAgree = agree, touchesBorder = border,
+    )
+
+    @Test fun aCornerRadiusIsAnEstimateOnlyWhenThePhotoShowsOne() {
+        assertEquals(SketchRadius(9.0, unsure = false, assumed = false), sketchRadius(fit(36.0), 4.0))
+        assertEquals(SketchRadius(9.0, unsure = true, assumed = false), sketchRadius(fit(36.0, agree = false), 4.0))
+        for (none in listOf(null, fit(36.0, border = true))) assertEquals(SketchRadius(8.0, unsure = false, assumed = true), sketchRadius(none, 4.0))
+    }
+
+    @Test fun aDefaultRadiusStaysADefaultThroughTheDraftAndIntoTheProject() {
+        val d = draft.copy(sketch = sketch.copy(radiusMm = 8.0, radiusUnsure = false, radiusAssumed = true))
+        assertEquals(d, recreated(recreated(d)))
+        assertTrue(d.sketch!!.toCaseSketch().cornerAssumed)
+        assertFalse(sketch.toCaseSketch().cornerAssumed)
+        val scaled = d.copy(length = "165", width = "63").sketchNow()!!
+        assertEquals("a default does not come from the photo, so the scale does not move it", 8.0, scaled.radiusMm, 0.0)
+        assertTrue(scaled.radiusAssumed)
+        assertNull("an unknown fifth part is not read as a default", WizardDraft.decode(draft.encode().take(6) + "150.0|70.0|8.0|false|x")!!.sketch)
     }
 
     @Test fun whatIsSavedIntoTheProjectKeepsOrderPointsAndTheTypedNumber() {

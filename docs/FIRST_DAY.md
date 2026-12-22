@@ -88,7 +88,7 @@ In the files of a plate the holes are where your readings put them. A rectangula
 | `<stem>.stl`, `<stem>.3mf` | Mesh of the plain part |
 | `<stem>_phone_case.scad`, `.stl`, `.3mf` | The case (block projects) |
 | `<stem>_outline_case.scad`, `.stl`, `.3mf` | The case around a tapped outline that is not a box; the plain-part files are then left out |
-| `readings.json`, `readings.csv` | Every reading with how it was taken |
+| `readings.json`, `readings.csv` | Every reading with how it was taken, also those you took again (`current` is false for them) |
 | `export.json` | What the bundle contains and what it rests on |
 
 To move a whole project, use the menu of the open project in the Library: **Share package** writes a `.metrologie` file. **Full (private archive)** keeps photos with their EXIF data, instrument serial numbers, Bluetooth addresses and inspector logs, so keep it to yourself. **Share** removes those, and the exported files too (they name the instrument; the receiver can export again). **Import package** reads one back.

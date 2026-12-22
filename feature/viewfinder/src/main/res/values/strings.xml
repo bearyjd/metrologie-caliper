@@ -24,12 +24,14 @@
     <string name="vf_contacts">Contacts: %1$s</string>
     <string name="vf_no_reading">No reading yet</string>
     <string name="vf_measured">Measured</string>
+    <string name="vf_source_simulated">Simulated, not a measurement</string>
+    <string name="vf_source_other">Not from an instrument or typed entry, not a measurement</string>
     <string name="vf_unconfirmed">Reading, not confirmed</string>
     <string name="vf_conflict">Reading in conflict</string>
     <string name="vf_value_mm">%1$s mm</string>
     <string name="vf_pending_more">+%1$d more in the list</string>
     <string name="vf_row_description">%1$s. %2$s. %3$s</string>
-    <string name="vf_overlay_caption">Readings are shown as captured, from the instrument or typed in by you. The camera adds no measurement.</string>
+    <string name="vf_overlay_caption">Readings are shown as captured, from the instrument or typed in by you, unless a row says otherwise. The camera adds no measurement.</string>
     <string name="vf_detect_label">Detect board (experimental)</string>
     <string name="vf_reg_quality">%1$d markers, corner residual %2$s under an assumed camera model. This is a consistency check, not an accuracy.</string>
     <string name="vf_verify_title">Check printed board size</string>

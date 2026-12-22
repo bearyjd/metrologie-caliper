@@ -44,11 +44,11 @@ internal object ExportBridge {
         return ir.copy(templateId = m.templateId, parameters = params) to instance.copy(discrete = discrete)
     }
 
-    /** Resolves the export model, or the reasons it would be refused. [policy] LABEL never refuses on placeholders. */
-    fun model(ir: ModelIR, instance: TemplateInstance, evidence: List<Measurement>, policy: PlaceholderPolicy): Result<ExportModel> {
+    /** Resolves the export model, or the reasons it would be refused. [policy] LABEL never refuses on placeholders. [synthetic] is the project's own mark (I-14). */
+    fun model(ir: ModelIR, instance: TemplateInstance, evidence: List<Measurement>, policy: PlaceholderPolicy, synthetic: Boolean = false): Result<ExportModel> {
         val (air, ainst) = adapt(ir, instance)
         return try {
-            Result.success(ExportModel.from(air, ainst, evidence, policy))
+            Result.success(ExportModel.from(air, ainst, evidence, policy, synthetic))
         } catch (e: ExportRefused) {
             Result.failure(e)
         }

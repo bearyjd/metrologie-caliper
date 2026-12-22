@@ -59,7 +59,8 @@ public object Drawings {
             val p = m.param(name)
             val v = shown ?: p.valueMm
             val star = if (p.placeholder) " *" else ""
-            return "$name ${Fmt.num(v)} mm ${p.valueClass.name} s=${Fmt.num(p.sigmaMm, 4)}$star" to DrawLayer.valueOf(p.valueClass.name)
+            // The layer still names the value class; the text says SIMULATED in place of a class such as MEASURED.
+            return "$name ${Fmt.num(v)} mm ${if (p.synthetic) "SIMULATED" else p.valueClass.name} s=${Fmt.num(p.sigmaMm, 4)}$star" to DrawLayer.valueOf(p.valueClass.name)
         }
 
         private fun arrow(x: Double, y: Double, dirX: Double, dirY: Double, l: DrawLayer) {
@@ -254,7 +255,7 @@ public object Drawings {
             }
         }
         val lines = m.bannerLines() + (if (m.hasPlaceholder) listOf("* PLACEHOLDER uncertainty: unverified") else emptyList())
-        lines.forEachIndexed { i, s -> b.text(0.0, topY + (lines.size - 1 - i) * (TEXT_H + 1.5), Fmt.oneLine(s), if (i == 1 || s.startsWith("WARNING")) DrawLayer.ESTIMATED else DrawLayer.NOTES) }
+        lines.forEachIndexed { i, s -> b.text(0.0, topY + (lines.size - 1 - i) * (TEXT_H + 1.5), Fmt.oneLine(s), if (i == 1 || s.startsWith("WARNING") || s.startsWith("SYNTHETIC")) DrawLayer.ESTIMATED else DrawLayer.NOTES) }
         return Drawing(m.templateId, lines, b.e)
     }
 }

@@ -38,6 +38,26 @@ class SketchSaveTest {
         assertEquals(sk, rig.state.sketch)
     }
 
+    @Test fun aRadiusThatWasNotFoundIsStoredAsAssumedAndComesBackSo() = runTest {
+        val rig = Rig(this)
+        val id = rig.createPlate()
+        val default = CaseSketch(8.0, listOf(cam), cornerAssumed = true)
+        rig.ok(UserEvent.SaveSketch(default))
+        rig.ok(UserEvent.CloseProject)
+        val store = rig.reopen(id)
+        assertEquals(emptyList(), store.verify().map { it.message })
+        val corner = store.fold().state.features.single { it.id.v == "sketch-corner" }
+        assertEquals(ValueClass.ASSUMED, corner.valueClass)
+        assertEquals("1.0", store.manifestSnapshot.minReaderVersion, "an older reader may still open it")
+        assertTrue("ASSUMED" in corner.basis && "ESTIMATED" !in corner.basis, corner.basis)
+        assertEquals(ValueClass.ESTIMATED, store.fold().state.features.single { it.id.v == "sketch-cutout-1" }.valueClass)
+        rig.ok(UserEvent.OpenProject(id))
+        assertEquals(default, rig.state.sketch)
+        // the same number read from a photo is another statement, so saving it is a change
+        rig.ok(UserEvent.SaveSketch(default.copy(cornerAssumed = false)))
+        assertEquals(false, rig.state.sketch!!.cornerAssumed)
+    }
+
     @Test fun resavingWritesNewRevisionsAndKeepsRemovedCutoutsAsRejected() = runTest {
         val rig = Rig(this)
         val id = rig.createPlate()

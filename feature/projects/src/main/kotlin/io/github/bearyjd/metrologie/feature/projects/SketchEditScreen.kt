@@ -95,6 +95,7 @@ internal fun SketchEditScreen(saved: CaseSketch, size: SketchSize?, send: suspen
                     if (size != null) SketchDrawing(editor, sketch, size)
                     Text(stringResource(R.string.sketch_edit_axes), style = MaterialTheme.typography.bodySmall)
                     NumberField(R.string.sketch_edit_radius, editor.radiusText, !editor.radiusMm.isFinite()) { editor = editor.withRadius(it) }
+                    if (editor.radiusAssumed) Text(stringResource(R.string.sketch_radius_default, editor.radiusText), style = MaterialTheme.typography.bodySmall)
                     editor.marks.forEachIndexed { i, m ->
                         val name = stringResource(R.string.sketch_edit_mark, stringResource(m.role.label), editor.number(i))
                         Card(Modifier.fillMaxWidth()) {
