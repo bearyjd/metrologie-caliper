@@ -28,8 +28,8 @@ object ClaimsLint {
 
     // Within one sentence; a full stop followed by a digit is a decimal point.
     private const val SPAN = """(?:[^.!?]|\.(?=\d)){0,60}?"""
-    private const val SENSING = """(?:\bscan(?:s|ned|ning)?\b|\bdepth[- ](?:sens\w+|camera|map|measurement)s?\b|(?-i:\bAR\b)|\bARCore\b|\baugmented[- ]reality\b|\bLiDAR\b)"""
-    private const val EXACTNESS = """(?:\baccura(?:te|tely|cy)\b|\bprecis(?:e|ely|ion)\b|±|\+/-)"""
+    private const val SENSING = """(?:\bscan(?:s|ned|ning|ners?)?\b|\bdepths?\b|(?-i:\bAR\b)|\bARCore\b|\baugmented[- ]reality\b|\bLiDAR\b)"""
+    private const val EXACTNESS = """(?:\baccura(?:te|tely|cy|cies)\b|\bprecis(?:e|ely|ion)\b|±|\+/-)"""
 
     val rules: List<Rule> = listOf(
         Rule("professional", """\bprofessional(?:ly)?\b"""),
@@ -125,10 +125,17 @@ object ClaimsLint {
             lines += line
         }
 
-        fun chunk() = Chunk(text.toString().trimEnd(), lines.toIntArray())
+        /** An underscore at the edge of a word is emphasis, and would hide the word from `\b`; one inside an identifier stays. */
+        fun chunk(): Chunk {
+            val kept = text.indices.filter { i ->
+                text[i] != '_' || (text.getOrNull(i - 1)?.isLetterOrDigit() == true && text.getOrNull(i + 1)?.isLetterOrDigit() == true)
+            }
+            val out = buildString { kept.forEach { append(text[it]) } }
+            return Chunk(out.trimEnd(), IntArray(kept.size) { lines[kept[it]] })
+        }
     }
 
-    /** Markdown: a paragraph is one chunk, so a claim broken over two lines is still seen. Emphasis marks are dropped. */
+    /** Markdown: a paragraph is one chunk, so a claim broken over two lines is still seen. `*` and backticks are dropped here. */
     private fun paragraphs(source: String): List<Chunk> {
         val out = ArrayList<Chunk>()
         var current = Text()

@@ -32,9 +32,29 @@ class ClaimsLintTest {
         assertEquals(emptyList<String>(), claims.filter { rules("README.md", it).isEmpty() })
     }
 
+    @Test fun `depth and scanner accuracy are caught`() {
+        val claims = listOf(
+            "Depth accuracy ±5 mm", "Depth accurate to 2 mm", "Depth is accurate to 5 mm", "accurate depth", "Depth: ±2 mm",
+            "Scanner accuracy 1 mm", "The scanner is accurate", "Depth accuracies",
+        )
+        assertEquals(emptyList<String>(), claims.filter { "scan/depth/AR accuracy" !in rules("README.md", it) })
+        assertEquals(listOf("scan/depth/AR accuracy"), rules("A.kt", "val z = \"Depth accuracy ±5 mm\""))
+    }
+
+    @Test fun `underscore emphasis does not hide a claim`() {
+        val claims = listOf("_metrology-grade_", "__certified__", "___industrial___", "a _press fit_.", "_traceable_, and more")
+        for (path in listOf("README.md", "A.kt", "s.xml")) {
+            val wrap: (String) -> String = { if (path == "A.kt") "val a = \"$it\"" else if (path == "s.xml") "<string name=\"a\">$it</string>" else it }
+            assertEquals(emptyList<String>(), claims.filter { rules(path, wrap(it)).isEmpty() })
+        }
+        // Lines stay right after marks are removed, and an identifier keeps its underscores.
+        assertEquals(listOf(3), lint("README.md", "__a__\n_b_\n_certified_").findings.map { it.line })
+        assertTrue(rules("A.kt", "val a = \"calibrated_at\"").isEmpty())
+    }
+
     @Test fun `ordinary wording of the app passes`() {
         val fine = listOf(
-            "Done", "All 4 measurements done.", "Calibration board", "Scan for calipers", "BLE scan failed", "reverse-engineering physical parts",
+            "Done", "All 4 measurements done.", "Depth: use the thin rod at the end of the beam.", "bore depth", "Calibration board", "Scan for calipers", "BLE scan failed", "reverse-engineering physical parts",
             "Precision measurement meets spatial computing.", "Display resolution is not accuracy.", "it 7 times", "Bluetooth digital caliper",
             "Scan finished. No accuracy is claimed.",
         )
