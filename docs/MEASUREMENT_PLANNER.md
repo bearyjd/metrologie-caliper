@@ -50,6 +50,8 @@ Expressions: constants, parameters, `+ - * /`, `sqrt`, `sin`, `cos`, `atan2`, lo
 
 ### 3.2 Example (design proposal, not a validated schema)
 
+The form that is built is JSON, described by `schemas/template.schema.json` ([ADR-0021](adr/0021-template-json.md)). The example below is the earlier sketch.
+
 ```yaml
 template: plate_rect_holes_2x2
 version: 1

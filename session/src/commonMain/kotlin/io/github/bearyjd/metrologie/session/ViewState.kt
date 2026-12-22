@@ -54,6 +54,8 @@ public data class SessionViewState(
     val outline: OutlineView? = null,
     /** The phone's length and width as far as they are known, for drawing and checking [sketch]; null when there is no sketch or neither size is known. */
     val sketchSize: SketchSize? = null,
+    /** True while no reading is captured because a print is being compared ([UserEvent.SetPrintComparison]). */
+    val comparingPrint: Boolean = false,
 ) {
     public companion object {
         public val EMPTY: SessionViewState = SessionViewState(

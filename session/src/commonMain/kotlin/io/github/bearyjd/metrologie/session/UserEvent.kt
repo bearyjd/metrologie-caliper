@@ -104,6 +104,13 @@ public sealed interface UserEvent {
     /** Takes the newest live value of [instrument] now (STREAM_USER_TAP). */
     public data class CaptureLive(val instrument: InstrumentId) : UserEvent
 
+    /**
+     * [on] while the user holds a printed copy instead of the part ("Compare print to model", E5-9): no reading becomes a capture, whether a
+     * connected caliper sends it by button, by key or by the stable-reading rule, or it is typed. The raw log still records what
+     * arrives. Switching it off also needs the jaws to move before the stable-reading rule captures again. Nothing is written.
+     */
+    public data class SetPrintComparison(val on: Boolean) : UserEvent
+
     // ---- model
     public data class ToggleAssumption(val id: String, val on: Boolean) : UserEvent
 

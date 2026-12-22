@@ -61,6 +61,7 @@ import io.github.bearyjd.metrologie.drivers.decoders.ManualEntryDecoder
 import io.github.bearyjd.metrologie.engine.constraints.ConstraintModel
 import io.github.bearyjd.metrologie.engine.constraints.Reading
 import io.github.bearyjd.metrologie.engine.constraints.TemplateDef
+import io.github.bearyjd.metrologie.engine.constraints.TemplateJson
 import io.github.bearyjd.metrologie.engine.constraints.Templates
 import io.github.bearyjd.metrologie.engine.planner.MeasurementPlanner
 import io.github.bearyjd.metrologie.engine.planner.PlanInput
@@ -123,6 +124,8 @@ private fun canonicalUnit(d: Dimension): String = when (d) { Dimension.LENGTH ->
 private const val FAILURE_PUBLISH_MS = 1_000L
 private const val FAILURE_QUIET_MS = 60_000L
 
+private const val COMPARING_PRINT = "a print is being compared with the model; leave that screen to measure the part"
+
 internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSession, PipelineHost {
     private val mutex = Mutex()
     private var settleJob: Job? = null
@@ -148,6 +151,8 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     private var revision = 0L
     private var guidance: GuidanceState? = null
     private var dirty = true
+    /** While true the user measures a print, not the part ([UserEvent.SetPrintComparison]): nothing may become a capture. */
+    private var comparingPrint = false
 
     override val hasOpenProject: Boolean get() = doc != null
 
@@ -328,6 +333,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         is UserEvent.AssignCapture -> withDoc { assign(it, e.id, e.item) }
         is UserEvent.EnterManualReading -> withDoc { manual(it, e.text, e.item) }
         is UserEvent.CaptureLive -> withDoc { captureLive(it, e.instrument) }
+        is UserEvent.SetPrintComparison -> { if (comparingPrint && !e.on) pipeline.requireMove(runtimes.values); comparingPrint = e.on; CommandResult.Done() }
         is UserEvent.ToggleAssumption -> withDoc { toggleAssumption(it, e.id, e.on) }
         UserEvent.Undo -> withDoc { undoLast() }
         is UserEvent.SetConfirmationPolicy -> { opts = opts.copy(confirmation = e.policy); CommandResult.Done() }
@@ -369,6 +375,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             sketch = sketch,
             outline = d?.let { outlineView(it) },
             sketchSize = if (d != null && sketch != null) sketchSize(d) else null,
+            comparingPrint = comparingPrint,
         )
     }
 
@@ -440,6 +447,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val store = ProjectStore.create(cfg.fs, cfg.projectsRoot / pid, pid, title, storeConfig)
         val hash = store.putTemplate(tmpl.canonicalText())
         check(hash == tmpl.hash) { "stored template hash differs from the template hash (I-20)" }
+        store.putTemplate(TemplateJson.write(tmpl)) // the whole definition with its wording, for readers without this app (ADR-0021)
         val discrete = discreteOf(tmpl, req).mapValues { DiscreteChoice(it.value.toString(), Confirmation.CONFIRMED_BY_USER, ValueSource.USER_ASSUMPTION) }
         val instance = TemplateInstance(
             id = "ti-0001", revision = 1, templateId = tmpl.id, templateHash = tmpl.hash, discrete = discrete,
@@ -860,6 +868,11 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     override suspend fun ingest(incoming: IncomingReading) {
         val d = doc ?: return
         val rt = incoming.runtime
+        if (comparingPrint) {
+            notice(NoticeLevel.INFO, "Reading ${incoming.value} mm not used: a print is being compared, so it is not a reading of the part (kept in the raw log)")
+            publish()
+            return
+        }
         val active = d.activeId?.let { item(d, it) }
         val ai = active?.let { ActiveItem(it.id, d.activeSince ?: incoming.receivedAt, d.previousActive, it.technique.jawMode, it.instrument.kind) }
         val decision = AssociationRule.decide(
@@ -1066,6 +1079,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     }
 
     private suspend fun manual(d: ProjectDoc, text: String, itemId: PlanItemId?): CommandResult {
+        if (comparingPrint) return CommandResult.Rejected(COMPARING_PRINT)
         val now = cfg.clock.now()
         val parsed = ManualEntryDecoder.parse(text, now)
         val r = parsed as? DecodedEvent.Reading ?: return CommandResult.Rejected((parsed as? DecodedEvent.Diagnostic)?.message ?: "not a number: '$text'")
@@ -1085,6 +1099,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     }
 
     private suspend fun captureLive(d: ProjectDoc, id: InstrumentId): CommandResult {
+        if (comparingPrint) return CommandResult.Rejected(COMPARING_PRINT)
         val rt = runtimes[id] ?: return CommandResult.Rejected("${id.v} is not connected")
         val s = rt.live?.takeIf { it.kind == io.github.bearyjd.metrologie.drivers.api.ReadingKind.LIVE && it.valid && it.value != null }
             ?: return CommandResult.Rejected("no live value from ${rt.offer.label}")

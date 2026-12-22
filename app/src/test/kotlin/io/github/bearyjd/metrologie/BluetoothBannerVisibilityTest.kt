@@ -12,6 +12,6 @@ class BluetoothBannerVisibilityTest {
     }
 
     @Test fun homeSettingsMeasureAndResultStayQuiet() {
-        listOf(Dest.HOME, Dest.SETTINGS, Dest.PROJECTS, Dest.GUIDED, Dest.RESULT, Dest.EXPORT, Dest.CAMERA).forEach { assertFalse(showsBluetoothBanner(it), "$it") }
+        listOf(Dest.HOME, Dest.SETTINGS, Dest.PROJECTS, Dest.GUIDED, Dest.RESULT, Dest.EXPORT, Dest.CAMERA, Dest.COMPARE).forEach { assertFalse(showsBluetoothBanner(it), "$it") }
     }
 }

@@ -344,6 +344,14 @@ internal class AcquisitionPipeline(private val host: PipelineHost) {
         }
     }
 
+    /** The jaws may still rest on something that is not the part: a streamed value counts again only after it has moved (S5). */
+    fun requireMove(runtimes: Collection<InstrumentRuntime>) {
+        for (rt in runtimes) {
+            val mm = rt.live?.takeIf { it.valid && it.dimension == Dimension.LENGTH }?.value?.asDouble ?: continue
+            rt.stable = rt.stable.copy(armed = false, lastCaptured = mm)
+        }
+    }
+
     /** Active item changed: every detector re-arms (S5). */
     fun itemChanged(runtimes: Collection<InstrumentRuntime>) {
         for (rt in runtimes) { val d = rt.detector; if (d != null) rt.stable = d.onItemChanged(rt.stable) }

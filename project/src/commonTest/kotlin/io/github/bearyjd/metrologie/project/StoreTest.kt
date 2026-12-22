@@ -41,9 +41,7 @@ class GoldenRoundTripTest {
             val store = ProjectStore.open(fs, root, testConfig())
             assertEquals(emptyList(), store.openNotes, g.name)
             val problems = store.verify()
-            // the golden builder does not persist ReadingGroups, so I-16 findings are expected and must match the validator on that state
-            val expected = ProjectValidator.validate(g.state.comparable()).map { Problem.InvariantViolated(it) }
-            assertEquals(expected, problems, g.name)
+            assertEquals(emptyList(), problems, g.name)
             val fold = store.fold()
             assertEquals(emptyList(), fold.quarantined, g.name)
             assertEquals(g.state.comparable(), fold.state.comparable(), g.name)

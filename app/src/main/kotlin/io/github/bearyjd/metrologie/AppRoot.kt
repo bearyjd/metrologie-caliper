@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.bearyjd.metrologie.feature.export.CaseResultScreen
+import io.github.bearyjd.metrologie.feature.export.ComparePrintScreen
 import io.github.bearyjd.metrologie.feature.export.ExportScreen
 import io.github.bearyjd.metrologie.feature.guided.GuidedScreen
 import io.github.bearyjd.metrologie.feature.instruments.InstrumentsScreen
@@ -67,7 +68,8 @@ internal enum class Dest(val label: Int, val glyph: Glyph) {
     CAMERA(R.string.nav_camera, Glyph.HALF_CIRCLE),
     INSTRUMENTS(R.string.nav_instruments, Glyph.FX),
     EXPORT(R.string.nav_export, Glyph.SHIELD_CHECK),
-    RESULT(R.string.nav_export, Glyph.SHIELD_CHECK);
+    RESULT(R.string.nav_export, Glyph.SHIELD_CHECK),
+    COMPARE(R.string.nav_compare, Glyph.EMPTY_CIRCLE);
 
     /** The tab that is highlighted while this destination is shown: tools belong to Settings. */
     val tab: Dest get() = when (this) { HOME, PROJECTS, SETTINGS -> this; GUIDED, RESULT -> PROJECTS; else -> SETTINGS }
@@ -103,8 +105,11 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
         var wizardRun by rememberSaveable { mutableStateOf<Boolean?>(null) } // null: not from the wizard; else typeOnly
         // Any way out of the measure screen (Back, See case, demo, tab bar) ends the wizard run, so a later unrelated open never inherits it.
         androidx.compose.runtime.LaunchedEffect(dest) { if (dest != Dest.GUIDED) wizardRun = null }
-        BackHandler(enabled = dest != Dest.HOME) { dest = when (dest) { Dest.GUIDED -> { wizardRun = null; Dest.PROJECTS }; Dest.RESULT -> Dest.EXPORT; else -> Dest.HOME } }
+        BackHandler(enabled = dest != Dest.HOME) { dest = when (dest) { Dest.GUIDED -> { wizardRun = null; Dest.PROJECTS }; Dest.RESULT, Dest.COMPARE -> Dest.EXPORT; else -> Dest.HOME } }
         val send: suspend (io.github.bearyjd.metrologie.session.UserEvent) -> io.github.bearyjd.metrologie.session.CommandResult = vm::send
+        // While a print is compared, a connected caliper's readings are of the print: the session captures none of them. Keyed on the
+        // destination, so a rotation does not open the gate for a moment, and any way out of the screen closes the comparison.
+        LaunchedEffect(dest) { send(UserEvent.SetPrintComparison(dest == Dest.COMPARE)) }
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         androidx.compose.runtime.LaunchedEffect(Unit) { java.io.File(context.cacheDir, "photo").deleteRecursively() } // a picture left by a crash or process death never stays
@@ -234,7 +239,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                         // and Instruments (the Settings caliper row) is the caliper screen. Home and Settings show only the pill. Never on measure or result.
                         if (showsBluetoothBanner(dest)) BluetoothPermissionBanner()
                         // (debug builds only; kept on the measure screen because its Simulate button is the only way to feed the demo caliper there)
-                        if (dest != Dest.RESULT) vm.demo?.let { DemoBar(it, state, send, onStarted = { dest = Dest.GUIDED }) }
+                        if (dest != Dest.RESULT && dest != Dest.COMPARE) vm.demo?.let { DemoBar(it, state, send, onStarted = { dest = Dest.GUIDED }) }
                         // Measuring is a step of the flow, not a tab: no tab bar, a header with Back (and the wizard's dots when it came from there).
                         if (dest == Dest.GUIDED) MeasureHeader(fromWizard = wizardRun != null, onBack = { wizardRun = null; dest = Dest.PROJECTS })
                         val body = Modifier.weight(1f).fillMaxSize()
@@ -267,7 +272,8 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                             Dest.GUIDED -> GuidedScreen(state, send, modifier = body, onSeeCase = { dest = Dest.RESULT }, offerConnect = wizardRun != true)
                             Dest.CAMERA -> CameraDestination(state, body, shareBoard)
                             Dest.INSTRUMENTS -> InstrumentsScreen(state, send, modifier = body, rawLog = vm.rawLog.lines, onClearRawLog = vm.rawLog::clear)
-                            Dest.EXPORT -> ExportScreen(state, send, modifier = body, onShare = shareExportFile, caseMesh = caseMesh, onShowResult = { dest = Dest.RESULT })
+                            Dest.EXPORT -> ExportScreen(state, send, modifier = body, onShare = shareExportFile, caseMesh = caseMesh, onShowResult = { dest = Dest.RESULT }, onComparePrint = { dest = Dest.COMPARE })
+                            Dest.COMPARE -> ComparePrintScreen(state, onBack = { dest = Dest.EXPORT }, modifier = body)
                             Dest.RESULT -> CaseResultScreen(state, caseMesh, onShare = shareExportFile, onBack = { dest = Dest.EXPORT }, modifier = body)
                         }
                     }

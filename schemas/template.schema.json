@@ -1,0 +1,387 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Metrologie part template, schemaVersion 1",
+  "description": "A parametric part: its unknown sizes, the assumptions that tie them, the caliper readings that measure them and the sizes reported. All lengths are in millimetres. Prior sizes are guesses that help to order the work; they are never measurements. This schema describes the form of the file. The app's loader (TemplateJson.read) also checks what a schema cannot: names are unique and defined, ties do not form a circle, and every expression can be read and has a finite value at the prior sizes. A geometry program for export is not part of the template yet.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "format",
+    "schemaVersion",
+    "id",
+    "version",
+    "label",
+    "datums",
+    "parameters",
+    "assumptions",
+    "techniques",
+    "outputs",
+    "features"
+  ],
+  "properties": {
+    "format": {
+      "const": "metrologie-template"
+    },
+    "schemaVersion": {
+      "const": 1
+    },
+    "id": {
+      "$ref": "#/$defs/id",
+      "description": "Template id, e.g. plate_rect_holes_2x2."
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 2147483647
+    },
+    "label": {
+      "$ref": "#/$defs/text"
+    },
+    "datums": {
+      "type": "array",
+      "maxItems": 2000,
+      "items": {
+        "$ref": "#/$defs/text"
+      },
+      "description": "Datum definitions in plain words, e.g. 'A: the largest flat face'."
+    },
+    "parameters": {
+      "type": "array",
+      "maxItems": 500,
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/parameter"
+      }
+    },
+    "assumptions": {
+      "type": "array",
+      "maxItems": 2000,
+      "items": {
+        "$ref": "#/$defs/assumption"
+      }
+    },
+    "techniques": {
+      "type": "array",
+      "maxItems": 2000,
+      "items": {
+        "$ref": "#/$defs/technique"
+      }
+    },
+    "outputs": {
+      "type": "array",
+      "maxItems": 2000,
+      "items": {
+        "$ref": "#/$defs/output"
+      }
+    },
+    "features": {
+      "type": "array",
+      "maxItems": 2000,
+      "items": {
+        "$ref": "#/$defs/feature"
+      }
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$",
+      "not": {
+        "enum": [
+          "null",
+          "sqrt"
+        ]
+      }
+    },
+    "featureId": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}(\\[[0-9]{1,4}(,[0-9]{1,4})*\\])?$",
+      "not": {
+        "enum": [
+          "null",
+          "sqrt"
+        ]
+      },
+      "description": "Like an id, with an optional index: hole[0,1]."
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000,
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f]*\\S[^\\u0000-\\u001f\\u007f-\\u009f]*$",
+      "description": "One line of text, not blank."
+    },
+    "contact": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/text"
+        },
+        {
+          "pattern": "^[^|]*$"
+        }
+      ]
+    },
+    "expr": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000,
+      "pattern": "^[A-Za-z0-9_+*/(). -]+$",
+      "description": "Expression over parameter names: numbers, + - * / with the usual precedence, a leading minus, sqrt(...) and parentheses. The app writes it fully parenthesised."
+    },
+    "parameter": {
+      "description": "An unknown size.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "label",
+        "priorMm",
+        "priorSigmaMm",
+        "group"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "$ref": "#/$defs/text"
+        },
+        "priorMm": {
+          "type": "number",
+          "description": "Rough size to start from. A guess, not a measurement."
+        },
+        "priorSigmaMm": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "How uncertain the rough size is, as one standard deviation."
+        },
+        "group": {
+          "$ref": "#/$defs/id"
+        },
+        "activeWith": {
+          "$ref": "#/$defs/id",
+          "description": "The parameter exists only while this assumption is on."
+        }
+      }
+    },
+    "assumption": {
+      "description": "Something taken to be true that removes parameters while it is on, and that a reading can disprove.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "label",
+        "defaultOn",
+        "ties",
+        "testTechniques",
+        "relaxHint"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "kind": {
+          "enum": [
+            "EQUAL_DIAMETER",
+            "REGULAR_GRID",
+            "CENTRED_PATTERN",
+            "AXIS_ALIGNED",
+            "RIGHT_ANGLE",
+            "STANDARD_SIZE",
+            "USER_NOMINAL",
+            "DISCRETE_CHOICE"
+          ]
+        },
+        "label": {
+          "$ref": "#/$defs/text"
+        },
+        "defaultOn": {
+          "type": "boolean"
+        },
+        "ties": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "$ref": "#/$defs/tie"
+          },
+          "description": "The order is part of the template hash."
+        },
+        "testTechniques": {
+          "type": "array",
+          "maxItems": 2000,
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "description": "Readings that would disprove the assumption."
+        },
+        "relaxHint": {
+          "$ref": "#/$defs/text",
+          "description": "What changes for the user when the assumption is dropped."
+        }
+      }
+    },
+    "tie": {
+      "description": "While the assumption is on, the parameter is replaced by the expression.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "parameter",
+        "expr"
+      ],
+      "properties": {
+        "parameter": {
+          "$ref": "#/$defs/id"
+        },
+        "expr": {
+          "$ref": "#/$defs/expr"
+        }
+      }
+    },
+    "technique": {
+      "description": "One way to take a reading.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "label",
+        "kind",
+        "jaw",
+        "feature",
+        "expr",
+        "contactA",
+        "contactB",
+        "action",
+        "riskWeight"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "$ref": "#/$defs/text"
+        },
+        "kind": {
+          "enum": [
+            "OVERALL",
+            "DIAMETER",
+            "WIDTH",
+            "LIGAMENT",
+            "SPAN",
+            "DEPTH",
+            "STEP"
+          ]
+        },
+        "jaw": {
+          "enum": [
+            "OUTSIDE",
+            "INSIDE",
+            "DEPTH",
+            "STEP"
+          ]
+        },
+        "feature": {
+          "$ref": "#/$defs/featureId",
+          "description": "A feature of this template, or 'stock' for the part itself."
+        },
+        "expr": {
+          "$ref": "#/$defs/expr",
+          "description": "What the caliper reads, over parameters without activeWith."
+        },
+        "contactA": {
+          "$ref": "#/$defs/contact",
+          "description": "What the first jaw touches."
+        },
+        "contactB": {
+          "$ref": "#/$defs/contact",
+          "description": "What the second jaw touches."
+        },
+        "action": {
+          "$ref": "#/$defs/text",
+          "description": "Instruction to the user."
+        },
+        "riskWeight": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Placeholder for how much the reading depends on the operator. 0 is none."
+        },
+        "cue": {
+          "$ref": "#/$defs/text"
+        },
+        "caution": {
+          "$ref": "#/$defs/text"
+        },
+        "range": {
+          "$ref": "#/$defs/expr",
+          "description": "Distance the jaws must span, compared with the caliper's range."
+        },
+        "minOpening": {
+          "$ref": "#/$defs/expr",
+          "description": "Opening the jaws must fit into, compared with the smallest inside reading."
+        }
+      }
+    },
+    "output": {
+      "description": "A size reported with its uncertainty.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "label",
+        "expr",
+        "key"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/id"
+        },
+        "label": {
+          "$ref": "#/$defs/text"
+        },
+        "expr": {
+          "$ref": "#/$defs/expr"
+        },
+        "key": {
+          "type": "boolean",
+          "description": "True for the main sizes."
+        }
+      }
+    },
+    "feature": {
+      "description": "A part of the object.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "label"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/featureId"
+        },
+        "kind": {
+          "enum": [
+            "PLATE",
+            "BLOCK",
+            "CYLINDER",
+            "BORE",
+            "HOLE_THROUGH",
+            "HOLE_BLIND",
+            "SLOT",
+            "STEP",
+            "FACE",
+            "EDGE",
+            "CHAMFER",
+            "FILLET",
+            "PATTERN",
+            "SYMMETRY",
+            "OTHER"
+          ]
+        },
+        "label": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    }
+  }
+}

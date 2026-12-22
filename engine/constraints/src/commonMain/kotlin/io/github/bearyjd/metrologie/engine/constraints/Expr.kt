@@ -92,13 +92,19 @@ public sealed class Expr {
         is Bin -> fold(Bin(op, a.substitute(map), b.substitute(map)))
     }
 
-    /** Canonical, fully parenthesised text; the input to template and expression hashes. */
-    override fun toString(): String = when (this) {
+    /**
+     * Fully parenthesised text, e.g. `((W - sw) / 2.0)`; read back node for node by [ExprReader].
+     *
+     * Not the same as `toString()`, which is the one Kotlin generates for each data class (`Param(name=W)`). Template
+     * hashes are taken over that generated form ([TemplateDef.canonicalText]) and saved projects pin them, so neither the
+     * node classes, their property names nor their `toString` may change.
+     */
+    public fun text(): String = when (this) {
         is Const -> value.toString()
         is Param -> name
-        is Neg -> "(-$a)"
-        is Sqrt -> "sqrt($a)"
-        is Bin -> "($a $op $b)"
+        is Neg -> "(-${a.text()})"
+        is Sqrt -> "sqrt(${a.text()})"
+        is Bin -> "(${a.text()} $op ${b.text()})"
     }
 
     private companion object {
