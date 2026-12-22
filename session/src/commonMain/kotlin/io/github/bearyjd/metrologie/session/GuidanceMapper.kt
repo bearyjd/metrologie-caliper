@@ -13,6 +13,10 @@ internal object GuidanceMapper {
         "Uncertainties are PLACEHOLDERS: no calibration record exists for these instruments, so no value is verified " +
             "and no accuracy is claimed. Display resolution is not accuracy."
 
+    const val PARTLY_CHECKED_BANNER: String =
+        "Some uncertainties are PLACEHOLDERS: a gauge-block check covers only outside readings sent by that caliper after the check, " +
+            "within the block lengths. Nothing is claimed for the others."
+
     fun build(doc: ProjectDoc, revision: Long, settling: Boolean): GuidanceState {
         val plan = doc.plan
         val items = plan.snapshot.items
@@ -70,7 +74,7 @@ internal object GuidanceMapper {
         val outputs = plan.inferred.map { o ->
             OutputView(o.name, o.label, o.valueMm, o.uncertainty.standard, o.valueClass, o.determined, o.key, o.uncertainty.basis, o.uncertainty.isPlaceholder)
         }
-        val placeholder = items.any { it.expectedUncertainty.isPlaceholder } || doc.accepted().any { it.uncertainty.isPlaceholder }
+        val placeholder = doc.placeholderInPlay()
 
         return GuidanceState(
             revision = revision, status = c.status, statusText = statusText(c.status, c.determinedParameters, c.parameters, c.redundancy, c.verifiedBlockers),
@@ -83,7 +87,7 @@ internal object GuidanceMapper {
             ),
             active = active, settling = settling, queue = queue, completed = completed,
             modeStrip = plan.modeStrip.map { ModeGroupView(it.jaw, it.count) }, conflicts = conflicts, assumptions = assumptions,
-            parameters = parameters, outputs = outputs, banner = if (placeholder) PLACEHOLDER_BANNER else null, verifiedBlockers = c.verifiedBlockers,
+            parameters = parameters, outputs = outputs, banner = if (!placeholder) null else if (doc.checks.isEmpty()) PLACEHOLDER_BANNER else PARTLY_CHECKED_BANNER, verifiedBlockers = c.verifiedBlockers,
         )
     }
 

@@ -286,6 +286,7 @@ class MeshExportTest {
         assertTrue(ExportSuite.exportId(rows) != idBeforeCase3mf(rows))
         assertEquals(listOf("case-edges-kept"), ExportSuite.shapeMarks(modelOf(GoldenProjects.block()), ExportOptions(), null))
         assertEquals(emptyList(), ExportSuite.shapeMarks(modelOf(GoldenProjects.block()), ExportOptions(meshes = false), null))
+        assertEquals(listOf("case-edges-kept", "sketch-labelled"), ExportSuite.shapeMarks(modelOf(GoldenProjects.block()), ExportOptions(caseSketch = CaseSketch(3.0, emptyList())), null))
     }
 
     @Test fun plateAnalyticVolumeMatchesFixtureNumbers() {

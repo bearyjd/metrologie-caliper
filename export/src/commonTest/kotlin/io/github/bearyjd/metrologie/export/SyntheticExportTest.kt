@@ -65,9 +65,11 @@ class SyntheticExportTest {
     }
 
     @Test fun theStlHeadersKeepSyntheticFirstWithinTheEightyBytes() {
-        for (hit in listOf(true, false)) for (bump in listOf(true, false)) for (outline in listOf(true, false)) {
-            val t = caseStlHeaderText(hit, bump, outline, synthetic = true)
-            assertTrue(t.length <= 76 && t.startsWith("SYNTHETIC; ") && "fit ASSUMED" in t, "${t.length}: $t")
+        for (hit in listOf(true, false)) for (bump in listOf(true, false)) for (outline in listOf(true, false)) for (sketched in listOf(true, false)) {
+            if (bump && !sketched && !outline) continue   // a bump-out is always part of a sketch
+            val t = caseStlHeaderText(hit, bump, outline, sketched, synthetic = true)
+            assertTrue(t.length <= 76 && t.startsWith("SYNTHETIC; "), "${t.length}: $t")
+            assertTrue((if (sketched && !outline) "ESTIMATED (PLACEHOLDER)" else "fit ASSUMED") in t, t)
             assertEquals(hit, "PARTLY SIMPLIFIED" in t); assertEquals(outline, "OUTLINE" in t); assertEquals(bump, "BUMP-OUT" in t)
         }
         for (id in PartGeometry.supportedTemplates) assertTrue("SYNTHETIC $id mm PLACEHOLDER-UNCERTAINTY UNVERIFIED".length <= 76, id)

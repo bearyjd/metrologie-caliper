@@ -359,7 +359,9 @@ class Case3mfTest {
 
 /** The phone-case STL of [b] as it was before E6-6, when the mesh still cut every edge off. */
 internal fun caseStlBeforeE66(b: PartGeometry.Block, sketch: CaseSketch? = null): ByteArray =
-    Stl.binary(CaseMesh.build(b.l, b.w, b.h, sketch, keepEdges = false), caseStlHeaderText(false, sketch?.bumpouts?.isNotEmpty() == true))
+    Stl.binary(CaseMesh.build(b.l, b.w, b.h, sketch, keepEdges = false),
+        // the header of that time, before a sketched case said PLACEHOLDER
+        if (sketch?.bumpouts?.isNotEmpty() == true) "BUMP-OUT ESTIMATED, margin ASSUMED; phone case mm; not print-verified" else caseStlHeaderText(false))
 
 /** The text of an `export.json` with the size and hash of the case STL put back to those of [old], so the pins from before E6-6 still check every other file. */
 internal fun withCaseStlBeforeE66(header: String, bundle: ExportBundle, old: ByteArray): String {

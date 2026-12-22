@@ -3,6 +3,8 @@ package io.github.bearyjd.metrologie.feature.instruments
 import io.github.bearyjd.metrologie.core.model.ContactMode
 import io.github.bearyjd.metrologie.core.model.InstrumentCapability
 import io.github.bearyjd.metrologie.core.model.TransportKind
+import io.github.bearyjd.metrologie.session.GaugeBlockRow
+import io.github.bearyjd.metrologie.session.InstrumentCheckRequest
 import io.github.bearyjd.metrologie.session.InstrumentView
 import io.github.bearyjd.metrologie.session.LinkView
 
@@ -60,3 +62,31 @@ internal fun canDeclare(i: InstrumentView, mode: ContactMode): Boolean = i.conne
 /** Instruments the user still has to declare a jaw mode for (connected, nothing declared). */
 internal fun needsDeclaration(i: InstrumentView): Boolean =
     i.connected && i.declaredJaw == null && InstrumentCapability.LENGTH_SOURCE in i.capabilities
+
+// ---- gauge-block check (E2-7)
+
+/** The check needs a length instrument that the open project knows. */
+internal fun canOfferCheck(i: InstrumentView): Boolean = i.canRecordCheck && InstrumentCapability.LENGTH_SOURCE in i.capabilities.ifEmpty { setOf(InstrumentCapability.LENGTH_SOURCE) }
+
+/** One row of the table as typed: [readings] is one text field, readings separated by white space. */
+internal data class CheckRow(val nominal: String = "", val readings: String = "")
+
+/** The gauge-block table while it is being typed. Nothing here is judged; the session accepts or refuses it. */
+internal data class CheckDraft(val resolution: String, val tolerance: String, val rows: List<CheckRow>) {
+    fun toRequest(): InstrumentCheckRequest = InstrumentCheckRequest(
+        rows.map { r -> GaugeBlockRow(r.nominal.trim(), r.readings.split(Regex("\\s+")).filter { it.isNotEmpty() }) }, resolution.trim(), tolerance.trim(),
+    )
+
+    fun withRow(index: Int, row: CheckRow): CheckDraft = copy(rows = rows.mapIndexed { n, r -> if (n == index) row else r })
+
+    fun encode(): List<String> = listOf(resolution, tolerance) + rows.flatMap { listOf(it.nominal, it.readings) }
+
+    companion object {
+        const val MAX_ROWS = 50
+        // The tolerance is left empty on purpose: it has to come from the blocks, and an invented one would end up in the uncertainty.
+        val EMPTY = CheckDraft("0.01", "", List(3) { CheckRow() })
+
+        fun decode(s: List<String>): CheckDraft =
+            if (s.size < 4 || s.size % 2 != 0) EMPTY else CheckDraft(s[0], s[1], s.drop(2).chunked(2).map { CheckRow(it[0], it[1]) })
+    }
+}

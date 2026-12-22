@@ -135,7 +135,10 @@ class GuidedMappingTest {
         val sus = GuidedMapping.confirmModel(capture("b", CaptureStatus.AWAITING_CONFIRMATION, "pi-1", Attention.SUSPICIOUS, expected = 5.0, placeholder = false), "text")
         assertEquals("5.00 mm", sus.expectedText)
         assertNotNull(sus.attentionText)
-        assertEquals("±0.500 mm", sus.sigmaText)
+        assertEquals("±1.000 mm (k = 2)", sus.sigmaText)
+        assertNull(sus.checkErrorText)
+        val checked = GuidedMapping.confirmModel(capture("b", CaptureStatus.AWAITING_CONFIRMATION, "pi-1", placeholder = false).copy(check = io.github.bearyjd.metrologie.session.CaptureCheckView("cal-0001", 0.0123)), null)
+        assertEquals("+0.012 mm", checked.checkErrorText)
 
         val tray = GuidedMapping.confirmModel(
             capture("c", CaptureStatus.NEEDS_ASSIGNMENT, null, Attention.UNASSIGNED, choices = listOf(ItemChoice(PlanItemId("pi-9"), "hole 2", 0.4))),

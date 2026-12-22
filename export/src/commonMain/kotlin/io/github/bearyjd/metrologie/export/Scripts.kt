@@ -22,8 +22,8 @@ public object Scripts {
     /** y of the second hole row as script text: the model's pitch, or the ASSUMED mirrored margin when it has none. */
     private fun row2(m: ExportModel): String = if (m.has("py")) "ey + py" else "W - ey"
 
-    private fun banner(m: ExportModel, c: String): String =
-        (m.bannerLines() + layoutNote(m) + "Level: parametric script (editable source). Not verified in the target tool.")
+    private fun banner(m: ExportModel, c: String, photoShape: Boolean = false): String =
+        (m.bannerLines(photoShape) + layoutNote(m) + "Level: parametric script (editable source). Not verified in the target tool.")
             .joinToString("\n") { "$c ${Fmt.oneLine(it)}" }
 
     /** `name = value;  // CLASS, sigma s mm, instrument ..., evidence ..., uncertainty ...` for each parameter. */
@@ -134,7 +134,7 @@ public object Scripts {
         val block = PartGeometry.from(m) as? PartGeometry.Block ?: return null
         if (sketch != null) sketch.problems(block.l, block.w).takeIf { it.isNotEmpty() }?.let { throw ExportRefused(it) }
         val sb = StringBuilder()
-        sb.append(banner(m, "//")).append("\n\n")
+        sb.append(banner(m, "//", photoShape = sketch != null)).append("\n\n")
         sb.append("// PHONE CASE: L = phone length, W = phone width, H = phone thickness (from the caliper).\n")
         if (sketch == null) sb.append("// Cut-outs for the camera, buttons and ports are NOT included: they were not measured.\n")
         else if (sketch.cornerAssumed) sb.append("// Cut-outs below were sketched on a photo; their millimetre scale comes from the phone length and width typed in by the user (ASSUMED), not from the caliper: ESTIMATED, not measured. The corner radius was NOT found on the photo: it is an ASSUMED default.\n")
@@ -273,7 +273,7 @@ public object Scripts {
         val height = outline.height ?: throw ExportRefused(listOf("the object's height is missing"))
         fun n3(v: Double) = Fmt.num(v, 3)
         val sb = StringBuilder()
-        sb.append(banner(m, "//")).append("\n\n")
+        sb.append(banner(m, "//", photoShape = true)).append("\n\n")
         sb.append("// CASE FROM A TAPPED OUTLINE: a shell around the outline, built like the phone case.\n")
         sb.append("// The outline was tapped on a photo: ESTIMATED with PLACEHOLDER uncertainty, never measured. No tap accuracy has been measured.\n")
         sb.append("// Its millimetre scale comes from confirmed caliper reading(s): ${Fmt.oneLine(outline.scaleReadings.joinToString(", ") { it.id })}.\n")

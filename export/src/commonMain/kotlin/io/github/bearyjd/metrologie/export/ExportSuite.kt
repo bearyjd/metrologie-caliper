@@ -56,19 +56,23 @@ public data class ExportContext(
 /**
  * Header text of the phone-case STL. [Stl.binary] keeps only 80 bytes ("bin " plus this text), so each text is at most 76 characters (tested) and
  * the partial-run note comes FIRST: appended at the end it was cut off. A run cut short by the time budget has the same shape but more
- * triangles, so its bytes differ from a full run.
+ * triangles, so its bytes differ from a full run. A photo sketch (every bump-out is part of one) is named with its PLACEHOLDER label, whatever
+ * the readings carry.
  */
-internal fun caseStlHeaderText(budgetHit: Boolean, bumpout: Boolean = false, outline: Boolean = false, synthetic: Boolean = false): String =
-    if (synthetic) syntheticStlHeaderText(budgetHit, bumpout, outline)
+internal fun caseStlHeaderText(budgetHit: Boolean, bumpout: Boolean = false, outline: Boolean = false, sketched: Boolean = bumpout, synthetic: Boolean = false): String =
+    if (synthetic) syntheticStlHeaderText(budgetHit, bumpout, outline, sketched)
     else if (outline) outlineStlHeaderText(budgetHit, bumpout)
-    else if (bumpout && budgetHit) "PARTLY SIMPLIFIED; BUMP-OUT ESTIMATED, margin ASSUMED; not print-verified"
-    else if (bumpout) "BUMP-OUT ESTIMATED, margin ASSUMED; phone case mm; not print-verified"
+    else if (bumpout && budgetHit) "PARTLY SIMPLIFIED; BUMP-OUT ESTIMATED (PLACEHOLDER); not print-verified"
+    else if (bumpout) "BUMP-OUT ESTIMATED (PLACEHOLDER); phone case mm; not print-verified"
+    else if (sketched && budgetHit) "PARTLY SIMPLIFIED; SKETCH ESTIMATED (PLACEHOLDER); not print-verified"
+    else if (sketched) "SKETCHED SHAPE ESTIMATED (PLACEHOLDER); phone case mm; not print-verified"
     else if (budgetHit) "PARTLY SIMPLIFIED (time budget hit), ASSUMED fit, not print-verified"
     else "phone case, units mm, ASSUMED fit and wall, not verified on a print"
 
 /** The same for a case around simulated sizes: that word comes before everything else, and the rest is shortened to fit. */
-private fun syntheticStlHeaderText(budgetHit: Boolean, bumpout: Boolean, outline: Boolean): String {
-    val what = if (outline && bumpout) "OUTLINE+BUMP-OUT ESTIMATED" else if (outline) "OUTLINE ESTIMATED" else if (bumpout) "BUMP-OUT ESTIMATED" else "phone case"
+private fun syntheticStlHeaderText(budgetHit: Boolean, bumpout: Boolean, outline: Boolean, sketched: Boolean): String {
+    val what = if (outline && bumpout) "OUTLINE+BUMP-OUT ESTIMATED" else if (outline) "OUTLINE ESTIMATED" else "phone case"
+    if (sketched && !outline) return "SYNTHETIC; " + (if (budgetHit) "PARTLY SIMPLIFIED; " else "") + (if (bumpout) "BUMP-OUT" else "SKETCH") + " ESTIMATED (PLACEHOLDER)" + (if (budgetHit) "" else "; not print-verified")
     return "SYNTHETIC; " + (if (budgetHit) "PARTLY SIMPLIFIED; " else "") + what + "; fit ASSUMED" + (if (budgetHit) "" else "; mm; not print-verified")
 }
 
@@ -89,8 +93,8 @@ private fun outlineStlHeaderText(budgetHit: Boolean, bumpout: Boolean): String =
  */
 internal fun case3mfMetadata(model: ExportModel, budgetHit: Boolean, bumpout: Boolean, outline: Boolean, sketched: Boolean, notes: List<String>, cornerAssumed: Boolean = false): List<Pair<String, String>> {
     val lines = ArrayList<String>()
-    lines += caseStlHeaderText(budgetHit, bumpout, outline, model.synthetic)
-    lines += model.bannerLines()
+    lines += caseStlHeaderText(budgetHit, bumpout, outline, sketched || bumpout, model.synthetic)
+    lines += model.bannerLines(photoShape = outline || sketched)
     if (outline) lines += "The outline and the features marked on it were tapped on a photo: ESTIMATED with PLACEHOLDER uncertainty, never measured. Only the caliper readings are measurements."
     else if (sketched && cornerAssumed) lines += "Cut-outs were sketched on a photo: ESTIMATED, not measured. The corner radius was not found on the photo: it is an ASSUMED default."
     else if (sketched) lines += "Corner radius and cut-outs were sketched on a photo: ESTIMATED, not measured."
@@ -167,6 +171,8 @@ public object ExportSuite {
             if (part is PartGeometry.Plate && (part.eyMm != null || part.pyMm != null)) "plate-rows-from-readings" else null,
             if (part is PartGeometry.Cylinder && PartGeometry.stockChordTol(part.d / 2, options.chordTolMm) < options.chordTolMm) "cylinder-finer" else null,
             if (hasCaseMesh(model, options, caseOutline)) "case-edges-kept" else null,
+            // Not the shape but the label of a sketched case: a stored bundle would keep the STL and 3MF whose header does not say PLACEHOLDER.
+            if (options.caseSketch != null && caseOutline == null && hasCaseMesh(model, options, null)) "sketch-labelled" else null,
         )
     }
 
@@ -235,10 +241,11 @@ public object ExportSuite {
         onProgress: ((Float) -> Unit)? = null,
     ): ExportBundle {
         // A tapped outline is always PLACEHOLDER (ADR-0018), so policy REFUSE refuses it whatever the model's parameters are.
-        if (options.policy == PlaceholderPolicy.REFUSE && (model.hasPlaceholder || caseOutline != null))
+        if (options.policy == PlaceholderPolicy.REFUSE && (model.hasPlaceholder || caseOutline != null || options.caseSketch != null))
             throw ExportRefused(listOfNotNull(
                 if (model.hasPlaceholder) "parameters " + model.placeholderParams.joinToString(", ") { it.name } + " rest on PLACEHOLDER uncertainty (policy REFUSE)" else null,
                 if (caseOutline != null) "the outline was tapped on a photo and rests on PLACEHOLDER uncertainty, so no case is built from it (policy REFUSE)" else null,
+                if (caseOutline == null && options.caseSketch != null) "the corner radius and cut-outs were sketched on a photo and have no measured uncertainty (policy REFUSE)" else null,
             ))
         val files = ArrayList<ExportFile>()
         val warnings = ArrayList<String>()
@@ -299,7 +306,7 @@ public object ExportSuite {
                 val bump = caseSketch?.bumpouts?.isNotEmpty() == true
                 val meshProblem = if (caseSketch?.cutouts?.any { it.isPolygon } == true) polygonCaseMeshProblem(caseMesh) else null
                 if (meshProblem != null) warnings += meshProblem
-                else files += caseMeshFiles(stem, "phone_case", caseMesh, caseStlHeaderText(simplifyStats.budgetHit, bump, synthetic = model.synthetic),
+                else files += caseMeshFiles(stem, "phone_case", caseMesh, caseStlHeaderText(simplifyStats.budgetHit, bump, sketched = caseSketch != null, synthetic = model.synthetic),
                     case3mfMetadata(model, simplifyStats.budgetHit, bump, outline = false, sketched = caseSketch != null, notes = allNotes, cornerAssumed = caseSketch?.cornerAssumed == true), mustBeClosed = false)
             }
             if (partFiles) files += ExportFile("$stem.3mf", threeMf(model, options.chordTolMm), ExportLevel.MESH, "model/3mf")
@@ -311,7 +318,7 @@ public object ExportSuite {
         }
         val id = exportId(model, options, caseOutline, outlineOnly)
         val contents = files.toList()
-        val header = { i: String -> ExportFile("export.json", ExportHeader.build(i, model, context, contents, measurements, caseOutline, outlineOnly, allNotes, assumedCornerMm = caseSketch?.takeIf { caseOutline == null && block != null && it.cornerAssumed }?.cornerRadiusMm).encodeToByteArray(), ExportLevel.PROVENANCE, "application/json") }
+        val header = { i: String -> ExportFile("export.json", ExportHeader.build(i, model, context, contents, measurements, caseOutline, outlineOnly, allNotes, sketched = caseSketch != null, assumedCornerMm = caseSketch?.takeIf { caseOutline == null && block != null && it.cornerAssumed }?.cornerRadiusMm).encodeToByteArray(), ExportLevel.PROVENANCE, "application/json") }
         return ExportBundle(id, contents + header(id), warnings, header)
     }
 }
@@ -337,6 +344,8 @@ public object ExportHeader {
         outlineOnly: Boolean = false,
         /** Sentences about how the case's shape was made ([ExportSuite.generate]'s `caseNotes`); written as `caseNotes` when not empty. */
         caseNotes: List<String> = emptyList(),
+        /** The case files use a photo sketch, which has no measured budget: the export is a PLACEHOLDER one whatever the readings carry. */
+        sketched: Boolean = false,
         /** The case's corner radius when it is a default and not read from the photo ([CaseSketch.cornerAssumed]); null adds nothing. */
         assumedCornerMm: Double? = null,
     ): String {
@@ -348,7 +357,7 @@ public object ExportHeader {
             else -> "a value carried on the template; not a size of the object and not used for the case"
         }
         val readingsPlaceholder = measurements.any { it.uncertainty.isPlaceholder }
-        val placeholder = model.hasPlaceholder || readingsPlaceholder || caseOutline != null
+        val placeholder = model.hasPlaceholder || readingsPlaceholder || caseOutline != null || sketched
         val instruments = (model.params.mapNotNull { it.instrument }.flatMap { it.split("; ") }).distinct().sorted()
         val header = linkedMapOf<String, Any?>(
             "format" to FORMAT,
@@ -361,7 +370,7 @@ public object ExportHeader {
             "model" to linkedMapOf<String, Any?>(
                 "id" to model.modelId, "templateId" to model.templateId, "templateHash" to model.templateHash,
                 "geometryProgramHash" to model.geometryProgramHash, "status" to model.status, "accuracyClass" to model.accuracyClass,
-                "statement" to if (carrier) CARRIER_STATEMENT else model.statusLine(), "assumptions" to model.assumptions, "discrete" to model.discrete,
+                "statement" to if (carrier) CARRIER_STATEMENT else model.statusLine(photoShape = caseOutline != null || sketched), "assumptions" to model.assumptions, "discrete" to model.discrete,
                 "parameters" to model.params.map { p ->
                     linkedMapOf<String, Any?>(
                         "name" to p.name, "valueMm" to JsonOut.Raw(Fmt.num(p.valueMm, 9)), "sigmaMm" to JsonOut.Raw(Fmt.num(p.sigmaMm, 9)),
