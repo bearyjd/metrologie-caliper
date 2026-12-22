@@ -55,6 +55,13 @@ internal object ExportCheckFiles {
         TemplateCase("block", "block", "block", phone, "L" to 140.0),
         TemplateCase("cylinder", "cylinder", "cylinder", mapOf("D" to 30.01, "H" to 40.03), "D" to 34.0),
         TemplateCase("cylinder_small", "cylinder", "cylinder", mapOf("D" to 6.02, "H" to 20.05), "D" to 7.0),
+        TemplateCase("hollow", "hollow", "cylinder_hollow", mapOf("D" to 30.02, "H" to 40.03, "Di" to 18.04), "Di" to 20.0),
+        TemplateCase("hollow_thin", "hollow", "cylinder_hollow", mapOf("D" to 12.04, "H" to 15.05, "Di" to 10.02), "D" to 13.0),
+        TemplateCase("hollow_blind", "blind", "cylinder_hollow_blind", mapOf("D" to 30.02, "H" to 40.03, "Di" to 18.04, "Hb" to 25.51), "Hb" to 30.0),
+        // The widest step is in the middle and no two sizes are alike, so steps in the wrong order show.
+        TemplateCase("shaft", "stepped", "stepped_shaft_3", mapOf("D_1" to 18.62, "l_1" to 14.31, "D_2" to 27.41, "l_2" to 9.72, "D_3" to 12.23, "l_3" to 21.64), "l_2" to 12.0),
+        // Two grooves, short steps, and two steps of one diameter that are not neighbours.
+        TemplateCase("shaft_grooves", "stepped", "stepped_shaft_5", mapOf("D_1" to 16.0, "l_1" to 12.05, "D_2" to 13.02, "l_2" to 2.51, "D_3" to 16.0, "l_3" to 8.03, "D_4" to 10.04, "l_4" to 3.02, "D_5" to 14.01, "l_5" to 18.04), "D_4" to 12.0),
         // Every kind of cut-out and every side wall, without a bump-out.
         TemplateCase("block_cutouts", "block", "block", phone, "T" to 10.0, CaseSketch(9.5, listOf(
             CaseCutout(CutoutRole.CAMERA, -70.0, -30.0, -45.0, -8.0), CaseCutout(CutoutRole.BUTTON, -10.0, -36.0, 8.0, -33.0),
@@ -104,7 +111,11 @@ internal object ExportCheckFiles {
         val out = ArrayList<Pair<String, ByteArray>>()
         runTest(timeout = 20.minutes) {
             val rig = Rig(this)
-            val request = if (c.kind == "plate") NewProjectRequest(c.name, "plate_rect_holes", mapOf("nx" to 2, "ny" to 2)) else NewProjectRequest(c.name, c.templateId)
+            val request = when (c.kind) {
+                "plate" -> NewProjectRequest(c.name, "plate_rect_holes", mapOf("nx" to 2, "ny" to 2))
+                "stepped" -> NewProjectRequest(c.name, "stepped_shaft", mapOf("steps" to c.sizes.size / 2))
+                else -> NewProjectRequest(c.name, c.templateId)
+            }
             val id = (rig.ok(UserEvent.CreateProject(request)) as CommandResult.Done).message!!
             rig.connect()
             val template = Templates.byId(c.templateId)!!

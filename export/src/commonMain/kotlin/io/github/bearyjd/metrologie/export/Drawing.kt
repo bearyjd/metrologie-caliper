@@ -83,6 +83,15 @@ public object Drawings {
             text(tx, (y0 + y1) / 2 - TEXT_H / 2, t, l)
         }
 
+        /** Diameter [y0] to [y1] dimensioned across the part itself at [x], with a leader up to the text at y = [textY]. */
+        fun dimAcross(x: Double, y0: Double, y1: Double, textY: Double, name: String) {
+            val (t, l) = label(name)
+            line(x, y0, x, y1, l)
+            arrow(x, y0, 0.0, 1.0, l); arrow(x, y1, 0.0, -1.0, l)
+            line(x, y1, x, textY + TEXT_H, l)
+            text(x + 1.5, textY, "DIA $t", l)
+        }
+
         /** Diameter leader from the circle centre to [tx], [ty]. */
         fun dimDia(cx: Double, cy: Double, r: Double, tx: Double, ty: Double, name: String, shown: Double? = null) {
             val (t, l) = label(name, shown)
@@ -136,6 +145,35 @@ public object Drawings {
                 b.dimDia(cx, d / 2, d / 2, cx + d / 2 + 4.0, d + 8.0, "D")
                 b.text(0.0, -22.0, "side view", DrawLayer.NOTES); b.text(cx - d / 2, d + 3.0, "end view", DrawLayer.NOTES)
                 topY = d + 32.0
+            }
+            is PartGeometry.BoredCylinder -> {
+                val (d, len) = part.d to part.len
+                val low = (d - part.bore) / 2; val high = (d + part.bore) / 2; val floor = len - (part.depth ?: len)
+                // Cut through the axis, so the bore is drawn with full lines; no hatching.
+                b.rect(0.0, 0.0, len, d); b.line(0.0, d / 2, len, d / 2, DrawLayer.NOTES)
+                b.line(floor, low, len, low); b.line(floor, high, len, high)
+                if (part.depth != null) { b.line(floor, low, floor, high); b.dimH(floor, len, d, d + 10.0, "Hb", labelX = floor) }
+                b.dimH(0.0, len, 0.0, -10.0, "L"); b.dimV(0.0, d, 0.0, -10.0, "D"); b.dimV(low, high, len, len + 10.0, "Di", labelRight = true)
+                val cx = len + 100.0 + d / 2
+                b.e += DrawEntity.Circle(cx, d / 2, d / 2, DrawLayer.OUTLINE); b.e += DrawEntity.Circle(cx, d / 2, part.bore / 2, DrawLayer.OUTLINE)
+                b.dimDia(cx, d / 2, d / 2, cx + d / 2 + 4.0, d + 8.0, "D"); b.dimDia(cx, d / 2, part.bore / 2, cx + d / 2 + 4.0, -8.0, "Di")
+                b.text(0.0, -22.0, "section through the axis", DrawLayer.NOTES); b.text(cx - d / 2, d + 3.0, if (part.depth == null) "end view" else "end view (open end)", DrawLayer.NOTES)
+                topY = d + 32.0
+            }
+            is PartGeometry.SteppedShaft -> {
+                val z = part.positions; val widest = part.largestDiameter; val n = part.diameters.size
+                fun low(k: Int) = (widest - part.diameters[k]) / 2
+                fun high(k: Int) = (widest + part.diameters[k]) / 2
+                for (k in 0 until n) { b.line(z[k], low(k), z[k + 1], low(k)); b.line(z[k], high(k), z[k + 1], high(k)) }
+                for (k in 0..n) { val wide = listOf(k - 1, k).filter { it in 0 until n }.minByOrNull { low(it) }!!; b.line(z[k], low(wide), z[k], high(wide)) }
+                b.line(0.0, widest / 2, z[n], widest / 2, DrawLayer.NOTES)
+                // Texts are longer than most steps: the leftmost step gets the outermost line, so no leader or extension line crosses another step's text.
+                for (k in 0 until n) {
+                    b.dimH(z[k], z[k + 1], 0.0, -10.0 - 8.0 * (n - 1 - k), "l_${k + 1}", labelX = z[k] + 1.5)
+                    b.dimAcross((z[k] + z[k + 1]) / 2, low(k), high(k), widest + 6.0 + 6.0 * (n - 1 - k), "D_${k + 1}")
+                }
+                b.text(0.0, -22.0 - 8.0 * (n - 1), "side view", DrawLayer.NOTES)
+                topY = widest + 16.0 + 6.0 * n
             }
         }
         val lines = m.bannerLines() + (if (m.hasPlaceholder) listOf("* PLACEHOLDER uncertainty: unverified") else emptyList())

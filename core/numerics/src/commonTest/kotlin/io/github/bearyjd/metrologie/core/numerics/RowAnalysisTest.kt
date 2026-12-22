@@ -57,6 +57,18 @@ class RowAnalysisTest {
     }
 
     @Test
+    fun distinctTestsCountPerfectlyCorrelatedResidualsOnce() {
+        fun tests(vararg rows: DoubleArray) = analyseRows(Matrix.of(*rows)).distinctTests
+        val x = doubleArrayOf(1.0, 0.0)
+        val y = doubleArrayOf(0.0, 1.0)
+        assertEquals(0, tests(x, y)) // nothing is checked
+        assertEquals(1, tests(x, y, doubleArrayOf(1.0, 1.0))) // one closure, whichever row is blamed
+        assertEquals(1, tests(x, x, y)) // the pair is one test, y none
+        assertEquals(2, tests(x, x, y, y)) // two independent pairs
+        assertEquals(3, tests(x, x, x, y)) // three readings of x disagree in three ways
+    }
+
+    @Test
     fun sumOfLeverageEqualsRankAndMixedRows() {
         // 1 reading of x only, 2 readings of x+y: dropping the lone x-row would leave (1,1),(1,1): rank 1
         val a = Matrix.of(doubleArrayOf(1.0, 0.0), doubleArrayOf(1.0, 1.0), doubleArrayOf(1.0, 1.0))
