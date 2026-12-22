@@ -134,7 +134,8 @@ public object CaseMesh {
             if (!simplify || onProgress == null) onProgress else { p -> onProgress(p * SIMPLIFY_START) }, keepEdges, wellComposed = shapes.isNotEmpty())
         val dense = if (shapes.isEmpty()) raw else dropSlivers(raw, outlineRound(stepMm)) // without a tapped shape nothing here changes for a sketch of boxes (ADR-0019)
         if (!simplify) return dense
-        val slim = FlatSimplify.run(dense, budgetMs = simplifyBudgetMs, stats = stats, onProgress = onProgress?.let { cb -> { q -> cb(SIMPLIFY_START + (SIMPLIFY_DONE - SIMPLIFY_START) * q) } })
+        val slim = FlatSimplify.run(dense, budgetMs = simplifyBudgetMs, stats = stats, onProgress = onProgress?.let { cb -> { q -> cb(SIMPLIFY_START + (SIMPLIFY_DONE - SIMPLIFY_START) * q) } },
+            minArea2 = if (shapes.isEmpty()) FlatSimplify.MIN_AREA2 else FlatSimplify.MIN_AREA2_STL)
         onProgress?.invoke(1f)
         return slim
     }
