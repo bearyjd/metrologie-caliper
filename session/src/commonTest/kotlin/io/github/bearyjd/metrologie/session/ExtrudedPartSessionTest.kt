@@ -52,6 +52,21 @@ class ExtrudedPartSessionTest {
         assertTrue("[ex + px, ey + py, d_1_1]" in script && Regex("(?m)^d_1_1 = 7;").containsMatchIn(script), script)
     }
 
+    /** Holes off the grid, and unequal holes on it: valid plates whose export was refused because the triangulation failed. */
+    @Test fun platesWithFreeOrUnequalHolesAreExported() = runTest {
+        val free = mapOf("L" to 47.76, "W" to 17.58, "T" to 3.0, "x_0_0" to 13.3, "y_0_0" to 9.86, "x_1_0" to 33.0, "y_1_0" to 7.14, "d" to 3.06, "d_0_0" to 3.06, "d_1_0" to 3.06)
+        val unequal = buildMap {
+            put("L", 17.44); put("W", 137.56); put("T", 3.0); put("ex", 8.72); put("ey", 11.28); put("py", 23.0); put("sy", 115.0)
+            for ((j, d) in listOf(2.15, 5.53, 6.42, 6.62, 6.66, 4.03).withIndex()) { put("x_0_$j", 8.72); put("y_0_$j", 11.28 + 23 * j); put("d_0_$j", d) }
+        }
+        for ((n, sizes, relax) in listOf(Triple(2 to 1, free, "regular_grid"), Triple(1 to 6, unequal, "equal_diameter"))) {
+            val (nx, ny) = n
+            val (rig, result) = export(NewProjectRequest("p", "plate_rect_holes", mapOf("nx" to nx, "ny" to ny)), "plate_rect_holes_${nx}x$ny", sizes, listOf(relax))
+            assertTrue(result.ok, "$n: $result")
+            assertEquals(10, rig.state.export.last!!.files.size, "$n")
+        }
+    }
+
     @Test fun readingsThatMakeNoPartAreRefusedWithTheReason() = runTest {
         for ((id, sizes, reason) in listOf(
             Triple("slot_plate", slot + ("sl" to 6.0), "not longer than it is wide"),

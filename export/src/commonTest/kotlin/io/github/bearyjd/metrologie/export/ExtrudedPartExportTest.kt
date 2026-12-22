@@ -3,9 +3,11 @@ package io.github.bearyjd.metrologie.export
 import io.github.bearyjd.metrologie.core.model.Confirmation
 import io.github.bearyjd.metrologie.core.model.DiscreteChoice
 import io.github.bearyjd.metrologie.core.model.ValueSource
+import io.github.bearyjd.metrologie.geometry.HoleSpec
 import io.github.bearyjd.metrologie.testing.fixtures.GoldenProjects
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.round
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -75,6 +77,19 @@ class ExtrudedPartExportTest {
             assertEquals((100.0 * 90.0 - nx * ny * PI * 9) * 3.4, g.analyticVolume(), 1e-9)
             assertEquals(List(nx * ny) { 8.0 + it % nx * 14.0 to 7.0 + it / nx * 13.0 }, g.holes.map { it.cx to it.cy })
             assertClosedAndRight(g)
+        }
+    }
+
+    /** Free centres, unequal diameters or both, for every number of holes. Such plates made the triangulation fail (review of #155). */
+    @Test fun randomHolePatternsOfEveryGridAreBuilt() {
+        val r = Random(155)
+        fun size(from: Double, to: Double) = round(r.nextDouble(from, to) * 100) / 100
+        for (nx in 1..6) for (ny in 1..6) for ((free, unequal) in listOf(true to true, true to false, false to true)) repeat(6) {
+            // Pitch at least 12, centres off by at most 2, diameters at most 7: never closer than 1 mm.
+            val px = size(12.0, 25.0); val py = size(12.0, 25.0); val shared = size(2.0, 7.0)
+            fun off() = if (free) size(-2.0, 2.0) else 0.0
+            val holes = List(nx * ny) { HoleSpec(8 + it % nx * px + off(), 8 + it / nx * py + off(), if (unequal) size(2.0, 7.0) else shared) }
+            assertClosedAndRight(PartGeometry.PlateGrid(16 + (nx - 1) * px, 16 + (ny - 1) * py, 3.0, nx, ny, holes, !free, !unequal))
         }
     }
 

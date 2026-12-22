@@ -1,5 +1,6 @@
 package io.github.bearyjd.metrologie.core.numerics
 
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 /**
@@ -12,8 +13,11 @@ import kotlin.math.sqrt
  *   a direction (no redundancy); small `h_i` means other rows explain it.
  * @property rankDrop `rank(A) - rank(A without row i)`: 1 means deleting the row makes a parameter
  *   combination unidentifiable (a critical reading), 0 means the row is not needed for rank.
+ * @property distinctTests number of different residual tests the rows offer. Rows whose residuals are perfectly
+ *   correlated (all of them when there is one redundant row; two readings that only check each other) have the same
+ *   |standardised residual| and are one test, so a multiple-testing correction must count them once.
  */
-class RowAnalysis(val rank: Int, val leverage: DoubleArray, val rankDrop: IntArray) {
+class RowAnalysis(val rank: Int, val leverage: DoubleArray, val rankDrop: IntArray, val distinctTests: Int) {
     /** Redundancy numbers `1 - h_i` (share of the row's residual not absorbed by the fit). */
     val redundancy: DoubleArray get() = DoubleArray(leverage.size) { 1.0 - leverage[it] }
 
@@ -27,7 +31,7 @@ class RowAnalysis(val rank: Int, val leverage: DoubleArray, val rankDrop: IntArr
      */
     fun standardisedResiduals(r: DoubleArray): DoubleArray {
         require(r.size == leverage.size)
-        return DoubleArray(r.size) { val d = 1.0 - leverage[it]; if (d > 1e-10) r[it] / sqrt(d) else Double.NaN }
+        return DoubleArray(r.size) { val d = 1.0 - leverage[it]; if (d > UNTESTABLE) r[it] / sqrt(d) else Double.NaN }
     }
 
     /**
@@ -36,7 +40,7 @@ class RowAnalysis(val rank: Int, val leverage: DoubleArray, val rankDrop: IntArr
      */
     fun leaveOneOutResiduals(r: DoubleArray): DoubleArray {
         require(r.size == leverage.size)
-        return DoubleArray(r.size) { val d = 1.0 - leverage[it]; if (d > 1e-10) r[it] / d else Double.NaN }
+        return DoubleArray(r.size) { val d = 1.0 - leverage[it]; if (d > UNTESTABLE) r[it] / d else Double.NaN }
     }
 }
 
@@ -67,7 +71,21 @@ fun analyseRows(
         }
         r - PivotedQr.decompose(sub, rankTolerance).rank
     }
-    return RowAnalysis(r, lev, drop)
+    // Residual covariance is I - U U^T; |correlation| 1 means the same test.
+    val representatives = ArrayList<Int>()
+    for (i in 0 until m.rows) {
+        if (1.0 - lev[i] <= UNTESTABLE) continue
+        val seen = representatives.any { k ->
+            var h = 0.0
+            for (j in 0 until r) h += svd.u[i, j] * svd.u[k, j]
+            abs(h) >= (1.0 - 1e-9) * sqrt((1.0 - lev[i]) * (1.0 - lev[k]))
+        }
+        if (!seen) representatives += i
+    }
+    return RowAnalysis(r, lev, drop, representatives.size)
 }
+
+/** Rows with `1 - h` at or below this have no redundancy: their residual is zero whatever they read. */
+private const val UNTESTABLE = 1e-10
 
 private fun Matrix.scaledOrSelf(equilibrate: Boolean): Matrix = if (equilibrate) equilibrateColumns(this).scaled else this
