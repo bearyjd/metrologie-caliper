@@ -107,6 +107,14 @@ public sealed interface UserEvent {
      */
     public data class SaveSketch(val sketch: CaseSketch) : UserEvent
 
+    /**
+     * Changes the saved sketch of the open project from [base] (what the user was shown) to [sketch]. Only the records that change get a
+     * new revision; nothing is changed in place and nothing is deleted, and [Undo] writes the old records back as new revisions. Refused
+     * for the reasons of [SketchCheck.problems], when no sketch is saved, when the saved sketch is no longer [base], and for a project
+     * with a tapped outline (its case is not made from the sketch).
+     */
+    public data class EditSketch(val base: CaseSketch, val sketch: CaseSketch) : UserEvent
+
     // ---- tapped outline
     /**
      * Saves the outline tapped on a photo (ADR-0018 step F4) into the open project as ESTIMATED features the template does not own,
