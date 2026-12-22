@@ -57,4 +57,4 @@ The application is licensed under the **GNU AGPL v3 or later** (see `LICENSE`), 
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md): contributions are accepted under the Developer Certificate of Origin (sign every commit with `git commit -s`, checked in CI), and a pull request needs green CI and an adversarial review before merge. Rules for working in this repository are in [AGENTS.md](AGENTS.md); decisions that are still the owner's are in [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md): contributions need a DCO sign-off on every commit (`git commit -s`, checked in CI), and a pull request needs green CI and an adversarial review before merge. Rules for working in this repository are in [AGENTS.md](AGENTS.md); decisions that are still the owner's are in [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md).
