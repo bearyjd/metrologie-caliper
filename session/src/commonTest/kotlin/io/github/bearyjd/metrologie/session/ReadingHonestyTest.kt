@@ -130,6 +130,52 @@ class ReadingHonestyTest {
         assertTrue(files.second.any { it["confirmation"] == "REJECTED" && it["current"] == "false" })
     }
 
+    /** A tray reading is assigned to an item, the assignment is undone, and the item is measured again. Returns the project and the tray capture. */
+    private suspend fun Rig.trayReadingWithAnUndoneAssignment(): Pair<String, CaptureId> {
+        val pid = block()
+        connect()
+        val first = guidance.active!!.id
+        pressActive()
+        val length = pending.single().id
+        ok(UserEvent.ConfirmCapture(length))
+        measureAll()
+        press(33.0)
+        val tray = pending.single()
+        assertEquals(CaptureStatus.NEEDS_ASSIGNMENT, tray.status)
+        ok(UserEvent.RetakeCapture(length))
+        ok(UserEvent.AssignCapture(tray.id, first))
+        ok(UserEvent.Undo)
+        assertEquals(null to CaptureStatus.NEEDS_ASSIGNMENT, capture(tray.id).let { it.planItemId to it.status })
+        measureAll()
+        return pid to tray.id
+    }
+
+    @Test fun aReadingWhoseAssignmentWasUndoneIsExportedWithoutATarget() = runTest {
+        val rig = Rig(this)
+        val (pid, _) = rig.trayReadingWithAnUndoneAssignment()
+        rig.ok(UserEvent.Export())
+        val j = rows(rig, pid); val c = csvRows(file(rig, pid, "readings.csv"))
+        val tray = c.single { it["value_mm"]!!.startsWith("33") && it["current"] == "true" }
+        assertEquals(listOf("", "", ""), listOf("feature_id", "feature", "plan_item_id").map { tray[it] })
+        val inJson = j.single { it.text("id") == tray["id"] }
+        assertEquals(listOf(null, null), listOf("featureId", "planItemId").map { inJson.text(it) })
+        // the revision that was assigned did have that target, and still says so
+        assertTrue(c.any { it["value_mm"]!!.startsWith("33") && it["current"] == "false" && it["plan_item_id"]!!.isNotEmpty() })
+        val items = c.filter { it["current"] == "true" }.map { it["plan_item_id"]!! }.filter { it.isNotEmpty() }
+        assertEquals(items.distinct(), items, "one current reading per plan item")
+        // a rejection keeps the target of the reading it rejects
+        assertTrue(c.filter { it["confirmation"] == "REJECTED" }.let { r -> r.isNotEmpty() && r.all { it["plan_item_id"]!!.isNotEmpty() } })
+    }
+
+    @Test fun rejectingAReadingWhoseAssignmentWasUndoneDoesNotGiveItTheUndoneTarget() = runTest {
+        val rig = Rig(this)
+        val (pid, tray) = rig.trayReadingWithAnUndoneAssignment()
+        rig.ok(UserEvent.RetakeCapture(tray))
+        rig.ok(UserEvent.Export())
+        val row = csvRows(file(rig, pid, "readings.csv")).single { it["value_mm"]!!.startsWith("33") && it["confirmation"] == "REJECTED" }
+        assertEquals(listOf("", "", ""), listOf("feature_id", "feature", "plan_item_id").map { row[it] })
+    }
+
     // ---- defect 8: the unit is the one of the number shown
 
     @Test fun theLiveNumberIsLabelledWithTheUnitItIsIn() = runTest {

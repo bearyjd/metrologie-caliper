@@ -1306,13 +1306,16 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
 
     /**
      * What each reading was taken for. The feature column names the dimension (the label of the template parameter the plan item
-     * targets: length, width, height), because a block has one feature for all three. Every revision is a row, and a rejection writes no
-     * association of its own, so a row without one says what the revision before it was taken for.
+     * targets: length, width, height), because a block has one feature for all three. Every revision is a row. A rejection writes no
+     * association of its own, so its row says what the rejected revision was taken for. No other revision inherits: a reading that is put
+     * back unassigned by an undo has no association because it has no target, and the assignment that was undone is not its target.
      */
     private fun ProjectDoc.readingTargets(): Map<MeasurementId, io.github.bearyjd.metrologie.export.ReadingTarget> {
         val counting = active().map { it.id }.toSet()
         return measurements.mapNotNull { m ->
-            val a = generateSequence(m) { it.supersedes?.let(::measurement) }.firstNotNullOfOrNull { liveAssociation(it.id) } ?: return@mapNotNull null
+            val a = liveAssociation(m.id)
+                ?: m.takeIf { it.confirmation == Confirmation.REJECTED }?.supersedes?.let { liveAssociation(it) }
+                ?: return@mapNotNull null
             val poly = TapOutlineFeatures.current(features)?.let { PhotoOutline.shape(it) as? OutlineShape.Polygon }
             // An outline that is not a box keeps its readings on the block template: say what each one really is, not "length" and "width".
             fun label(param: String): String? = when {
