@@ -54,6 +54,8 @@ Non-goals for v1: merging concurrent edits from two devices (fast-forward or for
     <instrumentId>/<session>-0002.jsonl
   inspector/                       # GATT/HID inspector sessions: prunable, not evidence (§8.4)
   templates/<sha256>.json          # exact template definitions used (content-addressed)
+                                   #   the text TemplateInstance.templateHash is taken over (not JSON despite the name) and,
+                                   #   since ADR-0021, the whole template as JSON (schemas/template.schema.json)
   photos/<photoId>.jpg             # original, unmodified (EXIF kept inside the private project)
   photos/<photoId>.capture.json    # CaptureMetadata (intrinsics, focus, OIS, timestamp source)
   calibration/<id>.observations.json  # corner detections and raw observations so records can be recomputed
