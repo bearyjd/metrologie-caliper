@@ -25,6 +25,18 @@ public object GaugeBlockLimits {
 
     /** Largest minus smallest reading of one block. */
     public const val MAX_SPREAD_MM: Double = 0.1
+
+    /**
+     * Largest minus smallest mean error (reading minus block) over the blocks. It bounds what a straight line does not explain and also the
+     * line's own slope: with few blocks one wrong row at the end looks like a scale error, so a residual limit alone would let it through.
+     */
+    public const val MAX_BIAS_DIFFERENCE_MM: Double = 0.1
+
+    /**
+     * Largest U (uncorrected) that may replace a placeholder. The part readings are cross-checked against this same uncertainty, so a table
+     * with a larger one, even a consistent one, would hide disagreements between them.
+     */
+    public const val MAX_EXPANDED_MM: Double = 0.2
     public const val MAX_RESOLUTION_MM: Double = 0.1
     public const val MAX_BLOCK_TOLERANCE_MM: Double = 0.05
     public const val MAX_NOMINAL_MM: Double = 1000.0
@@ -95,6 +107,12 @@ public object GaugeBlockTable {
             why += "no reading is typed with ${resolution.decimals} decimals: type the readings as the display shows them, or correct the display step"
         if (why.isNotEmpty()) return GaugeBlockOutcome.Refused(why)
 
+        val errors = blocks.map { b -> b to b.readings.sumOf { it.mm - b.nominal.mm } / b.readings.size }
+        if (errors.maxOf { it.second } - errors.minOf { it.second } > l.MAX_BIAS_DIFFERENCE_MM + EPS) return GaugeBlockOutcome.Refused(listOf(
+            "the blocks contradict each other: their mean errors (${errors.joinToString { (b, e) -> "${b.nominal.text} mm block: ${shown(e)} mm" }}) differ by more than " +
+                "${l.MAX_BIAS_DIFFERENCE_MM} mm. Check the block lengths, clean the jaws and the blocks and measure them again",
+        ))
+
         val rows = blocks.flatMap { b -> b.readings.map { CheckReading(b.nominal.mm, it.mm) } }
         val r = CaliperCheck.analyse(rows, res, blockToleranceMm / sqrt(3.0)).single()
         val fit = r.fit
@@ -102,6 +120,10 @@ public object GaugeBlockTable {
         val sd = r.pooledRepeatabilitySdMm
         val rsd = fit?.residualSdMm
         if (fit == null || u == null || sd == null || rsd == null) return GaugeBlockOutcome.Refused(listOf("the readings do not give an uncertainty"))
+        if (u > l.MAX_EXPANDED_MM + EPS) return GaugeBlockOutcome.Refused(listOf(
+            "the uncertainty from these readings is ${shown(u)} mm, more than ${l.MAX_EXPANDED_MM} mm (largest mean error ${shown(r.lengths.maxOf { abs(it.biasMm) })} mm): " +
+                "too large to notice a wrong reading of the part. Clean and zero the jaws and measure the blocks again",
+        ))
         return GaugeBlockOutcome.Accepted(
             GaugeBlockSummary(
                 r, fit.interceptMm, fit.slope * 1e6, sd, r.lengths.maxOf { abs(it.biasMm) }, rsd,
@@ -109,6 +131,9 @@ public object GaugeBlockTable {
             ),
         )
     }
+
+    /** Three decimals, for the reasons only. */
+    private fun shown(mm: Double): String = (kotlin.math.round(mm * 1000) / 1000 + 0.0).toString()
 
     private const val EPS = 1e-9
 }

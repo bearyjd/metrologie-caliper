@@ -154,13 +154,33 @@ class InstrumentCheckTest {
         val few = table.copy(blocks = table.blocks.take(2))
         val slip = table.copy(blocks = table.blocks.dropLast(1) + GaugeBlockRow("100", listOf("100.02", "10.02", "100.03")))
         val comma = table.copy(blocks = table.blocks.dropLast(1) + GaugeBlockRow("100", listOf("100,02", "100.02", "100.03")))
-        for (t in listOf(few, slip, comma, table.copy(blockTolerance = " "), table.copy(resolution = "x"))) {
+        val wrongRow = table.copy(blocks = listOf(5 to "5.00", 50 to "49.60", 100 to "100.00").map { (n, r) -> GaugeBlockRow("$n", List(3) { r }) })
+        val notZeroed = table.copy(blocks = listOf(5, 50, 100).map { n -> GaugeBlockRow("$n", List(3) { "$n.40" }) })
+        for (t in listOf(few, slip, comma, wrongRow, notZeroed, table.copy(blockTolerance = " "), table.copy(resolution = "x"))) {
             assertTrue(assertIs<CommandResult.Rejected>(rig.send(UserEvent.RecordInstrumentCheck(SIM, t))).reasons.isNotEmpty())
         }
         assertIs<CommandResult.Rejected>(rig.send(UserEvent.RecordInstrumentCheck(InstrumentId("never-connected"), table)))
         assertEquals(heads, rig.heads(pid))
         assertTrue(rig.reopen(pid).blobs("calibration-observations").isEmpty())
         assertTrue(rig.read().placeholderUncertainty)
+    }
+
+    @Test fun afterARefusedTableContradictingPartReadingsAreStillFlagged() = runTest {
+        val (rig, pid) = block()
+        val wrongRow = table.copy(blocks = listOf(5 to "5.00", 50 to "49.60", 100 to "100.00").map { (n, r) -> GaugeBlockRow("$n", List(3) { r }) })
+        assertIs<CommandResult.Rejected>(rig.send(UserEvent.RecordInstrumentCheck(SIM, wrongRow)))
+        // The loosest check that is accepted keeps the cross-check working too: U is just under the limit.
+        for (loosest in listOf(false, true)) {
+            if (loosest) {
+                rig.ok(UserEvent.CreateProject(NewProjectRequest("Block 2", "block"))); rig.connect()
+                rig.ok(UserEvent.RecordInstrumentCheck(SIM, table.copy(blocks = listOf("5", "50", "100").map { n -> GaugeBlockRow(n, List(3) { "$n.18" }) })))
+            }
+            var n = 0
+            while (rig.guidance.active != null && n < 12) rig.read(offset = if (n++ % 2 == 0) 0.0 else 0.8)
+            assertNotEquals(ModelStatus.VERIFIED, rig.guidance.status, "loosest=$loosest")
+            assertTrue(rig.state.captures.any { it.attention != Attention.NONE } || rig.guidance.status == ModelStatus.INCONSISTENT, "loosest=$loosest")
+        }
+        assertTrue(rig.measurements(pid).all { it.uncertainty.isPlaceholder })
     }
 
     @Test fun aSecondCheckSupersedesTheFirstForLaterReadingsOnly() = runTest {
@@ -192,7 +212,7 @@ class InstrumentCheckTest {
     }
 
     @Test fun theBiasOfACheckedCaliperDoesNotAverageDownWithRepeats() = runTest {
-        for (offset in listOf(0.03, 0.10, 0.30)) {
+        for (offset in listOf(0.03, 0.10, 0.15)) {
             val (rig, pid) = block()
             val biased = table.copy(blocks = listOf("5", "50", "100").map { n -> GaugeBlockRow(n, List(3) { "%.2f".format(java.util.Locale.ROOT, n.toDouble() + offset) }) })
             rig.ok(UserEvent.RecordInstrumentCheck(SIM, biased))

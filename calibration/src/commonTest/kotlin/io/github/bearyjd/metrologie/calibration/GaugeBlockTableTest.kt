@@ -42,6 +42,27 @@ class GaugeBlockTableTest {
         assertIs<GaugeBlockOutcome.Accepted>(GaugeBlockTable.evaluate(good.drop(1) + block("5", "5.00", "5.01", "5.10"), t("0.01"), 0.001))
     }
 
+    @Test fun blocksThatContradictEachOtherAreRefused() {
+        fun same(n: String, r: String) = block(n, r, r, r)
+        // One wrong row, in the middle and at either end; at an end it passes for a scale error with a small residual.
+        for (t in listOf(
+            listOf(same("5", "5.00"), same("50", "49.60"), same("100", "100.00")), listOf(same("5", "5.00"), same("50", "50.40"), same("100", "100.00")),
+            listOf(same("5", "5.00"), same("50", "50.00"), same("100", "100.20")), listOf(same("5", "4.80"), same("50", "50.00"), same("100", "100.00")),
+            listOf(same("5", "5.40"), same("50", "49.60"), same("100", "100.40")), listOf(same("5", "5.00"), same("50", "50.11"), same("100", "100.00")),
+        )) assertTrue("contradict" in refused(t), t.toString())
+        assertTrue("50 mm block: -0.4 mm" in refused(listOf(same("5", "5.00"), same("50", "49.60"), same("100", "100.00"))))
+        // Exactly the limit is not a contradiction: 0.10 mm more at 100 mm than at 5 mm.
+        assertIs<GaugeBlockOutcome.Accepted>(GaugeBlockTable.evaluate(listOf(same("5", "5.00"), same("50", "50.05"), same("100", "100.10")), t("0.01"), 0.001))
+    }
+
+    @Test fun anUncertaintyTooLargeToCrossCheckThePartIsRefusedEvenIfTheBlocksAgree() {
+        fun offset(o: String) = listOf("5", "50", "100").map { n -> block(n, "$n.$o", "$n.$o", "$n.$o") }
+        assertTrue("too large" in refused(offset("30")))
+        assertTrue("too large" in refused(offset("20")), "the bias alone uses up the limit")
+        val s = assertIs<GaugeBlockOutcome.Accepted>(GaugeBlockTable.evaluate(offset("15"), t("0.01"), 0.001)).summary
+        assertTrue(s.expandedUncorrectedMm in 0.15..GaugeBlockLimits.MAX_EXPANDED_MM)
+    }
+
     @Test fun theStatedStepMustFitTheReadings() {
         assertTrue("whole number" in refused(good, res = "0.05"))
         assertTrue("decimals" in refused(good, res = "0.001"))
