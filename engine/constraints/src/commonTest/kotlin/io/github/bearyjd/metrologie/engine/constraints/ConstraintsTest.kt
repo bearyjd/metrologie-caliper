@@ -179,6 +179,16 @@ class ConstraintsTest {
         assertEquals(setOf("m-dia_5", "again5"), a.suspects.map { it.id.v }.toSet())
     }
 
+    @Test fun oneBadPairAmongManyGoodOnesIsFlaggedThoughTheChiSquareTestPasses() {
+        val shaft = ConstraintModel.of(Templates.steppedShaft(8))
+        val tr = (1..8).flatMap { listOf("D_$it" to 20.0, "l_$it" to 20.0) }.toMap()
+        // Pair 3 is off by z = 4.2; the seven perfect pairs dilute it in the chi-square (17.6 on 8 degrees of freedom).
+        val a = shaft.analyse((1..8).flatMap { listOf(shaft.read("dia_$it", tr), shaft.read("dia_$it", tr, bias = if (it == 3) 0.178 else 0.0, id = "again$it")) })
+        assertTrue(a.chiSquare!!.pValue!! > a.options.falseAlarmRate)
+        assertEquals(ModelStatus.INCONSISTENT, a.status)
+        assertEquals(setOf("m-dia_3", "again3"), a.suspects.map { it.id.v }.toSet())
+    }
+
     @Test fun failedAssumptionTestSuggestsRelaxingNotRetaking() {
         // Row 1 of the grid is offset by 0.6 mm: regular_grid is wrong, the readings are fine.
         val skewed = truth.toMutableMap().also { it["x_0_1"] = it.getValue("x_0_1") + 0.6; it["x_1_1"] = it.getValue("x_1_1") + 0.6 }
