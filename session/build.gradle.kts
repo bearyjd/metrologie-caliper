@@ -38,3 +38,13 @@ tasks.register<JavaExec>("exportCheckFiles") {
     outputs.dir(layout.buildDirectory.dir("export-check"))
     outputs.upToDateWhen { false }
 }
+
+// Offline replay of a raw log (BACKLOG E4-15), see src/jvmTest/resources/replay/README.md. Not part of `check`; its tests are.
+tasks.register<JavaExec>("replayLog") {
+    description = "Replays raw instrument logs through the decoder, the session and the planner"
+    val test = kotlin.jvm().compilations["test"]
+    dependsOn(test.compileTaskProvider, "jvmTestProcessResources")
+    classpath(test.output.allOutputs, test.runtimeDependencyFiles)
+    mainClass.set("io.github.bearyjd.metrologie.session.replay.ReplayMainKt")
+    workingDir = rootDir
+}
