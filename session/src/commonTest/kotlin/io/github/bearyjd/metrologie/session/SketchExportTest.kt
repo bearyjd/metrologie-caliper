@@ -77,15 +77,26 @@ class SketchExportTest {
         check("second export")
     }
 
-    @Test fun aFinishedBundleIsNotGivenAFileItsHeaderDoesNotList() {
+    @Test fun aFolderIsReusedOnlyWhenItHoldsExactlyThisExport() {
         val dir = "exports/ex-0"
-        val old = setOf("$dir/p.scad", "$dir/p_phone_case.stl", "$dir/export.json")
-        // a bundle from before the case 3MF, exported again into the same folder: the 3MF would not be in the stored export.json
-        assertEquals(listOf("p_phone_case.3mf"), filesMissingFromStoredBundle(old, dir, listOf("p.scad", "p_phone_case.stl", "p_phone_case.3mf", "export.json")))
-        assertEquals(emptyList(), filesMissingFromStoredBundle(old, dir, listOf("p.scad", "p_phone_case.stl", "export.json")))
-        // no header yet: nothing stored, or a store that stopped before its last file; the rest is written
-        assertEquals(emptyList(), filesMissingFromStoredBundle(old - "$dir/export.json", dir, listOf("p.scad", "p_phone_case.3mf", "export.json")))
-        assertEquals(emptyList(), filesMissingFromStoredBundle(setOf("exports/ex-1/export.json"), dir, listOf("p_phone_case.3mf", "export.json")))
+        val new = mapOf("p.scad" to "a", "p_phone_case.stl" to "b", "p_phone_case.3mf" to "c", "export.json" to "new")
+        val whole = new.mapKeys { "$dir/${it.key}" }
+        fun header(manifest: Char, extra: String = "") = "{\n  \"manifestSha256\": \"${manifest.toString().repeat(64)}\"$extra\n}"
+        fun differ(stored: Map<String, String>, old: String = header('1')) = foldersDiffer(stored, dir, new, { old }, { header('2') })
+
+        assertFalse(differ(emptyMap()), "nothing stored")
+        assertFalse(differ(mapOf("exports/ex-1/export.json" to "x", "exports/ex-01/p.scad" to "x")), "another folder")
+        assertFalse(differ(whole + ("$dir/export.json" to "old")), "the header differs in the manifest hash only")
+        assertFalse(differ(whole - "$dir/export.json" - "$dir/p_phone_case.stl"), "a store that stopped before its last file is completed")
+        assertTrue(differ(whole, header('1', ",\n  \"warning\": null")), "the header says something else")
+        assertTrue(differ(whole, ""), "the header cannot be read")
+        // a bundle from before the case 3MF: the 3MF would not be in the stored export.json
+        assertTrue(differ(whole - "$dir/p_phone_case.3mf"))
+        assertTrue(differ(whole + ("$dir/p.scad" to "planted")))
+        assertTrue(differ(whole + ("$dir/extra.py" to "planted")))
+        assertTrue(differ(mapOf("$dir/p.scad" to "planted")), "also without a header")
+        assertTrue(differ(mapOf("exports/EX-0/p.scad" to "a")), "a folder that differs in case only")
+        assertTrue(differ(mapOf(dir to "a file where the folder belongs")))
     }
 
     @Test fun aSketchThatDoesNotFitIsLeftOutWithAWarningAndEverythingElseIsExported() = runTest {

@@ -45,11 +45,14 @@ internal class Rig(
     sessionFs: okio.FileSystem = fs,
     workDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.Default,
     onExportProgress: ((Float) -> Unit)? = null,
+    serial: String = "SIM-0001",
+    /** Name of the instrument connection; two rigs that write to copies of one project need different ones. */
+    link: String = "sim-1",
 ) {
     val root: Path = "/projects".toPath()
     val scope = CoroutineScope(StandardTestDispatcher(test.testScheduler) + SupervisorJob())
     val sim = SimulatedInstrumentFactory()
-    val caliper: FakeInstrument = fake ?: FakeInstrument(SIM, clock = clock, config = FakeConfig(session = "sim-1")).also { sim.add(it) }
+    val caliper: FakeInstrument = fake ?: FakeInstrument(SIM, clock = clock, config = FakeConfig(session = link, serial = serial)).also { sim.add(it) }
     val session: ProjectSession = ProjectSession.create(
         SessionConfig(sessionFs, root, testTool, clock, scope, listOf(sim) + extraFactories, codec, options = options, workDispatcher = workDispatcher, onExportProgress = onExportProgress),
     )
