@@ -248,6 +248,35 @@ class MeshExportTest {
         }
     }
 
+    /** Found by the export check (E6-6): at a fixed 0.005 mm chord error a 6 mm cylinder lost 0.21 % of its volume; the limit is 0.1 %. */
+    @Test fun aThinCylinderKeepsItsVolume() {
+        for (d in listOf(1.0, 3.0, 6.02, 13.0, 30.0, 150.0)) {
+            val g = PartGeometry.Cylinder(d, 20.0)
+            assertTrue(abs(g.mesh().signedVolume() / g.analyticVolume() - 1) < 5e-4, "D = $d")
+        }
+    }
+
+    @Test fun aPlateWithItsOwnRowsUsesThemAndOneWithoutKeepsTheAssumedLayout() {
+        val own = PartGeometry.Plate(60.0, 40.0, 4.0, 5.0, 10.0, 38.0, eyMm = 8.0, pyMm = 19.0)
+        assertEquals(listOf(10.0 to 8.0, 48.0 to 8.0, 10.0 to 27.0, 48.0 to 27.0), own.holeCentres())
+        val assumed = PartGeometry.Plate(60.0, 40.0, 4.0, 5.0, 10.0, 38.0)
+        assertEquals(listOf(10.0 to 10.0, 48.0 to 10.0, 10.0 to 30.0, 48.0 to 30.0), assumed.holeCentres())
+        assertFailsWith<IllegalArgumentException> { PartGeometry.Plate(60.0, 40.0, 4.0, 5.0, 10.0, 38.0, eyMm = 8.0, pyMm = 30.0) }
+        assertFailsWith<IllegalArgumentException> { PartGeometry.Plate(60.0, 40.0, 4.0, 5.0, 10.0, 38.0, eyMm = 8.0, pyMm = 4.0) }
+    }
+
+    /** A stored bundle is never rewritten, so an export whose shape was corrected needs another id; the others keep theirs. */
+    @Test fun onlyExportsWhoseShapeWasCorrectedGetANewId() {
+        val cylinder = modelOf(GoldenProjects.cylinder()); val plate = modelOf(GoldenProjects.fourHolePlate())
+        for (m in listOf(cylinder, plate)) { assertEquals(emptyList(), ExportSuite.shapeMarks(m, ExportOptions(), null)); assertEquals(idBeforeCase3mf(m), ExportSuite.exportId(m)) }
+        val ir = GoldenProjects.fourHolePlate().state.modelIRs.single()
+        val rows = ExportModel.from(ir.copy(parameters = ir.parameters + ir.parameters.first { it.name == "ex" }.copy(name = "ey")), null, GoldenProjects.fourHolePlate().state.measurements)
+        assertEquals(listOf("plate-rows-from-readings"), ExportSuite.shapeMarks(rows, ExportOptions(), null))
+        assertTrue(ExportSuite.exportId(rows) != idBeforeCase3mf(rows))
+        assertEquals(listOf("case-edges-kept"), ExportSuite.shapeMarks(modelOf(GoldenProjects.block()), ExportOptions(), null))
+        assertEquals(emptyList(), ExportSuite.shapeMarks(modelOf(GoldenProjects.block()), ExportOptions(meshes = false), null))
+    }
+
     @Test fun plateAnalyticVolumeMatchesFixtureNumbers() {
         val g = PartGeometry.from(modelOf(GoldenProjects.fourHolePlate())) as PartGeometry.Plate
         assertEquals((60.12 * 40.05 - 4 * PI * 8.01 * 8.01 / 4) * 6.0, g.analyticVolume(), 1e-9)

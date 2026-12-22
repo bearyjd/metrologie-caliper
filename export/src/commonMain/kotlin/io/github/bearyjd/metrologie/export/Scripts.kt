@@ -1,15 +1,26 @@
 package io.github.bearyjd.metrologie.export
 
+import io.github.bearyjd.metrologie.geometry.Parts
+
 /**
  * Parametric source generators: OpenSCAD, CadQuery, build123d and a FreeCAD macro. Pure functions of an
  * [ExportModel]; output is deterministic text with LF line endings. Parameter names equal the template's.
  *
- * VERIFICATION STATUS: none of these scripts has been run in the real tool (no OpenSCAD, CadQuery, build123d or
- * FreeCAD available when written). They are checked by golden comparison and review only (Experiment 12).
+ * VERIFICATION STATUS: the export check in CI (`scripts/export-check`, BACKLOG E6-6) runs the OpenSCAD, CadQuery and build123d
+ * scripts of made-up parts unedited and with one parameter changed, and compares volume and bounding box. The FreeCAD macro has
+ * never been run (E6-7). A given exported file has not been run by anyone, so its own header still says "Not verified".
  */
 public object Scripts {
     private fun layoutNote(m: ExportModel): List<String> =
-        if (m.templateId == PartGeometry.PLATE) listOf("ey = ex is an ASSUMED layout convention (template has no y-edge parameter): rows at y = ey and y = W - ey.") else emptyList()
+        if (m.templateId != PartGeometry.PLATE) emptyList() else listOfNotNull(
+            if (!m.has("ey")) "ey = ex is an ASSUMED layout convention (template has no y-edge parameter): rows at y = ey and y = ${row2(m)}." else null,
+            if (m.has("ey") && !m.has("py")) "The second hole row at y = W - ey is an ASSUMED layout convention (template has no y-pitch parameter)." else null,
+        )
+
+    private fun ExportModel.has(name: String): Boolean = params.any { it.name == name }
+
+    /** y of the second hole row as script text: the model's pitch, or the ASSUMED mirrored margin when it has none. */
+    private fun row2(m: ExportModel): String = if (m.has("py")) "ey + py" else "W - ey"
 
     private fun banner(m: ExportModel, c: String): String =
         (m.bannerLines() + layoutNote(m) + "Level: parametric script (editable source). Not verified in the target tool.")
@@ -19,8 +30,9 @@ public object Scripts {
     private fun paramBlock(m: ExportModel, c: String, stmt: (String, String) -> String): String =
         m.params.joinToString("\n") { p -> stmt(p.name, Fmt.num(p.valueMm)) + "  $c " + Fmt.oneLine(p.provenanceText()) }
 
-    private fun assumedLine(c: String, stmt: (String, String) -> String): String =
-        stmt("ey", "ex") + "  $c ASSUMED (layout convention): y edge margin equals ex"
+    /** `ey = ex`, only for a model that has no ey of its own: a second assignment would replace the measured one. */
+    private fun assumedLine(m: ExportModel, c: String, stmt: (String, String) -> String): String =
+        if (m.has("ey")) "" else stmt("ey", "ex") + "  $c ASSUMED (layout convention): y edge margin equals ex\n"
 
     // ------------------------------------------------------------------ OpenSCAD
 
@@ -33,17 +45,17 @@ public object Scripts {
         sb.append(paramBlock(m, "//", st)).append("\n")
         when (part) {
             is PartGeometry.Plate -> {
-                sb.append(assumedLine("//", st)).append("\n\n")
+                sb.append(assumedLine(m, "//", st)).append("\n")
                 sb.append("\$fn = ${PartGeometry.scriptSegments(part.d / 2)};  // matches the on-device mesh chord tolerance of 0.005 mm\n\n")
                 sb.append("difference() {\n")
                 sb.append("    cube([L, W, T]);\n")
-                sb.append("    for (p = [[ex, ey], [ex + px, ey], [ex, W - ey], [ex + px, W - ey]])\n")
+                sb.append("    for (p = [[ex, ey], [ex + px, ey], [ex, ${row2(m)}], [ex + px, ${row2(m)}]])\n")
                 sb.append("        translate([p[0], p[1], -1]) cylinder(d = d, h = T + 2);\n")
                 sb.append("}\n")
             }
             is PartGeometry.Block -> sb.append("\ncube([L, W, H]);\n")
             is PartGeometry.Cylinder -> {
-                sb.append("\n\$fn = ${PartGeometry.scriptSegments(part.d / 2)};  // matches the on-device mesh chord tolerance of 0.005 mm\n")
+                sb.append("\n\$fn = ${PartGeometry.scriptSegments(part.d / 2, PartGeometry.stockChordTol(part.d / 2, Parts.DEFAULT_CHORD_TOL))};  // matches the on-device mesh chord tolerance of 0.005 mm or finer\n")
                 sb.append("cylinder(d = D, h = L);\n")
             }
         }
@@ -185,7 +197,7 @@ public object Scripts {
     /**
      * A case around a polygon outline (ADR-0018 step F3), the script twin of [CaseMesh.buildOutline]: the outline as a `polygon()`
      * and the same three offsets, each with its sharp corners rounded by [CaseDesign.OUTLINE_ROUND], through pairs of `offset(r = ...)`. Outline coordinates are written with three decimals (arithmetic, not
-     * accuracy), so the script and the mesh can differ by up to 0.0005 mm per coordinate. Refuses like the mesh. Not run in OpenSCAD.
+     * accuracy), so the script and the mesh can differ by up to 0.0005 mm per coordinate. Refuses like the mesh. Run in OpenSCAD by the export check (E6-6) for made-up outlines.
      */
     public fun outlineCaseOpenScad(m: ExportModel, outline: CaseOutline, cutouts: List<CaseCutout> = emptyList(), bumpouts: List<CaseBumpout> = emptyList(), notes: List<String> = emptyList()): String {
         val plan = OutlinePlan.of(outline, cutouts, bumpouts)
@@ -269,8 +281,8 @@ public object Scripts {
         sb.append(paramBlock(m, "#", st)).append("\n")
         when (part) {
             is PartGeometry.Plate -> {
-                sb.append(assumedLine("#", st)).append("\n\n")
-                sb.append("hole_points = [(ex, ey), (ex + px, ey), (ex, W - ey), (ex + px, W - ey)]\n\n")
+                sb.append(assumedLine(m, "#", st)).append("\n")
+                sb.append("hole_points = [(ex, ey), (ex + px, ey), (ex, ${row2(m)}), (ex + px, ${row2(m)})]\n\n")
                 sb.append("result = (\n")
                 sb.append("    cq.Workplane(\"XY\")\n")
                 sb.append("    .box(L, W, T, centered=False)\n")
@@ -299,8 +311,8 @@ public object Scripts {
         sb.append(paramBlock(m, "#", st)).append("\n")
         when (part) {
             is PartGeometry.Plate -> {
-                sb.append(assumedLine("#", st)).append("\n\n")
-                sb.append("hole_points = [(ex, ey, -1), (ex + px, ey, -1), (ex, W - ey, -1), (ex + px, W - ey, -1)]\n\n")
+                sb.append(assumedLine(m, "#", st)).append("\n")
+                sb.append("hole_points = [(ex, ey, -1), (ex + px, ey, -1), (ex, ${row2(m)}, -1), (ex + px, ${row2(m)}, -1)]\n\n")
                 sb.append("with BuildPart() as part:\n")
                 sb.append("    Box(L, W, T, align=(Align.MIN, Align.MIN, Align.MIN))\n")
                 sb.append("    with Locations(*hole_points):\n")
@@ -336,7 +348,7 @@ public object Scripts {
         sb.append("import FreeCAD as App\nimport Part\nimport Sketcher\n\n")
         sb.append("# ---- parameters (millimetres) ----\n")
         sb.append(paramBlock(m, "#", st)).append("\n")
-        if (part is PartGeometry.Plate) sb.append(assumedLine("#", st)).append("\n")
+        if (part is PartGeometry.Plate) sb.append(assumedLine(m, "#", st))
         sb.append("\nV = App.Vector\n")
         sb.append("doc = App.newDocument(\"${m.stem}\")\n")
         sb.append("body = doc.addObject(\"PartDesign::Body\", \"Body\")\n")
@@ -372,16 +384,16 @@ public object Scripts {
                     sb.append(
                         """
                         # four holes: geometry 4..7, centre = point 3
-                        for cx, cy in [(ex, ey), (ex + px, ey), (ex, W - ey), (ex + px, W - ey)]:
+                        for cx, cy in [(ex, ey), (ex + px, ey), (ex, ${row2(m)}), (ex + px, ${row2(m)})]:
                             sk.addGeometry(Part.Circle(V(cx, cy, 0), V(0, 0, 1), d / 2), False)
                         for g in (4, 5, 6, 7):
                             named(Sketcher.Constraint("Diameter", g, d), "d_%d" % (g - 4))
                         named(Sketcher.Constraint("DistanceX", -1, 1, 4, 3, ex), "ex")
-                        named(Sketcher.Constraint("DistanceY", -1, 1, 4, 3, ey), "ey_assumed_equal_ex")
+                        named(Sketcher.Constraint("DistanceY", -1, 1, 4, 3, ey), "${if (m.has("ey")) "ey" else "ey_assumed_equal_ex"}")
                         sk.addConstraint(Sketcher.Constraint("Horizontal", 4, 3, 5, 3))
                         named(Sketcher.Constraint("DistanceX", 4, 3, 5, 3, px), "px")
                         sk.addConstraint(Sketcher.Constraint("Vertical", 4, 3, 6, 3))
-                        named(Sketcher.Constraint("DistanceY", 4, 3, 6, 3, W - 2 * ey), "hole_pitch_y_assumed")
+                        named(Sketcher.Constraint("DistanceY", 4, 3, 6, 3, ${if (m.has("py")) "py), \"py\"" else "W - 2 * ey), \"hole_pitch_y_assumed\""})
                         sk.addConstraint(Sketcher.Constraint("Horizontal", 6, 3, 7, 3))
                         sk.addConstraint(Sketcher.Constraint("Vertical", 5, 3, 7, 3))
 

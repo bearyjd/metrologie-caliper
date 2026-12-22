@@ -104,10 +104,12 @@ public object Drawings {
                 b.dimH(0.0, l, 0.0, -10.0, "L"); b.dimV(0.0, w, 0.0, -10.0, "W")
                 b.dimH(0.0, part.ex, w, w + 10.0, "ex")
                 b.dimH(part.ex, part.ex + part.px, w, w + 20.0, "px", labelX = part.ex)
-                // ey is ASSUMED (= ex): drawn on the ASSUMED layer, not as a measured dimension
                 val ey = part.ey
-                b.line(l, 0.0, l + 8.0, 0.0, DrawLayer.ASSUMED); b.line(l, ey, l + 8.0, ey, DrawLayer.ASSUMED); b.line(l + 6.0, 0.0, l + 6.0, ey, DrawLayer.ASSUMED)
-                b.text(l + 9.0, ey / 2, "ey ${Fmt.num(ey)} mm ASSUMED (= ex, layout convention)", DrawLayer.ASSUMED)
+                if (part.eyMm != null) b.dimV(0.0, ey, l, l + 6.0, "ey", labelRight = true)
+                // no ey in the model: ASSUMED (= ex), drawn on the ASSUMED layer, not as a measured dimension
+                else { b.line(l, 0.0, l + 8.0, 0.0, DrawLayer.ASSUMED); b.line(l, ey, l + 8.0, ey, DrawLayer.ASSUMED); b.line(l + 6.0, 0.0, l + 6.0, ey, DrawLayer.ASSUMED)
+                b.text(l + 9.0, ey / 2, "ey ${Fmt.num(ey)} mm ASSUMED (= ex, layout convention)", DrawLayer.ASSUMED) }
+                if (part.pyMm != null) b.dimV(ey, part.row2, l, l + 14.0, "py", labelRight = true)
                 b.dimDia(part.holeCentres()[3].first, part.holeCentres()[3].second, part.d / 2, l + 9.0, w - 4.0, "d")
                 // side view: width W (vertical) by thickness T (horizontal)
                 val x0 = l + 90.0
@@ -175,7 +177,7 @@ public object Svg {
 /**
  * ASCII DXF writer, AutoCAD R12 style (AC1009): HEADER, LTYPE and LAYER tables, ENTITIES with LINE, CIRCLE and
  * TEXT only. Dimensions are explicit geometry (no DIMENSION entities, no blocks), so every viewer draws the same.
- * UNVERIFIED in FreeCAD, LibreCAD or CAM tools (Experiment 12).
+ * Read and audited with ezdxf by the export check in CI (BACKLOG E6-6). UNVERIFIED in FreeCAD, LibreCAD or CAM tools (Experiment 12).
  */
 public object Dxf {
     public fun write(d: Drawing): String {
