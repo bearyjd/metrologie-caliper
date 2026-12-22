@@ -86,7 +86,7 @@ Do not describe these as planned features.
 |---|---|
 | **Task time** | From handing over the part to "done" of the first attempt that passes the fit check, minus the pauses while the facilitator checks. |
 | **Fit check** | The model has all features and every dimension in `reference_dimensions.csv` for that part is within **0.20 mm (ASSUMED)** of the reference median. On a failure say only "it does not pass yet", resume the clock and let them continue. This is a check of the model, not a print or an accuracy result. |
-| **Time limit** | 30 minutes per trial (ASSUMED). At the limit, `outcome` is `capped`; otherwise `passed` (or `abandoned`, counted as capped). |
+| **Time limit** | 30 minutes of task time per trial (ASSUMED), so check pauses do not count towards it. `outcome` is `passed`, `capped` (stopped at the limit; `task_s` is 1800) or `abandoned` (given up before the limit; `task_s` is the task time up to then). Capped and abandoned trials are **unfinished**. |
 | **Re-measure trip for a missed dimension** | After "finished measuring", the participant goes back to the part to get a size they **had not taken**. Count each trip once. |
 | Retake | Measuring again a size already taken (doubt, app conflict, failed check). Record in `events.csv`; it is not a missed dimension. |
 | **Transcription error** | A value written or typed that differs from the caliper display, or a value in a hand-drawn model that differs from the value noted. The note taker writes each display value in `readings.csv`. A small difference between an exported fitted value and a single reading is not an error. |
@@ -112,8 +112,12 @@ CSV files in [value-test/](value-test/). All are blank except the design sizes. 
 1. For each participant and arm, add the task times of the two trials.
 2. Take the median of the five arm totals for A and for B.
 3. **AC-23 passes** only if both hold: median A is at most 0.70 times median B (**at least 30% lower**), and there are **zero missed-dimension re-measure trips in all arm A trials**.
-4. Capped trials: a capped total ranks above every completed one and counts as 30 minutes for that trial. If median A is a total that contains a capped trial, the speed part is **not met**. A capped total at median B is a lower bound for B, which does not overturn a pass.
-5. Also report, per participant: both totals, A divided by B, arm order; the same for plate and for shaft alone; trips, transcription errors and capped trials per arm; preferences; dropouts, help given and every deviation. Report failures. Make no significance claim from five people; the 30% threshold is a HYPOTHESIS.
+4. **Unfinished trials.** An arm total that contains a capped or abandoned trial is only a lower bound: add `task_s` as written in `trials.csv`, and report it as "at least". The two arms treat it differently, so that an unfinished trial can never help the app:
+   - **Arm A:** such a total ranks above every completed one. If median A is then one of these totals, the speed part is **not met**.
+   - **Arm B:** such a total ranks by its lower-bound value, among the completed ones. Median B is then at most the true median, so a pass still holds. A fail may only mean that the test could not show the difference; report it as not met and say that B had unfinished trials.
+
+   Example: arm B totals are at least 35, at least 36, 40, 50 and 55 minutes, so median B is 40. Arm A totals are 30, 32, 38, 39 and 40, so median A is 38. 38 / 40 = 0.95: **not met**. (Ranking the two unfinished B totals last would give 55 and a pass the data do not support.)
+5. Also report, per participant: both totals, A divided by B (where a total is "at least", say which way the ratio is bounded, or that it is unknown if both are), arm order; the same for plate and for shaft alone; trips, transcription errors, capped and abandoned trials per arm; preferences; dropouts, help given and every deviation. Report failures. Make no significance claim from five people; the 30% threshold is a HYPOTHESIS.
 
 **Interpretation** (MVP section 8):
 
