@@ -16,7 +16,16 @@ public class ExportFile(public val path: String, public val bytes: ByteArray, pu
 }
 
 /** The set of files for one export plus its provenance header (`export.json`, already included in [files]). */
-public class ExportBundle(public val exportId: String, public val files: List<ExportFile>, public val warnings: List<String> = emptyList()) {
+public class ExportBundle(
+    public val exportId: String, public val files: List<ExportFile>, public val warnings: List<String> = emptyList(),
+    private val header: ((String) -> ExportFile)? = null,
+) {
+    /** The same files under another id: only `export.json`, which names the id, is written anew. */
+    public fun withId(id: String): ExportBundle {
+        val h = checkNotNull(header) { "this bundle has no header to rewrite" }
+        return ExportBundle(id, files.map { if (it.path == "export.json") h(id) else it }, warnings, h)
+    }
+
     public fun file(path: String): ExportFile = files.first { it.path == path }
 }
 
@@ -105,6 +114,19 @@ internal fun caseMeshFiles(stem: String, name: String, mesh: Mesh, stlHeader: St
         ExportFile("${stem}_$name.stl", Stl.binary(mesh, stlHeader), ExportLevel.MESH, "model/stl"),
         ExportFile("${stem}_$name.3mf", ThreeMf.package3mf(mesh, metadata), ExportLevel.MESH, "model/3mf"),
     )
+}
+
+/**
+ * Why the mesh of a case with a cut-out tapped point by point (ADR-0019) must not be written, or null when it is one closed surface in one piece. The
+ * two case mesh files are then left out with this warning (a triangle without area on a straight edge leaves the surface closed and is no reason); the rest of the bundle, the case script included, is still written.
+ */
+internal fun polygonCaseMeshProblem(mesh: Mesh): String? {
+    val report = mesh.validate()
+    val pieces = CaseMesh.pieces(mesh)
+    return if (!report.manifold || report.volume <= 0) "the phone case STL and 3MF were not written: the case with the tapped cut-out did not come out as one closed surface (${report.problems.joinToString("; ")}). " +
+        "This is a limit of the app's mesh builder. The OpenSCAD script of the case is in the export"
+    else if (pieces != 1) "the phone case STL and 3MF were not written: the cut-outs would cut the case into $pieces separate pieces. The OpenSCAD script of the case is in the export and has the same fault"
+    else null
 }
 
 /** Pure single-call export: ModelIR-derived [ExportModel] in, bytes out. No I/O, no clock, no randomness. */
@@ -259,7 +281,9 @@ public object ExportSuite {
                 val caseMesh = CaseMesh.build(b.l, b.w, b.h, caseSketch, onProgress = onProgress, stats = simplifyStats)
                 // The time budget can cut the simplification short: same shape, more triangles, bytes differ from a full run. Say so in the files themselves.
                 val bump = caseSketch?.bumpouts?.isNotEmpty() == true
-                files += caseMeshFiles(stem, "phone_case", caseMesh, caseStlHeaderText(simplifyStats.budgetHit, bump),
+                val meshProblem = if (caseSketch?.cutouts?.any { it.isPolygon } == true) polygonCaseMeshProblem(caseMesh) else null
+                if (meshProblem != null) warnings += meshProblem
+                else files += caseMeshFiles(stem, "phone_case", caseMesh, caseStlHeaderText(simplifyStats.budgetHit, bump),
                     case3mfMetadata(model, simplifyStats.budgetHit, bump, outline = false, sketched = caseSketch != null, notes = allNotes), mustBeClosed = false)
             }
             if (partFiles) files += ExportFile("$stem.3mf", threeMf(model, options.chordTolMm), ExportLevel.MESH, "model/3mf")
@@ -269,8 +293,9 @@ public object ExportSuite {
             files += text("readings.csv", MeasurementExport.csv(measurements, rawFrames, options.policy, targets), ExportLevel.DATA, "text/csv")
         }
         val id = exportId(model, options, caseOutline, outlineOnly)
-        files += ExportFile("export.json", ExportHeader.build(id, model, context, files, measurements, caseOutline, outlineOnly, allNotes).encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
-        return ExportBundle(id, files, warnings)
+        val contents = files.toList()
+        val header = { i: String -> ExportFile("export.json", ExportHeader.build(i, model, context, contents, measurements, caseOutline, outlineOnly, allNotes).encodeToByteArray(), ExportLevel.PROVENANCE, "application/json") }
+        return ExportBundle(id, contents + header(id), warnings, header)
     }
 }
 

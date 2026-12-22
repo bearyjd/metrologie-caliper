@@ -52,6 +52,11 @@ internal object Stager {
         val read = Disk.readManifest(fs, src)
         val excused = Disk.excusedLines(fs, src)
         fs.createDirectories(dst)
+        rw.prepare(sequence {
+            for (rel in Disk.ledgerFiles(fs, src)) ScannedFile.scan(fs.readBytes(src / rel)).entries.forEach { yield(it.json) }
+            for (f in read.manifest.files) if (f.role == "raw-log")
+                yieldAll(fs.readBytes(src / f.path).decodeToString().lineSequence().mapNotNull { if (it.isEmpty()) null else Jsons.parseObject(it) })
+        })
 
         val checkpoints = sortedMapOf<String, LedgerCheckpoint>()
         for (rel in Disk.ledgerFiles(fs, src)) {
