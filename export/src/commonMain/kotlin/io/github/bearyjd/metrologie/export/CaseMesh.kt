@@ -61,7 +61,7 @@ public object CaseMesh {
         }
     }
 
-    private fun rrect(px: Double, py: Double, cx: Double, cy: Double, w: Double, h: Double, r: Double): Double {
+    internal fun rrect(px: Double, py: Double, cx: Double, cy: Double, w: Double, h: Double, r: Double): Double {
         val rr = max(0.01, min(r, min(w, h) / 2 - 0.01))
         val qx = abs(px - cx) - (w / 2 - rr); val qy = abs(py - cy) - (h / 2 - rr)
         val ox = max(qx, 0.0); val oy = max(qy, 0.0)
@@ -129,8 +129,8 @@ public object CaseMesh {
             d
         }
         val raw = surfaceNets(fn, -2 * stepMm - padLo, -2 * stepMm - padFront, -2 * stepMm, outL + 2 * stepMm + padHi, outW + 2 * stepMm + padBack, totalH + 2 * stepMm, stepMm, prune,
-            if (!simplify || onProgress == null) onProgress else { p -> onProgress(p * SIMPLIFY_START) })
-        val dense = if (shapes.isEmpty()) raw else weldCoincident(raw) // without a tapped shape the bytes are those from before ADR-0019
+            if (!simplify || onProgress == null) onProgress else { p -> onProgress(p * SIMPLIFY_START) }, wellComposed = shapes.isNotEmpty())
+        val dense = if (shapes.isEmpty()) raw else dropSlivers(raw, outlineRound(stepMm)) // without a tapped shape the bytes are those from before ADR-0019
         if (!simplify) return dense
         val slim = FlatSimplify.run(dense, budgetMs = simplifyBudgetMs, stats = stats, onProgress = onProgress?.let { cb -> { q -> cb(SIMPLIFY_START + (SIMPLIFY_DONE - SIMPLIFY_START) * q) } })
         onProgress?.invoke(1f)
@@ -250,6 +250,48 @@ public object CaseMesh {
         return Mesh(verts, tris.copyOf(nt))
     }
 
+    /** Which piece each vertex of [m] belongs to (triangles that share a vertex are one piece): the lowest vertex index of the piece. */
+    private fun pieceOf(m: Mesh): IntArray {
+        val parent = IntArray(m.vertexCount) { it }
+        fun find(i: Int): Int { var r = i; while (parent[r] != r) r = parent[r]; var c = i; while (parent[c] != r) { val nx = parent[c]; parent[c] = r; c = nx }; return r }
+        val t = m.triangles
+        for (k in t.indices step 3) for (o in 1..2) { val a = find(t[k]); val b = find(t[k + o]); if (a != b) parent[maxOf(a, b)] = minOf(a, b) }
+        return IntArray(m.vertexCount) { find(it) }
+    }
+
+    /** Number of pieces of [m] that do not touch each other; a printable case has one. */
+    internal fun pieces(m: Mesh): Int { val p = pieceOf(m); return m.triangles.map { p[it] }.toSet().size }
+
+    /**
+     * Leaves out the loose slivers of a case with a tapped cut-out. Where an opening runs almost along a wall it leaves a strip of case that
+     * tapers to nothing; where the strip is thinner than the mesh step the grid catches it only here and there, and those crumbs float free.
+     * A piece other than the largest is left out when its mean thickness (twice its volume over its surface) is below [thinMm]. A thicker
+     * loose piece is kept, so that [polygonCaseMeshProblem] sees it and no file is written. Returns [m] itself when it is one piece.
+     */
+    internal fun dropSlivers(m: Mesh, thinMm: Double): Mesh {
+        val piece = pieceOf(m); val v = m.vertices; val t = m.triangles
+        val vol = DoubleArray(m.vertexCount); val area = DoubleArray(m.vertexCount) // at the index of the piece
+        // Volumes are summed about a corner of the piece itself, so a crumb far from the origin loses no digits.
+        for (k in t.indices step 3) {
+            val p = piece[t[k]]; val o = 3 * p; val a = 3 * t[k]; val b = 3 * t[k + 1]; val c = 3 * t[k + 2]
+            val ux = v[b] - v[a]; val uy = v[b + 1] - v[a + 1]; val uz = v[b + 2] - v[a + 2]
+            val wx = v[c] - v[a]; val wy = v[c + 1] - v[a + 1]; val wz = v[c + 2] - v[a + 2]
+            val nx = uy * wz - uz * wy; val ny = uz * wx - ux * wz; val nz = ux * wy - uy * wx
+            vol[p] += ((v[a] - v[o]) * nx + (v[a + 1] - v[o + 1]) * ny + (v[a + 2] - v[o + 2]) * nz) / 6
+            area[p] += sqrt(nx * nx + ny * ny + nz * nz) / 2
+        }
+        var main = -1
+        for (p in area.indices) if (area[p] > 0 && (main < 0 || vol[p] > vol[main])) main = p
+        val drop = BooleanArray(m.vertexCount) { p -> p != main && area[p] > 0 && 2 * abs(vol[p]) < thinMm * area[p] }
+        if (drop.none { it }) return m
+        val index = IntArray(m.vertexCount) { -1 }
+        val verts = DoubleArray(v.size); var nv = 0
+        for (i in index.indices) if (!drop[piece[i]]) { verts[3 * nv] = v[3 * i]; verts[3 * nv + 1] = v[3 * i + 1]; verts[3 * nv + 2] = v[3 * i + 2]; index[i] = nv++ }
+        val tris = IntArray(t.size); var nt = 0
+        for (i in t) if (index[i] >= 0) tris[nt++] = index[i]
+        return Mesh(verts.copyOf(3 * nv), tris.copyOf(nt))
+    }
+
     /**
      * Naive surface nets on [f] (negative inside) over the box from (x0,y0,z0) to (x1,y1,z1); the surface must not touch the box faces.
      * [f] must be 1-Lipschitz (a signed distance or a max/min of them; the rounded rectangle, boxes and slabs used here are).
@@ -258,8 +300,17 @@ public object CaseMesh {
      * it are split down to 2x2x2 cells, whose points are evaluated exactly (a point shared with a skipped block is evaluated once, exact
      * values win over signs). Every cell that holds a crossing lies in such a leaf, so the mesh is the one the unpruned grid gives.
      * [onProgress] gets 0..1 after each top-level block; it may throw to abort.
+     *
+     * With [wellComposed] the surface is always a closed manifold, however thin a part of the solid or a gap in it is. Surface nets put one
+     * vertex in a cell; where two sheets of the surface pass through one cell they share that vertex, and an edge or a vertex ends up
+     * used twice. That happens exactly where grid points inside the solid touch only across a diagonal: of a face of a cell, or of the cell
+     * itself (two opposite corners inside and six outside, or the reverse). A grid without such places is called well-composed, and
+     * the boundary of its inside points is a manifold (known from digital topology). So each such place is filled: the outside point
+     * nearest the solid is made part of it, and the cells around it are looked at again. Points only ever go in, so this ends. It moves the surface
+     * by at most about a step at that spot. Values within [SNAP] steps of 0 are also moved to that distance, so no vertex lies on the wall of
+     * its cell and no two vertices coincide. Off (the default) gives the bytes from before ADR-0019.
      */
-    internal fun surfaceNets(f: Sdf, x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double, h: Double, prune: Boolean = true, onProgress: ((Float) -> Unit)? = null): Mesh {
+    internal fun surfaceNets(f: Sdf, x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double, h: Double, prune: Boolean = true, onProgress: ((Float) -> Unit)? = null, wellComposed: Boolean = false): Mesh {
         val nx = ((x1 - x0) / h).toInt() + 2; val ny = ((y1 - y0) / h).toInt() + 2; val nz = ((z1 - z0) / h).toInt() + 2
         val sx1 = nx; val sxy = nx * ny
         // NaN = not read yet (counts as outside); +-SIGN = sign only, from a skipped block; anything else = exact value.
@@ -268,8 +319,16 @@ public object CaseMesh {
         // leaf blocks (cell ranges) that may hold the surface, packed as i, j, k, di, dj, dk
         var leaves = IntArray(6 * 4096); var nl = 0
         val half = h * 0.5
+        val snap = (SNAP * h).toFloat()
+        // A point on the surface up to rounding counts as outside, so a flat face that lies on a grid plane stays flat.
+        fun settle(a: Float): Float = if (!wellComposed || abs(a) >= snap) a else if (a < -1e-3f * snap) -snap else snap
         fun exact(i0: Int, j0: Int, k0: Int, i1: Int, j1: Int, k1: Int) {
-            for (k in k0..k1) for (j in j0..j1) { val row = k * sxy + j * sx1; for (i in i0..i1) { val a = v[row + i]; if (a.isNaN() || a >= sign || a <= -sign) v[row + i] = f.at(x0 + i * h, y0 + j * h, z0 + k * h).toFloat() } }
+            for (k in k0..k1) for (j in j0..j1) { val row = k * sxy + j * sx1; for (i in i0..i1) { val a = v[row + i]; if (a.isNaN() || a >= sign || a <= -sign) v[row + i] = settle(f.at(x0 + i * h, y0 + j * h, z0 + k * h).toFloat()) } }
+        }
+        fun leaf(i0: Int, j0: Int, k0: Int, di: Int, dj: Int, dk: Int) {
+            if (6 * (nl + 1) > leaves.size) leaves = leaves.copyOf(leaves.size * 2)
+            val o = 6 * nl++
+            leaves[o] = i0; leaves[o + 1] = j0; leaves[o + 2] = k0; leaves[o + 3] = di; leaves[o + 4] = dj; leaves[o + 5] = dk
         }
         fun visit(i0: Int, j0: Int, k0: Int, size: Int) {
             val i1 = minOf(i0 + size, nx - 1); val j1 = minOf(j0 + size, ny - 1); val k1 = minOf(k0 + size, nz - 1)
@@ -291,9 +350,7 @@ public object CaseMesh {
                 return
             }
             exact(i0, j0, k0, i1, j1, k1)
-            if (6 * (nl + 1) > leaves.size) leaves = leaves.copyOf(leaves.size * 2)
-            val o = 6 * nl++
-            leaves[o] = i0; leaves[o + 1] = j0; leaves[o + 2] = k0; leaves[o + 3] = di; leaves[o + 4] = dj; leaves[o + 5] = dk
+            leaf(i0, j0, k0, di, dj, dk)
         }
         val top = if (prune) 16 else maxOf(nx, ny, nz)
         val tnx = (nx - 1 + top - 1) / top; val tny = (ny - 1 + top - 1) / top; val tnz = (nz - 1 + top - 1) / top
@@ -303,10 +360,66 @@ public object CaseMesh {
             done++
             onProgress?.invoke(done.toFloat() / (tnx * tny * tnz))
         }
+        if (wellComposed) {
+            val cx1 = nx - 1; val cy1 = ny - 1; val cz1 = nz - 1; val cxy = cx1 * cy1
+            val listed = BooleanArray(cxy * cz1) // cells that are in a leaf
+            var todo = IntArray(1 shl 16); var tn = 0
+            fun push(c: Int) { if (tn == todo.size) todo = todo.copyOf(tn * 2); todo[tn++] = c }
+            for (l in 0 until nl) {
+                val o = 6 * l
+                for (k in leaves[o + 2] until leaves[o + 2] + leaves[o + 5]) for (j in leaves[o + 1] until leaves[o + 1] + leaves[o + 4]) for (i in leaves[o] until leaves[o] + leaves[o + 3]) { val c = k * cxy + j * cx1 + i; listed[c] = true; push(c) }
+            }
+            while (tn > 0) {
+                val c = todo[--tn]; val i = c % cx1; val j = c / cx1 % cy1; val k = c / cxy
+                val base = k * sxy + j * sx1 + i
+                val fill = DiagonalFill.corner { q -> v[base + (q and 1) + (q shr 1 and 1) * sx1 + (q shr 2) * sxy] }
+                if (fill < 0) continue
+                val pi = i + (fill and 1); val pj = j + (fill shr 1 and 1); val pk = k + (fill shr 2)
+                v[pk * sxy + pj * sx1 + pi] = (-FILLED * h).toFloat()
+                for (ck in maxOf(0, pk - 1)..minOf(cz1 - 1, pk)) for (cj in maxOf(0, pj - 1)..minOf(cy1 - 1, pj)) for (ci in maxOf(0, pi - 1)..minOf(cx1 - 1, pi)) {
+                    val n = ck * cxy + cj * cx1 + ci
+                    if (!listed[n]) { listed[n] = true; exact(ci, cj, ck, ci + 1, cj + 1, ck + 1); leaf(ci, cj, ck, 1, 1, 1) }
+                    push(n)
+                }
+            }
+        }
         val ex = Extract(v, nx, ny, nz, x0, y0, z0, h)
         for (l in 0 until nl) ex.cells(leaves, 6 * l)
         for (l in 0 until nl) ex.quads(leaves, 6 * l)
         return Mesh(ex.verts.copyOf(3 * ex.count), ex.tris.copyOf(ex.tn))
+    }
+
+    /** Least distance from 0 of a grid value in a well-composed grid, in steps (0.6 micrometres at the default step). */
+    private const val SNAP: Double = 0.002
+    /** Depth given to a grid point that is filled in, in steps. */
+    private const val FILLED: Double = 0.1
+
+    /** The places in one cell where the solid touches itself only across a diagonal (see [surfaceNets]). Corner q of a cell is at x = q and 1, y = q shr 1 and 1, z = q shr 2. */
+    private object DiagonalFill {
+        private val faces = intArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 4, 5, 2, 3, 6, 7, 0, 2, 4, 6, 1, 3, 5, 7) // a, b, c, d with a-d and b-c the diagonals
+
+        /** The outside corner to fill, or -1 when the cell has no such place. [at] gives the value at a corner, negative inside. */
+        inline fun corner(at: (Int) -> Float): Int {
+            var mask = 0
+            for (q in 0 until 8) if (at(q) < 0f) mask = mask or (1 shl q)
+            if (mask == 0 || mask == 255) return -1
+            for (f in 0 until 24 step 4) {
+                val a = faces[f]; val b = faces[f + 1]; val c = faces[f + 2]; val d = faces[f + 3]
+                val bits = (mask shr a and 1) or (mask shr b and 1 shl 1) or (mask shr c and 1 shl 2) or (mask shr d and 1 shl 3)
+                if (bits == 0b1001) return if (at(b) <= at(c)) b else c
+                if (bits == 0b0110) return if (at(a) <= at(d)) a else d
+            }
+            for (q in 0 until 4) {
+                val pair = (1 shl q) or (1 shl (7 - q))
+                if (mask == 255 - pair) return if (at(q) <= at(7 - q)) q else 7 - q
+                if (mask == pair) { // any of the six outside corners joins them after more filling: the one nearest the solid
+                    var best = -1
+                    for (p in 0 until 8) if (mask shr p and 1 == 0 && (best < 0 || at(p) < at(best))) best = p
+                    return best
+                }
+            }
+            return -1
+        }
     }
 
     /**

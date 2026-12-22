@@ -126,6 +126,32 @@ class TappedShapeTest {
         assertEquals("The shape is too small: it covers less than 1 square mm.", message(0.0, 0.0, 1.0, 0.0, 0.5, 1.0))
         assertTrue(message(60.0, 0.0, 90.0, 0.0, 70.0, 20.0).startsWith("The shape sticks out of the phone"))
     }
+
+    @Test fun aShapeIsCheckedAgainstTheCutOutsAlreadyMarked() {
+        val first = finishShape(pts(-12.0, -9.0, 0.0, -9.0, 0.5, 3.0, -11.5, 3.0), 150.0, 70.0).cutout!!
+        val near = pts(2.1, -9.0, 12.0, -9.0, 12.0, 3.0, 2.6, 3.0)
+        val r = finishShape(near, 150.0, 70.0, listOf(first))
+        assertNull(r.cutout)
+        assertEquals("Cut-outs 1 and 2 (CAMERA) overlap or leave a strip of case thinner than 0.9 mm between them: tap one shape round both, or move them apart.", r.message)
+        val both = caseSketchOf(8.0, listOf(first, finishShape(near, 150.0, 70.0).cutout!!))
+        assertFalse(sketchComplete(both))
+        // Two shapes that already clash do not stop a third one that is fine; the message about them stays on the screen.
+        assertNull(finishShape(pts(40.0, 0.0, 50.0, 0.0, 45.0, 9.0), 150.0, 70.0, both.cutouts).message)
+        assertEquals(listOf(r.message), cutoutMessages(both, 150.0, 70.0))
+    }
+
+    @Test fun aSketchThatWouldCutThePieceAtTheEdgeLooseCannotBeUsed() {
+        val role = io.github.bearyjd.metrologie.export.CutoutRole.BUTTON
+        val buttons = listOf(-10.0, 5.0).map { io.github.bearyjd.metrologie.export.CaseCutout(role, it, 33.0, it + 5, 35.0) }
+        val over = pts(-14.0, 20.0, 14.0, 20.0, 14.0, 36.5, -14.0, 36.5)
+        val said = "Cut-outs at the edge of the phone would together cut a piece of the case loose: move one of them, or keep the shape inside the edge."
+        assertEquals(said, finishShape(over, 150.0, 70.0, buttons).message)
+        // The buttons can also be marked after the shape: Done stays off and the reason is shown.
+        val s = caseSketchOf(8.0, listOf(finishShape(over, 150.0, 70.0).cutout!!) + buttons)
+        assertEquals(listOf(said), cutoutMessages(s, 150.0, 70.0))
+        assertFalse(sketchComplete(s, 150.0, 70.0))
+        assertTrue(sketchComplete(s.copy(cutouts = s.cutouts.dropLast(1)), 150.0, 70.0))
+    }
 }
 
 class SketchHandOffTest {

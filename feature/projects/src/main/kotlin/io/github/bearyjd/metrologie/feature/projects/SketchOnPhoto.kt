@@ -281,7 +281,7 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (C
                         Text(stringResource(R.string.sketch_shape_count, shape.size), style = MaterialTheme.typography.bodyMedium)
                         shapeNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                         OutlinedButton(onClick = {
-                            val r = finishShape(shape.map(::mmOf), lengthMm, widthMm)
+                            val r = finishShape(shape.map(::mmOf), lengthMm, widthMm, current?.cutouts.orEmpty())
                             shapeNote = r.message
                             if (r.cutout != null) {
                                 cuts += Cut(CutRole.CAMERA, EdgeSnap.Rect(shape.minOf { it.x }.toDouble(), shape.minOf { it.y }.toDouble(), shape.maxOf { it.x }.toDouble(), shape.maxOf { it.y }.toDouble()), r.cutout)
@@ -323,6 +323,8 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (C
                     if (cuts.any { it.role == CutRole.BUMPOUT }) Text(stringResource(R.string.sketch_bumpout_hint), style = MaterialTheme.typography.bodySmall)
                     // The same checks the export makes, against the sizes typed so far (a guess until measured): said now, in plain words, not only at export.
                     current?.problems(lengthMm, widthMm)?.filter { it.startsWith("bump-out") && "not a number" !in it && CaseSketch.UNIT_CHECK_PHRASE !in it }?.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                    // Two openings that cannot both be made: one of them must be deleted here, because the sketch cannot be changed once the project exists.
+                    remember(current, lengthMm, widthMm) { current?.let { cutoutMessages(it, lengthMm, widthMm) } }?.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                     // A box that missed the edge by a few millimetres is used all the same; the user is told where the bulge goes. Not an error.
                     current?.notices(lengthMm, widthMm)?.forEach { Text(it.replaceFirstChar { c -> c.uppercase() } + ".", style = MaterialTheme.typography.bodySmall) }
                 }

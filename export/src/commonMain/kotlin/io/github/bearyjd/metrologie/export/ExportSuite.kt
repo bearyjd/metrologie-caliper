@@ -108,14 +108,16 @@ internal fun caseMeshFiles(stem: String, name: String, mesh: Mesh, stlHeader: St
 }
 
 /**
- * Why the mesh of a case with a cut-out tapped point by point (ADR-0019) must not be written, or null when it is one closed surface. The
+ * Why the mesh of a case with a cut-out tapped point by point (ADR-0019) must not be written, or null when it is one closed surface in one piece. The
  * two case mesh files are then left out with this warning; the rest of the bundle, the case script included, is still written.
  */
 internal fun polygonCaseMeshProblem(mesh: Mesh): String? {
     val report = mesh.validate()
-    return if (report.valid) null
-    else "the phone case STL and 3MF were not written: the case with the tapped cut-out did not come out as one closed surface (${report.problems.joinToString("; ")}). " +
-        "This is a limit of the app's mesh builder; a cut-out that leaves a very thin strip of case can cause it. The OpenSCAD script of the case is in the export"
+    val pieces = CaseMesh.pieces(mesh)
+    return if (!report.valid) "the phone case STL and 3MF were not written: the case with the tapped cut-out did not come out as one closed surface (${report.problems.joinToString("; ")}). " +
+        "This is a limit of the app's mesh builder. The OpenSCAD script of the case is in the export"
+    else if (pieces != 1) "the phone case STL and 3MF were not written: the cut-outs would cut the case into $pieces separate pieces. The OpenSCAD script of the case is in the export and has the same fault"
+    else null
 }
 
 /** Pure single-call export: ModelIR-derived [ExportModel] in, bytes out. No I/O, no clock, no randomness. */

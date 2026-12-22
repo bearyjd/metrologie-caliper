@@ -56,7 +56,7 @@ class CutoutPolygonTest {
         }
     }
 
-    @Test fun manyShapesIncludingNarrowSlitsAndShapesOverTheEdgeGiveClosedMeshes() {
+    @Test fun randomShapesAndNarrowSlitsGiveClosedMeshes() {
         val shapes = ArrayList<CaseCutout>()
         val rnd = Random(19)
         repeat(12) {
@@ -115,7 +115,7 @@ class CutoutPolygonTest {
     @Test fun theExportHoldsTheShapeInTheScriptTheStlAndThe3mf() {
         val model = modelOf(GoldenProjects.block()); val ctx = ExportContext("p", null, "0", createdWall = "2026-12-22T00:00:00Z")
         val c = shape(-8.0, -6.0, 6.0, -6.0, 6.0, 0.0, 0.0, 0.0, 0.0, 6.0, -8.0, 6.0)
-        val box = CaseCutout(CutoutRole.CAMERA, c.x0, c.y0, c.x1, c.y1)
+        val box = shape(c.x0, c.y0, c.x1, c.y0, c.x1, c.y1, c.x0, c.y1) // its bounding box, tapped too: a dragged box goes through the older meshing, whose bevels at the outer edges differ by up to a step
         fun bundle(cut: CaseCutout) = ExportSuite.generate(model, ctx, options = ExportOptions(caseSketch = CaseSketch(6.0, listOf(cut))))
         val b = bundle(c); val asBox = bundle(box)
         assertEquals(emptyList(), b.warnings)
@@ -127,11 +127,119 @@ class CutoutPolygonTest {
         assertTrue(stl.validate().valid)
         val stlBox = Stl.parseBinary(asBox.files.single { it.path.endsWith("_phone_case.stl") }.bytes)!!
         // The bite of the L is 6 x 6 mm. The margin moves its inner sides and the outer sides of the opening by the same 1 mm, so 6 x 6 mm
-        // of the floor stay that the box removes; the rounded corners of the opening add under 1 square mm.
+        // of the floor stay that the rectangle removes, give or take the rounded corners (under 1 square mm).
         assertEquals(6.0 * 6.0 * CaseDesign.WALL, stl.signedVolume() - stlBox.signedVolume(), 3.0)
         val model3 = b.files.single { it.path.endsWith("_phone_case.3mf") }.bytes.decodeToString()
         assertEquals(stl.triangleCount, Regex("<triangle ").findAll(model3).count(), "both files hold the one mesh")
         assertTrue("ESTIMATED, not measured" in model3)
+    }
+
+    private fun checkOnePiece(m: Mesh, what: String) {
+        val rep = m.validate()
+        assertTrue(rep.valid && rep.manifold, "$what: ${rep.problems.joinToString()}")
+        assertEquals(1, CaseMesh.pieces(m), what)
+    }
+
+    /** The shapes the review of the first version found: the opening ends almost at the wall and leaves a strip of floor or wall that tapers to nothing. */
+    @Test fun shapesWhoseEdgeRunsAlongTheEdgeOfThePhoneGiveOneClosedPiece() {
+        val phone = CaseSketch(9.0, listOf(shape(42.84007478794882, -32.61867126904853, 72.83949384878636, -32.431973619739416, 72.70258223929301, -10.432399641791887, 60.62813555523435, 1.4926889228194842, 42.62848411873183, 1.3806703332340167)))
+        assertEquals(emptyList(), phone.problems(147.6, 71.6))
+        checkOnePiece(CaseMesh.build(147.6, 71.6, 8.0, phone), "five corners on a phone")
+        for (c in listOf(shape(29.96, -24.61, 39.66, -24.91, 39.96, -16.91, 29.96, -16.61), shape(29.86, -24.51, 39.56, -24.81, 39.86, -16.81, 29.86, -16.51))) {
+            val b = ExportSuite.generate(modelOf(GoldenProjects.block()), ExportContext("p", null, "0", createdWall = "2026-12-22T00:00:00Z"), options = ExportOptions(caseSketch = CaseSketch(3.0, listOf(c))))
+            assertEquals(emptyList(), b.warnings)
+            checkOnePiece(Stl.parseBinary(b.files.single { it.path.endsWith("_phone_case.stl") }.bytes)!!, "STL of ${c.points}")
+            assertEquals(1, b.files.count { it.path.endsWith("_phone_case.3mf") })
+        }
+        // Slightly tilted quads and Ls, and a rounded shape, from 1 mm inside the edge to 1.5 mm over it.
+        val rnd = Random(7)
+        repeat(15) { k ->
+            val a = rnd.nextDouble(-0.05, 0.05); val over = rnd.nextDouble(-1.0, 1.5); val y0 = rnd.nextDouble(-8.0, 8.0)
+            val p = when (k % 3) {
+                0 -> listOf(-5.0 to -4.0, 5.0 to -4.0, 5.0 to 4.0, -5.0 to 4.0)
+                1 -> listOf(-5.0 to -5.0, 5.0 to -5.0, 5.0 to 0.0, 0.0 to 0.0, 0.0 to 5.0, -5.0 to 5.0)
+                else -> (0 until 16).map { 5 * cos(PI * it / 8) to 5 * sin(PI * it / 8) }
+            }.map { (x, y) -> x * cos(a) - y * sin(a) to x * sin(a) + y * cos(a) }
+            val dx = 22 + over - p.maxOf { it.first }
+            val sk = CaseSketch(5.0, listOf(CaseCutout.polygon(CutoutRole.CAMERA, p.map { OutlinePointMm(it.first + dx, it.second + y0) })))
+            assertEquals(emptyList(), sk.problems(44.0, 34.0))
+            checkOnePiece(CaseMesh.build(44.0, 34.0, 6.0, sk, simplify = k % 2 == 0), "${sk.cutouts}")
+        }
+    }
+
+    /** Not a case at all: random inside and outside points, the worst grid there is. The mesher must close it whatever touches across a diagonal. */
+    @Test fun theWellComposedGridGivesAManifoldForAnyInsideAndOutside() {
+        val n = 14
+        for (share in listOf(0.1, 0.35, 0.5, 0.8)) {
+            val rnd = Random(3); val value = DoubleArray(n * n * n) { if (rnd.nextDouble() < share) -rnd.nextDouble() else rnd.nextDouble() }
+            val f = CaseMesh.Sdf { x, y, z -> val i = x.toInt(); val j = y.toInt(); val k = z.toInt(); if (minOf(i, j, k) < 2 || maxOf(i, j, k) > n - 3) 1.0 else value[(k * n + j) * n + i] }
+            val end = n - 2.0
+            val rep = CaseMesh.surfaceNets(f, 0.0, 0.0, 0.0, end, end, end, 1.0, prune = false, wellComposed = true).validate()
+            assertTrue(rep.manifold && rep.watertight && rep.consistentWinding, "$share: ${rep.problems.joinToString()}")
+            assertTrue(!CaseMesh.surfaceNets(f, 0.0, 0.0, 0.0, end, end, end, 1.0, prune = false).validate().manifold, "$share: the plain mesher is expected to fail here, else this proves nothing")
+        }
+    }
+
+    @Test fun theBlockSearchGivesTheMeshOfTheWholeGridForAShapeAtTheEdge() {
+        val sk = CaseSketch(3.0, listOf(shape(12.0, -6.0, 21.7, -6.3, 22.0, 5.0, 12.0, 5.3)))
+        val a = CaseMesh.build(44.0, 34.0, 4.0, sk, simplify = false); val b = CaseMesh.build(44.0, 34.0, 4.0, sk, prune = false, simplify = false)
+        assertEquals(b.triangleCount, a.triangleCount)
+        assertEquals(b.signedVolume(), a.signedVolume(), 1e-6)
+    }
+
+    @Test fun twoOpeningsThatLeaveAStripTooThinToHoldAreRefused() {
+        val a = shape(-12.0, -9.0, 0.0, -9.0, 0.5, 3.0, -11.5, 3.0)
+        fun next(gap: Double) = shape(gap, -9.0, 12.0, -9.0, 12.0, 3.0, gap + 0.5, 3.0) // its left side runs along the right side of a
+        fun problems(vararg c: CaseCutout) = CaseSketch(6.0, c.toList()).problems(80.12, 50.02)
+        val said = "cut-outs 1 and 2 (CAMERA) overlap or leave a strip of case thinner than 0.9 mm between them: tap one shape round both, or move them apart"
+        assertEquals(listOf(said), problems(a, next(2.1)), "the pair from the review")
+        assertEquals(listOf(said), problems(a, next(2.85)))
+        assertEquals(listOf(said), problems(a, shape(-8.0, -5.0, -4.0, -5.0, -4.0, -2.0)), "one inside the other")
+        assertEquals(listOf(said), problems(a, CaseCutout(CutoutRole.CAMERA, 2.5, -9.0, 9.0, 3.0)), "a box next to a shape")
+        assertEquals(listOf(said), CaseSketch(6.0, listOf(a, next(2.1))).problems(1000.0, 1000.0, dimensionFree = true), "the save refuses it as well")
+        val apart = CaseSketch(6.0, listOf(a, next(2.95)))
+        assertEquals(emptyList(), apart.problems(80.12, 50.02))
+        checkOnePiece(CaseMesh.build(80.12, 50.02, 6.0, apart), "a strip just wide enough")
+        // Two boxes were never looked at, and what they export must stay the same.
+        assertEquals(emptyList(), problems(CaseCutout(CutoutRole.CAMERA, -12.0, -9.0, 0.0, 3.0), CaseCutout(CutoutRole.CAMERA, 2.1, -9.0, 12.0, 3.0)))
+    }
+
+    @Test fun openingsThatTogetherCutThePieceAtTheEdgeLooseAreReported() {
+        // The shape takes the foot of the wall away along the whole edge; the two buttons take the wall away on both sides of its middle.
+        val over = shape(-14.0, 8.0, 14.0, 8.0, 14.0, 21.5, -14.0, 21.5)
+        fun button(x0: Double, x1: Double) = CaseCutout(CutoutRole.BUTTON, x0, 18.0, x1, 20.0)
+        val loose = CaseSketch(5.0, listOf(over, button(-10.0, -5.0), button(5.0, 10.0)))
+        assertEquals(emptyList(), loose.problems(len, wid), "it depends on the phone's size, so it is not one of the problems that refuse a whole export")
+        assertTrue("cut a piece of the case loose" in loose.looseProblem(len, wid)!!)
+        val m = CaseMesh.build(len, wid, thick, loose)
+        assertEquals(2, CaseMesh.pieces(m))
+        assertTrue("2 separate pieces" in polygonCaseMeshProblem(m)!!)
+        // A C open to the edge, with a button over its mouth.
+        val c = shape(-10.0, 5.0, 10.0, 5.0, 10.0, 21.5, 6.0, 21.5, 6.0, 9.0, -6.0, 9.0, -6.0, 21.5, -10.0, 21.5)
+        assertTrue(CaseSketch(5.0, listOf(c, button(-5.5, 5.5))).looseProblem(len, wid) != null)
+        // Fine: one button, a short button, no button, the shape inside the edge.
+        for (ok in listOf(listOf(over, button(-10.0, -5.0)), listOf(c, button(-1.0, 1.0)), listOf(c), listOf(shape(-14.0, 5.0, 14.0, 5.0, 14.0, 17.0, -14.0, 17.0), button(-10.0, -5.0), button(5.0, 10.0)))) {
+            val sk = CaseSketch(5.0, ok)
+            assertEquals(null, sk.looseProblem(len, wid), "$ok")
+            checkOnePiece(CaseMesh.build(len, wid, thick, sk), "$ok")
+        }
+    }
+
+    @Test fun onlyCrumbsAreLeftOutNotAThickPiece() {
+        fun box(x: Double, w: Double, first: Int): Pair<DoubleArray, IntArray> {
+            val v = DoubleArray(24) { val q = it / 3; when (it % 3) { 0 -> x + (q and 1) * w; 1 -> (q shr 1 and 1) * 5.0; else -> (q shr 2) * 5.0 } }
+            val t = intArrayOf(0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6, 0, 1, 5, 0, 5, 4, 2, 6, 7, 2, 7, 3, 0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5)
+            return v to IntArray(t.size) { t[it] + first }
+        }
+        fun mesh(vararg xw: Pair<Double, Double>): Mesh { val p = xw.mapIndexed { i, (x, w) -> box(x, w, 8 * i) }; return Mesh(p.fold(DoubleArray(0)) { a, b -> a + b.first }, p.fold(IntArray(0)) { a, b -> a + b.second }) }
+        val m = mesh(0.0 to 0.1, 10.0 to 20.0, 40.0 to 2.0)
+        assertTrue(m.validate().valid)
+        val kept = CaseMesh.dropSlivers(m, 0.45)
+        assertTrue(kept.validate().valid)
+        assertEquals(2, CaseMesh.pieces(kept))
+        assertEquals(500.0 + 50.0, kept.signedVolume(), 1e-6)
+        val one = mesh(0.0 to 20.0)
+        assertTrue(CaseMesh.dropSlivers(one, 0.45) === one)
     }
 
     @Test fun aMeshThatIsNotClosedIsReportedAndABoxKeepsItsText() {
