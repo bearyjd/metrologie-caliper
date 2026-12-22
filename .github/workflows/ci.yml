@@ -35,7 +35,7 @@ jobs:
         run: ./gradlew --no-daemon check :app:assembleFossDebug :app:assembleFossRelease
 
       # The dependency and licence audit of every variant is part of `check` above. This also builds the debug and release APKs of arcore.
-      - name: Assemble both flavours, check native library alignment and bundled model weights
+      - name: Assemble both flavours, check native library alignment, bundled model weights and the permissions in docs/PRIVACY.md
         run: ./gradlew --no-daemon :app:assembleArcoreDebug :app:assembleArcoreRelease :app:apkAudit
 
       - name: Verify the APK requests no internet, network-state or location permission
