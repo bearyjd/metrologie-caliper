@@ -18,6 +18,8 @@ The project's code has no account, no advertising, no analytics and no crash rep
 **What is stored, in the app's private storage**
 
 - Your projects: readings, their history, the instruments used (maker, model, serial number and firmware where the instrument reports them), the phone model that wrote the project, photo sketch outlines, and exported files. A Bluetooth caliper is identified by a salted hash of its address.
+- **Raw instrument data.** What a connected instrument sends is written into the open project's raw log. For a Bluetooth device the app does not recognise, that is whatever it notifies.
+- **Key presses.** While the "Keyboard-type caliper" instrument is connected, every key press and release that the app's main screen receives from an external keyboard is written into the raw log, **not only the caliper's**: the character, the key codes, the time and the keyboard's name. So anything you type into the app on an external keyboard then is stored. Disconnect the instrument before typing anything private. Which keys count as external was not tested on a device. The recorded keys stay until the project is deleted.
 - A random per-install salt, and small settings such as whether a permission was already asked.
 - Temporary copies: packages and files staged for sharing (removed after 24 hours, the next time something of the same kind is shared), the last imported package (removed at the next import), and camera pictures (below).
 
@@ -27,11 +29,11 @@ The app sets `android:allowBackup="false"`. What a phone's device-to-device tran
 
 **Bluetooth.** With the Nearby devices permission, the app scans for Bluetooth LE devices while it is visible and connects to the instrument you choose. The scan permission is declared `neverForLocation`; the app requests no location permission.
 
-**Diagnostic log.** The Instruments screen can show a raw log. It holds the names and addresses of nearby Bluetooth LE devices, instrument data, and recent key presses from external physical keyboards (including keyboards that are not a caliper). It is kept in memory only and leaves the app only if you copy it.
+**Diagnostic log.** The Instruments screen can show a raw log. It holds the names and addresses of nearby Bluetooth LE devices, instrument data, and recent key presses from external physical keyboards (including keyboards that are not a caliper), whether or not an instrument is connected. This on-screen log is kept in memory only and leaves the app only if you copy it. It is separate from the raw data recorded into a project (above), which is stored and is part of project packages.
 
 **What leaves the app, always because you did something**
 
-- **Share or export.** The file goes to the app you pick in the share sheet. A project package can be shared as "Full", which keeps everything, including photo EXIF data, serial numbers and Bluetooth identifiers, or as "Share" (the default), which removes them. Exported files such as CSV or JSON can name the instrument: read them before passing them on.
+- **Share or export.** The file goes to the app you pick in the share sheet. A project package can be shared as "Full", which keeps everything, including photo EXIF data, serial numbers and Bluetooth identifiers, or as "Share" (the default). "Share" removes photo EXIF data, the phone model, files you exported earlier, and the serial numbers and Bluetooth addresses it recognises. **Both kinds contain the raw instrument data, including recorded key presses and the keyboard's name.** "Share" also keeps the salted hash that identifies a Bluetooth caliper, which is the same in every package from this install. Exported files such as CSV or JSON can name the instrument: read them before passing them on.
 - **"Ask my Claude or ChatGPT app".** A downscaled, re-encoded copy of your photo (no EXIF) and a fixed question go to the app you pick. The question is also put on the clipboard. When you press paste, the app reads the clipboard. What the chosen app and its provider do with the picture is under their terms.
 - **Copy buttons** (photo sketch, raw log) put text on the system clipboard.
 - **Spoken cues**, off by default, hand the prompt and reading text to the phone's text-to-speech engine, which is a separate program.
@@ -79,6 +81,7 @@ Removed on purpose: `ACCESS_NETWORK_STATE`, which a camera library would otherwi
 
 ## Recommendations
 
+- Consider recording only the keys of a keyboard you choose, and leaving recorded key presses out of "Share" packages.
 - Run the app on a device with a network monitor and record what each build sends.
 - Check what a device-to-device transfer copies.
 
