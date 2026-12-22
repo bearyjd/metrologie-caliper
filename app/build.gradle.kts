@@ -86,3 +86,12 @@ dependencies {
     testImplementation(kotlin("test"))
     "testArcoreImplementation"(libs.kotlinx.serialization.json)
 }
+
+// UserDocsTest reads the user documents, so a change to them alone must re-run the unit tests.
+tasks.withType<Test>().configureEach {
+    inputs.files(rootProject.files("README.md", "docs/FIRST_DAY.md", "docs/INSTRUMENT_SUPPORT.md", "docs/CLAIMS.md"))
+        .withPropertyName("userDocs").withPathSensitivity(PathSensitivity.RELATIVE)
+    val labelSources = listOf("app", "feature/export", "feature/guided", "feature/instruments", "feature/projects", "feature/viewfinder", "ui/design")
+        .map { "$it/src/main/res/values/strings.xml" }
+    inputs.files(rootProject.files(labelSources)).withPropertyName("userDocLabels").withPathSensitivity(PathSensitivity.RELATIVE)
+}
