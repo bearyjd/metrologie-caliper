@@ -6,7 +6,7 @@
 
 An open-source, Android-native assistant for reverse-engineering physical parts with a Bluetooth digital caliper: it works out which measurements a part needs, guides you through taking them, records every reading with its provenance and uncertainty, and exports an editable parametric model or a printable file.
 
-> **Status: pre-release.** The phone-case path (Home, wizard, Measure, STL/OpenSCAD export, photo sketch) is built and installed on the owner's Pixel 10 Pro Fold; see [docs/STATUS.md](docs/STATUS.md). **No printed case, no real-photo test and no live online-lookup call yet.** Earlier note: no real caliper yet. Phase 0 research is complete (`docs/`). The app builds and is unit-tested on the JVM: planner/estimator, instrument drivers, project store, exporters, Compose UI, a CameraX viewfinder and an experimental fiducial-board detector. **On a device (a Pixel 10 Pro Fold, debug build) only a smoke test has been done:** it launches, demo mode runs with a simulated caliper, the Bluetooth and camera permission prompts appear, and the camera session opens. **No real caliper has been connected, and the board detector has only run on synthetic images.** All uncertainties are placeholders and no accuracy is claimed until the Phase 0b experiments (`docs/EXPERIMENTS.md`); the first caliper session is scripted in `docs/THURSDAY_RUNBOOK.md`.
+> **Status: pre-release.** There is no download yet; build from source. The phone-case path (Home, wizard, Measure, STL/3MF/OpenSCAD export), a photo sketch for cut-outs and "Photograph something" (tap an outline, finish with the caliper) are built and unit-tested, and parts of them have run on the owner's Pixel phones with typed readings. A Bluetooth caliper in keyboard mode was tried once; no other caliper has run. **No case has been printed, every uncertainty is a placeholder, no accuracy or fit is claimed, and no live online-lookup call has been made.** Details, with what was seen on a device and what was not: [docs/STATUS.md](docs/STATUS.md). New here: [docs/FIRST_DAY.md](docs/FIRST_DAY.md).
 
 ## The problem
 
@@ -34,6 +34,10 @@ The first release is a guided measurement notebook with a planner and exporter (
 
 | If you want… | Read |
 |---|---|
+| To use the app for the first time | [docs/FIRST_DAY.md](docs/FIRST_DAY.md) |
+| Which calipers work | [docs/INSTRUMENT_SUPPORT.md](docs/INSTRUMENT_SUPPORT.md) |
+| What the app claims and does not | [docs/CLAIMS.md](docs/CLAIMS.md) |
+| How to install it, and the F-Droid and developer-verification status | [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md) |
 | The conclusions and the 23 answers | [docs/DECISION_MEMORANDUM.md](docs/DECISION_MEMORANDUM.md) |
 | How the research was done and where things are | [docs/RESEARCH.md](docs/RESEARCH.md) |
 | What the MVP is | [docs/MVP.md](docs/MVP.md) |
@@ -54,4 +58,4 @@ The application is licensed under the **GNU AGPL v3 or later** (see `LICENSE`), 
 
 ## Contributing
 
-Not yet open. See [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md) and [AGENTS.md](AGENTS.md).
+See [CONTRIBUTING.md](CONTRIBUTING.md): contributions are accepted under the Developer Certificate of Origin (sign every commit with `git commit -s`, checked in CI), and a pull request needs green CI and an adversarial review before merge. Rules for working in this repository are in [AGENTS.md](AGENTS.md); decisions that are still the owner's are in [docs/OPEN_QUESTIONS.md](docs/OPEN_QUESTIONS.md).

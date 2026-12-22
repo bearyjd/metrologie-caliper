@@ -2,7 +2,7 @@ package io.github.bearyjd.metrologie.feature.projects
 
 /**
  * Optional online helper that names a phone from a photo and reports its published size (ADR-0014).
- * Only the `arcore` flavour provides one; `foss` and `airgap` pass null and contain no network code.
+ * Only the `arcore` flavour provides one; `foss` passes null and contains no network code.
  * The answer is a claim to be confirmed by the user, never a measurement.
  */
 interface PhoneAssist {
