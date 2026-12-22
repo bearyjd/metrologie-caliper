@@ -170,7 +170,24 @@ class EngineAcceptanceTest {
 
     // ---- AC-09
 
-    private class Rates { var clean = 0; var falseAlarms = 0; var injected = 0; var flagged = 0 }
+    private class Rates {
+        var clean = 0; var falseAlarms = 0; var injected = 0; var flagged = 0
+        /** Expected number flagged by the per-reading test alone, at the level the engine gives it: a floor, exact with one extra reading. */
+        var floor = 0.0
+        /** Expected number flagged by a test that is told which reading to check and may spend the whole 1% AC-09 allows on it. */
+        var ceiling = 0.0
+
+        operator fun plusAssign(o: Rates) {
+            clean += o.clean; falseAlarms += o.falseAlarms; injected += o.injected; flagged += o.flagged; floor += o.floor; ceiling += o.ceiling
+        }
+    }
+
+    /** P(|N([shift], 1)| > critical value) for a two-sided test at [level]; the far tail is left out. */
+    private fun power(shift: Double, level: Double): Double {
+        val x = sqrt(chiSquareCriticalValue(1.0 - level, 1)) - shift
+        val tail = 0.5 * chiSquareSurvival(x * x, 1)
+        return if (x > 0) tail else 1.0 - tail
+    }
 
     /** The techniques in random order until the model is determined, then [extra] more (null: a random number, at least one). */
     private fun redundantSet(s: Subject, rng: Random, extra: Int?): List<String> {
@@ -185,9 +202,8 @@ class EngineAcceptanceTest {
      * One trial: a random part, a random sufficient set with random extra readings, Gaussian noise with the placeholder
      * sigmas. The clean set counts as a false alarm if *anything* in it is flagged or the model is INCONSISTENT. Then
      * +-0.5 mm goes on one reading drawn evenly from all those with any redundancy; only flagging that reading counts.
-     * Returns the detection probability with one redundant reading, given which reading was hit.
      */
-    private fun grossErrorTrial(s: Subject, rng: Random, r: Rates, extra: Int? = null): Double {
+    private fun grossErrorTrial(s: Subject, rng: Random, r: Rates, extra: Int? = null) {
         val truth = randomTruth(s.m, rng)
         val readings = redundantSet(s, rng, extra).map { tid ->
             val u = SIGMAS.uncertaintyFor(s.m.template.technique(tid)!!)
@@ -203,11 +219,10 @@ class EngineAcceptanceTest {
         r.injected++
         if (a.status == ModelStatus.INCONSISTENT && a.suspects.any { it.id == bad }) r.flagged++
         for (x in listOf(clean, a)) assertEquals(x.status == ModelStatus.INCONSISTENT, x.suspects.isNotEmpty(), "${s.name}: INCONSISTENT must name a suspect")
-        // Detection probability if this were the only test, at the engine's whole false-alarm budget.
         val shift = clean.readings.first { it.id == bad }.let { 0.5 * sqrt(it.redundancyNumber) / it.sigmaMm }
-        val x = CRITICAL_Z - shift
-        val tail = 0.5 * chiSquareSurvival(x * x, 1)
-        return if (x > 0) tail else 1.0 - tail
+        val budget = EstimatorOptions().falseAlarmRate
+        r.floor += power(shift, if (readings.size - s.m.n == 1) budget else budget / 2.0 / checked.size)
+        r.ceiling += power(shift, 0.01)
     }
 
     private fun check(s: Subject, r: Rates) {
@@ -226,25 +241,58 @@ class EngineAcceptanceTest {
             .forEach { (s, r) -> check(s, r) }
     }
 
+    /** Plates whose holes do not share one diameter (`equal_diameter` off), at two grid sizes. */
+    private val freeDiameterPlates: List<Subject> =
+        listOf(2, 3).flatMap { nx -> variants(Templates.plateWithHoles(nx, 2)) }.filter { v -> v.activeAssumptions.none { it.id == "equal_diameter" } }.map { Subject(it) }
+
+    /** Those of [freeDiameterPlates] that miss the 95% of AC-09 for some number of extra readings: a recorded shortfall, not a pass. */
+    private val belowAc09: Set<String> =
+        freeDiameterPlates.filter { s -> s.m.template.id == "plate_rect_holes_3x2" || s.m.activeAssumptions.any { it.id == "regular_grid" } }.map { it.name }.toSet()
+
     /**
-     * Exactly one reading more than needed, the least redundancy there is. Here 0.5 mm can be too small against the noise
-     * of the sum it is checked through (a hole position checked through several holes), and no test at this false-alarm
-     * rate can reach 95% for every template variant; the per-variant rates are printed. What is asserted is that the
-     * engine reaches the power the noise allows: the sum over trials of P(|N(0.5 sqrt(r) / sigma, 1)| > critical value).
+     * The rate for each number of extra readings separately, one to six. The two tests above draw that number at random,
+     * so sets with many extra readings average away the weak ones.
+     *
+     * Every variant except [belowAc09] must reach 95% for every number. Those do not, and AC-09 is **not** met for them; the
+     * rates are printed and recorded in docs/MEASUREMENT_PLANNER.md, Experiment 9. 0.5 mm can be small against the noise of the sum it is checked through, and with several readings to
+     * suspect each is tested more strictly. The printed ceiling is what a test told which reading to check would reach at
+     * 1% false alarms: where it is below 95% the noise alone rules the criterion out, where it is above, it does not.
+     * What is asserted for them is that the engine reaches the power of its own per-reading test.
      */
-    @Test fun ac09WithOneExtraReadingOnlyTheNoiseLimitsDetection() {
-        val runs = subjects.eachInParallel(990) { s, rng -> val r = Rates(); Triple(s, r, (1..1000).sumOf { grossErrorTrial(s, rng, r, extra = 1) }) }
-        for ((s, r) in runs) println("AC-09 one extra reading, ${s.name}: flagged ${r.flagged}/${r.injected}, false alarms ${r.falseAlarms}/${r.clean}")
-        val expected = runs.sumOf { it.third }
-        val total = Rates()
-        for ((_, r) in runs) { total.clean += r.clean; total.falseAlarms += r.falseAlarms; total.injected += r.injected; total.flagged += r.flagged }
-        println("AC-09 one extra reading, all: flagged ${total.flagged}/${total.injected} (expected $expected), false alarms ${total.falseAlarms}/${total.clean}")
-        assertEquals(expected / total.injected, total.flagged.toDouble() / total.injected, 0.005)
-        assertTrue(total.falseAlarms <= 0.01 * total.clean, "${total.falseAlarms} false alarms in ${total.clean}")
+    @Test fun ac09RateForEachNumberOfExtraReadings() {
+        assertEquals(6, belowAc09.size)
+        val all = (subjects + freeDiameterPlates).distinctBy { it.name }
+        val runs = all.flatMap { s -> (1..minOf(6, s.techniques.size - s.m.n)).map { s to it } }
+        val results = runs.indices.toList().parallelStream().map { i ->
+            val (s, extra) = runs[i]
+            val rng = Random(9900L + i)
+            Rates().also { r -> repeat(1000) { grossErrorTrial(s, rng, r, extra) } }
+        }.toList()
+        for (i in runs.indices) {
+            val (s, extra) = runs[i]
+            val r = results[i]
+            println("AC-09 $extra extra, ${s.name}: flagged ${r.flagged}/${r.injected} (floor ${r.floor.toInt()}, ceiling ${r.ceiling.toInt()}), false alarms ${r.falseAlarms}/${r.clean}")
+        }
+        for (i in runs.indices) {
+            val (s, extra) = runs[i]
+            val r = results[i]
+            if (s.name !in belowAc09) assertTrue(r.flagged >= 0.95 * r.injected, "${s.name}, $extra extra: 0.5 mm flagged in only ${r.flagged} of ${r.injected}")
+            val noise = 4.0 * sqrt(r.floor * (1.0 - r.floor / r.injected))
+            assertTrue(r.flagged >= r.floor - noise, "${s.name}, $extra extra: flagged ${r.flagged}, the per-reading test alone should give ${r.floor}")
+        }
+        for (extra in 1..6) {
+            val total = Rates()
+            for (i in runs.indices) if (runs[i].second == extra) total += results[i]
+            println("AC-09 $extra extra, all: flagged ${total.flagged}/${total.injected} (floor ${total.floor}), false alarms ${total.falseAlarms}/${total.clean}")
+            val excess = (total.flagged - total.floor) / total.injected
+            assertTrue(excess >= -0.005, "$extra extra: flagged ${total.flagged} of ${total.injected}, floor ${total.floor}")
+            // One extra reading leaves a single test, so the floor is the exact expectation.
+            if (extra == 1) assertTrue(excess <= 0.005, "one extra: flagged ${total.flagged} of ${total.injected}, expected ${total.floor}")
+            assertTrue(total.falseAlarms <= 0.01 * total.clean, "$extra extra: ${total.falseAlarms} false alarms in ${total.clean}")
+        }
     }
 
     private companion object {
         val SIGMAS = SigmaProfile()
-        val CRITICAL_Z = sqrt(chiSquareCriticalValue(1.0 - EstimatorOptions().falseAlarmRate, 1))
     }
 }
