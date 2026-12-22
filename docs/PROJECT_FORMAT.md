@@ -218,13 +218,13 @@ Originals are stored exactly as the camera produced them (including EXIF) becaus
 | Profile | Contents | EXIF / identifiers | Typical use |
 |---|---|---|---|
 | **FULL** (private archive) | Everything | Kept | Move between your own devices, backup you control |
-| **SHARE** | Ledgers (with redactions), templates, snapshots, exports, optionally photos | Photos re-encoded without EXIF/XMP/maker notes/thumbnails as new blobs; a sidecar keeps `focalLength`, sensor size, and `intrinsics` so recipients can still reconstruct; instrument serials and BLE MAC addresses replaced by salted hashes (`instrument-1`); device model optional | Send to a forum, a colleague, an issue tracker |
+| **SHARE** | Ledgers (with redactions), templates, snapshots, optionally photos; no `exports/` (generated files name the instrument in free text; the recipient can export again) | Photos re-encoded without EXIF/XMP/maker notes/thumbnails as new blobs; a sidecar keeps `focalLength`, sensor size, and `intrinsics` so recipients can still reconstruct; instrument serials and BLE MAC addresses replaced by salted hashes (`instrument-1`); device model optional | Send to a forum, a colleague, an issue tracker |
 | **DATA_ONLY** | CSV and JSON of readings, parameters, features; no photos or raw frames | n/a | Spreadsheet or CAD import |
 | **COMPANION_JOB** | Declarative model, readings, features, calibration; images only for jobs that need them (SfM) | As FULL for what is included | LINUX_COMPANION jobs (send features not images for CAD jobs) |
 
 ### 9.3 Honest redaction
 
-A SHARE or DATA_ONLY archive writes a `redaction` object in its manifest: `{profile, at, removed: ["photo.exif","instrument.serial","ble.mac","raw.frames"], salted: true}`. Redaction never edits the source project; it produces a new archive with its own manifest and hashes. Where redaction changes bytes (photos), a new blob is created and the sidecar records the original hash so a holder of the original can prove the relationship.
+A SHARE or DATA_ONLY archive writes a `redaction` object in its manifest: `{profile, at, removed: ["photo.exif","instrument.serial","ble.mac","raw.frames"], salted: true}`. Generated files are left out of every redacted archive (`exports` in `removed`). A known serial or address is also replaced in free text, and a raw frame whose bytes hold one, or that comes from the serial-number (0x2A25) or system-id (0x2A23) characteristic, is kept with an empty `bytesHex`. A torn raw line becomes `{}` (`raw.torn-lines`), and any other file that holds an identifier and is not JSON is left out (`files.unredactable`). Not found: a serial shorter than four characters, one with no digit, or an all-digit one shorter than six, when it is written outside a serial field or the serial-number frame. Redaction never edits the source project; it produces a new archive with its own manifest and hashes. Where redaction changes bytes (photos), a new blob is created and the sidecar records the original hash so a holder of the original can prove the relationship.
 
 ### 9.4 Encryption (FUTURE)
 
@@ -280,7 +280,7 @@ The structured parts are negligible; photos dominate. Quality tiers for companio
 
 ### 11.2 Export
 
-Exports are produced from a ledger head and are themselves recorded as artefacts. Each `exports/<exportId>/export.json` is a provenance header: source `manifestSha256` and `ledgerHeads`, profile, redactions, app, estimator and planner versions, and per-file hashes. An export that contains placeholder-uncertainty values states so in its header and in a visible line in human-readable files (DATA_MODEL I-6).
+Exports are produced from a ledger head and are themselves recorded as artefacts. Each `exports/<exportId>/export.json` is a provenance header: source `manifestSha256` and `ledgerHeads`, profile, redactions, app, estimator and planner versions, and per-file hashes. Stored export files are never rewritten: exporting the same thing again reuses the folder only if everything in it is what would be written now, otherwise the export goes to `exports/<exportId>-2/` (then `-3`, and so on). The model is always computed from the ledgers, never taken from `snapshots/model/`. An export that contains placeholder-uncertainty values states so in its header and in a visible line in human-readable files (DATA_MODEL I-6).
 
 | Export | Format | Notes |
 |---|---|---|

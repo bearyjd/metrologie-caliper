@@ -91,7 +91,7 @@ In the files of a plate, the hole rows are as far from the two long edges as the
 | `readings.json`, `readings.csv` | Every reading with how it was taken |
 | `export.json` | What the bundle contains and what it rests on |
 
-To move a whole project, use the menu of the open project in the Library: **Share package** writes a `.metrologie` file. **Full (private archive)** keeps photos with their EXIF data, instrument serial numbers, Bluetooth addresses and inspector logs, so keep it to yourself. **Share** removes those. **Import package** reads one back.
+To move a whole project, use the menu of the open project in the Library: **Share package** writes a `.metrologie` file. **Full (private archive)** keeps photos with their EXIF data, instrument serial numbers, Bluetooth addresses and inspector logs, so keep it to yourself. **Share** removes those, and the exported files too (they name the instrument; the receiver can export again). **Import package** reads one back.
 
 ## Open questions / unverified
 

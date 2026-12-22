@@ -85,39 +85,138 @@ public object JpegStripper {
     private fun startsWith(b: ByteArray, at: Int, p: ByteArray): Boolean = at + p.size <= b.size && p.indices.all { b[at + it] == p[it] }
 }
 
-/** Replaces serials, BLE addresses and (optionally) device models in JSON, remembering aliases so they stay consistent. */
+/**
+ * Replaces serials, BLE addresses and (optionally) device models in JSON, remembering aliases so they stay consistent.
+ *
+ * A value under a serial key is always replaced. The same serial is also looked for in every other text and in raw frame
+ * bytes, but only once [learn] has seen it, and only if it is long enough not to be mistaken for something else: at least
+ * four characters with a letter and a digit, or at least six digits. A shorter serial typed into a note is not found.
+ */
 internal class Scrubber(private val redactDeviceModel: Boolean, private val salt: String?) {
-    private val serials = LinkedHashMap<String, String>()
-    private val macs = LinkedHashMap<String, String>()
+    private val serials = LinkedHashMap<String, String>()   // trimmed, lower case -> alias
+    private val macs = LinkedHashMap<String, String>()      // 12 lower-case hex digits -> alias
+    private val knownMacs = linkedSetOf<String>()
+    private var serialText: Regex? = null
+    private var macText: Regex? = null
     // Separated (AA:BB:.. / AA-BB-..), or 12 unseparated hex digits only directly after "ble-" (session ids such as
-    // "ble-AABBCCDDEEFF-<ms>" and raw segment file names). A bare 12-hex run is NOT matched: it is indistinguishable from
-    // a 6-byte raw-frame payload or a timestamp and rewriting it would corrupt shared evidence. Longer hashes are left alone.
+    // "ble-AABBCCDDEEFF-<ms>" and raw segment file names). A bare 12-hex run is NOT matched unless that address is known
+    // from elsewhere in the project: it is indistinguishable from a 6-byte raw-frame payload or a timestamp and rewriting
+    // it would corrupt shared evidence. Longer hashes are left alone.
     private val mac = Regex("(?:[0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}|(?<=ble-)[0-9A-Fa-f]{12}(?![0-9A-Fa-f])")
     val saltedUsed: Boolean get() = salt != null
 
-    fun serialAlias(s: String): String = serials.getOrPut(s) {
-        if (s.startsWith("instrument-")) s
-        else if (salt != null) "instrument-" + Sha256.hex(salt + s).take(8) else "instrument-${serials.size + 1}"
+    fun serialAlias(s: String): String =
+        if (s.isBlank() || aliasForm.matches(s)) s   // already replaced by an earlier redaction
+        else serials.getOrPut(s.trim().lowercase()) {
+            serialText = null
+            if (salt != null) ALIAS + Sha256.hex(salt + s).take(8) else "$ALIAS${serials.size + 1}"
+        }
+
+    private fun macAlias(hex12: String): String = macs.getOrPut(hex12) { "ble-${macs.size + 1}" }
+
+    private fun macDigits(s: String): String = s.filter { it != ':' && it != '-' }.lowercase()
+
+    // ---- learning which identifiers the project holds
+
+    /** Collects the serials and addresses of [e], so that [text] and [json] find them wherever else they are written. */
+    fun learn(e: JsonElement, key: String? = null) {
+        when (e) {
+            is JsonObject -> {
+                if (isFrameOf(e, SERIAL_CHANNEL)) e.string("bytesHex")?.let(::bytesOf)?.let { b -> learnSerial(b.trim { it.code <= 0x20 }) }
+                e.forEach { (k, v) -> learnMacs(k); learn(v, k) }
+            }
+            is JsonArray -> e.forEach { learn(it, null) }
+            is JsonPrimitive -> if (e.isString) {
+                if (isSerialKey(key)) learnSerial(e.content)
+                if (isAddressKey(key) && bareMac.matches(e.content.trim())) learnMac(e.content.trim())
+                learnMacs(e.content)
+            }
+        }
     }
 
-    fun text(s: String): String = mac.replace(s) { m -> macs.getOrPut(m.value.lowercase()) { "ble-${macs.size + 1}" } }
+    private fun learnSerial(s: String) { serialAlias(s) }
+    private fun learnMacs(s: String) { mac.findAll(s).forEach { learnMac(it.value) } }
+    private fun learnMac(s: String) { if (knownMacs.add(macDigits(s))) macText = null }
+
+    private val findableSerials: List<String> get() = serials.keys.filter { s ->
+        s.length >= 4 && s.any { it.isDigit() } && (s.any { !it.isDigit() } || s.length >= 6)
+    }
+
+    // ---- replacing
+
+    fun text(s: String): String {
+        var t = mac.replace(s) { m -> macAlias(macDigits(m.value)) }
+        if (knownMacs.isNotEmpty()) {
+            val r = macText ?: Regex("(?<![0-9A-Za-z])(?:${knownMacs.joinToString("|")})(?![0-9A-Za-z])", RegexOption.IGNORE_CASE).also { macText = it }
+            t = r.replace(t) { m -> macAlias(macDigits(m.value)) }
+        }
+        if (serials.isNotEmpty()) {
+            // Not inside a longer word, a hash or a decimal number.
+            val r = serialText ?: findableSerials.sortedByDescending { it.length }.let { f ->
+                if (f.isEmpty()) NOTHING
+                else Regex("(?<![0-9A-Za-z])(?<![0-9]\\.)(?:${f.joinToString("|") { Regex.escape(it) }})(?![0-9A-Za-z])(?!\\.[0-9])", RegexOption.IGNORE_CASE)
+            }.also { serialText = it }
+            t = r.replace(t) { m -> serials.getValue(m.value.lowercase()) }
+        }
+        return t
+    }
+
+    /** Whether the bytes hold a known serial as text, an address as text, or a known address as six bytes in either order. */
+    fun holdsIdentifier(bytes: ByteArray): Boolean {
+        val s = bytes.asChars()
+        if (mac.containsMatchIn(s)) return true
+        val lower = s.lowercase()
+        if (findableSerials.any { it in lower } || knownMacs.any { it in lower }) return true
+        return knownMacs.any { m -> bytesOf(m)!!.let { it in s || it.reversed() in s } }
+    }
 
     fun json(e: JsonElement, key: String? = null): JsonElement = when (e) {
-        is JsonObject -> JsonObject(e.mapValues { (k, v) -> json(v, k) })
+        is JsonObject -> {
+            // The serial characteristic holds the serial as bytes and the system id is made from the address: emptied, the frame is kept.
+            val whole = isFrameOf(e, IDENTITY_CHANNEL)
+            JsonObject(e.entries.associate { (k, v) -> text(k) to if (whole && k == "bytesHex") JsonPrimitive("") else json(v, k) })
+        }
         is JsonArray -> JsonArray(e.map { json(it, null) })
         is JsonPrimitive -> when {
             e is JsonNull || !e.isString -> e
-            key == "serial" -> JsonPrimitive(serialAlias(e.content))
+            isSerialKey(key) -> JsonPrimitive(serialAlias(e.content))
             key == "deviceModel" && redactDeviceModel -> JsonNull
+            key == "bytesHex" -> if (hexBytes(e.content)?.let(::holdsIdentifier) == true) JsonPrimitive("") else e
+            isAddressKey(key) && bareMac.matches(e.content.trim()) -> JsonPrimitive(macAlias(macDigits(e.content.trim())))
             else -> JsonPrimitive(text(e.content))
         }
     }
 
     fun obj(o: JsonObject): JsonObject = json(o) as JsonObject
+
+    private companion object {
+        const val ALIAS = "instrument-"
+        val aliasForm = Regex("instrument-(?:[0-9]{1,6}|[0-9a-f]{8})")
+        val NOTHING = Regex("(?!)")
+        val bareMac = Regex("[0-9A-Fa-f]{12}")
+        /** Bluetooth SIG Device Information characteristics: 0x2A25 Serial Number String, 0x2A23 System ID. */
+        val SERIAL_CHANNEL = Regex("(?:^|[^0-9a-f])(?:0x)?(?:0000)?2a25(?![0-9a-f])", RegexOption.IGNORE_CASE)
+        val IDENTITY_CHANNEL = Regex("(?:^|[^0-9a-f])(?:0x)?(?:0000)?2a2[35](?![0-9a-f])", RegexOption.IGNORE_CASE)
+
+        fun isSerialKey(k: String?) = k != null && k.lowercase().filter { it.isLetter() } in setOf("serial", "serialnumber")
+        fun isAddressKey(k: String?) = k != null && k.lowercase() in setOf("address", "mac", "bdaddr")
+        fun JsonObject.string(k: String): String? = (this[k] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        fun isFrameOf(o: JsonObject, channel: Regex) = o.string("channel")?.let { channel.containsMatchIn(it) } == true
+
+        fun hexBytes(s: String): ByteArray? {
+            if (s.length % 2 != 0 || s.any { it.digitToIntOrNull(16) == null }) return null
+            return ByteArray(s.length / 2) { ((s[2 * it].digitToInt(16) shl 4) or s[2 * it + 1].digitToInt(16)).toByte() }
+        }
+        /** One character per byte (Latin-1), so text and byte patterns are found the same way. */
+        fun ByteArray.asChars(): String = CharArray(size) { (this[it].toInt() and 0xFF).toChar() }.concatToString()
+        fun bytesOf(hex: String): String? = hexBytes(hex)?.asChars()
+    }
 }
 
 /** Hooks for [Stager] to rewrite a project into a new tree (redacted export or format migration). */
 internal interface Rewrite {
+    /** Called once before anything is rewritten, with every JSON line of the ledgers and then of the raw logs. */
+    fun prepare(lines: Sequence<JsonObject>) {}
     fun entry(ledger: String, e: JsonObject): JsonObject = e
     fun mapPath(p: String): String = p
     /** New bytes for [f], or null to leave the file out. */
@@ -145,30 +244,46 @@ internal class RedactionRewrite(private val o: ExportOptions, private val now: I
         if (!o.includePhotos) removed += "photos"
         if (o.profile != ExportProfile.FULL) removed += "inspector.logs"
         if (dataOnly) removed += "scans"
+        // Generated files write the instrument with its serial into free text and into archives nothing here opens; they can be made again.
+        if (o.profile != ExportProfile.FULL) removed += "exports"
     }
+
+    override fun prepare(lines: Sequence<JsonObject>) { lines.forEach { scrub.learn(it) } }
 
     override fun entry(ledger: String, e: JsonObject): JsonObject = scrub.obj(e)
     override fun mapPath(p: String): String = scrub.text(p)
 
-    override fun file(f: ManifestFile, bytes: ByteArray): ByteArray? = when (f.role) {
+    /** By role or by place: an imported package chooses both. An earlier redaction's sidecar goes too; this pass writes its own. */
+    private fun isExport(f: ManifestFile): Boolean =
+        o.profile != ExportProfile.FULL && (f.role == "export" || f.path.startsWith("exports/", ignoreCase = true))
+
+    /** Text that is not JSON, or bytes of an unknown kind: kept only when no identifier is in them. */
+    private fun unlessIdentifying(bytes: ByteArray): ByteArray? =
+        if (o.profile != ExportProfile.FULL && scrub.holdsIdentifier(bytes)) { removed += "files.unredactable"; null } else bytes
+
+    override fun file(f: ManifestFile, bytes: ByteArray): ByteArray? = if (isExport(f)) null else when (f.role) {
         "photo" -> if (!o.includePhotos) null else JpegStripper.strip(bytes)?.also {
-            originals[f.path] = JsonObject(mapOf("originalSha256" to JsonPrimitive(f.sha256), "sha256" to JsonPrimitive(Sha256.hex(it))))
+            originals[scrub.text(f.path)] = JsonObject(mapOf("originalSha256" to JsonPrimitive(f.sha256), "sha256" to JsonPrimitive(Sha256.hex(it))))
         } ?: run { removed += "photo.unstrippable"; null }
         "depth", "depth-confidence" -> if (o.includePhotos) bytes else null
         "pointcloud", "mesh" -> if (dataOnly) null else bytes
         "raw-log" -> if (dataOnly) null else bytes.decodeToString().lineSequence().filter { it.isNotEmpty() }.joinToString("") { line ->
-            (Jsons.parseObject(line)?.let { Jsons.compact(scrub.obj(it)) } ?: line) + "\n"
+            // A torn line cannot be searched field by field: an empty record takes its place, so the line numbers stay.
+            (Jsons.parseObject(line)?.let { Jsons.compact(scrub.obj(it)) } ?: "{}".also { removed += "raw.torn-lines" }) + "\n"
         }.encodeToByteArray()
         "inspector-log" -> null
         "template" -> bytes   // content-addressed; the name is the hash of these exact bytes
         "photo-meta", "snapshot-plan", "snapshot-model", "snapshot-analysis", "calibration-observations", "export", "document" ->
-            Jsons.parseObject(bytes.decodeToString())?.let { Jsons.compact(scrub.obj(it)).encodeToByteArray() } ?: bytes
-        else -> bytes
+            Jsons.parseObject(bytes.decodeToString())?.let { Jsons.compact(scrub.obj(it)).encodeToByteArray() } ?: unlessIdentifying(bytes)
+        else -> unlessIdentifying(bytes)
     }
 
     override fun extraFiles(): List<Triple<String, String, ByteArray>> =
         if (originals.isEmpty()) emptyList()
         else listOf(Triple("exports/redaction/photo-originals.json", "document", Jsons.canonical(JsonObject(originals)).encodeToByteArray()))
+
+    /** The title and fields of a newer app are free text too. */
+    override fun manifestJson(o: JsonObject): JsonObject = scrub.obj(o)
 
     override fun manifest(m: ProjectManifest): ProjectManifest = m.copy(
         redaction = Redaction(o.profile, now, removed.toList(), scrub.saltedUsed),

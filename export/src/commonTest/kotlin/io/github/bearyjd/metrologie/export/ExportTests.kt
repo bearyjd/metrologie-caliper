@@ -417,6 +417,22 @@ class DataExportTest {
         assertTrue(json.contains("\"formatVersion\": 2") && json.contains("\"feature\": \"Width\""))
     }
 
+    @Test fun csvNeutralisesFormulaCellsButNotReadings() {
+        fun quoted(n: String) = if (n.any { it == ',' || it == '"' }) "\"" + n.replace("\"", "\"\"") + "\"" else n
+        for (n in listOf("-12.50", "+3", "0.01", "-1e-3", "60.12", "-12,50", "+.5", "-.5", "-12.50 mm", "+12,5mm", "-0.5 in", "-1,234.5", "-12.5 deg", "-12.5\"", "-12.5''"))
+            assertEquals(quoted(n), MeasurementExport.csvField(n), n)
+        for (f in listOf("=1+1", "+cmd", "-cmd", "@SUM(A1)", "\t=1", "\r=1", "\n=1", "\uFF1D1+1", "-1+2", "+1;cmd", "-12.50 mm+A1", "+.", "-", "-12 \"x\""))
+            assertTrue(MeasurementExport.csvField(f).removePrefix("\"").startsWith("'"), f)
+        assertEquals("\"'=a,b\"", MeasurementExport.csvField("=a,b"))
+
+        val m = p.state.measurements.first()
+        val hostile = m.copy(notes = "=HYPERLINK(\"x\")", instrument = m.instrument!!.copy(make = "@SUM(A1)"))
+        val target = mapOf(m.id to ReadingTarget("-f()", "+cmd", null))
+        val s = MeasurementExport.csv(listOf(hostile), p.state.rawFrames, targets = target)
+        for (cell in listOf("\"'=HYPERLINK(\"\"x\"\")\"", ",'@SUM(A1)", ",'-f()", ",'+cmd")) assertTrue(cell in s, "$cell in $s")
+        assertTrue("=HYPERLINK(\\\"x\\\")" in MeasurementExport.json(listOf(hostile)), "the JSON keeps the text as it was")
+    }
+
     @Test fun unresolvedRawIsFlaggedNotDropped() {
         val s = MeasurementExport.json(p.state.measurements, emptyList())
         assertTrue(s.contains("\"rawResolved\": false"))
@@ -457,5 +473,34 @@ class DataExportTest {
         val b = ExportSuite.generate(m, ctx, emptyList(), emptyList(), ExportOptions(readings = false))
         for (f in b.files.filter { it.level != ExportLevel.MESH }) assertTrue(!f.bytes.decodeToString().contains("WARNING: PLACEHOLDER"), f.path)
         assertTrue(b.file("export.json").bytes.decodeToString().contains("\"placeholderUncertainty\": false"))
+    }
+}
+
+class ScriptInjectionTest {
+    private fun model(change: (io.github.bearyjd.metrologie.core.model.ModelIR) -> io.github.bearyjd.metrologie.core.model.ModelIR): ExportModel {
+        val p = GoldenProjects.fourHolePlate()
+        return ExportModel.from(change(p.state.modelIRs.single()), p.state.templateInstances.firstOrNull(), p.state.measurements)
+    }
+    private fun renamed(to: String) = model { ir -> ir.copy(parameters = ir.parameters.map { if (it.name == "T") it.copy(name = to) else it }) }
+
+    @Test fun aParameterNameThatIsNotAnIdentifierIsRefusedAndNotRepeated() {
+        for (bad in listOf("x=1\nimport os", "a b", "__import__('os')", "1x", "", "\u00e9")) {
+            val e = assertFailsWith<ExportRefused>(bad) { renamed(bad) }
+            if (bad.isNotEmpty()) assertTrue(e.reasons.none { bad in it }, bad)
+        }
+    }
+
+    @Test fun aRepeatedParameterNameIsRefused() { assertFailsWith<ExportRefused> { renamed("L") } }
+
+    @Test fun aModelIdThatPythonWouldReadAsAnEncodingIsRefused() {
+        for (bad in listOf("x coding=raw_unicode_escape", "coding:utf-7", "a\nb", "")) assertFailsWith<ExportRefused>(bad) { model { it.copy(id = bad) } }
+    }
+
+    @Test fun storedTextStaysOnItsCommentLine() {
+        val m = model { it.copy(estimatorVersion = "v\nimport os\r\u0085\u2028\u0000x") }
+        for (s in listOf(Scripts.openScad(m), Scripts.cadQuery(m), Scripts.build123d(m), Scripts.freeCadMacro(m))) {
+            assertTrue(s.lines().none { it.startsWith("import os") })
+            assertTrue(s.none { it != '\n' && (it.isISOControl() || it == '\u2028') })
+        }
     }
 }

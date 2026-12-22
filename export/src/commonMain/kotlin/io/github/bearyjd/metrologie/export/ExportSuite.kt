@@ -16,7 +16,16 @@ public class ExportFile(public val path: String, public val bytes: ByteArray, pu
 }
 
 /** The set of files for one export plus its provenance header (`export.json`, already included in [files]). */
-public class ExportBundle(public val exportId: String, public val files: List<ExportFile>, public val warnings: List<String> = emptyList()) {
+public class ExportBundle(
+    public val exportId: String, public val files: List<ExportFile>, public val warnings: List<String> = emptyList(),
+    private val header: ((String) -> ExportFile)? = null,
+) {
+    /** The same files under another id: only `export.json`, which names the id, is written anew. */
+    public fun withId(id: String): ExportBundle {
+        val h = checkNotNull(header) { "this bundle has no header to rewrite" }
+        return ExportBundle(id, files.map { if (it.path == "export.json") h(id) else it }, warnings, h)
+    }
+
     public fun file(path: String): ExportFile = files.first { it.path == path }
 }
 
@@ -256,8 +265,9 @@ public object ExportSuite {
             files += text("readings.csv", MeasurementExport.csv(measurements, rawFrames, options.policy, targets), ExportLevel.DATA, "text/csv")
         }
         val id = exportId(model, options, caseOutline, outlineOnly)
-        files += ExportFile("export.json", ExportHeader.build(id, model, context, files, measurements, caseOutline, outlineOnly, allNotes).encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
-        return ExportBundle(id, files, warnings)
+        val contents = files.toList()
+        val header = { i: String -> ExportFile("export.json", ExportHeader.build(i, model, context, contents, measurements, caseOutline, outlineOnly, allNotes).encodeToByteArray(), ExportLevel.PROVENANCE, "application/json") }
+        return ExportBundle(id, contents + header(id), warnings, header)
     }
 }
 
