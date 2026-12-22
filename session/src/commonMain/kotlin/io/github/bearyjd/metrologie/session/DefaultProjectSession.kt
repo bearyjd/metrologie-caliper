@@ -56,6 +56,7 @@ import io.github.bearyjd.metrologie.drivers.decoders.ManualEntryDecoder
 import io.github.bearyjd.metrologie.engine.constraints.ConstraintModel
 import io.github.bearyjd.metrologie.engine.constraints.Reading
 import io.github.bearyjd.metrologie.engine.constraints.TemplateDef
+import io.github.bearyjd.metrologie.engine.constraints.TemplateJson
 import io.github.bearyjd.metrologie.engine.constraints.Templates
 import io.github.bearyjd.metrologie.engine.planner.MeasurementPlanner
 import io.github.bearyjd.metrologie.engine.planner.PlanInput
@@ -424,6 +425,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val store = ProjectStore.create(cfg.fs, cfg.projectsRoot / pid, pid, title, storeConfig)
         val hash = store.putTemplate(tmpl.canonicalText())
         check(hash == tmpl.hash) { "stored template hash differs from the template hash (I-20)" }
+        store.putTemplate(TemplateJson.write(tmpl)) // the whole definition with its wording, for readers without this app (ADR-0021)
         val discrete = discreteOf(tmpl, req).mapValues { DiscreteChoice(it.value.toString(), Confirmation.CONFIRMED_BY_USER, ValueSource.USER_ASSUMPTION) }
         val instance = TemplateInstance(
             id = "ti-0001", revision = 1, templateId = tmpl.id, templateHash = tmpl.hash, discrete = discrete,
