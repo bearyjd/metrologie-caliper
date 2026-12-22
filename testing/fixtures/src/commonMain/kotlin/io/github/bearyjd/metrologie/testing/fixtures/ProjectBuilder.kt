@@ -177,6 +177,7 @@ public class ProjectBuilder(private val projectId: String, private val title: St
         ledger("templates-instances", "templateInstance", TemplateInstance.serializer(), templateInstances, { it.id }, { it.revision }, { Fx.app })
         ledger("calibrations", "calibration", CalibrationRecord.serializer(), calibrations, { it.id.v }, { it.version }, { Fx.user })
         ledger("plan-decisions", "planDecision", PlanDecision.serializer(), decisions, { it.planItemId.v }, { 1 }, { it.decidedBy })
+        ledger("reading-groups", "readingGroup", ReadingGroup.serializer(), groups, { it.id }, { 1 }, { Fx.app })
 
         val files = linkedMapOf<String, String>()
         templates.forEach { (hash, json) -> files["templates/$hash.json"] = json }

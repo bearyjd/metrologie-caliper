@@ -110,14 +110,14 @@ internal object Folder {
                 when (e.op) {
                     "RETRACT" -> { retracted += "${spec.name}/${e.entityId}"; continue }
                     "PUT" -> Unit
-                    else -> { quarantine += Problem.UndecodableRecord(spec.name, e.seq, e.entityId, "unknown op '${e.op}'"); continue }
+                    else -> { quarantine += Problem.UndecodableRecord(spec.name, e.seq, e.entityId, "unknown op '${e.op}'", line.index); continue }
                 }
                 val payload = e.payload
-                if (payload == null) { quarantine += Problem.UndecodableRecord(spec.name, e.seq, e.entityId, "PUT without payload"); continue }
+                if (payload == null) { quarantine += Problem.UndecodableRecord(spec.name, e.seq, e.entityId, "PUT without payload", line.index); continue }
                 try {
                     out += ModelJson.json.decodeFromJsonElement(ser, migrations.upconvert(e.entity, e.v, payload))
                 } catch (ex: Exception) {
-                    quarantine += Problem.UndecodableRecord(spec.name, e.seq, e.entityId, ex.message?.lineSequence()?.first() ?: ex::class.simpleName.orEmpty())
+                    quarantine += Problem.UndecodableRecord(spec.name, e.seq, e.entityId, ex.message?.lineSequence()?.first() ?: ex::class.simpleName.orEmpty(), line.index)
                 }
             }
             return out

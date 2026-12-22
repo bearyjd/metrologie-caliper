@@ -1,8 +1,10 @@
 package io.github.bearyjd.metrologie.project
 
 import java.io.ByteArrayOutputStream
+import java.io.EOFException
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
+import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 import okio.FileSystem
@@ -60,7 +62,10 @@ public object ZipArchiveCodec : ArchiveCodec {
                     var size = 0L
                     fs.sink(target).buffer().use { sink ->
                         while (true) {
-                            val n = zip.read(buf)
+                            // a damaged entry (bad CRC, broken deflate stream, cut off) is named, not thrown as a bare I/O error
+                            val n = try { zip.read(buf) }
+                            catch (x: ZipException) { throw ArchiveException("entry '$name' is damaged: ${x.message}") }
+                            catch (x: EOFException) { throw ArchiveException("entry '$name' is cut off") }
                             if (n < 0) break
                             size += n
                             total += n
