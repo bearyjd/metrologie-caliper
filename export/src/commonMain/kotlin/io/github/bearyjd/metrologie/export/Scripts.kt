@@ -46,6 +46,19 @@ public object Scripts {
             part.diameters.indices.flatMap { listOf("D_${it + 1} / 2" to position(it), "D_${it + 1} / 2" to position(it + 1)) } + ("0" to position(part.lengths.size))
     }
 
+    /** x, y and diameter of every hole in script text; the same places as [PartGeometry.PlateGrid.holes]. */
+    private fun holeText(p: PartGeometry.PlateGrid): List<Triple<String, String, String>> = p.holes.indices.map { k ->
+        val i = k % p.nx; val j = k / p.nx
+        fun at(edge: String, n: Int, pitch: String) = if (n == 0) edge else if (n == 1) "$edge + $pitch" else "$edge + $n * $pitch"
+        Triple(if (p.regular) at("ex", i, "px") else "x_${i}_$j", if (p.regular) at("ey", j, "py") else "y_${i}_$j", if (p.equal) "d" else "d_${i}_$j")
+    }
+
+    /** One line per hole. */
+    private fun holeRows(p: PartGeometry.PlateGrid, open: String, close: String): String = holeText(p).joinToString("") { (x, y, d) -> "    $open$x, $y, $d$close,\n" }
+
+    /** The outline of a bracket in script text, counter-clockwise from the outer corner. */
+    private val bracketCorners = listOf("0" to "0", "A" to "0", "A" to "t1", "t2" to "t1", "t2" to "B", "0" to "B")
+
     // ------------------------------------------------------------------ OpenSCAD
 
     public fun openScad(m: ExportModel): String {
@@ -65,6 +78,24 @@ public object Scripts {
                 sb.append("        translate([p[0], p[1], -1]) cylinder(d = d, h = T + 2);\n")
                 sb.append("}\n")
             }
+            is PartGeometry.PlateGrid -> {
+                sb.append("\n\$fn = ${part.segments()};  // one number for every hole; matches the on-device mesh chord tolerance of 0.005 mm or finer\n\n")
+                sb.append("// x, y, diameter\nholes = [\n").append(holeRows(part, "[", "]")).append("];\n\n")
+                sb.append("difference() {\n")
+                sb.append("    cube([L, W, T]);\n")
+                sb.append("    for (p = holes)\n")
+                sb.append("        translate([p[0], p[1], -1]) cylinder(d = p[2], h = T + 2);\n")
+                sb.append("}\n")
+            }
+            is PartGeometry.SlotPlate -> {
+                sb.append("\n\$fn = ${part.segments()};  // matches the on-device mesh chord tolerance of 0.005 mm or finer\n\n")
+                sb.append("difference() {\n")
+                sb.append("    cube([L, W, T]);\n")
+                sb.append("    hull() for (x = [ex + sw / 2, ex + sl - sw / 2])\n")
+                sb.append("        translate([x, ey + sw / 2, -1]) cylinder(d = sw, h = T + 2);\n")
+                sb.append("}\n")
+            }
+            is PartGeometry.LBracket -> sb.append("\nlinear_extrude(height = Wd)\n    polygon([${bracketCorners.joinToString { (x, y) -> "[$x, $y]" }}]);\n")
             is PartGeometry.Block -> sb.append("\ncube([L, W, H]);\n")
             is PartGeometry.Cylinder -> {
                 sb.append("\n\$fn = ${PartGeometry.scriptSegments(part.d / 2, PartGeometry.stockChordTol(part.d / 2, Parts.DEFAULT_CHORD_TOL))};  // matches the on-device mesh chord tolerance of 0.005 mm or finer\n")
@@ -329,6 +360,24 @@ public object Scripts {
                 sb.append("    .hole(d)\n")
                 sb.append(")\n")
             }
+            is PartGeometry.PlateGrid -> {
+                sb.append("\n# x, y, diameter\nholes = [\n").append(holeRows(part, "(", ")")).append("]\n\n")
+                sb.append("result = cq.Workplane(\"XY\").box(L, W, T, centered=False)\n")
+                sb.append("for x, y, diameter in holes:\n")
+                sb.append("    result = result.faces(\">Z\").workplane(centerOption=\"ProjectedOrigin\").pushPoints([(x, y)]).hole(diameter)\n")
+            }
+            is PartGeometry.SlotPlate -> {
+                sb.append("\nresult = (\n")
+                sb.append("    cq.Workplane(\"XY\")\n")
+                sb.append("    .box(L, W, T, centered=False)\n")
+                sb.append("    .faces(\">Z\")\n")
+                sb.append("    .workplane(centerOption=\"ProjectedOrigin\")\n")
+                sb.append("    .pushPoints([(ex + sl / 2, ey + sw / 2)])\n")
+                sb.append("    .slot2D(sl, sw)\n")
+                sb.append("    .cutThruAll()\n")
+                sb.append(")\n")
+            }
+            is PartGeometry.LBracket -> sb.append("\noutline = [${bracketCorners.joinToString { (x, y) -> "($x, $y)" }}]\nresult = cq.Workplane(\"XY\").polyline(outline).close().extrude(Wd)\n")
             is PartGeometry.Block -> sb.append("\nresult = cq.Workplane(\"XY\").box(L, W, H, centered=False)\n")
             is PartGeometry.Cylinder -> sb.append("\nresult = cq.Workplane(\"XY\").circle(D / 2).extrude(L)\n")
             is PartGeometry.BoredCylinder -> {
@@ -371,6 +420,28 @@ public object Scripts {
                 sb.append("    Box(L, W, T, align=(Align.MIN, Align.MIN, Align.MIN))\n")
                 sb.append("    with Locations(*hole_points):\n")
                 sb.append("        Cylinder(d / 2, T + 2, align=(Align.CENTER, Align.CENTER, Align.MIN), mode=Mode.SUBTRACT)\n")
+            }
+            is PartGeometry.PlateGrid -> {
+                sb.append("\n# x, y, diameter\nholes = [\n").append(holeRows(part, "(", ")")).append("]\n\n")
+                sb.append("with BuildPart() as part:\n")
+                sb.append("    Box(L, W, T, align=(Align.MIN, Align.MIN, Align.MIN))\n")
+                sb.append("    for x, y, diameter in holes:\n")
+                sb.append("        with Locations((x, y, -1)):\n")
+                sb.append("            Cylinder(diameter / 2, T + 2, align=(Align.CENTER, Align.CENTER, Align.MIN), mode=Mode.SUBTRACT)\n")
+            }
+            is PartGeometry.SlotPlate -> {
+                sb.append("\nwith BuildPart() as part:\n")
+                sb.append("    Box(L, W, T, align=(Align.MIN, Align.MIN, Align.MIN))\n")
+                sb.append("    with BuildSketch(Plane.XY.offset(-1)):\n")
+                sb.append("        with Locations((ex + sl / 2, ey + sw / 2)):\n")
+                sb.append("            SlotOverall(sl, sw)\n")
+                sb.append("    extrude(amount=T + 2, mode=Mode.SUBTRACT)\n")
+            }
+            is PartGeometry.LBracket -> {
+                sb.append("\nwith BuildPart() as part:\n")
+                sb.append("    with BuildSketch():\n")
+                sb.append("        Polygon(${bracketCorners.joinToString { (x, y) -> "($x, $y)" }}, align=(Align.NONE, Align.NONE))\n")
+                sb.append("    extrude(amount=Wd)\n")
             }
             is PartGeometry.Block -> {
                 sb.append("\nwith BuildPart() as part:\n")
@@ -424,8 +495,8 @@ public object Scripts {
         sb.append("sk.MapMode = \"FlatFace\"\n\n")
         sb.append("def named(constraint, name):\n    idx = sk.addConstraint(constraint)\n    sk.renameConstraint(idx, name)\n    return idx\n\n")
         when (part) {
-            is PartGeometry.Plate, is PartGeometry.Block -> {
-                val (w, len, thick) = if (part is PartGeometry.Plate) Triple("W", "L", "T") else Triple("W", "L", "H")
+            is PartGeometry.Plate, is PartGeometry.PlateGrid, is PartGeometry.SlotPlate, is PartGeometry.Block -> {
+                val (w, len, thick) = if (part is PartGeometry.Block) Triple("W", "L", "H") else Triple("W", "L", "T")
                 sb.append(
                     """
                     # outline: four lines, corner at the origin
@@ -467,8 +538,11 @@ public object Scripts {
                         """.trimIndent()
                     ).append("\n")
                 }
+                if (part is PartGeometry.PlateGrid) sb.append(holeSketch(part)).append("\n")
+                if (part is PartGeometry.SlotPlate) sb.append(slotSketch()).append("\n")
                 sb.append("PAD_LENGTH = $thick\n")
             }
+            is PartGeometry.LBracket -> sb.append(bracketSketch()).append("\nPAD_LENGTH = Wd\n")
             is PartGeometry.Cylinder -> {
                 sb.append(
                     """
@@ -499,6 +573,62 @@ public object Scripts {
             else "pad = body.newObject(\"PartDesign::Pad\", \"Pad\")\npad.Profile = sk\npad.Length = PAD_LENGTH\n"
         )
         sb.append("doc.recompute()\n# doc.saveAs(\"${m.stem}.FCStd\")\n")
+        return sb.toString()
+    }
+
+    /** Three free numbers per hole, one constraint for each: the centre from the origin and the diameter. Geometry 4 on, centre = point 3. */
+    private fun holeSketch(p: PartGeometry.PlateGrid): String {
+        val sb = StringBuilder("# holes: geometry 4 on, centre = point 3\n")
+        sb.append("holes = [\n")
+        holeText(p).forEachIndexed { k, (x, y, d) -> sb.append("    (\"${k % p.nx}_${k / p.nx}\", $x, $y, $d),\n") }
+        sb.append("]\nfor g, (name, x, y, diameter) in enumerate(holes, 4):\n")
+        sb.append("    sk.addGeometry(Part.Circle(V(x, y, 0), V(0, 0, 1), diameter / 2), False)\n")
+        sb.append("    named(Sketcher.Constraint(\"DistanceX\", -1, 1, g, 3, x), \"x_\" + name)\n")
+        sb.append("    named(Sketcher.Constraint(\"DistanceY\", -1, 1, g, 3, y), \"y_\" + name)\n")
+        sb.append("    named(Sketcher.Constraint(\"Diameter\", g, diameter), \"d_\" + name)\n")
+        return sb.toString()
+    }
+
+    /**
+     * Two lines and two arcs have 18 free numbers. Four tangent joints take 3 each, one horizontal side and equal arcs take 2, and the
+     * four dimensions the rest.
+     */
+    private fun slotSketch(): String =
+        """
+        # slot: side 4, right end 5, side 6, left end 7; an arc's centre is point 3
+        r = sw / 2
+        x0, x1, yc = ex + r, ex + sl - r, ey + r
+        quarter = 1.5707963267948966
+        sk.addGeometry(Part.LineSegment(V(x0, ey, 0), V(x1, ey, 0)), False)
+        sk.addGeometry(Part.ArcOfCircle(Part.Circle(V(x1, yc, 0), V(0, 0, 1), r), -quarter, quarter), False)
+        sk.addGeometry(Part.LineSegment(V(x1, ey + sw, 0), V(x0, ey + sw, 0)), False)
+        sk.addGeometry(Part.ArcOfCircle(Part.Circle(V(x0, yc, 0), V(0, 0, 1), r), quarter, 3 * quarter), False)
+        for a, b in ((4, 5), (5, 6), (6, 7), (7, 4)):
+            sk.addConstraint(Sketcher.Constraint("Tangent", a, 2, b, 1))
+        sk.addConstraint(Sketcher.Constraint("Horizontal", 4))
+        sk.addConstraint(Sketcher.Constraint("Equal", 5, 7))
+        named(Sketcher.Constraint("DistanceY", 4, 1, 6, 2, sw), "sw")
+        named(Sketcher.Constraint("DistanceX", 7, 3, 5, 3, sl - sw), "sl_minus_sw")
+        named(Sketcher.Constraint("DistanceX", -1, 1, 7, 3, ex + sw / 2), "ex_plus_half_sw")
+        named(Sketcher.Constraint("DistanceY", -1, 1, 4, 1, ey), "ey")
+
+        """.trimIndent()
+
+    /** Six axis-parallel lines have six free coordinates: the outer corner on the origin, and four dimensions. */
+    private fun bracketSketch(): String {
+        val sb = StringBuilder("# outline: line i runs from corner i to corner i + 1\n")
+        sb.append("corners = [${bracketCorners.joinToString { (x, y) -> "($x, $y)" }}]\n")
+        sb.append("for i in range(6):\n")
+        sb.append("    a, b = corners[i], corners[(i + 1) % 6]\n")
+        sb.append("    sk.addGeometry(Part.LineSegment(V(a[0], a[1], 0), V(b[0], b[1], 0)), False)\n")
+        sb.append("for i in range(6):\n")
+        sb.append("    sk.addConstraint(Sketcher.Constraint(\"Coincident\", i, 2, (i + 1) % 6, 1))\n")
+        sb.append("    sk.addConstraint(Sketcher.Constraint(\"Vertical\" if i % 2 else \"Horizontal\", i))\n")
+        sb.append("sk.addConstraint(Sketcher.Constraint(\"Coincident\", 0, 1, -1, 1))\n")
+        sb.append("named(Sketcher.Constraint(\"DistanceX\", 0, 1, 0, 2, A), \"A\")\n")
+        sb.append("named(Sketcher.Constraint(\"DistanceY\", 1, 1, 1, 2, t1), \"t1\")\n")
+        sb.append("named(Sketcher.Constraint(\"DistanceX\", 4, 2, 4, 1, t2), \"t2\")\n")
+        sb.append("named(Sketcher.Constraint(\"DistanceY\", 5, 2, 5, 1, B), \"B\")\n")
         return sb.toString()
     }
 

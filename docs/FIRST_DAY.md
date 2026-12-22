@@ -73,9 +73,9 @@ Before printing, open the file in your slicer and look at it. After printing, ho
 3. **Finish with the caliper**: two sides and the height, plus how far each thing sticks out. On each line type the number and press **Use this number**, or **Use the caliper value**, then **Yes, use it**. Then press **Next**.
 4. **Make the case**. It opens the result screen, titled **Your case**.
 
-For a measured model of a part, use **Other part** in the Library menu and choose a template. Files can be written for a rectangular plate with 2 x 2 holes, a rectangular block, a cylinder (plain, hollow or with a blind bore) and a stepped shaft. A plate with any other number of holes, the L-bracket and the plate with a slot can be measured but not exported. A hollow part or a shaft is refused, with the reason, when two readings leave no wall, no floor or no shoulder. The app does not warn about the number of holes when you create the project, so check it before you take readings.
+For a measured model of a part, use **Other part** in the Library menu and choose a template. Files can be written for every template: a rectangular plate with 1 to 6 holes along each side, a plate with a slot, a rectangular block, an L-bracket, a cylinder (plain, hollow or with a blind bore) and a stepped shaft. An export is refused, with the reason, when the readings make no such part: no wall, floor or shoulder, holes that overlap, a hole or slot that reaches an edge, or a bracket leg that is not longer than the other leg is thick. The ends of a slot are assumed to be half circles and the legs of a bracket square to each other.
 
-In the files of a plate, the hole rows are as far from the two long edges as the first hole column is from the short edge. That layout is assumed: the row position and row spacing that your readings give are not used. A rectangular block also gets the case files listed below.
+In the files of a plate the holes are where your readings put them. A rectangular block also gets the case files listed below.
 
 ## 8. Files and formats
 

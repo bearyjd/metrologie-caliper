@@ -37,6 +37,7 @@ import io.github.bearyjd.metrologie.core.model.ProjectManifest
 import io.github.bearyjd.metrologie.core.model.ModelJson
 import io.github.bearyjd.metrologie.core.model.Quantity
 import io.github.bearyjd.metrologie.core.model.RawRef
+import io.github.bearyjd.metrologie.core.model.Sha256
 import io.github.bearyjd.metrologie.core.model.TemplateInstance
 import io.github.bearyjd.metrologie.core.model.Timing
 import io.github.bearyjd.metrologie.core.model.TimingQuality
@@ -521,11 +522,15 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         for (def in tmpl.assumptions) if (def.id !in d.assumptions) d.assumptions[def.id] = ConstraintModel.defaultAssumption(instance.id, def)
         d.nextMeasurement = (s.measurements.mapNotNull { it.id.v.removePrefix("m-").toIntOrNull() }.maxOrNull() ?: 0) + 1
         d.nextAssociation = (s.associations.mapNotNull { it.id.removePrefix("a-").toIntOrNull() }.maxOrNull() ?: 0) + 1
-        // Plan and model snapshots share a number, and a model snapshot can be there without its plan (imported package): count the files.
-        d.nextSnapshot = (store.blobs().mapNotNull { snapshotFile.matchEntire(it.path)?.groupValues?.get(1)?.toInt() }.maxOrNull() ?: 0) + 1
+        // Plan and model snapshots share a number, and a model snapshot can be there without its plan (imported package): count the files,
+        // listed or not. A crash can leave an unlisted one, and its number must not be used again with other bytes.
+        val snapshotPaths = store.blobs().map { it.path } + store.unlistedPaths(ProjectPaths.SNAPSHOT_PLAN_DIR) + store.unlistedPaths(ProjectPaths.SNAPSHOT_MODEL_DIR)
+        d.nextSnapshot = (snapshotPaths.mapNotNull { snapshotFile.matchEntire(it)?.groupValues?.get(1)?.toInt() }.maxOrNull() ?: 0) + 1
         for (l in Ledgers.all) store.entries(l).lastOrNull()?.let { d.heads[l.name] = it.hash }
         d.lastIr = s.modelIRs.maxByOrNull { it.id }
         d.lastConfirmedJaw = d.accepted().maxByOrNull { it.sequence }?.contactMode?.takeIf { it != ContactMode.UNSPECIFIED }
+        // A project saved before every feature its readings name was recorded gets the missing records.
+        d.associations.mapNotNull { it.featureId }.distinct().forEach { d.declareFeature(it) }
         doc = d
         store.openNotes.forEach { notice(NoticeLevel.INFO, "Recovery: $it") }
         fold.quarantined.forEach { notice(NoticeLevel.WARN, "Unreadable record kept but not used: ${it.message}") }
@@ -1365,10 +1370,12 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         }
     }
 
-    /** Whether the stored folder of [bundle] can hold it as it is: see [foldersDiffer]. */
+    /** Whether the stored folder of [bundle] can hold it as it is: see [foldersDiffer]. A file left there unlisted must be byte for byte one of the bundle's. */
     private fun fits(d: ProjectDoc, bundle: io.github.bearyjd.metrologie.export.ExportBundle): Boolean {
         val dir = "exports/${bundle.exportId}"
         val stored = d.store.blobs().associate { it.path to it.sha256 }
+        val wanted = bundle.files.associate { "$dir/${it.path}" to it.sha256 }
+        if (d.store.unlistedPaths(dir).any { wanted[it] != Sha256.hex(d.store.readBlob(it)) }) return false
         return !foldersDiffer(
             stored, dir, bundle.files.associate { it.path to it.sha256 },
             storedHeader = { try { d.store.readBlob("$dir/export.json").decodeToString() } catch (_: Exception) { "" } },

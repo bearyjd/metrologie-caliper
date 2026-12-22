@@ -178,6 +178,8 @@ One JSON object per line (JSONL), UTF-8, LF terminated. The envelope is `LedgerE
 
 Each commit appends one line and `fsync`s that ledger before acknowledging the user action; the manifest checkpoint is updated at the moments listed in §4.2. After a crash the ledgers are authoritative: the reader recomputes heads and rewrites the manifest checkpoint. A torn final line (no LF, or invalid JSON) is ignored, kept in place as evidence, and recorded in `project-events` as `tornTail {file, bytes}`; the next append starts on a new line after a single LF.
 
+A crash between the rename of a blob and the manifest checkpoint leaves a file the manifest does not list. It stays on disk, verification reports it as a warning, and it is never overwritten: writing the same bytes to that path lists it, other bytes are refused. New snapshots are numbered past it, and an export whose folder holds a different unlisted file goes to the next free folder.
+
 ### 7.4 Why ledgers rather than rewriting JSON documents
 
 Rewriting a whole document on each edit is simple but loses history, is not append-only evidence, and makes companion sync a whole-file overwrite. Ledgers cost a fold on open (hundreds of entries: negligible) and give crash safety, history and prefix-based sync (`LINUX_COMPANION.md` §8).
@@ -281,7 +283,7 @@ The structured parts are negligible; photos dominate. Quality tiers for companio
 
 ### 11.2 Export
 
-Exports are produced from a ledger head and are themselves recorded as artefacts. Each `exports/<exportId>/export.json` is a provenance header: source `manifestSha256` and `ledgerHeads`, profile, redactions, app, estimator and planner versions, and per-file hashes. Stored export files are never rewritten: exporting the same thing again reuses the folder only if everything in it is what would be written now, otherwise the export goes to `exports/<exportId>-2/` (then `-3`, and so on). The model is always computed from the ledgers, never taken from `snapshots/model/`. An export that contains placeholder-uncertainty values states so in its header and in a visible line in human-readable files (DATA_MODEL I-6). For a hollow cylinder or a stepped shaft `model.assumedShape` says in words what no reading shows (coaxial bore, flat floor, square shoulders); it is absent for the other parts.
+Exports are produced from a ledger head and are themselves recorded as artefacts. Each `exports/<exportId>/export.json` is a provenance header: source `manifestSha256` and `ledgerHeads`, profile, redactions, app, estimator and planner versions, and per-file hashes. Stored export files are never rewritten: exporting the same thing again reuses the folder only if everything in it is what would be written now, otherwise the export goes to `exports/<exportId>-2/` (then `-3`, and so on). The model is always computed from the ledgers, never taken from `snapshots/model/`. An export that contains placeholder-uncertainty values states so in its header and in a visible line in human-readable files (DATA_MODEL I-6). For a hollow cylinder, a stepped shaft, a plate with a slot or an L-bracket `model.assumedShape` says in words what no reading shows (coaxial bore, flat floor, square shoulders, round slot ends, square legs); it is absent for the other parts.
 
 | Export | Format | Notes |
 |---|---|---|
