@@ -3,6 +3,7 @@ package io.github.bearyjd.metrologie.session
 import io.github.bearyjd.metrologie.core.model.ActorInfo
 import io.github.bearyjd.metrologie.core.model.Assumption
 import io.github.bearyjd.metrologie.core.model.Association
+import io.github.bearyjd.metrologie.core.model.CalibrationRecord
 import io.github.bearyjd.metrologie.core.model.Confirmation
 import io.github.bearyjd.metrologie.core.model.Feature
 import io.github.bearyjd.metrologie.core.model.InstrumentRef
@@ -11,6 +12,7 @@ import io.github.bearyjd.metrologie.core.model.MeasurementId
 import io.github.bearyjd.metrologie.core.model.ModelIR
 import io.github.bearyjd.metrologie.core.model.PlanDecision
 import io.github.bearyjd.metrologie.core.model.PlanItemId
+import io.github.bearyjd.metrologie.core.model.PlanStatus
 import io.github.bearyjd.metrologie.core.model.TemplateInstance
 import io.github.bearyjd.metrologie.core.model.isAccepted
 import io.github.bearyjd.metrologie.engine.constraints.ConstraintModel
@@ -50,6 +52,8 @@ internal class ProjectDoc(
     val decisions = ArrayList<PlanDecision>()
     val assumptions = LinkedHashMap<String, Assumption>()
     val features = ArrayList<Feature>()
+    /** Gauge-block checks in the order they were recorded. */
+    val checks = ArrayList<CalibrationRecord.InstrumentCheck>()
     val heads = LinkedHashMap<String, String>()
     val notes = HashMap<CaptureId, CaptureNote>()
 
@@ -101,6 +105,9 @@ internal class ProjectDoc(
         while (true) cur = cur.supersedes?.let { byId[it] } ?: return CaptureId(cur.id.v)
     }
 
+    /** Number of the first revision of capture [id]: when the reading entered the project, whatever was done to it since. */
+    fun firstSequence(id: CaptureId): Long = byId[MeasurementId(id.v)]?.sequence ?: 0L
+
     fun liveOf(id: CaptureId): Measurement? = live().firstOrNull { captureIdOf(it) == id }
 
     /** Items with an unconfirmed capture bound to them. */
@@ -139,6 +146,19 @@ internal class ProjectDoc(
         head(Ledgers.FEATURES, store.put(Ledgers.FEATURES, Feature.serializer(), f.id.v, f, actor, f.revision, reason))
         features += f
     }
+
+    suspend fun putCheck(c: CalibrationRecord.InstrumentCheck) {
+        head(Ledgers.CALIBRATIONS, store.put(Ledgers.CALIBRATIONS, CalibrationRecord.serializer(), c.id.v, c, userActor, at = c.createdAt))
+        checks += c
+    }
+
+    /**
+     * True while any uncertainty in play is a PLACEHOLDER (I-6): that of an accepted reading, or the planned one of an item still without an
+     * accepted reading. The planned figure of an item that has its reading is history; the reading's own budget counts. What was marked on
+     * a photo (sketch or tapped outline) never has a measured budget.
+     */
+    fun placeholderInPlay(): Boolean = SketchFeatures.current(features) != null || TapOutlineFeatures.current(features) != null || accepted().any { it.uncertainty.isPlaceholder } ||
+        plan.snapshot.items.any { it.expectedUncertainty.isPlaceholder && it.status != PlanStatus.CONFIRMED && it.status != PlanStatus.CONFLICT }
 
     suspend fun putInstrument(ref: InstrumentRef) {
         if (store.latest(Ledgers.INSTRUMENTS, ref.id.v) == null)

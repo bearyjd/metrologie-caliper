@@ -51,6 +51,18 @@ changes it. MIN/MAX/DELTA readings need a declared mode. Instruments connect onl
 disconnected when it closes. Raw frames are written (and flushed, at most 250 ms late or before the measurement that
 cites them) before they are decoded.
 
+### Gauge-block check (E2-7)
+
+`RecordInstrumentCheck(id, request)` takes a typed table of outside-jaw readings of gauge blocks and writes an `InstrumentCheck` record
+(zero offset, scale error, repeatability, U) into the open project, with the typed table in `calibration/<id>.observations.json`. Too few or
+inconsistent readings are `Rejected` and nothing is written; the limits are ASSUMED (`GaugeBlockLimits`). `instruments[].check` shows the newest one.
+
+A capture first recorded after the check carries its `CalibrationRef` and its uncertainty (basis `GAUGE_BLOCK_CHECK`) if the checked instrument sent
+it and the check covers it: outside jaws, not a ligament (web, wall, edge distance), within the block lengths, not MIN/MAX/HOLD/DELTA.
+Everything else stays PLACEHOLDER: typed values, inside and depth readings, earlier readings (also when they are confirmed or reassigned
+later). No value is corrected: `captures[].check.errorMm` is the error found at that length, for display, and the uncertainty is the one of an
+uncorrected reading. A photo sketch or tapped outline keeps the project and its exports labelled PLACEHOLDER.
+
 ### Captures
 
 `captures[]` holds every live capture, oldest first. `CaptureId` is stable across revisions (every confirm, correction,
@@ -100,6 +112,9 @@ import. Archives for other projects, new ids and forks are unaffected.
 - Persisted plan snapshots and ModelIR blobs are immutable, so after a correction or unwaive older ones refer to
   superseded evidence; `project.verify()` reports I-3/I-7 findings on those historic blobs (tests tolerate exactly
   these two checks).
+- A gauge-block check belongs to one project; it is not carried over to another. Inside-jaw offset and depth mode have no entry.
+- The estimator treats readings as independent. The bias of a checked caliper is shared by all its readings, so the sigma of a size read
+  several times shrinks more than it should (DATA_MODEL I-16). Judge by the U of a single reading.
 - Templates are code-defined and hash-checked on open.
 - Evidence labels: the behaviour above is DEMONSTRATED by the simulator tests only; nothing was exercised with real
   instruments in this module.

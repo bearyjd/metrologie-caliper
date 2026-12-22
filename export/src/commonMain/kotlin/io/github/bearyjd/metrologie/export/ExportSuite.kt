@@ -197,10 +197,11 @@ public object ExportSuite {
         onProgress: ((Float) -> Unit)? = null,
     ): ExportBundle {
         // A tapped outline is always PLACEHOLDER (ADR-0018), so policy REFUSE refuses it whatever the model's parameters are.
-        if (options.policy == PlaceholderPolicy.REFUSE && (model.hasPlaceholder || caseOutline != null))
+        if (options.policy == PlaceholderPolicy.REFUSE && (model.hasPlaceholder || caseOutline != null || options.caseSketch != null))
             throw ExportRefused(listOfNotNull(
                 if (model.hasPlaceholder) "parameters " + model.placeholderParams.joinToString(", ") { it.name } + " rest on PLACEHOLDER uncertainty (policy REFUSE)" else null,
                 if (caseOutline != null) "the outline was tapped on a photo and rests on PLACEHOLDER uncertainty, so no case is built from it (policy REFUSE)" else null,
+                if (caseOutline == null && options.caseSketch != null) "the corner radius and cut-outs were sketched on a photo and have no measured uncertainty (policy REFUSE)" else null,
             ))
         val files = ArrayList<ExportFile>()
         val warnings = ArrayList<String>()
@@ -269,7 +270,7 @@ public object ExportSuite {
             files += text("readings.csv", MeasurementExport.csv(measurements, rawFrames, options.policy, targets), ExportLevel.DATA, "text/csv")
         }
         val id = exportId(model, options, caseOutline, outlineOnly)
-        files += ExportFile("export.json", ExportHeader.build(id, model, context, files, measurements, caseOutline, outlineOnly, allNotes).encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
+        files += ExportFile("export.json", ExportHeader.build(id, model, context, files, measurements, caseOutline, outlineOnly, allNotes, sketched = caseSketch != null).encodeToByteArray(), ExportLevel.PROVENANCE, "application/json")
         return ExportBundle(id, files, warnings)
     }
 }
@@ -295,6 +296,8 @@ public object ExportHeader {
         outlineOnly: Boolean = false,
         /** Sentences about how the case's shape was made ([ExportSuite.generate]'s `caseNotes`); written as `caseNotes` when not empty. */
         caseNotes: List<String> = emptyList(),
+        /** The case files use a photo sketch, which has no measured budget: the export is a PLACEHOLDER one whatever the readings carry. */
+        sketched: Boolean = false,
     ): String {
         // The template only carried the readings: its parameters are not sizes of a part of that shape, and the header must not say they are.
         val carrier = outlineOnly && caseOutline != null
@@ -304,7 +307,7 @@ public object ExportHeader {
             else -> "a value carried on the template; not a size of the object and not used for the case"
         }
         val readingsPlaceholder = measurements.any { it.uncertainty.isPlaceholder }
-        val placeholder = model.hasPlaceholder || readingsPlaceholder || caseOutline != null
+        val placeholder = model.hasPlaceholder || readingsPlaceholder || caseOutline != null || sketched
         val instruments = (model.params.mapNotNull { it.instrument }.flatMap { it.split("; ") }).distinct().sorted()
         val header = linkedMapOf<String, Any?>(
             "format" to FORMAT,
