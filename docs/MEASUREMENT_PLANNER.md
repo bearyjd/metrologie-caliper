@@ -357,6 +357,19 @@ Performance: for n = 30, 200 candidates, one replan is dominated by one SVD (abo
 - **Success criteria:** (a) for every template and 1000 random θ, minimal set size equals n and DOF falls by exactly one per independent reading in any order; (b) rank and DOF agree with an external oracle (NumPy SVD; libslvs/ezpz on the sketchable plate and L-bracket profiles) on 100% of generic cases; (c) with one injected gross error of 0.5 mm in a reading with redundancy above a set minimum, the planner flags it in at least 95% of trials at a false-alarm rate of at most 1%; (d) replan latency below 50 ms for n ≤ 30 on the target phone (to be measured); (e) in a small trial, at least 4 of 5 users complete the plate without asking which reading is next.
 - **Limitations:** no vision input; instrument σ are placeholders; user trial is tiny.
 - **Complexity:** medium (about 2-3 engineer-weeks), no external dependencies.
+- **Result for (a) and (c), JVM only (2026-12-22, DEMONSTRATED on synthetic readings, `EngineAcceptanceTest` and `PlannerAcceptanceTest`):** (a) holds for all eight templates, 1000 parameter sets each. (c) holds for the eight templates with their default assumptions, but **not** for plates whose holes do not share one diameter (`equal_diameter` off); see the next item. The false-alarm limit is applied to the whole set of readings, because fixed per-reading thresholds (|z| > 3.29 plus chi-square at 1%) gave about 2% on the plate. All sigmas are PLACEHOLDER, so none of this says how a real caliper behaves.
+- **Where (c) is not met (same tests and labels, 1000 trials per number of extra readings, one to six):** a second or third check reading does not close the gap; on a regular grid two extra readings are worse than one, because more readings are then suspect and each is tested more strictly.
+
+  | Plate, `equal_diameter` off | 1 extra | 2 | 3 | 4 | 5 | 6 |
+  |---|---|---|---|---|---|---|
+  | 2x2, `regular_grid` | 94.3% | 90.6% | 92.8% | 94.3% | 97.4% | 98.3% |
+  | 2x2, `regular_grid` and `centred_pattern` | 87.9% | 83.9% | 90.1% | 93.6% | 95.2% | 97.7% |
+  | 3x2, `regular_grid` | 88.6% | 84.6% | 86.0% | 90.8% | 94.4% | 96.5% |
+  | 3x2, `regular_grid` and `centred_pattern` | 86.5% | 80.8% | 87.3% | 91.9% | 94.7% | 95.5% |
+  | 3x2, neither | 99.0% | 96.1% | 95.3% | 94.7% | 93.0% | 94.1% |
+  | 3x2, `centred_pattern` | 99.0% | 95.8% | 93.8% | 94.9% | 93.8% | 94.8% |
+
+  Standard error is up to 1.2 points per cell. Every other sampled variant reaches at least 95% for each number of extra readings (lowest 95.2%, the 2x2 plate with only `centred_pattern`). Drawing the number of extra readings at random hides this: it gives 97.7% and 97.0% for the first two rows. Part of the cause is noise: with one or two extra readings on a regular grid, even a test told which reading to check would stay near or below 95% at 1% false alarms. With four or more it would exceed 95%, so there the shortfall comes from not knowing which reading is wrong and from the engine's stricter limit (0.5% for the whole set). Larger grids look worse: a one-off run on 3x3 with `regular_grid` (not in `check`) stayed below 95% up to six extra readings, lowest 81.0% at two. Grids above 3x3 were not sampled.
 - **Go/no-go:** go if (a)-(c) hold. No-go on pure-Kotlin numerics if (b) shows unexplained rank disagreements; then fall back to Rust core via UniFFI.
 
 ### Experiment 10: determine whether a model is sufficiently constrained
@@ -364,6 +377,7 @@ Performance: for n = 30, 200 candidates, one replan is dominated by one SVD (abo
 - **Hypothesis:** the DOF, redundancy and covariance criteria of §4 and §7 classify the model status correctly, including non-generic configurations.
 - **Implementation:** the predicate in §4 plus the accuracy-class check, run on synthetic and logged readings with deliberately removed, duplicated and conflicting readings.
 - **Success criteria:** zero false "VERIFIED" or "DETERMINED" on under-constrained sets; at most 2% false "UNDER" on sufficient sets; non-generic cases (zero offset, collinear pattern) detected by the perturbed-point rank check; inconsistent sets always reported as INCONSISTENT when the injected error exceeds the minimal detectable bias.
+- **Result, JVM only (2026-12-22, DEMONSTRATED on synthetic readings, `EngineAcceptanceTest`):** no false DETERMINED or VERIFIED in 10 000 under-constrained sets and no false UNDER in 10 000 sufficient sets, against an exact integer rank. The shipped templates are linear in their parameters, so non-generic configurations were not exercised; logged readings were not used.
 - **Dependencies:** Experiment 9.
 - **Go/no-go:** any false "sufficient" is a no-go for shipping the status line until fixed.
 
