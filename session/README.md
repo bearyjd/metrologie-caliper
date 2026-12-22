@@ -51,6 +51,24 @@ changes it. MIN/MAX/DELTA readings need a declared mode. Instruments connect onl
 disconnected when it closes. Raw frames are written (and flushed, at most 250 ms late or before the measurement that
 cites them) before they are decoded.
 
+### Gauge-block check (E2-7)
+
+`RecordInstrumentCheck(id, request)` takes a typed table of outside-jaw readings of gauge blocks and writes an `InstrumentCheck` record
+(zero offset, scale error, repeatability, U) into the open project, with the typed table in `calibration/<id>.observations.json`. Too few or
+inconsistent readings are `Rejected` and nothing is written; the limits are ASSUMED (`GaugeBlockLimits`).
+Blocks whose mean errors differ by more than 0.1 mm contradict each other, and a U above 0.2 mm would make the consistency test of the part
+readings nearly blind: both are `Rejected` as well. `instruments[].check` shows the newest one.
+
+A capture first recorded after the check carries its `CalibrationRef` and its uncertainty (basis `GAUGE_BLOCK_CHECK`) if the checked instrument sent
+it and the check covers it: outside jaws, not a ligament (web, wall, edge distance), within the block lengths, not MIN/MAX/HOLD/DELTA.
+Everything else stays PLACEHOLDER: typed values, inside and depth readings, earlier readings (also when they are confirmed or reassigned
+later). No value is corrected: `captures[].check.errorMm` is the error found at that length, for display, and the uncertainty is the one of an
+uncorrected reading. A photo sketch or tapped outline keeps the project, `export.json` and the case files labelled PLACEHOLDER; files that hold
+only the measured part (its script, drawings and mesh) state the budgets of the readings.
+
+Keyboard-type (HID) calipers get no check: they all share one instrument id, so a check of one would be used for another. The record is refused and
+their readings stay PLACEHOLDER.
+
 ### Captures
 
 `captures[]` holds every live capture, oldest first. `CaptureId` is stable across revisions (every confirm, correction,
@@ -94,12 +112,17 @@ import. Archives for other projects, new ids and forks are unaffected.
 
 ## Gaps the UI must know
 
-- Exports are produced only for the 2x2 plate (4 holes), rectangular block, cylinder (plain, hollow, blind bore) and stepped shaft (the `:export` module's
-  template ids); other templates show a reason in `export.readiness`.
+- Every built-in template can be exported. Readings that make no part (holes that overlap, a slot outside the plate, a bracket leg shorter than
+  the other is thick) are refused when `Export` runs, with the reason in `export.refusal`, not before in `export.readiness`.
 - No ReadingGroups: repeats are modelled as retake supersession, not as groups.
 - Persisted plan snapshots and ModelIR blobs are immutable, so after a correction or unwaive older ones refer to
   superseded evidence; `project.verify()` reports I-3/I-7 findings on those historic blobs (tests tolerate exactly
   these two checks).
+- A gauge-block check belongs to one project; it is not carried over to another. Inside-jaw offset and depth mode have no entry.
+- The whole uncertainty of a checked reading counts as shared by all readings of that check (DATA_MODEL I-16): it adds linearly and repeats never
+  shrink it, not even the part that is independent scatter. The consistency test uses the same sigma, so it cannot see a bias that all
+  readings share, and a caliper with a large bias is cross-checked less sharply
+  (U is capped at 0.2 mm, ASSUMED).
 - Templates are code-defined and hash-checked on open.
 - Evidence labels: the behaviour above is DEMONSTRATED by the simulator tests only; nothing was exercised with real
   instruments in this module.

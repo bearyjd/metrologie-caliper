@@ -245,12 +245,13 @@ object GuidedMapping {
         itemLabel = c.itemLabel?.let { plainLabel(it, phoneCase, plate).replaceFirstChar { ch -> ch.uppercase() } },
         attentionText = attentionText,
         expectedText = c.expectedMm?.let { ValueFormat.mm(it, 2) + " mm" },
-        sigmaText = if (c.placeholderUncertainty) null else "±" + ValueFormat.mm(c.sigmaMm, 3) + " mm",
+        sigmaText = if (c.placeholderUncertainty) null else "±" + ValueFormat.mm(2 * c.sigmaMm, 3) + " mm (k = 2)",
         placeholderSigma = c.placeholderUncertainty,
         autoConfirmInMs = c.autoConfirmInMs,
         choices = c.choices.map { AssignChoice(it.id.v, plainLabel(it.label, phoneCase, plate)) },
         canConfirm = c.status == CaptureStatus.AWAITING_CONFIRMATION,
         confirmed = c.status == CaptureStatus.CONFIRMED,
+        checkErrorText = c.check?.let { (if (it.errorMm > 0) "+" else "") + ValueFormat.mm(it.errorMm, 3) + " mm" },
     )
 }
 

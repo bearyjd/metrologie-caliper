@@ -1,7 +1,10 @@
 package io.github.bearyjd.metrologie.export
 
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /** Drawing layers. Dimension layers are named after the value class of the dimensioned parameter (CAD_INTEGRATION section 5). */
 public enum class DrawLayer(public val dxfColor: Int, public val svgColor: String) {
@@ -18,6 +21,8 @@ public sealed interface DrawEntity {
     public val layer: DrawLayer
     public data class Line(val x1: Double, val y1: Double, val x2: Double, val y2: Double, override val layer: DrawLayer) : DrawEntity
     public data class Circle(val cx: Double, val cy: Double, val r: Double, override val layer: DrawLayer) : DrawEntity
+    /** Counter-clockwise from [startDeg] to [endDeg]. */
+    public data class Arc(val cx: Double, val cy: Double, val r: Double, val startDeg: Double, val endDeg: Double, override val layer: DrawLayer) : DrawEntity
     public data class Text(val x: Double, val y: Double, val height: Double, val text: String, override val layer: DrawLayer) : DrawEntity
 }
 
@@ -29,6 +34,8 @@ public class Drawing(public val title: String, public val banner: List<String>, 
         for (e in entities) when (e) {
             is DrawEntity.Line -> { add(e.x1, e.y1); add(e.x2, e.y2) }
             is DrawEntity.Circle -> { add(e.cx - e.r, e.cy - e.r); add(e.cx + e.r, e.cy + e.r) }
+            // the whole circle: never too small
+            is DrawEntity.Arc -> { add(e.cx - e.r, e.cy - e.r); add(e.cx + e.r, e.cy + e.r) }
             is DrawEntity.Text -> { add(e.x, e.y); add(e.x + e.text.length * e.height * 0.62, e.y + e.height) }
         }
         return doubleArrayOf(x0, y0, x1, y1)
@@ -72,15 +79,15 @@ public object Drawings {
             text(labelX ?: min(x0, x1), at + (if (s > 0) 1.5 else -TEXT_H - 1.5), t, l)
         }
 
-        /** Vertical dimension between y0 and y1 with the dimension line at x = [at]. */
-        fun dimV(y0: Double, y1: Double, fromX: Double, at: Double, name: String, shown: Double? = null, labelRight: Boolean = false) {
+        /** Vertical dimension between y0 and y1 with the dimension line at x = [at]; the text sits at its middle unless [labelY] says where. */
+        fun dimV(y0: Double, y1: Double, fromX: Double, at: Double, name: String, shown: Double? = null, labelRight: Boolean = false, labelY: Double? = null) {
             val (t, l) = label(name, shown)
             val s = if (at >= fromX) 1.0 else -1.0
             line(fromX + s * 1.0, y0, at + s * 1.5, y0, l); line(fromX + s * 1.0, y1, at + s * 1.5, y1, l)
             line(at, y0, at, y1, l)
             arrow(at, y0, 0.0, 1.0, l); arrow(at, y1, 0.0, -1.0, l)
             val tx = if (labelRight) at + 1.5 else at - 1.5 - t.length * TEXT_H * 0.62
-            text(tx, (y0 + y1) / 2 - TEXT_H / 2, t, l)
+            text(tx, labelY ?: ((y0 + y1) / 2 - TEXT_H / 2), t, l)
         }
 
         /** Diameter [y0] to [y1] dimensioned across the part itself at [x], with a leader up to the text at y = [textY]. */
@@ -100,6 +107,28 @@ public object Drawings {
             text(tx, ty, "DIA $t", l)
         }
     }
+
+    /** Plan view and, to its right, side view of a plate L x W x T with their three dimensions. */
+    private fun B.plateViews(l: Double, w: Double, t: Double) {
+        val x0 = l + 90.0
+        rect(0.0, 0.0, l, w); rect(x0, 0.0, x0 + t, w)
+        dimH(0.0, l, 0.0, -10.0, "L"); dimV(0.0, w, 0.0, -10.0, "W"); dimH(x0, x0 + t, 0.0, -10.0, "T", labelX = x0 - 6.0)
+        text(x0, w + 3.0, "side view", DrawLayer.NOTES)
+        text(0.0, -22.0, "plan view", DrawLayer.NOTES)
+    }
+
+    /** Position (edge to first feature) and next dimension along y, right of the plate, with texts that never share a line. Returns the higher text's y. */
+    private fun B.dimsUp(l: Double, first: Double, second: Double?, firstName: String, secondName: String): Double {
+        val y1 = first / 2 - TEXT_H / 2
+        dimV(0.0, first, l, l + 6.0, firstName, labelRight = true, labelY = y1)
+        if (second == null) return y1
+        val y2 = max((first + second) / 2 - TEXT_H / 2, y1 + TEXT_H + 1.5)
+        dimV(first, second, l, l + 14.0, secondName, labelRight = true, labelY = y2)
+        return y2
+    }
+
+    private const val TABLE_COLUMN = 80.0
+    private const val TABLE_ROW = 5.0
 
     public fun of(m: ExportModel): Drawing {
         val part = PartGeometry.from(m)
@@ -126,6 +155,54 @@ public object Drawings {
                 b.text(x0, w + 3.0, "side view", DrawLayer.NOTES)
                 b.text(0.0, -22.0, "plan view", DrawLayer.NOTES)
                 topY = w + 32.0
+            }
+            is PartGeometry.PlateGrid -> {
+                val (l, w, t) = Triple(part.l, part.w, part.t)
+                b.plateViews(l, w, t)
+                for (h in part.holes) b.e += DrawEntity.Circle(h.cx, h.cy, h.diameter / 2, DrawLayer.OUTLINE)
+                var top = -TEXT_H
+                if (part.regular) {
+                    val (ex, ey) = part.holes[0].cx to part.holes[0].cy
+                    b.dimH(0.0, ex, w, w + 10.0, "ex")
+                    if (part.nx > 1) b.dimH(ex, part.holes[1].cx, w, w + 20.0, "px", labelX = ex)
+                    top = b.dimsUp(l, ey, if (part.ny > 1) part.holes[part.nx].cy else null, "ey", "py")
+                }
+                val one = if (part.equal) "d" else if (part.holes.size == 1) "d_0_0" else null
+                val last = part.holes.last()
+                if (one != null) b.dimDia(last.cx, last.cy, last.diameter / 2, l + 9.0, max(w - 4.0, top + TEXT_H + 1.5), one)
+                // Positions and diameters that belong to one hole only go into a table: one dimension line each would hide the part.
+                val columns = (if (part.regular) emptyList() else listOf("x", "y")) + (if (one == null) listOf("d") else emptyList())
+                if (columns.isNotEmpty()) {
+                    b.text(0.0, -32.0, "hole table: x and y of the centre from the corner x = y = 0, d diameter; the numbers stand next to the holes", DrawLayer.NOTES)
+                    for (k in part.holes.indices) {
+                        val id = "${k % part.nx}_${k / part.nx}"; val h = part.holes[k]
+                        b.text(h.cx + h.diameter / 2 + 0.5, h.cy - TEXT_H / 2, id, DrawLayer.NOTES)
+                        columns.forEachIndexed { c, n -> b.label("${n}_$id").let { (s, layer) -> b.text(c * TABLE_COLUMN, -32.0 - (k + 1) * TABLE_ROW, s, layer) } }
+                    }
+                }
+                topY = w + 32.0
+            }
+            is PartGeometry.SlotPlate -> {
+                val (l, w, t) = Triple(part.l, part.w, part.t)
+                val r = part.slotWidth / 2
+                b.plateViews(l, w, t)
+                b.line(part.x0, part.ey, part.x1, part.ey); b.line(part.x1, part.ey + part.slotWidth, part.x0, part.ey + part.slotWidth)
+                b.e += DrawEntity.Arc(part.x1, part.y, r, 270.0, 90.0, DrawLayer.OUTLINE); b.e += DrawEntity.Arc(part.x0, part.y, r, 90.0, 270.0, DrawLayer.OUTLINE)
+                b.dimH(0.0, part.ex, w, w + 10.0, "ex"); b.dimH(part.ex, part.ex + part.slotLength, w, w + 20.0, "sl", labelX = part.ex)
+                b.dimsUp(l, part.ey, part.ey + part.slotWidth, "ey", "sw")
+                topY = w + 32.0
+            }
+            is PartGeometry.LBracket -> {
+                val outline = listOf(0.0 to 0.0, part.a to 0.0, part.a to part.t1, part.t2 to part.t1, part.t2 to part.b, 0.0 to part.b)
+                for (k in outline.indices) { val (p, q) = outline[k] to outline[(k + 1) % 6]; b.line(p.first, p.second, q.first, q.second) }
+                b.dimH(0.0, part.a, 0.0, -10.0, "A"); b.dimV(0.0, part.b, 0.0, -10.0, "B")
+                b.dimH(0.0, part.t2, part.b, part.b + 10.0, "t2"); b.dimV(0.0, part.t1, part.a, part.a + 8.0, "t1", labelRight = true)
+                // seen from the end of leg 1: its end face, and above it the inside of leg 2
+                val x0 = part.a + 90.0
+                b.rect(x0, 0.0, x0 + part.width, part.b); b.line(x0, part.t1, x0 + part.width, part.t1)
+                b.dimH(x0, x0 + part.width, 0.0, -10.0, "Wd")
+                b.text(x0, part.b + 3.0, "side view", DrawLayer.NOTES); b.text(0.0, -22.0, "front view", DrawLayer.NOTES)
+                topY = part.b + 22.0
             }
             is PartGeometry.Block -> {
                 val (l, w, h) = Triple(part.l, part.w, part.h)
@@ -203,6 +280,11 @@ public object Svg {
             for (e in es) when (e) {
                 is DrawEntity.Line -> sb.append("<line x1=\"${X(e.x1)}\" y1=\"${Y(e.y1)}\" x2=\"${X(e.x2)}\" y2=\"${Y(e.y2)}\"/>\n")
                 is DrawEntity.Circle -> sb.append("<circle cx=\"${X(e.cx)}\" cy=\"${Y(e.cy)}\" r=\"${Fmt.num(e.r, 3)}\"/>\n")
+                is DrawEntity.Arc -> {
+                    fun at(deg: Double) = "${X(e.cx + e.r * cos(deg * PI / 180))} ${Y(e.cy + e.r * sin(deg * PI / 180))}"
+                    val large = if ((e.endDeg - e.startDeg + 360) % 360 > 180) 1 else 0
+                    sb.append("<path d=\"M ${at(e.startDeg)} A ${Fmt.num(e.r, 3)} ${Fmt.num(e.r, 3)} 0 $large 0 ${at(e.endDeg)}\"/>\n")
+                }
                 is DrawEntity.Text -> sb.append("<text x=\"${X(e.x)}\" y=\"${Y(e.y)}\" font-size=\"${Fmt.num(e.height, 2)}\" fill=\"${layer.svgColor}\" stroke=\"none\">${Fmt.xmlEscape(e.text)}</text>\n")
             }
             sb.append("</g>\n")
@@ -213,7 +295,7 @@ public object Svg {
 }
 
 /**
- * ASCII DXF writer, AutoCAD R12 style (AC1009): HEADER, LTYPE and LAYER tables, ENTITIES with LINE, CIRCLE and
+ * ASCII DXF writer, AutoCAD R12 style (AC1009): HEADER, LTYPE and LAYER tables, ENTITIES with LINE, CIRCLE, ARC and
  * TEXT only. Dimensions are explicit geometry (no DIMENSION entities, no blocks), so every viewer draws the same.
  * Read and audited with ezdxf by the export check in CI (BACKLOG E6-6). UNVERIFIED in FreeCAD, LibreCAD or CAM tools (Experiment 12).
  */
@@ -235,6 +317,7 @@ public object Dxf {
         for (e in d.entities) when (e) {
             is DrawEntity.Line -> { g(0, "LINE"); g(8, e.layer.name); g(10, e.x1); g(20, e.y1); g(30, 0.0); g(11, e.x2); g(21, e.y2); g(31, 0.0) }
             is DrawEntity.Circle -> { g(0, "CIRCLE"); g(8, e.layer.name); g(10, e.cx); g(20, e.cy); g(30, 0.0); g(40, e.r) }
+            is DrawEntity.Arc -> { g(0, "ARC"); g(8, e.layer.name); g(10, e.cx); g(20, e.cy); g(30, 0.0); g(40, e.r); g(50, e.startDeg); g(51, e.endDeg) }
             is DrawEntity.Text -> { g(0, "TEXT"); g(8, e.layer.name); g(10, e.x); g(20, e.y); g(30, 0.0); g(40, e.height); g(1, Fmt.oneLine(e.text)) }
         }
         g(0, "ENDSEC"); g(0, "EOF")

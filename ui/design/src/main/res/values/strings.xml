@@ -51,6 +51,7 @@
     <string name="confirm_cancel">Cancel</string>
     <string name="confirm_auto_in">Auto-confirms in %1$d ms unless retaken</string>
     <string name="confirm_placeholder_sigma">Uncertainty is a placeholder</string>
+    <string name="confirm_check_error">In the gauge-block check this caliper read %1$s off at this length. The value is not changed.</string>
     <string name="confirm_sigma">Uncertainty used: %1$s</string>
 
     <!-- Conflict card and banner. -->
