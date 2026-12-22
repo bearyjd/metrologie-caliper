@@ -168,6 +168,17 @@ class ConstraintsTest {
         assertEquals(ModelStatus.DETERMINED_UNVERIFIED, plate.analyse(readings.dropLast(1)).status)
     }
 
+    @Test fun manySmallDisagreementsAreInconsistentAndNameASuspect() {
+        // Five pairs of readings, each off by z = 2.5 (0.106 mm at 0.03 mm sigma): no reading fails on its own, together they do.
+        val shaft = ConstraintModel.of(Templates.steppedShaft(5))
+        val tr = (1..5).flatMap { listOf("D_$it" to 20.0, "l_$it" to 20.0) }.toMap()
+        val rs = (1..5).flatMap { listOf(shaft.read("dia_$it", tr), shaft.read("dia_$it", tr, bias = 0.106 + 0.001 * it, id = "again$it")) }
+        assertTrue(shaft.analyse(rs.take(2)).consistent)
+        val a = shaft.analyse(rs)
+        assertEquals(ModelStatus.INCONSISTENT, a.status)
+        assertEquals(setOf("m-dia_5", "again5"), a.suspects.map { it.id.v }.toSet())
+    }
+
     @Test fun failedAssumptionTestSuggestsRelaxingNotRetaking() {
         // Row 1 of the grid is offset by 0.6 mm: regular_grid is wrong, the readings are fine.
         val skewed = truth.toMutableMap().also { it["x_0_1"] = it.getValue("x_0_1") + 0.6; it["x_1_1"] = it.getValue("x_1_1") + 0.6 }
