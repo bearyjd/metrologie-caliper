@@ -75,8 +75,9 @@ public data class OutputDef(val name: String, val label: String, val expr: Expr,
 public data class FeatureDef(val id: String, val kind: FeatureKind, val label: String)
 
 /**
- * A parametric part template as data. [hash] is the SHA-256 of a canonical text of everything above, so a stored
- * `TemplateInstance.templateHash` pins the exact definition (I-20).
+ * A parametric part template as data. [hash] is the SHA-256 of [canonicalText], so a stored `TemplateInstance.templateHash`
+ * pins the definition (I-20). The canonical text leaves out the wording (labels, actions, cues, cautions, relax hints);
+ * [TemplateJson] holds everything. Changing the canonical text of a shipped template stops saved projects from opening.
  */
 public class TemplateDef(
     public val id: String,
