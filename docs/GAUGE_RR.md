@@ -50,7 +50,7 @@ One part; fewer than 2 readings in a cell; a missing part/session cell or unequa
 
 ## Checks
 
-`GaugeRrTest` has a hand-worked 2 x 2 x 2 example and the published figures of source 4 (from its printed mean squares; its raw readings were not copied, so the mean-square step is checked by the hand example only).
+`GaugeRrTest` has a hand-worked 2 x 2 x 2 example, a hand-worked 4 x 3 x 2 example whose interaction mean square differs from the repeatability mean square, and the published figures of source 4 (from its printed mean squares; its raw readings were not copied, so the mean-square step is checked by the hand example only).
 
 ## Sources
 

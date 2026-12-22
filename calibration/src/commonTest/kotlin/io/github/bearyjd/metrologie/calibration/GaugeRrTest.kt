@@ -55,6 +55,45 @@ class GaugeRrTest {
         assertEquals(4, r.ndc)
     }
 
+    @Test fun matchesAHandComputedExampleWithInteractionAndUnequalCounts() {
+        // 4 parts x 3 sessions x 2 repeats (all three counts differ). Cell mean = 10 + part + session + 0.03 * u * w, readings
+        // at cell mean -0.01 and +0.01. Each set of effects sums to zero, so each sum of squares is read off its own effects.
+        val part = listOf(-0.15, -0.05, 0.05, 0.15)
+        val session = listOf(-0.03, 0.0, 0.03)
+        val u = listOf(1, -1, -1, 1)
+        val w = listOf(1, 0, -1)
+        val data = part.indices.flatMap { i ->
+            session.indices.flatMap { j ->
+                val m = 10.0 + part[i] + session[j] + 0.03 * u[i] * w[j]
+                cell("P$i", "$j", m - 0.01, m + 0.01)
+            }
+        }
+        // SS part = 3 * 2 * 0.05 = 0.3 (3 df). SS session = 4 * 2 * 0.0018 = 0.0144 (2 df).
+        // SS interaction = 2 * 8 * 0.03^2 = 0.0144 (6 df). SS repeatability = 24 * 0.01^2 = 0.0024 (12 df).
+        val r = GaugeRr.analyse(data)
+        assertEquals(0.1, r.meanSquares.part, 1e-12)
+        assertEquals(0.0072, assertNotNull(r.meanSquares.session), 1e-12)
+        assertEquals(0.0024, assertNotNull(r.meanSquares.interaction), 1e-12)
+        assertEquals(0.0002, r.meanSquares.repeatability, 1e-12)
+        // interaction (0.0024 - 0.0002) / 2 = 0.0011; session (0.0072 - 0.0024) / 8 = 0.0006;
+        // part (0.1 - 0.0024) / 6 = 0.0976 / 6; GRR = 0.0002 + 0.0006 + 0.0011 = 0.0019; total = 0.109 / 6.
+        assertEquals(0.0006, assertNotNull(r.variance.session), 1e-12)
+        assertEquals(0.0011, assertNotNull(r.variance.interaction), 1e-12)
+        assertEquals(0.0976 / 6, r.variance.part, 1e-12)
+        assertEquals(0.0019, r.variance.gaugeRr, 1e-12)
+        assertEquals(100 * sqrt(57.0 / 545.0), r.percentGrr, 1e-9) // 32.34 %
+        assertEquals(4, r.ndc) // sqrt(2 * (0.0976 / 6) / 0.0019) = 4.14
+    }
+
+    @Test fun negativeComponentEstimatesAreReportedAsZero() {
+        // Mean squares chosen so that all three differences are negative.
+        val v = GaugeRr.fromMeanSquares(GaugeMeanSquares(part = 0.0001, session = 0.0001, interaction = 0.0004, repeatability = 0.0009), 4, 3, 2).variance
+        assertEquals(0.0, v.session)
+        assertEquals(0.0, v.interaction)
+        assertEquals(0.0, v.part)
+        assertEquals(0.0009, v.gaugeRr, 1e-12)
+    }
+
     @Test fun oneSessionReportsReproducibilityAsNotMeasured() {
         val r = GaugeRr.analyse(cell("A", "1", 10.00, 10.02) + cell("B", "1", 10.10, 10.12))
         assertNull(r.variance.reproducibility)
