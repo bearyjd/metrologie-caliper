@@ -1,6 +1,6 @@
 # Prioritised implementation backlog (Wave 2)
 
-Status: 2026-12-06. Handed to coding agents. Phases follow `ROADMAP.md`; acceptance numbers (AC-nn) are defined in `MVP.md` §7; experiment IDs in `EXPERIMENTS.md`; open questions in `OPEN_QUESTIONS.md`. Module, type, path and format names follow `ARCHITECTURE.md` (§3-5), `DATA_MODEL.md`, `PROJECT_FORMAT.md` and `adr/` (reconciled 2026-12-06; see "Reconciliation notes" at the end). **Nothing here has been built.** Every threshold is a pre-registered proposal; if an experiment changes a number, update this file in the same change.
+Status: written 2026-12-06, story status added 2026-12-22. Handed to coding agents. Phases follow `ROADMAP.md`; acceptance numbers (AC-nn) are defined in `MVP.md` §7; experiment IDs in `EXPERIMENTS.md`; open questions in `OPEN_QUESTIONS.md`. Module, type, path and format names follow `ARCHITECTURE.md` (§3-5), `DATA_MODEL.md`, `PROJECT_FORMAT.md` and `adr/` (reconciled 2026-12-06; see "Reconciliation notes" at the end). **Most of Phases 1 to 3 is built; see "Status per story", checked against the code on 2026-12-22.** The story texts below are the original plan and were not rewritten. Every threshold is a pre-registered proposal; if an experiment changes a number, update this file in the same change.
 
 ## How to use this backlog
 
@@ -9,6 +9,100 @@ Status: 2026-12-06. Handed to coding agents. Phases follow `ROADMAP.md`; accepta
 - **Definition of Done (all stories):** unit tests for new logic; CI green on the `foss` and `arcore` flavours of `:app` (flavour dimension `spatial`; library modules have no flavours; ARCHITECTURE §5.4, ADR-0008); no new dependency outside the SPDX allow-list (LICENSING §8); no ARCore, GMS, ML Kit, Firebase or Play types in the `foss` flavour or in any persisted record; no `INTERNET` permission in any variant until companion stage C1 (ADR-0009); every user-visible number carries its provenance badge (`ValueClass`, with `ValueSource` and `Confirmation` available on long press) and uncertainty (stored as standard uncertainty k = 1, displayed as U at k = 2; DATA_MODEL §4.1); new strings pass the claims lint (AC-21); a short note in the relevant doc if behaviour or a number changed; evidence labels (VERIFIED/DEMONSTRATED/PLAUSIBLE/HYPOTHESIS/FUTURE) kept in any doc touched.
 - **Rules for agents:** do not vendor Sylvac libraries or PDFs (Sylvac Free License); do not copy code from unlicensed repos (`Bluetooth-Calipers`, `esp32-caliper`, `pymtprotocol`); do not add NC-licensed model weights; do not use `security-crypto`; never persist ARCore anchors or world poses (DATA_MODEL I-11); keep every KMP module (`:core:*`, `:engine:*`, `:drivers:api`, `:drivers:decoders`, `:session`, `:project`, ...) free of `android.*`, `java.*` and `javax.*` imports in `commonMain` (ARCHITECTURE §5.1 rule 2; ADR-0004); append every raw instrument frame (bytes plus `ClockStamp`, `CLOCK_BOOTTIME`) to the raw log before decoding and keep decoder id and version with every reading (DATA_MODEL I-2); never rewrite ledger lines or raw frames (I-1); do not claim accuracy (MVP §6).
 - **Conditional stories** are marked **[GATE-x]** and must not be started until the gate in `EXPERIMENTS.md` §1.3 has a recorded decision.
+
+---
+
+## Status per story (2026-12-22, `main` at 3751a50)
+
+Checked against the code and tests (VERIFIED by reading; test results are DEMONSTRATED on the JVM or in CI only). **Done**: the software criteria are met. **Built**: the code exists, but an acceptance criterion needs a device, a program or people. **Partly**: the listed part is missing. No state here says that anything ran on a phone, and uncertainties stay `PLACEHOLDER`.
+
+| Story | State | Evidence or what is missing |
+|---|---|---|
+| E0-1 | Done | `:calibration:analyseCaliperCheck`, unit-tested |
+| E0-2 | Needs hardware | Exp 20 not run; there is no instrument-profile file or schema |
+| E0-3 | Replaced | Own marker board instead of ChArUco (ADR-0011), SVG and PDF. One print measured 99.5 mm on a 100 mm bar, so the 0.15 % criterion is not shown |
+| E0-4, E0-5, E0-6 | Not built | Need a phone and prints. GATE-C has no recorded decision |
+| E0-7 | Needs hardware | Bluetooth driver is in the app; no GATT caliper has been connected (OQ-18) |
+| E0-8 | Partly | One GemRed session, five presses recorded, not 100 (`results/2026-12-11-gemred-hid.md`) |
+| E0-9 | Partly | ARCore scale spike ran on 2026-12-13 and was dropped; no G-1 to G-5 report or network-off test |
+| E0-10 | Not built | Only a synthetic sweep of the app's own detector exists |
+| E0-11 | Not done | No gate decision is recorded; the owner approved building ahead of the experiments |
+| E1-1 | Done | Fewer modules than planned: no `:project:android`, `:testing:simulator` or `:perception:arcore` |
+| E1-2 | Partly | #153, #160. Missing: licence-direction rule and ARCore, Bluetooth and native containment rules |
+| E1-3 | Done | #143. Finds wording, not paraphrases |
+| E1-4 | Done | `dco.yml`, `CONTRIBUTING.md` |
+| E1-5 | Partly | Application `LICENSE`, `NOTICE` and generated listing (#153). Other tiers need OQ-20; licence texts and NOTICE files of dependencies are not reproduced |
+| E2-1 | Done | Replay and simulated instrument live in `:drivers:api` |
+| E2-2 | Built | Checked against the published example and synthetic frames; AC-01 and AC-03 need a Sylvac |
+| E2-3 | Partly | Kable transport with reconnect; no raw `BluetoothGatt` implementation. AC-02 needs hardware |
+| E2-4 | Not built | No foreground service; reconnecting pauses while the app is in the background |
+| E2-5, E2-6 | Done | Manual entry; stable-reading rule |
+| E2-7 | Partly | #154, outside jaws. Missing: inside-jaw offset, depth, reuse in another project, a stored `InstrumentProfile`. No real check |
+| E2-8 | Partly | Raw input log on the Devices screen. Missing: stored inspector sessions and replay in the app |
+| E2-9 | Built | A GemRed's keys reached the app and an inch-mode press was refused (2026-12-11); AC-04 (100 of 100) not run |
+| E2-10 | Done | I-17 tested |
+| E2-11 | Not built | GATE-A; needs hardware |
+| E3-1 | Partly | Types done. Only the template schema is published; there are no JSON Schemas for the data model |
+| E3-2, E3-3 | Done | JVM tests, including torn tails, forks and damaged archives. `:project:android` was not needed as a module |
+| E3-4 | Done | Readings format 3 (#164). Not opened in LibreOffice |
+| E3-5 | Done | #151; limits in PROJECT_FORMAT 9.3; not checked against a real caliper's frames |
+| E3-6 | Done | JVM tests, reopen included |
+| E3-7 | Partly | #163. Missing: a golden project per past format version; the Python verifier waits for the companion |
+| E4-1 | Done | #157. No Cholesky kernel, and nothing uses one |
+| E4-2 | Partly | `+ - * /` and `sqrt`; no `sin`, `cos`, `atan2` (no template needs them) |
+| E4-3 | Partly | #162. The geometry program is not part of a template |
+| E4-4, E4-5, E4-6 | Done | #149, synthetic readings |
+| E4-7 | Partly | Least squares with covariance; no Huber loss |
+| E4-8 | Done | AC-07, #157 |
+| E4-9 | Done | `PlannerTest` |
+| E4-10 | Done | AC-08, #149 |
+| E4-11 | Partly | Assumptions toggle and replan. Missing: a datum confirmation step, discrete choices stored as assumptions |
+| E4-12 | Partly | #149. AC-09 is not met for some plates with `equal_diameter` off; owner decision |
+| E4-13 | Done | #157. Runs on a GitHub runner, not in a container; blocks a merge only if the owner makes it a required check |
+| E4-14 | Not built | Needs a phone (AC-10) |
+| E4-15 | Partly | #166, SYNTHETIC logs only; needs a recorded session |
+| E4-16 | Not needed so far | GATE-E is not recorded; the oracles found no unexplained disagreement |
+| E5-1 | Partly | App, project list and settings; no first-launch statement |
+| E5-2 | Partly | Connect, live value and check summary; no zero-check step. Connect is refused with no project open (STATUS, known defects). Not run with a Sylvac |
+| E5-3 | Partly | Template picker and assumptions; no datum or instrument-inventory step |
+| E5-4, E5-5 | Built | AC-18 and AC-17 need people |
+| E5-6 | Built | Wording tested in JVM tests; the colour rule (AC-24) has no recorded review |
+| E5-7 | Partly | Readings can be opened and corrected on the Measure screen; there is no single review table with class, U and basis |
+| E5-8 | Partly | Live preview with a schematic list; no photo with drawn dimensions |
+| E5-9 | Done | #165; not for a printed case; not seen on a device |
+| E5-10 | Partly | No recorded pass over the failure paths |
+| E5-11 | Not built | Needs a phone (AC-19) |
+| E6-1, E6-2, E6-3 | Done | #144, #152, #155, all built-in templates (AC-14 in CI) |
+| E6-4 | Built | STL and 3MF are read back in CI; AC-15 needs Snapmaker Orca |
+| E6-5 | Built | Read by ezdxf in CI; AC-16 needs FreeCAD and LibreCAD |
+| E6-6 | Partly | #144. FreeCAD is not in the job |
+| E6-7 | Partly | Macro written, never run in FreeCAD and not offered in the app |
+| E6-8 | Done | `export.json` and the level shown on the Export screen; SYNTHETIC label #164 |
+| E7-1 | Partly | #156, reproducible unsigned build. Signing, F-Droid metadata and channels need OQ-25 |
+| E7-2 | Partly | #142. Review by someone other than the author has not happened |
+| E7-3 | Done | #147; the protocol has not been used |
+| E7-4 | Partly | #146, computation only; no capture in the app, no study |
+| E7-5 | Needs people and hardware | OQ-28 |
+| E8-1 | Partly | Board PDF and six-length check; the result is not saved to the project |
+| E8-2 | Partly | CameraX preview and analysis in `:feature:viewfinder`; no 12 MP capture, focus lock or `FrameSource` |
+| E8-3 | Not built |  |
+| E8-4 | Partly | Own detector with an assumed camera model, not OpenCV; accuracy not measured |
+| E8-5 | Partly | Interface and `MarkerOnlyPerception`; no gyro bridge or object tracking |
+| E8-6, E8-7, E8-8 | Not built | E8-7 and E8-8 depend on GATE-C |
+| E8-9 | Not built | The photo sketch and tapped outline (ADR-0015, 0018, 0019) are a different feature; they give ESTIMATED shapes |
+| E8-10, E8-11 | Not built | GATE-D; legal review. The `arcore` flavour links no ARCore |
+| E8-12 | Needs hardware |  |
+| E9-1 to E9-5 | Not built | E9-1 is gated by the value test; whether a companion is wanted is the owner's decision |
+| E10-1 to E12-3 | Not built | Gated or future |
+| L-1 | Done | #150. Counsel's review is open (OQ-32) |
+| L-2 | Partly | Section 7 wording is in `NOTICE`; the owner reports a lawyer's review of the wording. Releasing an `arcore` binary is still gated (OQ-31) |
+| L-3 | Done for 2026-12-22 | #148; repeat at each release |
+| L-4 | Partly | #150. Hasselt thesis, ARCAD and the SPATA paper not readable; Reddit, Scholar and Codeberg not searched |
+| L-5 | Done | #160; permission tables are checked against the APKs |
+| V-1 | Not done | Needs recorded logs and a dataset licence (OQ-20) |
+| V-2 | Not built |  |
+| V-3 | Needs hardware |  |
+| H-1, H-2 | Needs hardware | OQ-17, OQ-18 |
 
 ---
 
@@ -245,7 +339,7 @@ Status: 2026-12-06. Handed to coding agents. Phases follow `ROADMAP.md`; accepta
 
 ## Recommendations
 
-1. Execute Phase 0b stories E0-1..E0-11 first, with E4-1..E4-3 (planner spike) in parallel; do not open E1-1 until E0-11 records the gates.
+1. Run the Phase 0b experiments that need hardware next (E0-2, E0-7, E0-8). The original rule, no E1-1 before the gates, was superseded by the owner's decision of 2026-12-07 to build first.
 2. Let agents take S and M stories independently; assign L stories (E5-4, E6-3, E8-2, E8-5, E8-7, E9-1) only with a written design note and a second reviewer.
 3. Keep conditional stories (E2-9, E2-11, E4-16, E6-3, E6-4, E8-10, E8-11, E9-1, E10-x) out of sprints until their gate is recorded.
 4. Treat the Definition of Done as a merge gate: the claims lint, licence allow-list and provenance rules are cheap now and expensive to retrofit.
