@@ -55,7 +55,9 @@ cites them) before they are decoded.
 
 `RecordInstrumentCheck(id, request)` takes a typed table of outside-jaw readings of gauge blocks and writes an `InstrumentCheck` record
 (zero offset, scale error, repeatability, U) into the open project, with the typed table in `calibration/<id>.observations.json`. Too few or
-inconsistent readings are `Rejected` and nothing is written; the limits are ASSUMED (`GaugeBlockLimits`). `instruments[].check` shows the newest one.
+inconsistent readings are `Rejected` and nothing is written; the limits are ASSUMED (`GaugeBlockLimits`).
+Blocks whose mean errors differ by more than 0.1 mm contradict each other, and a U above 0.2 mm would make the consistency test of the part
+readings nearly blind: both are `Rejected` as well. `instruments[].check` shows the newest one.
 
 A capture first recorded after the check carries its `CalibrationRef` and its uncertainty (basis `GAUGE_BLOCK_CHECK`) if the checked instrument sent
 it and the check covers it: outside jaws, not a ligament (web, wall, edge distance), within the block lengths, not MIN/MAX/HOLD/DELTA.
@@ -119,7 +121,8 @@ import. Archives for other projects, new ids and forks are unaffected.
 - A gauge-block check belongs to one project; it is not carried over to another. Inside-jaw offset and depth mode have no entry.
 - The whole uncertainty of a checked reading counts as shared by all readings of that check (DATA_MODEL I-16): it adds linearly and repeats never
   shrink it, not even the part that is independent scatter. The consistency test uses the same sigma, so it cannot see a bias that all
-  readings share, and a caliper with a large bias is cross-checked less sharply.
+  readings share, and a caliper with a large bias is cross-checked less sharply
+  (U is capped at 0.2 mm, ASSUMED).
 - Templates are code-defined and hash-checked on open.
 - Evidence labels: the behaviour above is DEMONSTRATED by the simulator tests only; nothing was exercised with real
   instruments in this module.

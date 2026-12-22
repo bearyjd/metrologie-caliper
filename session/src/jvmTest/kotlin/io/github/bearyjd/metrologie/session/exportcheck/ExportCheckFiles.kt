@@ -67,6 +67,11 @@ internal object ExportCheckFiles {
             CaseCutout(CutoutRole.CAMERA, -70.0, -30.0, -45.0, -8.0), CaseCutout(CutoutRole.BUTTON, -10.0, -36.0, 8.0, -33.0),
             CaseCutout(CutoutRole.PORT, 72.0, -6.0, 75.0, 6.0), CaseCutout(CutoutRole.SPEAKER, 20.0, 33.0, 34.0, 36.0), CaseCutout(CutoutRole.BUTTON, -75.0, 5.0, -73.0, 15.0),
         ))),
+        // Cut-outs tapped point by point (ADR-0019): an L whose opening ends at the edge of the phone, and a triangle.
+        TemplateCase("block_tapped", "block", "block", phone, "T" to 10.0, CaseSketch(9.5, listOf(
+            CaseCutout.polygon(CutoutRole.CAMERA, listOf(-72.0 to -30.0, -40.0 to -31.0, -39.0 to -18.0, -58.0 to -17.0, -57.0 to -4.0, -72.5 to -5.0).map { OutlinePointMm(it.first, it.second) }),
+            CaseCutout.polygon(CutoutRole.CAMERA, listOf(-20.0 to -10.0, 4.0 to -4.0, -12.0 to 12.0).map { OutlinePointMm(it.first, it.second) }),
+        ))),
         TemplateCase("block_bumpout", "block", "block", phone, "T" to 10.0,
             CaseSketch(9.5, listOf(CaseCutout(CutoutRole.CAMERA, -70.0, -30.0, -45.0, -8.0)), listOf(CaseBumpout(BumpoutKind.EDGE, -7.0, 30.0, 6.0, 36.0, 6.5)))),
     )

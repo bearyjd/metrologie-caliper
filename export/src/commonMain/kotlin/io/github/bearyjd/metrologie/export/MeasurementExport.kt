@@ -92,8 +92,21 @@ public object MeasurementExport {
         "raw_frames_hex", "raw_resolved", "raw_text", "notes", "feature_id", "feature", "plan_item_id",
     )
 
-    private fun csvField(s: String?): String {
-        val v = s ?: ""
+    // A signed number as instruments and manual entry write it: '.' or ',' as separators (also leading, as in "+.5"), an optional
+    // exponent, an optional unit word. Nothing else may follow the digits.
+    private val plainNumber = Regex("[+-]?[0-9.,]+([eE][+-]?[0-9]+)?( ?(mm|in|inch|inches|\"|”|''|deg|°|degree|degrees))?", RegexOption.IGNORE_CASE)
+
+    /** First characters a spreadsheet may read as the start of a formula, full-width forms included. */
+    private const val FORMULA_START = "=+-@\t\r\n\uFF1D\uFF0B\uFF0D\uFF20"
+
+    /**
+     * A field a spreadsheet would read as a formula gets a leading `'`, so it is shown as text. A number as an instrument writes it
+     * (`-12.50`, `-12,50`, `+.5`, `-12.50 mm`) is left alone: it is a recorded reading, not a formula. `readings.json` holds every
+     * text unchanged.
+     */
+    internal fun csvField(s: String?): String {
+        var v = s ?: ""
+        if (v.isNotEmpty() && v[0] in FORMULA_START && !(v.any { it in '0'..'9' } && plainNumber.matches(v))) v = "'$v"
         return if (v.any { it == ',' || it == '"' || it == '\n' || it == '\r' }) "\"" + v.replace("\"", "\"\"") + "\"" else v
     }
 

@@ -120,6 +120,7 @@ public object Scripts {
         else {
             sb.append("corner = ${Fmt.num(sketch.cornerRadiusMm)};    // ESTIMATED from a photo (not measured)\n")
             sb.append("cut_margin = 1.0;  // ASSUMED: extra room around every cut-out\n")
+            if (sketch.cutouts.any { it.isPolygon }) sb.append("cut_round = ${Fmt.num(CaseDesign.OUTLINE_ROUND)};  // ASSUMED, not a fit value: radius for the inward corners of a cut-out tapped point by point\n")
             if (sketch.bumpouts.isNotEmpty()) sb.append("bump_clear = ${Fmt.num(CaseDesign.BUMP_CLEARANCE)};  // ASSUMED, not verified by a print: room around the plug and past its end, on top of the typed protrusion\n")
             sb.append("\n")
         }
@@ -203,6 +204,12 @@ public object Scripts {
         for (c in sk.cutouts) {
             val xa = "cx - ${Fmt.num(c.x1)} - cut_margin"; val xb = "cx - ${Fmt.num(c.x0)} + cut_margin"
             val ya = "cy - ${Fmt.num(c.y1)} - cut_margin"; val yb = "cy - ${Fmt.num(c.y0)} + cut_margin"
+            if (c.isPolygon) {
+                sb.append("    // ${c.role}, tapped point by point (${c.points.size} points, ESTIMATED): grown by cut_margin, inward corners rounded with cut_round\n")
+                sb.append("    translate([0, 0, -1]) linear_extrude(wall + 2) offset(r = -cut_round) offset(r = cut_margin + cut_round) polygon([\n")
+                sb.append(c.points.joinToString(",\n") { "        [cx - (${Fmt.num(it.x)}), cy - (${Fmt.num(it.y)})]" }).append("\n    ]);\n")
+                continue
+            }
             if (c.role == CutoutRole.CAMERA) {
                 sb.append("    // ${c.role}\n    translate([$xa, $ya, -1]) cube([($xb) - ($xa), ($yb) - ($ya), wall + 2]);\n")
                 continue

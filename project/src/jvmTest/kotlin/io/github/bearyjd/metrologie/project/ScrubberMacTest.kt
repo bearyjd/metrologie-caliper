@@ -40,4 +40,81 @@ class ScrubberMacTest {
         assertEquals(JsonPrimitive("a1b2c3d4e5f6"), e["hex"])
         assertEquals(JsonPrimitive("202612071201"), e["stamp"])
     }
+
+    private fun obj(vararg p: Pair<String, String>) = JsonObject(p.associate { it.first to JsonPrimitive(it.second) })
+
+    @Test fun aKnownSerialIsReplacedInTextButNotInsideNumbersHashesOrTimes() {
+        val s = Scrubber(false, null)
+        s.learn(obj("serial" to "123456"))
+        s.learn(obj("serial" to "AB-7.1(x)"))
+        assertEquals("caliper instrument-1, spare instrument-2.", s.text("caliper 123456, spare ab-7.1(X)."))
+        for (kept in listOf("0.123456", "123456.7", "-0,123456 mm", "9123456", "1234567", "2026-12-22T06:24:07.123456Z")) assertEquals(kept, s.text(kept))
+        assertEquals(JsonPrimitive("instrument-1"), s.obj(obj("serial" to "123456"))["serial"])
+    }
+
+    @Test fun aKnownSerialIsFoundNextToLettersAndPunctuation() {
+        val s = Scrubber(false, null)
+        s.learn(obj("serial" to "12345678"))
+        s.learn(obj("serial" to "AB12345"))
+        for ((written, shared) in listOf(
+            "Plate SN12345678" to "Plate SNinstrument-1", "Mitutoyo12345678" to "Mitutoyoinstrument-1", "x 12345678.5" to "x instrument-1.5",
+            "12345678mm_plate" to "instrument-1mm_plate", "SNAB12345" to "SNinstrument-2", "7ab12345x" to "7instrument-2x",
+            "S/N 12345678" to "S/N instrument-1", "caliper#AB12345" to "caliper#instrument-2",
+        )) assertEquals(shared, s.text(written))
+        val hash = "12345678ab12345c".repeat(4)
+        for (kept in listOf(hash, "photos/$hash.jpg", "12345678-0000-1000-8000-00805f9b34fb", "ble-1-1712345678000", "2026-12-22T06:24:07.12345678Z")) assertEquals(kept, s.text(kept))
+    }
+
+    @Test fun aShortSerialNextToLettersIsLeftSoThatFieldNamesSurvive() {
+        val s = Scrubber(false, null)
+        s.learn(obj("serial" to "A256"))
+        assertEquals("sourceManifestSha256", s.text("sourceManifestSha256"))
+        assertEquals("caliper instrument-1", s.text("caliper a256"))
+    }
+
+    @Test fun aKnownAddressIsFoundNextToLetters() {
+        val s = Scrubber(false, null)
+        s.learn(obj("address" to "A1B2C3D4E5F6"))
+        assertEquals("MACble-1x", s.text("MACa1b2c3d4e5f6x"))
+    }
+
+    @Test fun aBlankSerialBecomesAnAlias() {
+        val s = Scrubber(false, null)
+        val o = obj("serial" to "")
+        s.learn(o)
+        assertEquals(JsonPrimitive("instrument-1"), s.obj(o)["serial"])
+        assertEquals(JsonPrimitive("instrument-1"), s.obj(obj("serial" to "  "))["serial"])
+        assertEquals("a note", s.text("a note"))
+    }
+
+    @Test fun aliasesOfAnEarlierRedactionKeepTheirNumbers() {
+        val s = Scrubber(false, null)
+        val lines = listOf(obj("serial" to "BBBB-2222", "id" to "11:22:33:44:55:66"), obj("serial" to "instrument-1", "id" to "ble-1"), obj("notes" to "not instrument-2"))
+        lines.forEach { s.learn(it) }
+        assertEquals(listOf("instrument-3", "instrument-1"), lines.take(2).map { (s.obj(it)["serial"] as JsonPrimitive).content })
+        assertEquals(listOf("ble-2", "ble-1"), lines.take(2).map { (s.obj(it)["id"] as JsonPrimitive).content })
+    }
+
+    @Test fun aSerialTooShortToBeToldApartIsReplacedUnderItsKeyOnly() {
+        val s = Scrubber(false, null)
+        s.learn(obj("serial" to "60"))
+        assertEquals("60 mm", s.text("60 mm"))
+        assertEquals(JsonPrimitive("instrument-1"), s.obj(obj("serial" to "60"))["serial"])
+        assertEquals(JsonPrimitive("3630"), s.obj(obj("channel" to "5010", "bytesHex" to "3630"))["bytesHex"])
+        // ... and in the frame of the serial characteristic, whatever way its id is written
+        for (c in listOf("2a25", "0x2A25", "00002A25-0000-1000-8000-00805F9B34FB", "180a/2a25")) assertEquals(JsonPrimitive(""), s.obj(obj("channel" to c, "bytesHex" to "3630"))["bytesHex"], c)
+        assertEquals(JsonPrimitive("3630"), s.obj(obj("channel" to "f2a25000-0000-1000-8000-00805f9b34fb", "bytesHex" to "3630"))["bytesHex"])
+    }
+
+    @Test fun aSerialSeenOnlyInAFrameIsReplacedInTheLedgersToo() {
+        val rw = RedactionRewrite(ExportOptions(ExportProfile.SHARE), Instant.fromEpochMilliseconds(0))
+        rw.prepare(sequenceOf(obj("channel" to "2a25", "bytesHex" to "534e2d343200")))
+        assertEquals(JsonPrimitive("read with instrument-1"), rw.entry("measurements", obj("notes" to "read with SN-42"))["notes"])
+    }
+
+    @Test fun aTornRawLineIsReplacedByAnEmptyRecord() {
+        val rw = RedactionRewrite(ExportOptions(ExportProfile.SHARE), Instant.fromEpochMilliseconds(0))
+        val f = io.github.bearyjd.metrologie.core.model.ManifestFile("raw/x/s-0001.jsonl", 1, "0".repeat(64), "raw-log", "application/x-ndjson", true, Instant.fromEpochMilliseconds(0))
+        assertEquals("{\"a\":\"b\"}\n{}\n", rw.file(f, "{\"a\":\"b\"}\n{\"channel\":\"2a25\",\"bytesHex\":\"534e".encodeToByteArray())!!.decodeToString())
+    }
 }

@@ -554,7 +554,7 @@ class TappedOutlineSessionTest {
         rig.ok(UserEvent.SaveTappedOutline(Taps.sharpBox))
         rig.ok(UserEvent.CloseProject)
         val m = rig.reopen(id).manifestSnapshot
-        assertEquals("1.2", m.minReaderVersion); assertEquals("1.2", ModelJson.FORMAT_VERSION)
+        assertEquals("1.2", m.minReaderVersion); assertEquals("1.3", ModelJson.FORMAT_VERSION)
         // What an older reader does with that manifest is pinned in the project module (StoreTest.aReaderOlderThanTheTappedOutlineFormatRefusesTheProject).
         rig.ok(UserEvent.OpenProject(id)) // this reader opens it
         assertEquals(Taps.sharpBox, rig.state.outline?.outline)

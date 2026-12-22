@@ -84,6 +84,14 @@
     <string name="sketch_bumpout_typed">%1$s mm, as you typed it (not measured)</string>
     <string name="sketch_bumpout_typed_checked">%1$s mm, as you typed it (not measured). You said it is in millimetres.</string>
     <string name="sketch_drag_hint">Pick Camera, Button, Port, Speaker or Bump-out, then drag a box on the photo. Green is the phone outline; red boxes snap to nearby edges.</string>
+    <string name="sketch_shape_box">Box</string>
+    <string name="sketch_shape_points">Tap a shape</string>
+    <string name="sketch_shape_hint">Tap the corners of the camera opening in order, going round it once. The last point joins the first by itself. The points stay where you tap; they do not snap to edges.</string>
+    <string name="sketch_shape_count">%1$d points. The shape is used only after you tap Finish shape.</string>
+    <string name="sketch_shape_finish">Finish shape</string>
+    <string name="sketch_shape_undo">Undo last point</string>
+    <string name="sketch_shape_clear">Clear points</string>
+    <string name="sketch_shape_row">Shape of %1$d points.</string>
     <string name="sketch_cut_row">%1$s: %2$s x %3$s mm at (%4$s, %5$s)</string>
     <string name="sketch_tap_corners">Tap the four corners of the phone, going around (%1$d of 4)</string>
     <string name="sketch_redo">Start the corners again</string>
@@ -150,7 +158,7 @@
     <string name="projects_share_full">Full (private archive)</string>
     <string name="projects_share_full_body">Keeps everything: photos with their EXIF data, instrument serial numbers and Bluetooth addresses, and the inspector logs. Use it for your own backup or moving to another device of yours. Do not send it to other people.</string>
     <string name="projects_share_share">Share</string>
-    <string name="projects_share_share_body">Removes photo EXIF and maker notes, instrument serial numbers, Bluetooth addresses and inspector logs. The package records what was removed, so the provenance of the readings stays honest. Readings and their uncertainty are kept.</string>
+    <string name="projects_share_share_body">Removes photo EXIF and maker notes, instrument serial numbers, Bluetooth addresses, inspector logs and the exported files (they name the instrument; the receiver can export again). The package records what was removed, so the provenance of the readings stays honest. Readings and their uncertainty are kept.</string>
     <string name="projects_share_go">Write package</string>
     <string name="projects_share_no_destination">No place to write the package was provided by the app.</string>
     <string name="projects_share_done">Package written with profile %1$s: %2$s</string>

@@ -14,6 +14,7 @@ import io.github.bearyjd.metrologie.export.CaseBumpout
 import io.github.bearyjd.metrologie.export.CaseCutout
 import io.github.bearyjd.metrologie.export.CaseSketch
 import io.github.bearyjd.metrologie.export.CutoutRole
+import io.github.bearyjd.metrologie.export.OutlinePointMm
 
 /**
  * How a photo sketch (ADR-0015) is stored in the `features` ledger: features the template does not own, all
@@ -23,6 +24,9 @@ import io.github.bearyjd.metrologie.export.CutoutRole
  *
  * - `sketch-corner`: kind FILLET, no geometry; the radius (mm) is in the role text.
  * - `sketch-cutout-N`: kind OTHER, role `cutout:ROLE`, geometry Outline2D = the four corners (mm from the phone centre).
+ *
+ *   A cut-out tapped point by point (ADR-0019) has role `cutout-polygon:ROLE` and all its points, in the order tapped, as geometry. The role
+ *   differs so that a shape of four points is not read as a box. It needs a reader that knows it ([POLYGON_MIN_READER]).
  *
  * - `sketch-bumpout-N` (ADR-0017): kind OTHER, role `bumpout:KIND:protrusion-mm:VALUE`, geometry Outline2D = the footprint corners. The
  *   protrusion is a number the user TYPED from a caliper reading: it is ESTIMATED with a PLACEHOLDER uncertainty and is not a Measurement.
@@ -40,6 +44,9 @@ internal object SketchFeatures {
     const val BUMPOUT_PREFIX = "sketch-bumpout-"
     /** The format version that first stores bump-outs (PROJECT_FORMAT 5.1: additive field, MINOR bump); older readers must not open such a project. */
     const val BUMPOUT_MIN_READER = "1.1"
+    /** The format version that first stores a cut-out with more than a box (ADR-0019); an older reader would skip the record and export the case without the opening. */
+    const val POLYGON_MIN_READER = "1.3"
+    private const val POLYGON_ROLE_PREFIX = "cutout-polygon:"
     private const val BUMPOUT_ROLE_PREFIX = "bumpout:"
     private const val BUMPOUT_CHECKED = "mm-checked"
     private const val BUMPOUT_BASIS = "photo sketch; footprint ESTIMATED from pixels, not measured; protrusion typed by the user from a caliper reading, not captured as a reading, PLACEHOLDER uncertainty; not confirmed by the user"
@@ -78,10 +85,11 @@ internal object SketchFeatures {
     }
 
     private fun cutoutFeature(id: String, rev: Int, c: CaseCutout, frame: FrameRef) = Feature(
-        id = FeatureId(id), revision = rev, kind = FeatureKind.OTHER, templateRole = CUTOUT_ROLE_PREFIX + c.role.name,
+        id = FeatureId(id), revision = rev, kind = FeatureKind.OTHER, templateRole = (if (c.isPolygon) POLYGON_ROLE_PREFIX else CUTOUT_ROLE_PREFIX) + c.role.name,
         origin = FeatureOrigin.USER_DRAWN, decision = FeatureDecision.PROPOSED, frame = frame,
         geometry = FeatureGeometry.Outline2D(
-            listOf(Vec3(c.x0, c.y0, 0.0), Vec3(c.x1, c.y0, 0.0), Vec3(c.x1, c.y1, 0.0), Vec3(c.x0, c.y1, 0.0)), NORMAL,
+            if (c.isPolygon) c.points.map { Vec3(it.x, it.y, 0.0) }
+            else listOf(Vec3(c.x0, c.y0, 0.0), Vec3(c.x1, c.y0, 0.0), Vec3(c.x1, c.y1, 0.0), Vec3(c.x0, c.y1, 0.0)), NORMAL,
         ),
         valueClass = ValueClass.ESTIMATED, basis = BASIS,
     )
@@ -95,7 +103,7 @@ internal object SketchFeatures {
         valueClass = ValueClass.ESTIMATED, basis = BUMPOUT_BASIS,
     )
 
-    /** The current sketch, or null when none was saved. Unreadable cut-out records are skipped, not guessed; an unreadable bump-out comes back with no number so the export refuses it. */
+    /** The current sketch, or null when none was saved. Unreadable box cut-out records are skipped, not guessed; an unreadable polygon one comes back as a point that is not a number, so the export says so; an unreadable bump-out comes back with no number so the export refuses it. */
     fun current(features: List<Feature>): CaseSketch? {
         val latest = latestById(features)
         val radius = latest[CORNER_ID]?.takeIf { it.decision != FeatureDecision.REJECTED }
@@ -104,6 +112,12 @@ internal object SketchFeatures {
             .filter { it.id.v.startsWith(CUTOUT_PREFIX) && it.decision != FeatureDecision.REJECTED }
             .sortedBy { it.id.v.removePrefix(CUTOUT_PREFIX).toIntOrNull() ?: Int.MAX_VALUE }
             .mapNotNull { f ->
+                if (f.templateRole?.startsWith(POLYGON_ROLE_PREFIX) == true) {
+                    val role = CutoutRole.entries.firstOrNull { it.name == f.templateRole?.removePrefix(POLYGON_ROLE_PREFIX) }
+                    val pts = (f.geometry as? FeatureGeometry.Outline2D)?.pointsMm?.takeIf { it.isNotEmpty() }
+                    return@mapNotNull if (role == null || pts == null) CaseCutout.polygon(CutoutRole.CAMERA, listOf(OutlinePointMm(Double.NaN, Double.NaN)))
+                    else CaseCutout.polygon(role, pts.map { OutlinePointMm(it.x, it.y) })
+                }
                 val role = f.templateRole?.removePrefix(CUTOUT_ROLE_PREFIX)?.let { n -> CutoutRole.entries.firstOrNull { it.name == n } } ?: return@mapNotNull null
                 val pts = (f.geometry as? FeatureGeometry.Outline2D)?.pointsMm?.takeIf { it.size == 4 } ?: return@mapNotNull null
                 CaseCutout(role, pts[0].x, pts[0].y, pts[2].x, pts[2].y)
