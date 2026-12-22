@@ -101,7 +101,28 @@ public data class InstrumentView(
     val declaredJaw: ContactMode?,
     /** True for simulated instruments (their readings label the project synthetic). */
     val simulated: Boolean,
+    /** The newest gauge-block check of this instrument in the open project, or null: its uncertainties are then placeholders. */
+    val check: InstrumentCheckView? = null,
+    /** Whether [UserEvent.RecordInstrumentCheck] can name it: it has been connected in the open project. */
+    val canRecordCheck: Boolean = false,
 )
+
+/** A recorded gauge-block check, outside jaws. [expandedMm] is U (k = 2) of a reading used uncorrected, [minMm] to [maxMm], for the conditions of the check only. */
+public data class InstrumentCheckView(
+    val id: String,
+    val recordedWall: String,
+    val blocks: Int,
+    val readings: Int,
+    val minMm: Double,
+    val maxMm: Double,
+    val zeroOffsetMm: Double,
+    val scaleErrorPpm: Double,
+    val repeatabilityMm: Double,
+    val expandedMm: Double,
+)
+
+/** The check behind a capture's uncertainty. [errorMm] is what the check found at this length (reading minus true); it is NOT applied to the value. */
+public data class CaptureCheckView(val id: String, val errorMm: Double)
 
 // ---------------------------------------------------------------- guidance
 
@@ -310,6 +331,8 @@ public data class CaptureView(
     val autoConfirmInMs: Long?,
     val note: String?,
     val atNanos: Long,
+    /** Non-null when the uncertainty comes from a gauge-block check. */
+    val check: CaptureCheckView? = null,
 )
 
 // ---------------------------------------------------------------- export

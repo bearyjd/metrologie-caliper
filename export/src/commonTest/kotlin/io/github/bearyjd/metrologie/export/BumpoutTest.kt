@@ -138,10 +138,12 @@ class BumpoutTest {
     @Test fun theStlHeaderPutsTheBumpoutNoteFirstWithinTheEightyBytes() {
         val mesh = Mesh(doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0), intArrayOf(0, 1, 2))
         for (hit in listOf(true, false)) {
+            val sketch = Stl.binary(mesh, caseStlHeaderText(hit, sketched = true)).copyOfRange(0, 80).decodeToString()
+            assertTrue("ESTIMATED (PLACEHOLDER)" in sketch && sketch.trimEnd().endsWith("not print-verified") && hit == ("PARTLY SIMPLIFIED" in sketch), sketch)
             val text = caseStlHeaderText(hit, bumpout = true)
             assertTrue(4 + text.length <= 80, "fits: ${4 + text.length}")
             val header = Stl.binary(mesh, text).copyOfRange(0, 80).decodeToString()
-            assertTrue("BUMP-OUT ESTIMATED, margin ASSUMED" in header && header.trimEnd().endsWith("not print-verified"), header)
+            assertTrue("BUMP-OUT ESTIMATED (PLACEHOLDER)" in header && header.trimEnd().endsWith("not print-verified"), header)
             assertEquals(hit, "PARTLY SIMPLIFIED" in header, header)
             assertTrue(header.startsWith(if (hit) "bin PARTLY SIMPLIFIED" else "bin BUMP-OUT ESTIMATED"), header)
         }
