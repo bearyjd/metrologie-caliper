@@ -5,9 +5,11 @@ import io.github.bearyjd.metrologie.geometry.Mesh
 import io.github.bearyjd.metrologie.geometry.Parts
 import io.github.bearyjd.metrologie.geometry.Profiles
 import io.github.bearyjd.metrologie.geometry.Revolve
+import io.github.bearyjd.metrologie.geometry.SlotSpec
 import io.github.bearyjd.metrologie.geometry.Vec2
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.hypot
 
 /**
  * The parametric part a template describes, with the coordinate convention shared by every exporter: prismatic
@@ -21,7 +23,8 @@ import kotlin.math.abs
  * at y = W - ey. That is an ASSUMED layout, not a measured value, and every exporter says so.
  *
  * `cylinder_hollow` (D, L, Di) and `cylinder_hollow_blind` (D, L, Di, Hb) are a [BoredCylinder]; `stepped_shaft_<n>` (D_k and l_k
- * for k = 1..n, n from 2 to 8) is a [SteppedShaft].
+ * for k = 1..n, n from 2 to 8) is a [SteppedShaft]. Every other plate with round holes is a `rect_plate_hole_grid`, see [PlateGrid].
+ * `slot_plate` (L, W, T, sw, sl, ex, ey) is a [SlotPlate] and `l_bracket` (A, B, Wd, t1, t2) an [LBracket].
  */
 public sealed class PartGeometry {
     public abstract val templateId: String
@@ -53,6 +56,76 @@ public sealed class PartGeometry {
             val r = d / 2
             require(ex - r > 0 && ex + px + r < l && ey - r > 0 && row2 + r < w) { "holes must lie inside the plate" }
             require(px > d && row2 - ey > d) { "holes overlap" }
+        }
+    }
+
+    /**
+     * Plate with [nx] x [ny] round through holes, row by row from the corner x = y = 0 (`rect_plate_hole_grid`): any number of holes, and
+     * 2 x 2 holes that do not share one diameter or a regular grid. With [regular] the holes are placed by ex, ey and the pitches px, py,
+     * otherwise hole (i, j) has its own centre x_i_j, y_i_j. With [equal] they share the diameter d, otherwise each has its own d_i_j.
+     */
+    public data class PlateGrid(val l: Double, val w: Double, val t: Double, val nx: Int, val ny: Int, val holes: List<HoleSpec>, val regular: Boolean, val equal: Boolean) : PartGeometry() {
+        override val templateId: String get() = PLATE_GRID
+        override fun analyticVolume(): Double = (l * w - holes.sumOf { PI * it.diameter * it.diameter / 4 }) * t
+        override fun boundingSize(): Triple<Double, Double, Double> = Triple(l, w, t)
+        /** Corners of every hole's circle in the scripts: as fine as the mesh for the largest hole, finer than the mesh for a smaller one. */
+        internal fun segments(): Int = Profiles.circleSegments(holes.maxOf { it.diameter } / 2, chordTol(Parts.DEFAULT_CHORD_TOL))
+        private fun chordTol(limit: Double) = cutoutChordTol(analyticVolume() / t, holes.sumOf { it.diameter / 2 }, limit)
+        override fun mesh(chordTol: Double): Mesh = Parts.plate(l, w, t, holes, chordTol = chordTol(chordTol))
+        init {
+            require(nx in GRID && ny in GRID && holes.size == nx * ny) { "a plate has ${GRID.first} to ${GRID.last} holes along each side" }
+            require((listOf(l, w, t) + holes.flatMap { listOf(it.cx, it.cy, it.diameter) }).all { it.isFinite() && it > 0 }) { "plate parameters must be positive" }
+            require(thick(t) && holes.all { thick(it.diameter) }) { "the thickness or a hole diameter is below ${mm(MIN_FEATURE)}" }
+            for ((k, h) in holes.withIndex()) {
+                val r = h.diameter / 2
+                require(listOf(h.cx - r, l - h.cx - r, h.cy - r, w - h.cy - r).all(::thick)) { "hole ${k + 1} does not lie inside the plate: at least ${mm(MIN_FEATURE)} must be left to every edge. Check its position and diameter readings" }
+                for (o in 0 until k) require(thick(hypot(holes[o].cx - h.cx, holes[o].cy - h.cy) - r - holes[o].diameter / 2)) {
+                    "holes ${o + 1} and ${k + 1} overlap: at least ${mm(MIN_FEATURE)} must be left between them. Check their diameter and pitch readings"
+                }
+            }
+        }
+    }
+
+    /**
+     * Plate with one through slot along x (`slot_plate`). [slotLength] is measured from end to end, [ex] from the edge x = 0 to the near end
+     * and [ey] from the edge y = 0 to the near side. ASSUMED: semicircular ends, which no reading tells from any others.
+     */
+    public data class SlotPlate(val l: Double, val w: Double, val t: Double, val slotWidth: Double, val slotLength: Double, val ex: Double, val ey: Double) : PartGeometry() {
+        override val templateId: String get() = SLOT_PLATE
+        override val assumedShape: String get() = "the slot is taken to have semicircular ends, to run parallel to the edge L and to go straight through"
+        override fun analyticVolume(): Double = (l * w - (slotLength - slotWidth) * slotWidth - PI * slotWidth * slotWidth / 4) * t
+        override fun boundingSize(): Triple<Double, Double, Double> = Triple(l, w, t)
+        /** The straight sides between the round ends, from ([x0], [y]) to ([x1], [y]) on the middle line. */
+        internal val x0: Double get() = ex + slotWidth / 2
+        internal val x1: Double get() = ex + slotLength - slotWidth / 2
+        internal val y: Double get() = ey + slotWidth / 2
+        private fun chordTol(limit: Double) = cutoutChordTol(analyticVolume() / t, slotWidth / 2, limit)
+        internal fun segments(): Int = Profiles.circleSegments(slotWidth / 2, chordTol(Parts.DEFAULT_CHORD_TOL))
+        override fun mesh(chordTol: Double): Mesh = Parts.plate(l, w, t, slots = listOf(SlotSpec(x0, y, x1, y, slotWidth)), chordTol = chordTol(chordTol))
+        init {
+            require(listOf(l, w, t, slotWidth, slotLength, ex, ey).all { it.isFinite() && it > 0 }) { "slot plate parameters must be positive" }
+            require(thick(t) && thick(slotWidth)) { "the thickness or the slot width is below ${mm(MIN_FEATURE)}" }
+            require(thick(slotLength - slotWidth)) { "the slot (${mm(slotLength)} long) is not longer than it is wide (${mm(slotWidth)}). Check the two readings, or use the plate with one hole if the opening is round" }
+            require(listOf(ex, l - ex - slotLength, ey, w - ey - slotWidth).all(::thick)) { "the slot does not lie inside the plate: at least ${mm(MIN_FEATURE)} must be left to every edge. Check the slot's position, length and width readings" }
+        }
+    }
+
+    /**
+     * L-bracket (`l_bracket`): an outline in the xy plane, extruded by [width] along z. Leg 1 lies along x, [a] long and [t1] thick; leg 2
+     * along y, [b] long and [t2] thick. [a] and [b] are outer lengths, so each includes the thickness of the other leg.
+     */
+    public data class LBracket(val a: Double, val b: Double, val width: Double, val t1: Double, val t2: Double) : PartGeometry() {
+        override val templateId: String get() = L_BRACKET
+        override val assumedShape: String get() = "the legs are taken to be flat, equally wide and square to each other, with sharp corners and without fillet, chamfer or holes"
+        override fun analyticVolume(): Double = (a * t1 + (b - t1) * t2) * width
+        override fun boundingSize(): Triple<Double, Double, Double> = Triple(a, b, width)
+        override fun mesh(chordTol: Double): Mesh = Parts.lBracket(a, b, tx = t2, ty = t1, width = width)
+        init {
+            require(listOf(a, b, width, t1, t2).all { it.isFinite() && it > 0 }) { "L-bracket parameters must be positive" }
+            require(thick(width) && thick(t1) && thick(t2)) { "the width or a leg thickness is below ${mm(MIN_FEATURE)}" }
+            // Without a leg that reaches past the other the part is a block, and two of the readings are not in it.
+            require(thick(a - t2)) { "leg 1 (${mm(a)} long) does not reach past leg 2 (${mm(t2)} thick) by at least ${mm(MIN_FEATURE)}. Check the two readings" }
+            require(thick(b - t1)) { "leg 2 (${mm(b)} long) does not reach past leg 1 (${mm(t1)} thick) by at least ${mm(MIN_FEATURE)}. Check the two readings" }
         }
     }
 
@@ -143,15 +216,22 @@ public sealed class PartGeometry {
         private fun thick(v: Double): Boolean = v >= MIN_FEATURE - 1e-9
         private fun mm(v: Double): String = Fmt.num(v, 4) + " mm"
 
+        /** Holes along one side that the engine's template allows. */
+        private val GRID = 1..6
+        /** The estimator ties the holes to the grid exactly; this only absorbs rounding. */
+        private const val TIE_TOLERANCE = 1e-6
         /** Steps the engine's template allows. */
         private val STEPS = 2..8
         public const val CYLINDER_HOLLOW: String = "cylinder_hollow"
         public const val CYLINDER_HOLLOW_BLIND: String = "cylinder_hollow_blind"
         private val steppedShafts: Map<String, Int> = STEPS.associateBy { "stepped_shaft_$it" }
         public const val PLATE: String = "rect_plate_4_holes"
+        public const val PLATE_GRID: String = "rect_plate_hole_grid"
+        public const val SLOT_PLATE: String = "slot_plate"
+        public const val L_BRACKET: String = "l_bracket"
         public const val BLOCK: String = "rect_block"
         public const val CYLINDER: String = "cylinder"
-        public val supportedTemplates: List<String> = listOf(PLATE, BLOCK, CYLINDER, CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND) + steppedShafts.keys
+        public val supportedTemplates: List<String> = listOf(PLATE, BLOCK, CYLINDER, CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND) + steppedShafts.keys + listOf(PLATE_GRID, SLOT_PLATE, L_BRACKET)
 
         public fun from(m: ExportModel): PartGeometry {
             fun v(n: String) = m.param(n).valueMm
@@ -161,24 +241,57 @@ public sealed class PartGeometry {
                     if (nx != null && nx != "2") throw ExportRefused(listOf("plate template with nx=$nx is not supported (only 2x2 holes)"))
                     try { Plate(v("L"), v("W"), v("T"), v("d"), v("ex"), v("px"), m.params.firstOrNull { it.name == "ey" }?.valueMm, m.params.firstOrNull { it.name == "py" }?.valueMm) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid plate")) }
                 }
+                PLATE_GRID -> plateGrid(m)
+                SLOT_PLATE -> strict(m, listOf("L", "W", "T", "sw", "sl", "ex", "ey")) { SlotPlate(v("L"), v("W"), v("T"), v("sw"), v("sl"), v("ex"), v("ey")) }
+                L_BRACKET -> strict(m, listOf("A", "B", "Wd", "t1", "t2")) { LBracket(v("A"), v("B"), v("Wd"), v("t1"), v("t2")) }
                 BLOCK -> try { Block(v("L"), v("W"), v("H")) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid block")) }
                 CYLINDER -> try { Cylinder(v("D"), v("L")) } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid cylinder")) }
-                CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND -> turned(m, listOfNotNull("D", "L", "Di", if (m.templateId == CYLINDER_HOLLOW_BLIND) "Hb" else null)) {
+                CYLINDER_HOLLOW, CYLINDER_HOLLOW_BLIND -> strict(m, listOfNotNull("D", "L", "Di", if (m.templateId == CYLINDER_HOLLOW_BLIND) "Hb" else null)) {
                     BoredCylinder(v("D"), v("L"), v("Di"), if (m.templateId == CYLINDER_HOLLOW_BLIND) v("Hb") else null)
                 }
                 in steppedShafts -> (1..steppedShafts.getValue(m.templateId)).let { ks ->
-                    turned(m, ks.flatMap { listOf("D_$it", "l_$it") }) { SteppedShaft(ks.map { v("D_$it") }, ks.map { v("l_$it") }) }
+                    strict(m, ks.flatMap { listOf("D_$it", "l_$it") }) { SteppedShaft(ks.map { v("D_$it") }, ks.map { v("l_$it") }) }
                 }
                 else -> throw ExportRefused(listOf("unsupported template '${m.templateId}'"))
             }
         }
 
         /** Builds the part. A parameter the shape has no place for refuses the export: it would be missing from the geometry without a word. */
-        private fun turned(m: ExportModel, known: List<String>, build: () -> Turned): Turned {
+        private fun <T : PartGeometry> strict(m: ExportModel, known: List<String>, build: () -> T): T {
             val unknown = m.params.map { it.name } - known.toSet()
             if (unknown.isNotEmpty()) throw ExportRefused(listOf("the shape of template '${m.templateId}' has no place for ${unknown.joinToString()}"))
             return try { build() } catch (e: IllegalArgumentException) { throw ExportRefused(listOf(e.message ?: "invalid ${m.templateId}")) }
         }
+
+        private fun plateGrid(m: ExportModel): PlateGrid {
+            fun count(n: String) = m.discrete[n]?.substringBefore(' ')?.toIntOrNull()?.takeIf { it in GRID }
+                ?: throw ExportRefused(listOf("the number of holes $n is missing or not ${GRID.first} to ${GRID.last}"))
+            val nx = count("nx"); val ny = count("ny")
+            fun has(n: String) = m.params.any { it.name == n }
+            fun v(n: String) = m.param(n).valueMm
+            val regular = has("ex") || has("ey"); val equal = has("d")
+            val cells = (0 until ny).flatMap { j -> (0 until nx).map { i -> i to j } }
+            val holes = cells.map { (i, j) ->
+                val x = if (!regular) v("x_${i}_$j") else if (i == 0) v("ex") else v("ex") + i * v("px")
+                val y = if (!regular) v("y_${i}_$j") else if (j == 0) v("ey") else v("ey") + j * v("py")
+                HoleSpec(x, y, if (equal) v("d") else v("d_${i}_$j"))
+            }
+            // The model also lists the single holes when they follow from the grid or the shared diameter. One that says something else is not ignored.
+            val differs = cells.zip(holes).flatMap { (c, h) -> listOf("x" to h.cx, "y" to h.cy, "d" to h.diameter).mapNotNull { (n, value) ->
+                val name = "${n}_${c.first}_${c.second}"
+                name.takeIf { has(name) && !(abs(v(name) - value) <= TIE_TOLERANCE) }
+            } }
+            if (differs.isNotEmpty()) throw ExportRefused(listOf("${differs.joinToString()} disagree with the hole pattern of the model"))
+            val shared = listOfNotNull("L", "W", "T", "d", "ex", "ey", if (nx > 1) "px" else null, if (ny > 1) "py" else null).filter { regular || it !in listOf("px", "py") }
+            return strict(m, shared + cells.flatMap { (i, j) -> listOf("x", "y", "d").map { "${it}_${i}_$j" } }) { PlateGrid(v("L"), v("W"), v("T"), nx, ny, holes, regular, equal) }
+        }
+
+        /**
+         * Chord tolerance for round cut-outs with radii that add up to [radii] in a plate that keeps [netArea]. The polygons cut out
+         * 4/3 * pi * radius * tolerance too little each; where little material is left between large holes a fixed 0.005 mm would add more
+         * than the 0.1 % of AC-14, so the sum is kept under 0.05 % of what is left.
+         */
+        internal fun cutoutChordTol(netArea: Double, radii: Double, chordTol: Double): Double = minOf(chordTol, 5e-4 * netArea / (4 * PI / 3 * radii))
 
         /**
          * Chord tolerance for a circle that bounds the whole part. An inscribed polygon loses 4/3 * tolerance / radius of the area, so

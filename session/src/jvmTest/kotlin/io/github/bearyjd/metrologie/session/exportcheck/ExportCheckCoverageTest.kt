@@ -21,10 +21,10 @@ class ExportCheckCoverageTest {
             val reasons = (ExportBridge.model(ir.copy(templateId = t.id), instance, p.measurements, PlaceholderPolicy.LABEL).exceptionOrNull() as? ExportRefused)?.reasons.orEmpty()
             assertEquals(t.id !in checked, reasons.any { "unsupported template" in it }, "${t.id}: $reasons")
         }
-        // One shaft stands for the template with any number of steps, as in Templates.all().
-        fun families(ids: Collection<String>) = ids.map { it.replace(Regex("^stepped_shaft_\\d+$"), "stepped_shaft") }.toSet()
+        // One shaft stands for the template with any number of steps, as in Templates.all(). Plates other than 2x2 are a shape of their own to the exporter.
+        fun families(ids: Collection<String>) = ids.map { it.replace(Regex("^stepped_shaft_\\d+$"), "stepped_shaft").replace(Regex("^plate_rect_holes_(?!2x2$).*"), "plate_grid") }.toSet()
         assertEquals(families(PartGeometry.supportedTemplates).size, families(checked).size)
-        assertEquals(Templates.all().size, families(checked).size + ExportCheckFiles.notExported.size)
+        assertEquals(Templates.all().size + 1, families(checked).size + ExportCheckFiles.notExported.size)
     }
 
     /** Found by the export check: the readings gave ey and the y pitch, and every export drew the rows at ey = ex and W - ey instead. */

@@ -237,8 +237,8 @@ public data class CaseSketch(
     /**
      * What is wrong with a sketch whose tapped cut-out, together with the others, would cut a piece of the case loose on a phone of [lengthMm] x [widthMm]
      * ([CutoutPolygon.cutsLoose]); null when nothing is, when the sketch has [problems], and for a sketch without a tapped shape. Not one
-     * of the [problems]: it depends on the phone's size, and a caliper reading can still change that after the sketch can no longer be
-     * edited. The app refuses such a sketch before the project is made; an export then only leaves out the case STL and 3MF.
+     * of the [problems]: it depends on the phone's size, and a caliper reading can still change that after the sketch was
+     * saved. The app refuses such a sketch before the project is made and when the saved sketch is edited; an export then only leaves out the case STL and 3MF.
      */
     public fun looseProblem(lengthMm: Double, widthMm: Double): String? =
         if (cutouts.none { it.isPolygon } || problems(lengthMm, widthMm).isNotEmpty() || !CutoutPolygon.cutsLoose(cutouts, cornerRadiusMm, lengthMm, widthMm)) null

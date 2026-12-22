@@ -48,6 +48,9 @@ FIT, WALL, LIP, LIP_T, CORNER, ROUND = 0.3, 1.6, 0.8, 1.2, 8.0, 0.45
 # Engine parameter name -> name in the exported scripts and drawings.
 NAMES = {
     "plate": {"sx": "px", "sy": "py"},
+    "grid": {"sx": "px", "sy": "py"},
+    "slot": {},
+    "bracket": {},
     "block": {"T": "H"},
     "cylinder": {"H": "L"},
     "hollow": {"H": "L"},
@@ -69,14 +72,43 @@ class ToolFailure(Exception):
 
 
 class Expected:
-    def __init__(self, volume, low, high, basis=ANALYTIC, holes=None, box_part=False, centre=None, section=None):
+    """[holes]: (x0, x1, y, r), everything within r of the line from (x0, y) to (x1, y); a round hole has x0 = x1.
+    [corners] of an extruded part's outline; the ones of the box if not given."""
+
+    def __init__(self, volume, low, high, basis=ANALYTIC, holes=None, box_part=False, centre=None, section=None, corners=None):
         self.volume, self.low, self.high, self.basis = volume, low, high, basis
         self.holes, self.box_part, self.centre, self.section = holes, box_part, centre, section
+        self.corners = corners or [(x, y) for x in (low[0], high[0]) for y in (low[1], high[1])]
 
 
 def plate(s):
-    holes = [(x, y, s["d"] / 2) for x in (s["ex"], s["ex"] + s["px"]) for y in (s["ey"], s["ey"] + s["py"])]
+    holes = [(x, x, y, s["d"] / 2) for x in (s["ex"], s["ex"] + s["px"]) for y in (s["ey"], s["ey"] + s["py"])]
     return Expected((s["L"] * s["W"] - math.pi * s["d"] ** 2) * s["T"], (0, 0, 0), (s["L"], s["W"], s["T"]), holes=holes, box_part=True)
+
+
+def grid(s, cells):
+    """[cells]: holes along x and y. A size of one hole (x_i_j, y_i_j, d_i_j) comes before the shared one."""
+    holes = []
+    for j in range(cells[1]):
+        for i in range(cells[0]):
+            x = s[f"x_{i}_{j}"] if f"x_{i}_{j}" in s else s["ex"] + i * s.get("px", 0)
+            y = s[f"y_{i}_{j}"] if f"y_{i}_{j}" in s else s["ey"] + j * s.get("py", 0)
+            holes.append((x, x, y, s.get(f"d_{i}_{j}", s.get("d")) / 2))
+    area = s["L"] * s["W"] - sum(math.pi * r * r for *_, r in holes)
+    return Expected(area * s["T"], (0, 0, 0), (s["L"], s["W"], s["T"]), holes=holes, box_part=True)
+
+
+def slot(s):
+    r = s["sw"] / 2
+    area = s["L"] * s["W"] - 2 * r * (s["sl"] - 2 * r) - math.pi * r * r
+    ends = (s["ex"] + r, s["ex"] + s["sl"] - r, s["ey"] + r, r)
+    return Expected(area * s["T"], (0, 0, 0), (s["L"], s["W"], s["T"]), holes=[ends], box_part=True)
+
+
+def bracket(s):
+    a, b, t1, t2 = s["A"], s["B"], s["t1"], s["t2"]
+    corners = [(0, 0), (a, 0), (a, t1), (t2, t1), (t2, b), (0, b)]
+    return Expected((a * b - (a - t2) * (b - t1)) * s["Wd"], (0, 0, 0), (a, b, s["Wd"]), holes=[], box_part=True, corners=corners)
 
 
 def block(s):
@@ -164,8 +196,10 @@ def outline_case(points, height):
     return shell(grown(FIT + WALL), grown(FIT), shrunk(LIP - FIT), height, (0, 0), size)
 
 
-def part(kind, s):
-    return {"plate": plate, "block": block, "cylinder": cylinder, "hollow": hollow, "blind": blind, "stepped": stepped}[kind](s)
+def part(kind, s, cells=None):
+    if kind == "grid":
+        return grid(s, cells)
+    return {"plate": plate, "slot": slot, "bracket": bracket, "block": block, "cylinder": cylinder, "hollow": hollow, "blind": blind, "stepped": stepped}[kind](s)
 
 
 # ---------------------------------------------------------------- solids and meshes
@@ -216,19 +250,22 @@ def section_problems(points, section):
 
 
 def hole_problems(points, want):
-    """Volume and box do not see a hole in the wrong place. Every corner point of a box part is a box corner or on the wall of an expected hole."""
+    """Volume and box do not see a hole in the wrong place. Every corner point of an extruded part is a corner of its outline or on the wall of an expected hole."""
     xy = points[:, :2]
     known = np.zeros(len(xy), bool)
-    for x in (want.low[0], want.high[0]):
-        for y in (want.low[1], want.high[1]):
-            known |= np.hypot(xy[:, 0] - x, xy[:, 1] - y) <= SIZE_LIMIT
     problems = []
-    for x, y, r in want.holes:
-        dx, dy = xy[:, 0] - x, xy[:, 1] - y
+    for x, y in want.corners:
+        for z in (want.low[2], want.high[2]):
+            at = (np.hypot(xy[:, 0] - x, xy[:, 1] - y) <= SIZE_LIMIT) & (np.abs(points[:, 2] - z) <= SIZE_LIMIT)
+            known |= at
+            if not at.any():
+                problems.append(f"no corner at ({x:.3f}, {y:.3f}, {z:.3f})")
+    for x, x1, y, r in want.holes:
+        dx, dy = xy[:, 0] - np.clip(xy[:, 0], x, x1), xy[:, 1] - y
         on = np.abs(np.hypot(dx, dy) - r) <= SIZE_LIMIT
         known |= on
         if len(set(np.floor(np.arctan2(dy[on], dx[on]) / (math.pi / 4)).tolist())) < 8:
-            problems.append(f"no hole of diameter {2 * r:.3f} at ({x:.3f}, {y:.3f})")
+            problems.append(f"no hole of diameter {2 * r:.3f} at ({x:.3f}, {y:.3f})" + (f" to ({x1:.3f}, {y:.3f})" if x1 != x else ""))
     if not known.all():
         problems.append(f"{int((~known).sum())} points belong to no expected hole or corner, for example ({xy[~known][0][0]:.3f}, {xy[~known][0][1]:.3f})")
     return problems
@@ -329,8 +366,9 @@ def get_parameter(text, name):
 
 
 def drawing_of(name, data):
-    """Lines (x1, y1, x2, y2), circles (x, y, r) and texts, each with its layer, y up. SVG coordinates are moved to the outline's corner."""
-    lines, circles, texts = [], [], []
+    """Lines (x1, y1, x2, y2), circles (x, y, r), texts and arcs (from x1, y1 counter-clockwise to x2, y2, r), each with its layer, y up.
+    SVG coordinates are moved to the outline's corner."""
+    lines, circles, texts, arcs = [], [], [], []
     if name.endswith(".dxf"):
         try:
             doc = ezdxf.read(io.StringIO(data.decode("ascii")))
@@ -345,11 +383,13 @@ def drawing_of(name, data):
                 lines.append((layer, e.dxf.start.x, e.dxf.start.y, e.dxf.end.x, e.dxf.end.y))
             elif e.dxftype() == "CIRCLE":
                 circles.append((layer, e.dxf.center.x, e.dxf.center.y, e.dxf.radius))
+            elif e.dxftype() == "ARC":
+                arcs.append((layer, e.start_point.x, e.start_point.y, e.end_point.x, e.end_point.y, e.dxf.radius))
             elif e.dxftype() == "TEXT":
                 texts.append((layer, e.dxf.text))
             else:
                 raise Mismatch(f"unexpected DXF entity {e.dxftype()}")
-        return lines, circles, texts
+        return lines, circles, texts, arcs
     ns = "{http://www.w3.org/2000/svg}"
     root = ET.fromstring(data)
     if not (root.get("width", "").endswith("mm") and root.get("viewBox") == f"0 0 {root.get('width')[:-2]} {root.get('height')[:-2]}"):
@@ -365,23 +405,46 @@ def drawing_of(name, data):
                 lines.append((layer, f("x1"), -f("y1"), f("x2"), -f("y2")))
             elif e.tag == f"{ns}circle":
                 circles.append((layer, f("cx"), -f("cy"), f("r")))
+            elif e.tag == f"{ns}path":
+                # a half circle: flags 0 0 are the short way round, counter-clockwise when y is up
+                m = re.fullmatch(r"M (\S+) (\S+) A (\S+) (\S+) 0 0 0 (\S+) (\S+)", e.get("d"))
+                if not m or m[3] != m[4]:
+                    raise Mismatch(f"unexpected SVG path {e.get('d')}")
+                arcs.append((layer, float(m[1]), -float(m[2]), float(m[5]), -float(m[6]), float(m[3])))
             elif e.tag == f"{ns}text":
                 texts.append((layer, e.text))
     x0 = min(min(q[1], q[3]) for q in lines if q[0] == "OUTLINE")
     y0 = min(min(q[2], q[4]) for q in lines if q[0] == "OUTLINE")
-    return [(q[0], q[1] - x0, q[2] - y0, q[3] - x0, q[4] - y0) for q in lines], [(q[0], q[1] - x0, q[2] - y0, q[3]) for q in circles], texts
+    return [(q[0], q[1] - x0, q[2] - y0, q[3] - x0, q[4] - y0) for q in lines], [(q[0], q[1] - x0, q[2] - y0, q[3]) for q in circles], texts, [(q[0], q[1] - x0, q[2] - y0, q[3] - x0, q[4] - y0, q[5]) for q in arcs]
 
 
-def check_drawing(name, data, kind, s, placeholder, synthetic=False):
-    lines, circles, texts = drawing_of(name, data)
+def check_drawing(name, data, kind, s, placeholder, cells, synthetic=False):
+    lines, circles, texts, arcs = drawing_of(name, data)
     problems = []
     near = lambda a, b: all(abs(p - q) <= SIZE_LIMIT for p, q in zip(a, b))  # noqa: E731
 
     # the views: rectangles as four outline lines, then single outline lines, circles
-    single, own_diameters = [], []  # own_diameters: "DIA" texts with a dimension line across the part
-    if kind == "plate":
-        views, rounds = [(s["L"], s["W"]), (s["T"], s["W"])], [(x, y, r) for x, y, r in plate(s).holes]
-        across, up, diameters = ["L", "T", "ex", "px"], ["W", "ey", "py"], ["d"]
+    single, own_diameters, table, ends = [], [], [], []  # own_diameters: "DIA" texts with a dimension line across the part; table: texts without a line
+    if kind in ("plate", "grid"):
+        views, rounds = [(s["L"], s["W"]), (s["T"], s["W"])], [(x, y, r) for x, _, y, r in part(kind, s, cells).holes]
+        across, up = ["L", "T"] + [n for n in ("ex", "px") if n in s], ["W"] + [n for n in ("ey", "py") if n in s]
+        diameters = ["d"] if "d" in s else ["d_0_0"] if len(rounds) == 1 else []
+        table = [n for n in s if n[1:2] == "_" and n not in diameters]
+    elif kind == "slot":
+        views, rounds = [(s["L"], s["W"]), (s["T"], s["W"])], []
+        ((x0, x1, y, r),) = slot(s).holes
+        single = [(x0, y - r, x1, y - r), (x0, y + r, x1, y + r)]
+        ends = [(x1, y - r, x1, y + r, r), (x0, y + r, x0, y - r, r)]
+        across, up, diameters = ["L", "T", "ex", "sl"], ["W", "ey", "sw"], []
+    elif kind == "bracket":
+        views, rounds, corners = [], [], bracket(s).corners
+        x0 = max(max(q[1], q[3]) for q in lines if q[0] == "OUTLINE") - s["Wd"]
+        x1 = x0 + s["Wd"]
+        single = [(*p, *q) for p, q in zip(corners, [*corners[1:], corners[0]])]
+        single += [(x0, y, x1, y) for y in (0, s["t1"], s["B"])] + [(x, 0, x, s["B"]) for x in (x0, x1)]
+        if x0 <= s["A"]:
+            single.append((x0, 0, x0, 0))  # the views overlap: matches nothing
+        across, up, diameters = ["A", "t2", "Wd"], ["B", "t1"], []
     elif kind == "block":
         views, rounds = [(s["L"], s["W"]), (s["H"], s["W"])], []
         across, up, diameters = ["L", "H"], ["W"], []
@@ -389,9 +452,9 @@ def check_drawing(name, data, kind, s, placeholder, synthetic=False):
         middle, views, rounds = max(d for d, _, _ in steps(s)) / 2, [], []
         for d, a, b in steps(s):
             single += [(a, middle - d / 2, b, middle - d / 2), (a, middle + d / 2, b, middle + d / 2)]
-        ends = [(a, d) for d, a, _ in steps(s)] + [(b, d) for d, _, b in steps(s)]
-        for z in {round(z, 6) for z, _ in ends}:
-            r = max(d for e, d in ends if abs(e - z) < 1e-5) / 2
+        faces = [(a, d) for d, a, _ in steps(s)] + [(b, d) for d, _, b in steps(s)]
+        for z in {round(z, 6) for z, _ in faces}:
+            r = max(d for e, d in faces if abs(e - z) < 1e-5) / 2
             single.append((z, middle - r, z, middle + r))
         across, up, diameters, own_diameters = [n for n in s if n[0] == "l"], [], [], [n for n in s if n[0] == "D"]
     else:
@@ -420,8 +483,11 @@ def check_drawing(name, data, kind, s, placeholder, synthetic=False):
         if not any(near((q[1] if x is not None else 0, q[2], q[3]), (x or 0, y, r)) for q in circles):
             problems.append(f"no circle of radius {r:.3f} at ({x}, {y:.3f})")
 
+    if len(arcs) != len(ends) or not all(any(q[0] == "OUTLINE" and near(q[1:], e) for q in arcs) for e in ends):
+        problems.append(f"arcs {[tuple(round(v, 3) for v in q[1:]) for q in arcs]}, expected {[tuple(round(v, 3) for v in e) for e in ends]}")
+
     # dimension text, and for the lengths a dimension line of that length with two barbs at each end
-    for label, direction in [(n, "across") for n in across] + [(n, "up") for n in up] + [(n, "diameter") for n in diameters] + [(n, "own diameter") for n in own_diameters]:
+    for label, direction in [(n, "across") for n in across] + [(n, "up") for n in up] + [(n, "diameter") for n in diameters] + [(n, "own diameter") for n in own_diameters] + [(n, "table") for n in table]:
         found = [(q[0], m) for q in texts if (m := re.fullmatch(rf"(DIA )?{label} (\S+) mm ([A-Z]+) s=\S+( \*)?", q[1])) and bool(m[1]) == direction.endswith("diameter")]
         if len(found) != 1:
             problems.append(f"{len(found)} dimension texts for {label} ({direction}), expected 1")
@@ -434,7 +500,7 @@ def check_drawing(name, data, kind, s, placeholder, synthetic=False):
             problems.append(f"{label} is {m[3]} but drawn on layer {layer}")
         if placeholder and not m[4]:
             problems.append(f"{label} is not marked as PLACEHOLDER")
-        if direction == "diameter":
+        if direction in ("diameter", "table"):
             continue
         own = [q[1:] for q in lines if q[0] == layer]
         k = 0 if direction == "across" else 1
@@ -451,7 +517,7 @@ def check_drawing(name, data, kind, s, placeholder, synthetic=False):
         problems.append("the SYNTHETIC line is missing")
     if problems:
         raise Mismatch(f"against the {ANALYTIC}: " + "; ".join(problems))
-    return f"{max(len(views), 1)} views, {len(circles)} circles, {len(across) + len(up) + len(diameters) + len(own_diameters)} dimension texts, arrowheads on {len(across) + len(up) + len(own_diameters)}"
+    return f"{max(len(views), 1)} views, {len(circles)} circles, {len(across) + len(up) + len(diameters) + len(own_diameters) + len(table)} dimension texts, arrowheads on {len(across) + len(up) + len(own_diameters)}"
 
 
 # ---------------------------------------------------------------- one case
@@ -464,13 +530,14 @@ class Case:
         self.sizes = {names.get(k, k): v for k, v in entry["sizes"].items()}
         self.change = (names.get(entry["change"][0], entry["change"][0]), entry["change"][1])
         self.sketched, self.outline = entry["features"] is not None, entry.get("outline")
+        self.cells = tuple(int(n) for n in entry["template"].rsplit("_", 1)[1].split("x")) if self.kind == "grid" else None
         self.files = {p.name: p.read_bytes() for p in sorted(self.folder.iterdir()) if p.is_file()}
         self.header = json.loads(self.files["export.json"])
 
     def expected(self, name, changed=False):
         s = dict(self.sizes, **({self.change[0]: self.change[1]} if changed else {}))
         if "_case." not in name:
-            return part(self.kind, s)
+            return part(self.kind, s, self.cells)
         if self.sketched:
             if not name.endswith(".scad"):
                 return None  # the mesh is what the script is compared with
@@ -504,7 +571,7 @@ class Case:
 
     def check_file(self, name, data, pythons, changed=False):
         if name.endswith((".svg", ".dxf")):
-            return check_drawing(name, data, self.kind, self.sizes, self.header["placeholderUncertainty"], self.header.get("synthetic", False))
+            return check_drawing(name, data, self.kind, self.sizes, self.header["placeholderUncertainty"], self.cells, self.header.get("synthetic", False))
         want = self.expected(name, changed)
         if name.endswith((".scad", ".py")):
             text = data.decode()
@@ -558,7 +625,7 @@ def check(cases, not_exported, pythons, pool):
             f.write("### Export check\n\nLimits: volume 0.1 %, bounding box 0.05 mm. No slicer, print, FreeCAD or LibreCAD was involved.\n\n")
             f.write("| Case | File | Compared with | Result | |\n|---|---|---|---|---|\n")
             f.writelines("| " + " | ".join(str(v).replace("|", "/").replace("\n", " ") for v in r) + " |\n" for r in rows)
-            f.write(f"\nTemplates the exporter refuses (nothing to check): {', '.join(not_exported)}\n")
+            f.write(f"\nTemplates the exporter refuses (nothing to check): {', '.join(not_exported) or 'none'}\n")
     return failures
 
 
@@ -602,8 +669,8 @@ def corruptions(c, name, data):
         number = r'x2="([\d.]+)"' if name.endswith(".svg") else r"(?<= 11\n)([\d.]+)"
         first = next(m for m in re.finditer(number, text) if float(m[1]) > 0)
         yield "one line + 0.2", (text[: first.start(1)] + f"{float(first[1]) + 0.2}" + text[first.end(1) :]).encode()
-        if c.kind not in ("block", "stepped"):  # those have no circle
-            r = re.search(r'<circle [^>]*r="([\d.]+)"' if name.endswith(".svg") else r"CIRCLE\n(?:.*\n){8} 40\n([\d.]+)", text)
+        if c.kind not in ("block", "stepped", "bracket"):  # those have no circle; a slot has arcs
+            r = re.search(r'(?:<circle [^>]*r="|<path d="M \S+ \S+ A )([\d.]+)' if name.endswith(".svg") else r"(?:CIRCLE|ARC)\n(?:.*\n){8} 40\n([\d.]+)", text)
             yield "one circle + 0.2", (text[: r.start(1)] + f"{float(r[1]) + 0.2}" + text[r.end(1) :]).encode()
 
 
