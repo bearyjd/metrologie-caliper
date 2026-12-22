@@ -17,6 +17,7 @@
     <string name="wiz_photo_title">Cut-outs</string>
     <string name="wiz_photo_body">Optional. Photograph the back of the phone and drag boxes for the camera, buttons, port and speaker. Estimated from the picture, not measured; it is saved into the project as a proposal with no stated uncertainty and used for the case files.</string>
     <string name="wiz_done">Done</string>
+    <string name="wiz_photo_sketch_waits">Your sketch is kept, but it is not used without a length and a width.</string>
     <string name="wiz_photo_needs_size">Enter length and width on the previous step to use a photo.</string>
     <string name="wiz_go_title">Ready to measure</string>
     <string name="wiz_go_body">Next you measure the phone with your caliper.</string>
@@ -83,6 +84,10 @@
     <string name="sketch_bumpout_missing">Type how far the plug stands out, or delete this bump-out. The sketch cannot be saved without it.</string>
     <string name="sketch_bumpout_typed">%1$s mm, as you typed it (not measured)</string>
     <string name="sketch_bumpout_typed_checked">%1$s mm, as you typed it (not measured). You said it is in millimetres.</string>
+    <string name="plug_notice_outside">Bump-out %1$d: the plug box was %2$s mm from the nearest edge (it lay outside the edge), so the bulge is built at that edge and the width of the box along the edge was used. Check that the case bulge is where the plug is. The place and width of the bulge are an estimate from a box dragged on a photo, not a measurement.</string>
+    <string name="plug_notice_inside">Bump-out %1$d: the plug box was %2$s mm from the nearest edge (it ended short of the edge), so the bulge is built at that edge and the width of the box along the edge was used. Check that the case bulge is where the plug is. The place and width of the bulge are an estimate from a box dragged on a photo, not a measurement.</string>
+    <string name="sketch_kept">This is the sketch you made before. Its photo was not kept. You can delete a marking or change how far a plug stands out. To add or move something, take a new photo; it replaces this sketch. Places and sizes follow the length and width you typed.</string>
+    <string name="sketch_kept_remove">Remove this sketch</string>
     <string name="sketch_drag_hint">Pick Camera, Button, Port, Speaker or Bump-out, then drag a box on the photo. Green is the phone outline; red boxes snap to nearby edges.</string>
     <string name="sketch_shape_box">Box</string>
     <string name="sketch_shape_points">Tap a shape</string>

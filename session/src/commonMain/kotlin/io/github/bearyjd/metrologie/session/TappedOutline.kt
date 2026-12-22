@@ -13,6 +13,7 @@ import io.github.bearyjd.metrologie.export.CaseReading
 import io.github.bearyjd.metrologie.export.CaseSketch
 import io.github.bearyjd.metrologie.export.CutoutRole
 import io.github.bearyjd.metrologie.export.OutlinePointMm
+import io.github.bearyjd.metrologie.export.PlugNearMiss
 import io.github.bearyjd.metrologie.export.ProtrusionStatus
 import io.github.bearyjd.metrologie.perception.shape.AdjustmentKind
 import io.github.bearyjd.metrologie.perception.shape.AdjustmentLevel
@@ -202,10 +203,13 @@ public data class OutlineEvaluation internal constructor(
      * Things the user must be told about a case that can be made, which are not reasons against making it: a "sticks out" box that
      * missed the edge by a few millimetres and was read on the nearest edge all the same (ADR-0017, note on step F7). Empty while
      * there are [problems]. The export writes the same sentences into the case files by itself (`ExportSuite.generate`), so they
-     * are not in [exportNotes].
+     * are not in [exportNotes]. A screen words them from its string resources; [notices] is the generator's English text.
      */
-    val notices: List<String> = emptyList(),
+    val nearMisses: List<PlugNearMiss> = emptyList(),
 ) {
+    /** [nearMisses] as sentences. */
+    val notices: List<String> get() = nearMisses.map { PhotoOutline.plain(it.sentence) }
+
     val ready: Boolean get() = problems.isEmpty() && plan != null
 
     /** The sentences that go into the export text with the case files: the adjustment notice, when one is needed. */
@@ -361,7 +365,7 @@ public object PhotoOutline {
 
         var derived: OutlineDerived? = null
         var plan: OutlineCasePlan? = null
-        var notices = emptyList<String>()
+        var nearMisses = emptyList<PlugNearMiss>()
         if (box != null) {
             val l = caliper(first); val w = caliper(second)
             val est = when (val e = BoxFromTaps.estimate(box.box, if (box.firstOnPair0) l else w, if (box.firstOnPair0) w else l)) {
@@ -385,7 +389,7 @@ public object PhotoOutline {
             // Nothing is left out silently: a feature or a radius that does not fit the measured box refuses the case (ADR-0018 decision 7).
             val bad = sketch.problems(first.valueMm, second.valueMm).map { plain(it) }
             problems += bad
-            if (bad.isEmpty()) { plan = OutlineCasePlan.BoxCase(sketch); notices = sketch.notices(first.valueMm, second.valueMm).map { plain(it) } }
+            if (bad.isEmpty()) { plan = OutlineCasePlan.BoxCase(sketch); nearMisses = sketch.nearMisses(first.valueMm, second.valueMm) }
         } else {
             val poly = c as Classified.Poly
             val check = poly.shape.secondEdge ?: return OutlineEvaluation(shape, needs, problems, null)
@@ -409,11 +413,11 @@ public object PhotoOutline {
             if (height != null) {
                 val bad = outline.problems(cuts, bumps).map { plain(it) }
                 problems += bad
-                if (bad.isEmpty()) { plan = OutlineCasePlan.PolygonCase(outline, CaseSketch(0.0, cuts, bumps)); notices = outline.notices(cuts, bumps).map { plain(it) } }
+                if (bad.isEmpty()) { plan = OutlineCasePlan.PolygonCase(outline, CaseSketch(0.0, cuts, bumps)); nearMisses = outline.nearMisses(cuts, bumps) }
             }
         }
         if (height == null) plan = null
-        return OutlineEvaluation(shape, needs, problems.distinct(), derived, plan.takeIf { problems.isEmpty() }, if (problems.isEmpty()) notices else emptyList())
+        return OutlineEvaluation(shape, needs, problems.distinct(), derived, plan.takeIf { problems.isEmpty() }, if (problems.isEmpty()) nearMisses else emptyList())
     }
 
     /**
@@ -445,7 +449,7 @@ public object PhotoOutline {
     }
 
     /** The generator's reasons are written for the phone case; here the object is any part, and a sentence starts with a capital. */
-    private fun plain(reason: String): String =
+    internal fun plain(reason: String): String =
         reason.replace("the phone", "the object").replace("phone", "object").replaceFirstChar { it.uppercase() }.let { if (it.endsWith(".")) it else "$it." }
 
     private fun caliper(r: OutlineReading) = CaliperReading(r.id, r.valueMm, r.confirmation, r.source)
