@@ -15,10 +15,11 @@ private fun refOf(text: String) = RawFrameRef(
 private fun report(o: ReplayOutcome) = buildString {
     if (o.synthetic) appendLine("SYNTHETIC log: not recorded from an instrument.")
     appendLine("All uncertainties below are PLACEHOLDER unless a reading says otherwise; no accuracy is claimed.")
+    appendLine("frames sha256: ${o.framesSha256}")
     appendLine("status: ${o.status}")
     for (p in o.parameters) appendLine("parameter ${p.name} = ${p.valueMm} mm (sigma ${p.sigmaMm}, ${p.valueClass}, determined=${p.determined})")
     for (r in o.readings) appendLine(
-        "reading ${r.frames.joinToString { "${it.session}#${it.seq}" }} ${r.value} mm ${r.technique} ${r.confirmation} sigma ${r.sigmaMm}" +
+        "reading ${r.frames.joinToString { "${it.session}#${it.seq}" }} ${r.value} mm raw '${r.rawText}' ${r.technique} ${r.confirmation} sigma ${r.sigmaMm}" +
             if (r.placeholder) " PLACEHOLDER" else "",
     )
     for (p in o.problems) appendLine("PROBLEM: $p")

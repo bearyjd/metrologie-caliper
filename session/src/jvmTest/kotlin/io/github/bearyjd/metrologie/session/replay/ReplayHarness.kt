@@ -11,14 +11,21 @@ import io.github.bearyjd.metrologie.core.model.RawFrame
 import io.github.bearyjd.metrologie.core.model.RawFrameRef
 import io.github.bearyjd.metrologie.core.model.ToolInfo
 import io.github.bearyjd.metrologie.core.model.TransportKind
+import io.github.bearyjd.metrologie.drivers.api.Decoded
+import io.github.bearyjd.metrologie.drivers.api.DecodedEvent
 import io.github.bearyjd.metrologie.drivers.api.DecodingInstrument
+import io.github.bearyjd.metrologie.drivers.api.DiagLevel
 import io.github.bearyjd.metrologie.drivers.api.Instrument
+import io.github.bearyjd.metrologie.drivers.api.ProtocolDecoder
 import io.github.bearyjd.metrologie.drivers.api.RawFrameJsonl
 import io.github.bearyjd.metrologie.drivers.api.RawFrameRecorder
 import io.github.bearyjd.metrologie.drivers.api.ReplayTransport
 import io.github.bearyjd.metrologie.drivers.api.StampClock
 import io.github.bearyjd.metrologie.drivers.api.Transport
+import io.github.bearyjd.metrologie.drivers.api.Uuids
+import io.github.bearyjd.metrologie.drivers.decoders.Sylvac
 import io.github.bearyjd.metrologie.drivers.decoders.SylvacSdsDecoder
+import io.github.bearyjd.metrologie.drivers.decoders.SylvacState
 import io.github.bearyjd.metrologie.project.ProjectStore
 import io.github.bearyjd.metrologie.project.StoreConfig
 import io.github.bearyjd.metrologie.session.CaptureId
@@ -45,6 +52,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
+import okio.ByteString.Companion.encodeUtf8
 import okio.Path.Companion.toPath
 import okio.fakefilesystem.FakeFileSystem
 
@@ -80,12 +88,17 @@ internal data class ReplayOutcome(
     val status: ModelStatus,
     val parameters: List<ParameterView>,
     val readings: List<ReplayReading>,
-    /** Anything that makes the replay differ from a clean session: warnings, unused captures, refused decisions. Empty when clean. */
+    /**
+     * SHA-256 of the replayed frames as JSON Lines. Parameters and readings need not move when a byte changes (a live sample
+     * inside a stable window, a space before a value), so this is what makes every changed byte change the outcome.
+     */
+    val framesSha256: String,
+    /** Anything that makes the replay differ from a clean session: warnings, frames not used, unused captures, refused decisions. Empty when clean. */
     val problems: List<String>,
     val synthetic: Boolean,
 )
 
-/** The log cannot be replayed at all; no result is produced. */
+/** The log cannot be replayed, or no reading comes out of it; no result is produced. */
 internal class ReplayRefused(message: String) : Exception(message)
 
 /** The session's only clock is the stamp of the frame being replayed. */
@@ -97,6 +110,38 @@ private class LogClock(var stamp: ClockStamp) : StampClock {
 private class SteppedReplay(override val kind: TransportKind, private val frames: Channel<RawFrame>, base: ReplayTransport) : Transport by base {
     override val inbound: Flow<RawFrame> = flow { for (f in frames) emitAll(ReplayTransport(listOf(f)).inbound) }
 }
+
+/**
+ * The Sylvac decoder, noting what the session does not surface: frames that are empty, on a channel the decoder does not
+ * handle (INFO diagnostics), or that are text (button or response) but end up in no reading.
+ */
+private class WatchedDecoder(private val base: SylvacSdsDecoder = SylvacSdsDecoder()) : ProtocolDecoder<SylvacState> by base {
+    val problems = ArrayList<String>()
+    private val text = LinkedHashSet<RawFrameRef>()
+    private val read = HashSet<RawFrameRef>()
+
+    override fun decode(state: SylvacState, frame: RawFrame): Decoded<SylvacState> {
+        val result = base.decode(state, frame)
+        val channel = Uuids.normalize(frame.channel)
+        if (frame.bytesHex.isEmpty()) problems += "${label(frame.ref)}: empty payload"
+        if (channel == Sylvac.SMS_DATA || channel == Sylvac.SMS_RESPONSE) text += frame.ref
+        for (e in result.events) {
+            when (e) {
+                is DecodedEvent.Reading -> read += e.frames
+                is DecodedEvent.Response -> problems += "${e.frames.joinToString { label(it) }}: response '${e.text}' is not a reading"
+                // Warnings and errors reach the session as notices.
+                is DecodedEvent.Diagnostic -> if (e.level == DiagLevel.INFO) problems += "${label(frame.ref)}: ${e.message}"
+                else -> {}
+            }
+        }
+        return result
+    }
+
+    /** Call after the last frame: text frames that completed no line. */
+    fun unused(): List<String> = (text - read).map { "${label(it)}: text frame gave no reading (empty, unfinished or unreadable line)" }
+}
+
+private fun label(ref: RawFrameRef) = "${ref.session}#${ref.seq}"
 
 private fun parse(log: String): List<RawFrame> {
     val parsed = RawFrameJsonl.decodeAll(log)
@@ -123,10 +168,11 @@ internal suspend fun TestScope.replayLog(log: String, spec: ReplaySpec): ReplayO
     val clock = LogClock(frames.first().stamp.let { it.copy(bootNanos = it.bootNanos - 1_000_000_000, wall = Instant.fromEpochMilliseconds(it.wall.toEpochMilliseconds() - 1_000)) })
     val feed = Channel<RawFrame>(Channel.UNLIMITED)
     val driver = DriverRef("sylvac", "sylvac.sds-sms/1", "0.1.0")
+    val decoder = WatchedDecoder()
     val factory = object : InstrumentFactory {
         override fun offers() = listOf(InstrumentOffer(id, "Replayed caliper (${id.v})", driver.driverId, kind))
         override fun create(id: InstrumentId, recorder: RawFrameRecorder, scope: CoroutineScope): Instrument = DecodingInstrument(
-            id, InstrumentType.CALIPER, driver, SteppedReplay(kind, feed, ReplayTransport(emptyList())), SylvacSdsDecoder(), clock, scope,
+            id, InstrumentType.CALIPER, driver, SteppedReplay(kind, feed, ReplayTransport(emptyList())), decoder, clock, scope,
             setOf(InstrumentCapability.LENGTH_SOURCE, InstrumentCapability.BUTTON_CAPTURE, InstrumentCapability.LIVE_STREAM), recorder,
         )
     }
@@ -177,6 +223,7 @@ internal suspend fun TestScope.replayLog(log: String, spec: ReplaySpec): ReplayO
                 }
             }
         }
+        problems += decoder.problems + decoder.unused()
         for (ref in spec.decisions.keys - used) problems += "${ref.session}#${ref.seq}: a decision was given but the frame completed no capture"
         val guidance = session.state.value.guidance!!
         must(UserEvent.CloseProject)
@@ -188,7 +235,10 @@ internal suspend fun TestScope.replayLog(log: String, spec: ReplaySpec): ReplayO
                 m.raw?.frameRefs.orEmpty(), m.uncertainty.standard, m.uncertainty.isPlaceholder,
             )
         }
-        return ReplayOutcome(guidance.status, guidance.parameters, readings, problems, state.manifest!!.synthetic)
+        // Without a reading the parameters are only the template's starting estimates.
+        if (readings.isEmpty()) throw ReplayRefused("no reading was replayed${problems.joinToString("") { "\n  $it" }}")
+        val digest = RawFrameJsonl.encodeAll(frames).encodeUtf8().sha256().hex()
+        return ReplayOutcome(guidance.status, guidance.parameters, readings, digest, problems, state.manifest!!.synthetic)
     } finally {
         session.shutdown()
         scope.coroutineContext.job.cancel()

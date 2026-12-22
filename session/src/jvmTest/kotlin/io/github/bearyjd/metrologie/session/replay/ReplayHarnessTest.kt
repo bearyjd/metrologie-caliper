@@ -1,11 +1,13 @@
 package io.github.bearyjd.metrologie.session.replay
 
 import io.github.bearyjd.metrologie.core.model.Confirmation
+import io.github.bearyjd.metrologie.core.model.FrameKind
 import io.github.bearyjd.metrologie.core.model.ModelStatus
 import io.github.bearyjd.metrologie.core.model.RawFrame
 import io.github.bearyjd.metrologie.core.model.RawFrameRef
 import io.github.bearyjd.metrologie.drivers.api.Hex
 import io.github.bearyjd.metrologie.drivers.api.RawFrameJsonl
+import io.github.bearyjd.metrologie.drivers.decoders.Sylvac
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,8 +25,8 @@ class ReplayHarnessTest {
 
     private fun log(name: String) = javaClass.getResource("/replay/synthetic-$name.jsonl")!!.readText()
 
-    /** What the acceptance is about: parameters, readings and problems, without the text copied straight from the frames. */
-    private fun ReplayOutcome.results() = copy(readings = readings.map { it.copy(rawText = null) })
+    /** Parameters, readings and problems alone: without the frame digest and the text copied straight from the frames. */
+    private fun ReplayOutcome.results() = copy(readings = readings.map { it.copy(rawText = null) }, framesSha256 = "")
 
     @Test fun plateSessionReplayedTwiceIsIdentical() = runTest {
         for ((name, s) in listOf("plate-2x2" to spec, "plate-2x2-retake" to retakeSpec)) {
@@ -54,7 +56,7 @@ class ReplayHarnessTest {
         assertTrue(replayLog(log("plate-2x2"), absent).problems.single().contains("completed no capture"))
     }
 
-    /** One bit of every raw byte, one replay each: the result differs, problems included, or nothing is produced. */
+    /** One bit of every raw byte of the button-only log: parameters, readings or problems differ, or nothing is produced. */
     @Test fun anyChangedRawByteChangesOrFailsTheResult() = runTest(timeout = 5.minutes) {
         val frames = RawFrameJsonl.decodeAll(log("plate-2x2")).frames
         val clean = replayLog(log("plate-2x2"), spec).results()
@@ -70,6 +72,50 @@ class ReplayHarnessTest {
             }
         }
         assertEquals(frames.sumOf { it.bytesHex.length / 2 }, changed)
+    }
+
+    /** Some changed bytes leave parameters and readings alone; the frame digest still tells the logs apart. */
+    @Test fun aChangeTheSessionAbsorbsStillChangesTheOutcome() = runTest {
+        val frames = RawFrameJsonl.decodeAll(log("plate-2x2")).frames
+        // One SYNTHETIC live notification (value 0, in the zero band, so never captured) ahead of the button frames.
+        val live = frames.first().let {
+            it.copy(session = "synthetic-live", channel = Sylvac.SDS_MEASUREMENT, kind = FrameKind.NOTIFY, bytesHex = "00000000",
+                stamp = it.stamp.copy(bootNanos = it.stamp.bootNanos - 500_000_000))
+        }
+        suspend fun replay(f: List<RawFrame>) = replayLog(RawFrameJsonl.encodeAll(f), spec)
+        val clean = replay(listOf(live) + frames)
+        assertEquals(emptyList(), clean.problems)
+        // 1 nm on the live sample.
+        val nudged = replay(listOf(live.copy(bytesHex = "01000000")) + frames)
+        assertEquals(clean.results(), nudged.results())
+        assertNotEquals(clean.framesSha256, nudged.framesSha256)
+        // A space for the leading '+' of a button frame: the same number.
+        val spaced = replay(listOf(live, frames.first().copy(bytesHex = "20" + frames.first().bytesHex.drop(2))) + frames.drop(1))
+        assertEquals(clean.results(), spaced.results())
+        assertNotEquals(clean.framesSha256, spaced.framesSha256)
+    }
+
+    @Test fun framesThatGiveNothingAreReported() = runTest {
+        val frames = RawFrameJsonl.decodeAll(log("plate-2x2")).frames
+        suspend fun problemsWithLast(edit: (RawFrame) -> RawFrame) =
+            replayLog(RawFrameJsonl.encodeAll(frames + edit(frames.last().copy(seq = 100))), spec).problems
+        val cases = mapOf<String, (RawFrame) -> RawFrame>(
+            "unhandled channel" to { it.copy(channel = "hid") },
+            "empty payload" to { it.copy(bytesHex = "") },
+            "gave no reading" to { it.copy(bytesHex = it.bytesHex.dropLast(2)) },
+            "is not a reading" to { it.copy(channel = Sylvac.SMS_RESPONSE) },
+        )
+        for ((expected, edit) in cases) {
+            val problems = problemsWithLast(edit)
+            assertTrue(problems.any { expected in it }, "$expected: $problems")
+        }
+    }
+
+    @Test fun aLogThatGivesNoReadingIsRefused() = runTest {
+        val frames = RawFrameJsonl.decodeAll(log("plate-2x2")).frames
+        for (bad in listOf(frames.map { it.copy(channel = "hid") }, frames.map { it.copy(bytesHex = "") })) {
+            assertFailsWith<ReplayRefused> { replayLog(RawFrameJsonl.encodeAll(bad), spec) }
+        }
     }
 
     @Test fun aDamagedLogFails() = runTest {

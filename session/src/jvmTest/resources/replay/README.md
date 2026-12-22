@@ -23,4 +23,11 @@ Give the raw segments (`raw/<instrumentId>/<session>-NNNN.jsonl`) of one instrum
 does not record the user's decisions or the declared jaw mode: every capture that the session binds to the active item without
 attention is confirmed, `--retake`, `--leave` and `--confirm <session>#<seq>` override that for one frame, and the jaw declared is
 the one the active item asks for (ASSUMED). Typed readings and corrections are not frames, so they are not replayed. Sylvac frames
-only. The exit code is 0 for a clean replay, 1 when problems are listed, 2 when nothing could be replayed.
+only.
+
+The output carries the SHA-256 of the replayed frames. Parameters and readings need not move when a byte changes (a live
+sample inside a stable window, a space before a value), so compare the digest to tell two logs apart.
+
+Problems include frames that gave nothing: an empty payload, a channel the decoder does not handle, a button or response
+line that is unfinished or is not a reading. A log that gives no reading at all is refused. The exit code is 0 for a clean
+replay, 1 when problems are listed, 2 when the log is refused.
