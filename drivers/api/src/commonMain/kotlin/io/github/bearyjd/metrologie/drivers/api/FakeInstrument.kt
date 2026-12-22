@@ -40,6 +40,8 @@ data class FakeConfig(
     val initialMm: Double = 0.0,
     val battery: Int = 87,
     val session: String = "sim-session",
+    /** The serial number the simulated instrument reports; made up. */
+    val serial: String = "SIM-0001",
 )
 
 /**
@@ -64,7 +66,7 @@ class FakeInstrument(
 
     private val bus = MutableSharedFlow<AcquisitionEvent>(extraBufferCapacity = 8192)
     override val events: SharedFlow<AcquisitionEvent> = bus.asSharedFlow()
-    private val identityState = MutableStateFlow(InstrumentIdentity("Simulated", "FakeInstrument", "SIM-0001", "1"))
+    private val identityState = MutableStateFlow(InstrumentIdentity("Simulated", "FakeInstrument", config.serial, "1"))
     private val statusState = MutableStateFlow(InstrumentStatus(LinkState.Idle, config.battery))
     override val identity: StateFlow<InstrumentIdentity> get() = identityState
     override val status: StateFlow<InstrumentStatus> get() = statusState

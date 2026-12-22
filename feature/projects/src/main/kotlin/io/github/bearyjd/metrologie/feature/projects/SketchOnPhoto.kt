@@ -50,11 +50,10 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import io.github.bearyjd.metrologie.export.BumpoutKind
-import io.github.bearyjd.metrologie.export.CaseBumpout
-import io.github.bearyjd.metrologie.export.CaseCutout
 import io.github.bearyjd.metrologie.export.CaseSketch
-import io.github.bearyjd.metrologie.export.CutoutRole
+import io.github.bearyjd.metrologie.export.CutoutPolygon
+import io.github.bearyjd.metrologie.export.OutlinePointMm
+import io.github.bearyjd.metrologie.export.PlugNearMiss
 import io.github.bearyjd.metrologie.export.ProtrusionStatus
 import io.github.bearyjd.metrologie.perception.shape.EdgeSnap
 import io.github.bearyjd.metrologie.perception.shape.PhoneFrame
@@ -64,13 +63,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
+import kotlin.math.ceil
 
-private enum class CutRole(val label: Int) { CAMERA(R.string.sketch_camera), BUTTON(R.string.sketch_button), PORT(R.string.sketch_port), SPEAKER(R.string.sketch_speaker), BUMPOUT(R.string.sketch_bumpout) }
-/** [protrusion] is the text the user typed for a bump-out (ADR-0017); unused for the other roles. */
-private class Cut(val role: CutRole, val r: EdgeSnap.Rect) {
-    var protrusion by mutableStateOf("")
-    /** The user answered "Yes, use it" to the check that the typed number is in millimetres; cleared whenever the text changes. */
-    var unitChecked by mutableStateOf(false)
+private val SketchRole.label: Int get() = when (this) {
+    SketchRole.CAMERA -> R.string.sketch_camera
+    SketchRole.BUTTON -> R.string.sketch_button
+    SketchRole.PORT -> R.string.sketch_port
+    SketchRole.SPEAKER -> R.string.sketch_speaker
+    SketchRole.BUMPOUT -> R.string.sketch_bumpout
 }
 private class Analysed(val frame: PhoneFrame, val radiusMm: Double, val radiusUnsure: Boolean)
 
@@ -104,20 +104,34 @@ internal fun toBitmap(g: ByteArray, w: Int, h: Int): Bitmap {
     return Bitmap.createBitmap(px, w, h, Bitmap.Config.ARGB_8888)
 }
 
+/** The place of the phone in a drawing without a picture: the frame [PhoneFrame.fromCorners] would give, with no pixels in it. */
+private fun emptyPhoneFrame(lengthMm: Double, widthMm: Double): PhoneFrame {
+    val pxPerMm = 4.0; val pad = 8.0
+    return PhoneFrame(ByteArray(0), ceil((lengthMm + 2 * pad) * pxPerMm).toInt(), ceil((widthMm + 2 * pad) * pxPerMm).toInt(), pxPerMm, 0.0, lengthMm, widthMm)
+}
+
+/** The notice for a bump-out box that missed the edge and was read on it all the same (step F7); the words are the generator's ([PlugNearMiss.sentence]). */
+@Composable
+internal fun plugNotice(n: PlugNearMiss): String =
+    stringResource(if (n.inside) R.string.plug_notice_inside else R.string.plug_notice_outside, n.number, n.distanceMm)
+
 private fun fmt(v: Double) = String.format(Locale.US, "%.1f", v)
 
 /**
  * First on-phone version of the photo sketch (docs/PHOTO_SKETCH_PLAN.md, ADR-0015): photo, found outline, drag boxes that snap to
  * edges, sizes in mm. Scale comes only from the typed length and width (ASSUMED/typed, not a caliper measurement). When the project is created the sketch is saved into it as ESTIMATED, PROPOSED features (no uncertainty) and used by the case export;
  * "Copy values" puts the numbers on the clipboard so detection quality can be judged. Everything shown is ESTIMATED from pixels.
+ *
+ * [saved] is the sketch kept with the wizard draft, already in the scale of [lengthMm] x [widthMm]; read once. Its photo is gone, so it is
+ * drawn without a picture: a marking can be deleted and the plug's number changed, but nothing new can be placed without a photo.
  */
 @Composable
-internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (CaseSketch?) -> Unit = {}) {
+internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, saved: SketchDraft? = null, onSketchChange: (SketchDraft?) -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val file = remember { File(context.cacheDir, "photo/sketch.jpg") }
     DisposableEffect(Unit) { file.delete(); onDispose { file.delete() } }
-    var analysed by remember { mutableStateOf<Analysed?>(null) }
+    var analysed by remember { mutableStateOf(saved?.let { Analysed(emptyPhoneFrame(lengthMm, widthMm), it.radiusMm, it.radiusUnsure) }) }
     var raw by remember { mutableStateOf<Raw?>(null) }
     var rawBitmap by remember { mutableStateOf<Bitmap?>(null) }
     val corners = remember { mutableStateListOf<Offset>() }
@@ -125,8 +139,12 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (C
     var note by remember { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
     var capturing by remember { mutableStateOf(false) }
-    var role by remember { mutableStateOf(CutRole.CAMERA) }
-    val cuts = remember { mutableStateListOf<Cut>() }
+    var role by remember { mutableStateOf(SketchRole.CAMERA) }
+    val cuts = remember { mutableStateListOf<SketchMark>().apply { saved?.let { addAll(it.marks) } } }
+    // A camera cut-out can be a dragged box or a shape tapped point by point (ADR-0019). [shape]: the taps so far, in picture pixels.
+    var tapShape by remember { mutableStateOf(false) }
+    val shape = remember { mutableStateListOf<Offset>() }
+    var shapeNote by remember { mutableStateOf<String?>(null) }
     var dragFrom by remember { mutableStateOf<Offset?>(null) }
     var dragTo by remember { mutableStateOf<Offset?>(null) }
     var box by remember { mutableStateOf(IntSize.Zero) }
@@ -147,7 +165,7 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (C
             working = false
             if (r == null) { note = badPhoto; return@launch }
             raw = Raw(r.first, r.second, r.third); rawBitmap = toBitmap(r.first, r.second, r.third)
-            analysed = null; bitmap = null; corners.clear(); cuts.clear()
+            analysed = null; bitmap = null; corners.clear(); cuts.clear(); shape.clear(); shapeNote = null
         }
     }
     fun shoot() {
@@ -160,14 +178,9 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (C
 
     // The wizard's pinned button reads Done once an outline exists and Skip before (photoButton).
     // The sketch itself goes up too, so the wizard can save it into the project (ESTIMATED, PROPOSED, no uncertainty; ADR-0015).
-    val current = analysed?.let { a ->
-        caseSketchOf(
-            a.radiusMm,
-            cuts.filter { it.role != CutRole.BUMPOUT }.map { c -> CaseCutout(CutoutRole.valueOf(c.role.name), a.frame.xMm(c.r.x0), a.frame.yMm(c.r.y0), a.frame.xMm(c.r.x1), a.frame.yMm(c.r.y1)) },
-            cuts.filter { it.role == CutRole.BUMPOUT }.map { c -> CaseBumpout(BumpoutKind.EDGE, a.frame.xMm(c.r.x0), a.frame.yMm(c.r.y0), a.frame.xMm(c.r.x1), a.frame.yMm(c.r.y1), typedProtrusionMm(c.protrusion) ?: Double.NaN, c.unitChecked) },
-        )
-    }
-    LaunchedEffect(current) { onSketchChange(current) }
+    val kept = analysed?.let { a -> SketchDraft(lengthMm, widthMm, a.radiusMm, a.radiusUnsure, cuts.toList()) }
+    LaunchedEffect(kept) { onSketchChange(kept) }
+    val current = remember(kept) { kept?.toCaseSketch() }
     run {
         run {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -191,7 +204,7 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (C
                                         corners += Offset(p.x * k, p.y * k)
                                         if (corners.size == 4) {
                                             val a = straighten(rw, corners.toList(), lengthMm, widthMm)
-                                            if (a == null) { note = badCorners; corners.clear() } else { note = null; analysed = a; bitmap = toBitmap(a.frame.gray, a.frame.width, a.frame.height); cuts.clear() }
+                                            if (a == null) { note = badCorners; corners.clear() } else { note = null; analysed = a; bitmap = toBitmap(a.frame.gray, a.frame.width, a.frame.height); cuts.clear(); shape.clear(); shapeNote = null }
                                         }
                                     }
                                 }
@@ -207,21 +220,34 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (C
                     if (corners.isNotEmpty()) TextButton(onClick = { corners.clear() }) { Text(stringResource(R.string.sketch_redo)) }
                 }
                 val a = analysed; val bmp = bitmap
-                if (a != null && bmp != null) {
-                    TextButton(onClick = { analysed = null; bitmap = null; corners.clear(); cuts.clear() }) { Text(stringResource(R.string.sketch_redo_corners)) }
+                if (a != null) {
+                    if (bmp == null) Text(stringResource(R.string.sketch_kept), style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { analysed = null; bitmap = null; corners.clear(); cuts.clear(); shape.clear(); shapeNote = null }) { Text(stringResource(if (bmp == null) R.string.sketch_kept_remove else R.string.sketch_redo_corners)) }
                     val f = a.frame
                     Text(
                         stringResource(if (a.radiusUnsure) R.string.sketch_radius_unsure else R.string.sketch_radius, fmt(a.radiusMm)),
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        CutRole.values().forEach { r -> FilterChip(selected = role == r, onClick = { role = r }, label = { Text(stringResource(r.label)) }) }
+                    if (bmp != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SketchRole.entries.forEach { r -> FilterChip(selected = role == r, onClick = { role = r; shape.clear(); shapeNote = null }, label = { Text(stringResource(r.label)) }) }
                     }
-                    val img = remember(bmp) { bmp.asImageBitmap() }
+                    val tapping = role == SketchRole.CAMERA && tapShape
+                    if (bmp != null && role == SketchRole.CAMERA) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = !tapShape, onClick = { tapShape = false; shape.clear(); shapeNote = null }, label = { Text(stringResource(R.string.sketch_shape_box)) })
+                        FilterChip(selected = tapShape, onClick = { tapShape = true }, label = { Text(stringResource(R.string.sketch_shape_points)) })
+                    }
+                    fun mmOf(p: Offset) = OutlinePointMm(f.xMm(p.x.toDouble()), f.yMm(p.y.toDouble()))
+                    val img = remember(bmp) { bmp?.asImageBitmap() }
                     Canvas(
                         Modifier.fillMaxWidth().aspectRatio(f.width.toFloat() / f.height).onSizeChanged { box = it }
-                            .pointerInput(f, role) {
-                                detectDragGestures(
+                            .then(if (bmp == null) Modifier else Modifier.pointerInput(f, role, tapping) {
+                                if (tapping) detectTapGestures { p ->
+                                    if (box.width > 0 && shape.size < CutoutPolygon.MAX_POINTS) {
+                                        val k = f.width.toFloat() / box.width; val q = Offset(p.x * k, p.y * k)
+                                        val before = shape.map(::mmOf)
+                                        if (addShapePoint(before, mmOf(q)).size > before.size) { shape += q; shapeNote = null }
+                                    }
+                                } else detectDragGestures(
                                     onDragStart = { dragFrom = it; dragTo = it },
                                     onDrag = { change, _ -> dragTo = change.position },
                                     onDragEnd = {
@@ -230,37 +256,65 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (C
                                         if (p != null && q != null && box.width > 0) {
                                             val k = f.width.toDouble() / box.width
                                             val raw = EdgeSnap.Rect(minOf(p.x, q.x) * k, minOf(p.y, q.y) * k, maxOf(p.x, q.x) * k, maxOf(p.y, q.y) * k)
-                                            if (raw.x1 - raw.x0 > 4 && raw.y1 - raw.y0 > 4) cuts += Cut(role, EdgeSnap.snap(f.gray, f.width, f.height, raw))
+                                            if (raw.x1 - raw.x0 > 4 && raw.y1 - raw.y0 > 4) {
+                                                val r = EdgeSnap.snap(f.gray, f.width, f.height, raw)
+                                                cuts += SketchMark(role, f.xMm(r.x0), f.yMm(r.y0), f.xMm(r.x1), f.yMm(r.y1))
+                                            }
                                         }
                                     },
                                     onDragCancel = { dragFrom = null; dragTo = null },
                                 )
-                            },
+                            }),
                     ) {
-                        drawImage(img, dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()))
+                        if (img != null) drawImage(img, dstSize = androidx.compose.ui.unit.IntSize(size.width.toInt(), size.height.toInt()))
                         val k = size.width / f.width
                         // The phone's outline from the caliper length and width, with the found corner radius.
                         val lw = (f.lengthMm * f.pxPerMm * k).toFloat(); val sw = (f.widthMm * f.pxPerMm * k).toFloat()
                         drawRoundRect(Color(0xFF00C853), topLeft = Offset((size.width - lw) / 2, (size.height - sw) / 2), size = Size(lw, sw), cornerRadius = CornerRadius((a.radiusMm * f.pxPerMm * k).toFloat()), style = Stroke(3f))
-                        cuts.forEach { c -> drawRect(Color(0xFFFF1744), Offset((c.r.x0 * k).toFloat(), (c.r.y0 * k).toFloat()), Size(((c.r.x1 - c.r.x0) * k).toFloat(), ((c.r.y1 - c.r.y0) * k).toFloat()), style = Stroke(3f)) }
+                        cuts.forEach { c -> if (c.points.isNotEmpty()) {
+                            val at = c.points.map { Offset((f.xPx(it.x) * k).toFloat(), (f.yPx(it.y) * k).toFloat()) }
+                            at.forEachIndexed { i, o -> drawLine(Color(0xFFFF1744), o, at[(i + 1) % at.size], 3f) }
+                        } else drawRect(Color(0xFFFF1744), Offset((f.xPx(c.x0) * k).toFloat(), (f.yPx(c.y0) * k).toFloat()), Size(((c.x1 - c.x0) * f.pxPerMm * k).toFloat(), ((c.y1 - c.y0) * f.pxPerMm * k).toFloat()), style = Stroke(3f)) }
+                        shape.forEachIndexed { i, o ->
+                            val at = Offset(o.x * k, o.y * k); val next = shape[(i + 1) % shape.size]
+                            drawCircle(Color(0xFFFFD600), 10f, at, style = Stroke(3f))
+                            // The line back to the first point is drawn thin: the shape closes by itself.
+                            if (shape.size > 1) drawLine(Color(0xFFFFD600), at, Offset(next.x * k, next.y * k), if (i == shape.size - 1) 1f else 3f)
+                        }
                         val p = dragFrom; val q = dragTo
                         if (p != null && q != null) drawRect(Color(0xFFFFD600), Offset(minOf(p.x, q.x), minOf(p.y, q.y)), Size(kotlin.math.abs(q.x - p.x), kotlin.math.abs(q.y - p.y)), style = Stroke(2f))
                     }
-                    Text(stringResource(R.string.sketch_drag_hint), style = MaterialTheme.typography.bodySmall)
+                    if (bmp != null) Text(stringResource(if (tapping) R.string.sketch_shape_hint else R.string.sketch_drag_hint), style = MaterialTheme.typography.bodySmall)
+                    if (tapping && shape.isNotEmpty()) {
+                        Text(stringResource(R.string.sketch_shape_count, shape.size), style = MaterialTheme.typography.bodyMedium)
+                        shapeNote?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                        OutlinedButton(onClick = {
+                            val r = finishShape(shape.map(::mmOf), lengthMm, widthMm, current?.cutouts.orEmpty())
+                            shapeNote = r.message
+                            if (r.cutout != null) {
+                                cuts += SketchMark(SketchRole.CAMERA, r.cutout.x0, r.cutout.y0, r.cutout.x1, r.cutout.y1, r.cutout.points)
+                                shape.clear()
+                            }
+                        }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.sketch_shape_finish)) }
+                        Row {
+                            TextButton(onClick = { if (shape.isNotEmpty()) shape.removeAt(shape.size - 1); shapeNote = null }) { Text(stringResource(R.string.sketch_shape_undo)) }
+                            TextButton(onClick = { shape.clear(); shapeNote = null }) { Text(stringResource(R.string.sketch_shape_clear)) }
+                        }
+                    }
                     cuts.forEachIndexed { i, c ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(
-                                stringResource(R.string.sketch_cut_row, stringResource(c.role.label), fmt(f.xMm(c.r.x1) - f.xMm(c.r.x0)), fmt(f.yMm(c.r.y1) - f.yMm(c.r.y0)), fmt((f.xMm(c.r.x0) + f.xMm(c.r.x1)) / 2), fmt((f.yMm(c.r.y0) + f.yMm(c.r.y1)) / 2)),
+                                (if (c.points.isNotEmpty()) stringResource(R.string.sketch_shape_row, c.points.size) + " " else "") + stringResource(R.string.sketch_cut_row, stringResource(c.role.label), fmt(c.x1 - c.x0), fmt(c.y1 - c.y0), fmt((c.x0 + c.x1) / 2), fmt((c.y0 + c.y1) / 2)),
                                 style = MaterialTheme.typography.bodySmall, modifier = Modifier,
                             )
                             TextButton(onClick = { cuts.removeAt(i) }) { Text(stringResource(R.string.sketch_delete)) }
                         }
-                        if (c.role == CutRole.BUMPOUT) {
+                        if (c.role == SketchRole.BUMPOUT) {
                             // The number is what the user typed from a caliper depth reading; it is shown back as typed and never called measured.
                             val typedMm = typedProtrusionMm(c.protrusion)
                             val askUnit = typedMm != null && CaseSketch.protrusionStatus(typedMm) == ProtrusionStatus.NEEDS_UNIT_CHECK
                             OutlinedTextField(
-                                value = c.protrusion, onValueChange = { c.protrusion = it.take(8); c.unitChecked = false }, singleLine = true,
+                                value = c.protrusion, onValueChange = { cuts[i] = c.copy(protrusion = it.take(MAX_PROTRUSION_TEXT), unitChecked = false) }, singleLine = true,
                                 label = { Text(stringResource(R.string.sketch_bumpout_protrusion)) },
                                 supportingText = { Text(stringResource(when { typedMm == null -> R.string.sketch_bumpout_missing; askUnit && c.unitChecked -> R.string.sketch_bumpout_typed_checked; else -> R.string.sketch_bumpout_typed }, c.protrusion.trim())) },
                                 isError = typedMm == null,
@@ -270,15 +324,17 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (C
                             // A number above the limit that needs a question is used only after this one-line check; the sketch cannot be saved before.
                             if (askUnit && !c.unitChecked) {
                                 Text(stringResource(R.string.photo_cap_out_check, c.protrusion.trim(), limitText(CaseSketch.PROTRUSION_CHECK_ABOVE)), style = MaterialTheme.typography.bodyMedium)
-                                OutlinedButton(onClick = { c.unitChecked = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.photo_cap_confirm)) }
+                                OutlinedButton(onClick = { cuts[i] = c.copy(unitChecked = true) }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.photo_cap_confirm)) }
                             }
                         }
                     }
-                    if (cuts.any { it.role == CutRole.BUMPOUT }) Text(stringResource(R.string.sketch_bumpout_hint), style = MaterialTheme.typography.bodySmall)
+                    if (cuts.any { it.role == SketchRole.BUMPOUT }) Text(stringResource(R.string.sketch_bumpout_hint), style = MaterialTheme.typography.bodySmall)
                     // The same checks the export makes, against the sizes typed so far (a guess until measured): said now, in plain words, not only at export.
                     current?.problems(lengthMm, widthMm)?.filter { it.startsWith("bump-out") && "not a number" !in it && CaseSketch.UNIT_CHECK_PHRASE !in it }?.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                    // Two openings that cannot both be made: one of them must be deleted here, because the sketch cannot be changed once the project exists.
+                    remember(current, lengthMm, widthMm) { current?.let { cutoutMessages(it, lengthMm, widthMm) } }?.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                     // A box that missed the edge by a few millimetres is used all the same; the user is told where the bulge goes. Not an error.
-                    current?.notices(lengthMm, widthMm)?.forEach { Text(it.replaceFirstChar { c -> c.uppercase() } + ".", style = MaterialTheme.typography.bodySmall) }
+                    current?.nearMisses(lengthMm, widthMm)?.forEach { Text(plugNotice(it), style = MaterialTheme.typography.bodySmall) }
                 }
             val done = analysed
             if (done != null) TextButton(onClick = {
@@ -286,7 +342,7 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, onSketchChange: (C
                 val text = buildString {
                     append("phone ${fmt(lengthMm)} x ${fmt(widthMm)} mm (typed size, ASSUMED until measured), scale ${String.format(Locale.US, "%.3f", f.pxPerMm)} px/mm, skew ${fmt(f.skewPercent)} %\n")
                     append("corner radius ${fmt(a.radiusMm)} mm ESTIMATED${if (a.radiusUnsure) " (estimators disagree)" else ""}\n")
-                    cuts.forEach { c -> append("${c.role}${if (c.role == CutRole.BUMPOUT) " (stands out ${c.protrusion.trim().ifEmpty { "?" }} mm, typed by the user, not measured)" else ""} x ${fmt(f.xMm(c.r.x0))}..${fmt(f.xMm(c.r.x1))} y ${fmt(f.yMm(c.r.y0))}..${fmt(f.yMm(c.r.y1))} mm (centre origin, picture axes)\n") }
+                    cuts.forEach { c -> append("${c.role}${if (c.role == SketchRole.BUMPOUT) " (stands out ${c.protrusion.trim().ifEmpty { "?" }} mm, typed by the user, not measured)" else ""} x ${fmt(c.x0)}..${fmt(c.x1)} y ${fmt(c.y0)}..${fmt(c.y1)} mm (centre origin, picture axes)${if (c.points.isEmpty()) "" else "; tapped points " + c.points.joinToString(" ") { "${fmt(it.x)},${fmt(it.y)}" }}\n") }
                 }
                 (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("sketch", text))
             }) { Text(stringResource(R.string.sketch_copy)) }

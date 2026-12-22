@@ -77,15 +77,26 @@ class SketchExportTest {
         check("second export")
     }
 
-    @Test fun aFinishedBundleIsNotGivenAFileItsHeaderDoesNotList() {
+    @Test fun aFolderIsReusedOnlyWhenItHoldsExactlyThisExport() {
         val dir = "exports/ex-0"
-        val old = setOf("$dir/p.scad", "$dir/p_phone_case.stl", "$dir/export.json")
-        // a bundle from before the case 3MF, exported again into the same folder: the 3MF would not be in the stored export.json
-        assertEquals(listOf("p_phone_case.3mf"), filesMissingFromStoredBundle(old, dir, listOf("p.scad", "p_phone_case.stl", "p_phone_case.3mf", "export.json")))
-        assertEquals(emptyList(), filesMissingFromStoredBundle(old, dir, listOf("p.scad", "p_phone_case.stl", "export.json")))
-        // no header yet: nothing stored, or a store that stopped before its last file; the rest is written
-        assertEquals(emptyList(), filesMissingFromStoredBundle(old - "$dir/export.json", dir, listOf("p.scad", "p_phone_case.3mf", "export.json")))
-        assertEquals(emptyList(), filesMissingFromStoredBundle(setOf("exports/ex-1/export.json"), dir, listOf("p_phone_case.3mf", "export.json")))
+        val new = mapOf("p.scad" to "a", "p_phone_case.stl" to "b", "p_phone_case.3mf" to "c", "export.json" to "new")
+        val whole = new.mapKeys { "$dir/${it.key}" }
+        fun header(manifest: Char, extra: String = "") = "{\n  \"manifestSha256\": \"${manifest.toString().repeat(64)}\"$extra\n}"
+        fun differ(stored: Map<String, String>, old: String = header('1')) = foldersDiffer(stored, dir, new, { old }, { header('2') })
+
+        assertFalse(differ(emptyMap()), "nothing stored")
+        assertFalse(differ(mapOf("exports/ex-1/export.json" to "x", "exports/ex-01/p.scad" to "x")), "another folder")
+        assertFalse(differ(whole + ("$dir/export.json" to "old")), "the header differs in the manifest hash only")
+        assertFalse(differ(whole - "$dir/export.json" - "$dir/p_phone_case.stl"), "a store that stopped before its last file is completed")
+        assertTrue(differ(whole, header('1', ",\n  \"warning\": null")), "the header says something else")
+        assertTrue(differ(whole, ""), "the header cannot be read")
+        // a bundle from before the case 3MF: the 3MF would not be in the stored export.json
+        assertTrue(differ(whole - "$dir/p_phone_case.3mf"))
+        assertTrue(differ(whole + ("$dir/p.scad" to "planted")))
+        assertTrue(differ(whole + ("$dir/extra.py" to "planted")))
+        assertTrue(differ(mapOf("$dir/p.scad" to "planted")), "also without a header")
+        assertTrue(differ(mapOf("exports/EX-0/p.scad" to "a")), "a folder that differs in case only")
+        assertTrue(differ(mapOf(dir to "a file where the folder belongs")))
     }
 
     @Test fun aSketchThatDoesNotFitIsLeftOutWithAWarningAndEverythingElseIsExported() = runTest {
@@ -99,6 +110,25 @@ class SketchExportTest {
         assertTrue(last.statement.contains("photo sketch not applied") && last.statement.contains("outside the phone"), last.statement)
         assertTrue(last.files.any { it.path.endsWith("_phone_case.stl") } && last.files.any { it.path.endsWith(".3mf") } && last.files.any { it.path == "export.json" })
         assertTrue(rig.exportFile(id, "_phone_case.scad").decodeToString().contains("NOT included"))
+    }
+
+    @Test fun aTappedShapeReachesTheScriptTheStlAndThe3mfAfterReopening() = runTest {
+        val rig = Rig(this)
+        val id = rig.measuredPhone()
+        val shape = CaseCutout.polygon(CutoutRole.CAMERA, listOf(-70.0 to -30.0, -45.0 to -30.0, -45.0 to -20.0, -58.0 to -20.0, -58.0 to -8.0, -70.0 to -8.0).map { io.github.bearyjd.metrologie.export.OutlinePointMm(it.first, it.second) })
+        rig.ok(UserEvent.SaveSketch(CaseSketch(11.0, listOf(cam))))
+        rig.ok(UserEvent.Export())
+        val boxStl = rig.exportFile(id, "_phone_case.stl")
+        rig.ok(UserEvent.SaveSketch(CaseSketch(11.0, listOf(shape))))
+        rig.ok(UserEvent.CloseProject)
+        rig.ok(UserEvent.OpenProject(id))
+        rig.ok(UserEvent.Export())
+        assertFalse(assertNotNull(rig.state.export.last).statement.contains("not applied"))
+        assertTrue(rig.exportFile(id, "_phone_case.scad").decodeToString().contains("[cx - (-58), cy - (-20)]"))
+        val stl = rig.exportFile(id, "_phone_case.stl")
+        assertFalse(boxStl.contentEquals(stl), "the shape is not cut as its bounding box")
+        assertTrue(io.github.bearyjd.metrologie.export.Stl.parseBinary(stl)!!.validate().valid)
+        assertTrue(rig.exportFile(id, "_phone_case.3mf").isNotEmpty())
     }
 
     @Test fun sketchSavedBeforeMeasuringSurvivesIntoTheExport() = runTest {
