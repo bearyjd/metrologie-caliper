@@ -1,0 +1,5 @@
+# Claims lint exceptions (BACKLOG E1-3, MVP AC-21). One per line: path | exact phrase | reason.
+# Only for a disclaimer or negation that has to name the term. A hit passes only when it lies inside this exact
+# phrase in this file; rewording the sentence or leaving a line unused fails `check`. Review every addition.
+README.md | a caliper displaying 0.01 mm does not make the model accurate to 0.01 mm. | negation: states that display resolution is not accuracy
+feature/export/src/main/res/values/strings.xml | The export makes no claim of calibration, traceability, certification, fit tolerances or compliance with a standard. | disclaimer on the export screen that has to name the claims it does not make
