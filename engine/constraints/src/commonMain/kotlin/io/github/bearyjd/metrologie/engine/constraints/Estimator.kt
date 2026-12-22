@@ -63,10 +63,13 @@ public data class Reading(
  */
 public data class EstimatorOptions(
     val rankTolerance: Double = DEFAULT_RANK_TOLERANCE,
-    /** A reading is flagged when its internally standardised residual exceeds this (two-sided p about 0.001 for 3.29). */
-    val zFlag: Double = 3.29,
-    /** The global chi-square test fails when its survival probability is below this. */
-    val chiAlpha: Double = 0.01,
+    /**
+     * Upper bound on the probability that a set of readings without any gross error is called inconsistent, *for the whole
+     * set* and if the reading sigmas are right. Half goes to the global chi-square test and half to the per-reading test,
+     * the latter divided by the number of distinct residual tests (Bonferroni); with one redundant reading the two are the
+     * same test and it gets all of it. ASSUMED: half of the 1% that AC-09 allows, so that the limit is kept with margin.
+     */
+    val falseAlarmRate: Double = 0.005,
     /** Every used reading needs a redundancy number above this (or [redundancyWaived]) for VERIFIED. */
     val redundancyThreshold: Double = 0.10,
     /** Multiplier of the standard deviation of a check's discrepancy giving its minimal detectable error. */
@@ -201,7 +204,7 @@ public class Analysis internal constructor(
             chiSquare = chiSquare, ledgerHeads = ledgerHeads, estimatorVersion = ESTIMATOR_VERSION, generatedAt = generatedAt,
         )
 
-    public companion object { public const val ESTIMATOR_VERSION: String = "constraints-0.1" }
+    public companion object { public const val ESTIMATOR_VERSION: String = "constraints-0.2" }
 }
 
 private class Row(val reading: Reading, val expr: Expr, val sigma: Double)
@@ -320,23 +323,40 @@ private fun analyseInternal(model: ConstraintModel, all: List<Reading>, o: Estim
     val lev = DoubleArray(m)
     val crit = BooleanArray(m)
     var stdRes = DoubleArray(m) { Double.NaN }
+    var distinctTests = 0
     if (m > 0) {
         val ra = analyseRows(jw, o.rankTolerance)
+        distinctTests = ra.distinctTests
         for (i in 0 until m) { lev[i] = ra.leverage[i]; crit[i] = ra.rankDrop[i] > 0 }
         stdRes = ra.standardisedResiduals(wres)
     }
     val pValue = if (nu >= 1) chiSquareSurvival(chi2, nu) else Double.NaN
+    // Two consistency tests share the false-alarm budget. A fixed per-reading threshold would add up over the readings.
+    val globalFails: Boolean
+    val readingLevel: Double
+    if (distinctTests <= 1) {
+        globalFails = pValue < o.falseAlarmRate
+        readingLevel = o.falseAlarmRate
+    } else {
+        globalFails = pValue < o.falseAlarmRate / 2.0
+        readingLevel = o.falseAlarmRate / 2.0 / distinctTests
+    }
+    val absZ = DoubleArray(m) { if (stdRes[it].isNaN()) 0.0 else abs(stdRes[it]) }
+    val largestZ = absZ.maxOrNull() ?: 0.0
+    val byReading = BooleanArray(m) { absZ[it] > 0.0 && chiSquareSurvival(absZ[it] * absZ[it], 1) < readingLevel }
+    // Only the global test fails: name the largest residual (and its ties), so INCONSISTENT always comes with a suspect.
+    val flags = if (globalFails && byReading.none { it }) BooleanArray(m) { absZ[it] > 0.0 && absZ[it] >= largestZ * (1.0 - 1e-9) } else byReading
     val chi = if (m > 0) ChiSquare(chi2, nu.coerceAtLeast(0), pValue.takeIf { !it.isNaN() }) else null
     val diag = rows.mapIndexed { i, r ->
         val predicted = r.reading.valueMm + wres[i] * r.sigma
         val zi = stdRes[i].takeIf { !it.isNaN() }
         ReadingDiagnostic(
             r.reading.id, r.reading.techniqueId, r.reading.valueMm, predicted, r.reading.valueMm - predicted, r.sigma, zi,
-            lev[i], (1.0 - lev[i]).coerceIn(0.0, 1.0), crit[i], zi != null && abs(zi) > o.zFlag, r.reading.uncertainty.isPlaceholder,
+            lev[i], (1.0 - lev[i]).coerceIn(0.0, 1.0), crit[i], flags[i], r.reading.uncertainty.isPlaceholder,
         )
     }
     val flagged = diag.filter { it.flagged }
-    val consistent = flagged.isEmpty() && (pValue.isNaN() || pValue >= o.chiAlpha)
+    val consistent = flagged.isEmpty()
     val suspects = flagged.map {
         val i = diag.indexOf(it)
         Suspect(it.id, it.techniqueId, it.standardisedResidual!!, it.redundancyNumber, chi2 - wres[i] * wres[i] / (1.0 - lev[i]))
