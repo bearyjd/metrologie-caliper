@@ -42,6 +42,6 @@ class ExportCheckCoverageTest {
         // the simulated caliper reads to 0.01 mm
         for ((c, y) in circles.map { it.second }.sorted().zip(listOf(8.4, 8.4, 27.7, 27.7))) assertEquals(y, c, 0.02)
         val drawing = text(".svg")
-        assertTrue(Regex("ey 8\\.40?\\d* mm INFERRED").containsMatchIn(drawing) && "py 19.3 mm INFERRED" in drawing)
+        assertTrue(Regex("ey 8\\.40?\\d* mm SIMULATED").containsMatchIn(drawing) && "py 19.3 mm SIMULATED" in drawing, "the readings are the simulator's, and the drawing says so")
     }
 }

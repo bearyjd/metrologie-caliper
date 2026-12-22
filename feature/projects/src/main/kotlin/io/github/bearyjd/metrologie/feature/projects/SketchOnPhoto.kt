@@ -72,7 +72,9 @@ private val SketchRole.label: Int get() = when (this) {
     SketchRole.SPEAKER -> R.string.sketch_speaker
     SketchRole.BUMPOUT -> R.string.sketch_bumpout
 }
-private class Analysed(val frame: PhoneFrame, val radiusMm: Double, val radiusUnsure: Boolean)
+private class Analysed(val frame: PhoneFrame, val radius: SketchRadius) {
+    val radiusMm: Double get() = radius.mm
+}
 
 /** Decodes [file] to grey, longest side at most [maxSide]. */
 private fun decodeGray(file: File, maxSide: Int): Triple<ByteArray, Int, Int> = decodeGray(ImageDecoder.createSource(file), maxSide)
@@ -94,9 +96,7 @@ private class Raw(val gray: ByteArray, val w: Int, val h: Int)
 /** The user's four taps become the outline: straighten from them, then read the corner radius from the straightened picture if it can be found. */
 private fun straighten(raw: Raw, corners: List<Offset>, lengthMm: Double, widthMm: Double): Analysed? {
     val frame = PhoneFrame.fromCorners(raw.gray, raw.w, raw.h, corners.map { it.x.toDouble() to it.y.toDouble() }, lengthMm, widthMm) ?: return null
-    val fit = PhoneOutline.fit(frame.gray, frame.width, frame.height)
-    return if (fit != null && !fit.touchesBorder) Analysed(frame, fit.cornerRadiusPx / frame.pxPerMm, !fit.radiusEstimatesAgree)
-    else Analysed(frame, 8.0, true)
+    return Analysed(frame, sketchRadius(PhoneOutline.fit(frame.gray, frame.width, frame.height), frame.pxPerMm))
 }
 
 internal fun toBitmap(g: ByteArray, w: Int, h: Int): Bitmap {
@@ -131,7 +131,7 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, saved: SketchDraft
     val scope = rememberCoroutineScope()
     val file = remember { File(context.cacheDir, "photo/sketch.jpg") }
     DisposableEffect(Unit) { file.delete(); onDispose { file.delete() } }
-    var analysed by remember { mutableStateOf(saved?.let { Analysed(emptyPhoneFrame(lengthMm, widthMm), it.radiusMm, it.radiusUnsure) }) }
+    var analysed by remember { mutableStateOf(saved?.let { Analysed(emptyPhoneFrame(lengthMm, widthMm), SketchRadius(it.radiusMm, it.radiusUnsure, it.radiusAssumed)) }) }
     var raw by remember { mutableStateOf<Raw?>(null) }
     var rawBitmap by remember { mutableStateOf<Bitmap?>(null) }
     val corners = remember { mutableStateListOf<Offset>() }
@@ -178,7 +178,7 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, saved: SketchDraft
 
     // The wizard's pinned button reads Done once an outline exists and Skip before (photoButton).
     // The sketch itself goes up too, so the wizard can save it into the project (ESTIMATED, PROPOSED, no uncertainty; ADR-0015).
-    val kept = analysed?.let { a -> SketchDraft(lengthMm, widthMm, a.radiusMm, a.radiusUnsure, cuts.toList()) }
+    val kept = analysed?.let { a -> SketchDraft(lengthMm, widthMm, a.radius.mm, a.radius.unsure, cuts.toList(), a.radius.assumed) }
     LaunchedEffect(kept) { onSketchChange(kept) }
     val current = remember(kept) { kept?.toCaseSketch() }
     run {
@@ -225,7 +225,7 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, saved: SketchDraft
                     TextButton(onClick = { analysed = null; bitmap = null; corners.clear(); cuts.clear(); shape.clear(); shapeNote = null }) { Text(stringResource(if (bmp == null) R.string.sketch_kept_remove else R.string.sketch_redo_corners)) }
                     val f = a.frame
                     Text(
-                        stringResource(if (a.radiusUnsure) R.string.sketch_radius_unsure else R.string.sketch_radius, fmt(a.radiusMm)),
+                        stringResource(if (a.radius.assumed) R.string.sketch_radius_default else if (a.radius.unsure) R.string.sketch_radius_unsure else R.string.sketch_radius, fmt(a.radiusMm)),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     if (bmp != null) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -341,7 +341,7 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, saved: SketchDraft
                 val a = done; val f = a.frame
                 val text = buildString {
                     append("phone ${fmt(lengthMm)} x ${fmt(widthMm)} mm (typed size, ASSUMED until measured), scale ${String.format(Locale.US, "%.3f", f.pxPerMm)} px/mm, skew ${fmt(f.skewPercent)} %\n")
-                    append("corner radius ${fmt(a.radiusMm)} mm ESTIMATED${if (a.radiusUnsure) " (estimators disagree)" else ""}\n")
+                    append("corner radius ${fmt(a.radiusMm)} mm ${if (a.radius.assumed) "ASSUMED default (not found in the photo)" else if (a.radius.unsure) "ESTIMATED (estimators disagree)" else "ESTIMATED"}\n")
                     cuts.forEach { c -> append("${c.role}${if (c.role == SketchRole.BUMPOUT) " (stands out ${c.protrusion.trim().ifEmpty { "?" }} mm, typed by the user, not measured)" else ""} x ${fmt(c.x0)}..${fmt(c.x1)} y ${fmt(c.y0)}..${fmt(c.y1)} mm (centre origin, picture axes)${if (c.points.isEmpty()) "" else "; tapped points " + c.points.joinToString(" ") { "${fmt(it.x)},${fmt(it.y)}" }}\n") }
                 }
                 (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("sketch", text))

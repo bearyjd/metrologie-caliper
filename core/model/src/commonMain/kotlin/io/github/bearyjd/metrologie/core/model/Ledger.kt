@@ -19,8 +19,10 @@ public object ModelJson {
      * `tap-outline-derived`. A project gets `minReaderVersion` 1.2 only when it holds a tapped outline.
      * 1.3 (MINOR, additive): a photo-sketch cut-out tapped point by point (ADR-0019), role `cutout-polygon:ROLE` on `sketch-cutout-N`. A
      * project gets `minReaderVersion` 1.3 only when it holds one.
+     * 1.4 (MINOR, additive): optional `assumptions` on a measurement, and value class ASSUMED on `sketch-corner` for a radius that was not
+     * found on the photo. No project needs a 1.4 reader for either: an older one reads the same numbers.
      */
-    public const val FORMAT_VERSION: String = "1.3"
+    public const val FORMAT_VERSION: String = "1.4"
 
     /** The `minReaderVersion` of a project that needs nothing newer than the first format. */
     public const val BASE_MIN_READER: String = "1.0"

@@ -385,7 +385,7 @@ public object PhotoOutline {
                 OutlineAdjustmentInfo(OutlineAdjustmentKind.BOX_BOTH_READINGS, est.adjustment.disagreementPercent, null, est.adjustment.level == AdjustmentLevel.NOTICE),
             )
             val (cuts, bumps) = features(o.marks, first.valueMm to second.valueMm, ::frame)
-            val sketch = CaseSketch(radius.valueMm, cuts, bumps)
+            val sketch = CaseSketch(radius.valueMm, cuts, bumps, cornerAssumed = radius is CornerRadius.AssumedDefault)
             // Nothing is left out silently: a feature or a radius that does not fit the measured box refuses the case (ADR-0018 decision 7).
             val bad = sketch.problems(first.valueMm, second.valueMm).map { plain(it) }
             problems += bad

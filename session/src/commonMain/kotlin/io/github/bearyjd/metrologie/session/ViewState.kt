@@ -10,6 +10,7 @@ import io.github.bearyjd.metrologie.core.model.PlanItemId
 import io.github.bearyjd.metrologie.core.model.PlanRole
 import io.github.bearyjd.metrologie.core.model.PlanStatus
 import io.github.bearyjd.metrologie.core.model.TransportKind
+import io.github.bearyjd.metrologie.core.model.ValueSource
 import io.github.bearyjd.metrologie.core.model.UncertaintyBasis
 import io.github.bearyjd.metrologie.core.model.ValueClass
 import io.github.bearyjd.metrologie.core.model.AssumptionTestStatus
@@ -80,7 +81,7 @@ public data class ProjectListItem(
 
 public enum class LinkView { IDLE, CONNECTING, BONDING, SETTING_UP, READY, RECONNECTING, LOST, CLOSED }
 
-/** The newest value an instrument streamed or sent. A live value is not a capture. */
+/** The newest value an instrument streamed or sent. A live value is not a capture. [text] is canonical (mm, deg), so [unit] is that unit and not the one on the instrument's display. */
 public data class LiveReading(val text: String, val unit: String, val atNanos: Long, val kind: String)
 
 public data class InstrumentView(
@@ -193,6 +194,8 @@ public data class ItemValueView(
     val critical: Boolean,
     val flagged: Boolean,
     val placeholder: Boolean,
+    /** The reading this value came from; null when it is not known. */
+    val measurementId: MeasurementId? = null,
 )
 
 public enum class ConflictKindView { SUSPECT_READING, ASSUMPTION_MISFIT }
@@ -308,6 +311,8 @@ public data class CaptureView(
     val autoConfirmInMs: Long?,
     val note: String?,
     val atNanos: Long,
+    /** Where the reading came from; SIMULATED for every simulated reading, also where the ledger says INSTRUMENT. */
+    val source: ValueSource,
 )
 
 // ---------------------------------------------------------------- export

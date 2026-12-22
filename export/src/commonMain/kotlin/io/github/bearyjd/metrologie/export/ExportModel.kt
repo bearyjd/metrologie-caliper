@@ -9,6 +9,7 @@ import io.github.bearyjd.metrologie.core.model.TemplateInstance
 import io.github.bearyjd.metrologie.core.model.UncertaintyBasis
 import io.github.bearyjd.metrologie.core.model.ValueClass
 import io.github.bearyjd.metrologie.core.model.EvidenceKind
+import io.github.bearyjd.metrologie.core.model.isSimulated
 
 /** What to do with output derived from PLACEHOLDER uncertainty (MVP claims policy, DATA_MODEL I-6). */
 public enum class PlaceholderPolicy {
@@ -35,10 +36,12 @@ public data class ExportParam(
     val placeholder: Boolean,
     val instrument: String?,
     val evidence: List<String>,
+    /** At least one cited reading came from a simulator. [valueClass] is still the model's class, so every text says SIMULATED next to it or in its place. */
+    val synthetic: Boolean = false,
 ) {
     /** One-line provenance used in comments and drawing text. */
     public fun provenanceText(): String = buildString {
-        append(valueClass.name).append(", sigma ").append(Fmt.num(sigmaMm)).append(" mm")
+        append(if (synthetic) "SIMULATED, not measured (class ${valueClass.name} in the model)" else valueClass.name).append(", sigma ").append(Fmt.num(sigmaMm)).append(" mm")
         append(", instrument ").append(instrument ?: "none")
         if (evidence.isNotEmpty()) append(", evidence ").append(evidence.joinToString("+"))
         append(", uncertainty ").append(if (placeholder) "PLACEHOLDER (unverified)" else uncertaintyBasis?.name ?: "UNKNOWN")
@@ -64,6 +67,8 @@ public class ExportModel private constructor(
     public val geometryProgramHash: String,
     public val generatedAtWall: String,
     public val policy: PlaceholderPolicy,
+    /** Simulated data is in the project or behind a parameter: every output says so ([SYNTHETIC_STATEMENT]). */
+    public val synthetic: Boolean,
 ) {
     public fun param(name: String): ExportParam = params.firstOrNull { it.name == name }
         ?: throw ExportRefused(listOf("template '$templateId' needs parameter '$name' which the model does not contain"))
@@ -91,6 +96,7 @@ public class ExportModel private constructor(
         add("Metrologie export: model $modelId, template $templateId")
         add(statusLine())
         add("Units: millimetres. sigma = standard uncertainty (k = 1). Display resolution is not accuracy.")
+        if (synthetic) add(SYNTHETIC_STATEMENT)
         if (hasPlaceholder) {
             add("WARNING: PLACEHOLDER uncertainty. The sigma of " + placeholderParams.joinToString(", ") { it.name } +
                 " rests on a PLACEHOLDER budget and is unverified; do not rely on these dimensions for fit or tolerance.")
@@ -101,6 +107,10 @@ public class ExportModel private constructor(
     }
 
     public companion object {
+        /** What every file of an export with simulated readings says. */
+        public const val SYNTHETIC_STATEMENT: String =
+            "SYNTHETIC DATA: this project holds simulated readings, which no instrument took. Parameters marked SIMULATED rest on them; do not use them as sizes of a real part."
+
         private val IDENTIFIER = Regex("[A-Za-z][A-Za-z0-9_]{0,31}")
         // Written into the first comment line of a script, where Python would obey "coding: <name>": no colon, '=' or space.
         private val MODEL_ID = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -112,12 +122,15 @@ public class ExportModel private constructor(
          * Throws [ExportRefused] when the model is UNDER_CONSTRAINED or INCONSISTENT, when a parameter is not
          * determined or has no finite positive sigma, when the model id or a parameter name is not safe to write into source code, when the template is unsupported, or (policy [PlaceholderPolicy.REFUSE])
          * when any parameter rests on placeholder uncertainty.
+         *
+         * [synthetic] is the project's own mark (manifest `synthetic`, I-14). The model is also synthetic when any of [measurements] is simulated.
          */
         public fun from(
             ir: ModelIR,
             instance: TemplateInstance? = null,
             measurements: List<Measurement> = emptyList(),
             policy: PlaceholderPolicy = PlaceholderPolicy.LABEL,
+            synthetic: Boolean = false,
         ): ExportModel {
             val byId = measurements.associateBy { it.id.v }
             val reasons = ArrayList<String>()
@@ -135,6 +148,7 @@ public class ExportModel private constructor(
                 assumptions = ir.assumptions.filter { it.active }.map { it.kind.name + " on " + it.targets.joinToString("/") { t -> t.name } + " (" + it.testStatus.name + ")" },
                 discrete = discrete, ledgerHeads = ir.ledgerHeads.entries.sortedBy { it.key }.associate { it.key to it.value }, estimatorVersion = ir.estimatorVersion,
                 geometryProgramHash = ir.geometryProgramHash, generatedAtWall = ir.generatedAt.wall.toString(), policy = policy,
+                synthetic = synthetic || measurements.any { it.isSimulated },
             )
             if (policy == PlaceholderPolicy.REFUSE && model.hasPlaceholder)
                 reasons += "parameters " + model.placeholderParams.joinToString(", ") { it.name } + " rest on PLACEHOLDER uncertainty (policy REFUSE)"
@@ -157,6 +171,7 @@ public class ExportModel private constructor(
             return ExportParam(
                 p.name, p.posterior.mean, if (sigma.isFinite()) sigma else 0.0, p.valueClass, basis, placeholder,
                 instruments.joinToString("; ").ifEmpty { null }, p.evidence.map { it.id },
+                synthetic = resolved.any { it.isSimulated },
             )
         }
     }

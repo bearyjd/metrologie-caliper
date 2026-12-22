@@ -106,6 +106,7 @@ public object Scripts {
         sb.append(banner(m, "//")).append("\n\n")
         sb.append("// PHONE CASE: L = phone length, W = phone width, H = phone thickness (from the caliper).\n")
         if (sketch == null) sb.append("// Cut-outs for the camera, buttons and ports are NOT included: they were not measured.\n")
+        else if (sketch.cornerAssumed) sb.append("// Cut-outs below were sketched on a photo; their millimetre scale comes from the phone length and width typed in by the user (ASSUMED), not from the caliper: ESTIMATED, not measured. The corner radius was NOT found on the photo: it is an ASSUMED default.\n")
         else sb.append("// Corner radius and cut-outs below were sketched on a photo; their millimetre scale comes from the phone length and width typed in by the user (ASSUMED), not from the caliper: ESTIMATED, not measured.\n")
         notes.forEach { sb.append("// NOTE: ${Fmt.oneLine(it)}\n") }
         sb.append("// Fit is untested until a print has been tried on the phone; adjust fit and print again.\n\n")
@@ -118,7 +119,7 @@ public object Scripts {
         sb.append("lip_t = 1.2;   // ASSUMED: thickness of that rim\n")
         if (sketch == null) sb.append("corner = 8;    // ASSUMED: phone corner radius (not measured; check against the phone)\n\n")
         else {
-            sb.append("corner = ${Fmt.num(sketch.cornerRadiusMm)};    // ESTIMATED from a photo (not measured)\n")
+            sb.append("corner = ${Fmt.num(sketch.cornerRadiusMm)};    // " + (if (sketch.cornerAssumed) "ASSUMED default: no corner rounding was found on the photo (not measured; check against the phone)" else "ESTIMATED from a photo (not measured)") + "\n")
             sb.append("cut_margin = 1.0;  // ASSUMED: extra room around every cut-out\n")
             if (sketch.cutouts.any { it.isPolygon }) sb.append("cut_round = ${Fmt.num(CaseDesign.OUTLINE_ROUND)};  // ASSUMED, not a fit value: radius for the inward corners of a cut-out tapped point by point\n")
             if (sketch.bumpouts.isNotEmpty()) sb.append("bump_clear = ${Fmt.num(CaseDesign.BUMP_CLEARANCE)};  // ASSUMED, not verified by a print: room around the plug and past its end, on top of the typed protrusion\n")

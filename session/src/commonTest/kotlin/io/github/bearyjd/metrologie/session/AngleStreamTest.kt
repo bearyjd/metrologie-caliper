@@ -18,21 +18,18 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
 
-/** A streaming instrument whose decoded readings are angles (as a Sylvac angle gauge reports degrees). */
-private class AngleLookalike(val inner: FakeInstrument) : Instrument by inner {
-    override val transportKind: TransportKind = TransportKind.BLE_GATT
-    override val events: Flow<AcquisitionEvent> = inner.events.map { e ->
-        if (e is AcquisitionEvent.Decoded && e.event is DecodedEvent.Reading) {
-            val r = e.event as DecodedEvent.Reading
-            e.copy(event = r.copy(value = r.value?.copy(dimension = Dimension.ANGLE)))
-        } else e
+/** A streaming instrument (a real-looking BLE one) whose decoded readings are [change]d, as an angle gauge or an inch display would send them. */
+internal class LookalikeFactory(private val fake: FakeInstrument, private val change: (DecodedEvent.Reading) -> DecodedEvent.Reading) : InstrumentFactory {
+    private val lookalike = object : Instrument by fake {
+        override val transportKind: TransportKind = TransportKind.BLE_GATT
+        override val events: Flow<AcquisitionEvent> = fake.events.map { e ->
+            val r = (e as? AcquisitionEvent.Decoded)?.event as? DecodedEvent.Reading
+            if (r != null) (e as AcquisitionEvent.Decoded).copy(event = change(r)) else e
+        }
     }
-}
 
-private class AngleFactory(val fake: FakeInstrument) : InstrumentFactory {
-    private val angle = AngleLookalike(fake)
-    override fun offers() = listOf(InstrumentOffer(fake.id, "Angle gauge", fake.driver.driverId, TransportKind.BLE_GATT))
-    override fun create(id: InstrumentId, recorder: RawFrameRecorder, scope: CoroutineScope): Instrument? = if (id == fake.id) angle else null
+    override fun offers() = listOf(InstrumentOffer(fake.id, "Lookalike", fake.driver.driverId, TransportKind.BLE_GATT))
+    override fun create(id: InstrumentId, recorder: RawFrameRecorder, scope: CoroutineScope): Instrument? = if (id == fake.id) lookalike else null
 }
 
 class AngleStreamTest {
@@ -41,7 +38,7 @@ class AngleStreamTest {
         val clock = ManualStampClock()
         val id = InstrumentId("angle-1")
         val fake = FakeInstrument(id, clock = clock, config = FakeConfig(session = "ang-1"))
-        val rig = Rig(this, extraFactories = listOf(AngleFactory(fake)), clock = clock)
+        val rig = Rig(this, extraFactories = listOf(LookalikeFactory(fake) { r -> r.copy(value = r.value?.copy(dimension = Dimension.ANGLE)) }), clock = clock)
         rig.createPlate()
         rig.ok(UserEvent.ConnectInstrument(id))
         rig.ok(UserEvent.DeclareJawMode(id, rig.guidance.active!!.jaw))

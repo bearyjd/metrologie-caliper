@@ -1,6 +1,8 @@
 package io.github.bearyjd.metrologie.export
 
+import io.github.bearyjd.metrologie.core.model.Measurement
 import io.github.bearyjd.metrologie.core.model.ModelStatus
+import io.github.bearyjd.metrologie.core.model.TransportKind
 import io.github.bearyjd.metrologie.core.model.ValueClass
 import io.github.bearyjd.metrologie.testing.fixtures.GoldenProject
 import io.github.bearyjd.metrologie.testing.fixtures.GoldenProjects
@@ -12,9 +14,18 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
+/**
+ * The readings of a golden project as a real instrument would have left them. The projects were written by the simulator, and an export of
+ * simulated readings says so in every file ([SyntheticExportTest]); the tests of what an ordinary export looks like, the pinned bytes
+ * among them, need readings that are not simulated. Nothing the exports print but the simulator's mark changes.
+ */
+internal fun hardwareReadings(p: GoldenProject): List<Measurement> = p.state.measurements.map { m ->
+    m.copy(instrument = m.instrument?.copy(transport = TransportKind.BLE_GATT, driver = m.instrument!!.driver.copy(driverId = "sylvac")))
+}
+
 internal fun modelOf(p: GoldenProject, policy: PlaceholderPolicy = PlaceholderPolicy.LABEL): ExportModel {
     val ir = p.state.modelIRs.single()
-    return ExportModel.from(ir, p.state.templateInstances.firstOrNull(), p.state.measurements, policy)
+    return ExportModel.from(ir, p.state.templateInstances.firstOrNull(), hardwareReadings(p), policy)
 }
 
 class ModelAndPolicyTest {
@@ -423,7 +434,7 @@ class DataExportTest {
         val lines = s.trimEnd().split("\n")
         val data = lines.filter { !it.startsWith("#") }
         assertEquals(1 + p.state.measurements.size, data.size)
-        assertTrue(lines[0].startsWith("# Metrologie") && lines[1].contains("PLACEHOLDER"))
+        assertTrue(lines[0].startsWith("# Metrologie") && lines.any { it.startsWith("# ") && it.contains("PLACEHOLDER") })
         assertTrue(data[0].startsWith("id,revision"))
         val row = data.first { it.startsWith("m-L,") }
         assertTrue(row.contains(",60.12,"))
@@ -438,12 +449,12 @@ class DataExportTest {
         val csv = MeasurementExport.csv(ms, p.state.rawFrames, targets = targets)
         val data = csv.trimEnd().split("\n").filter { !it.startsWith("#") }
         val header = data[0].split(",")
-        assertEquals(listOf("feature_id", "feature", "plan_item_id"), header.takeLast(3))
+        assertEquals(listOf("feature_id", "feature", "plan_item_id", "current", "superseded_by", "synthetic", "assumptions"), header.takeLast(7), "columns are only ever appended")
         assertEquals("LENGTH", data.first { it.startsWith("m-L,") }.split(",")[header.indexOf("quantity")], "quantity stays LENGTH/ANGLE")
-        assertTrue(data.first { it.startsWith("m-L,") }.endsWith(",f-width,Width,pi-1234abcd"))
-        assertTrue(data.drop(1).filter { !it.startsWith("m-L,") }.all { it.endsWith(",,,") }, "unassociated rows have blank feature columns")
+        assertTrue(data.first { it.startsWith("m-L,") }.endsWith(",f-width,Width,pi-1234abcd,true,,true,"))
+        assertTrue(data.drop(1).filter { !it.startsWith("m-L,") }.all { l -> l.split(",").subList(header.indexOf("feature_id"), header.indexOf("current")).all { it.isEmpty() } }, "unassociated rows have blank feature columns")
         val json = MeasurementExport.json(ms, p.state.rawFrames, targets = targets)
-        assertTrue(json.contains("\"formatVersion\": 2") && json.contains("\"feature\": \"Width\""))
+        assertTrue(json.contains("\"formatVersion\": 3") && json.contains("\"feature\": \"Width\""))
     }
 
     @Test fun csvNeutralisesFormulaCellsButNotReadings() {

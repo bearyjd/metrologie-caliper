@@ -34,7 +34,8 @@ class ReadingsFeatureColumnTest {
         val features = data.drop(1).map { it.split(",")[header.indexOf("feature")] }
         assertTrue(features.none { it == "block" || it.isEmpty() }, "every row names a dimension: $features")
         assertEquals(setOf("length", "width", "height"), features.toSet())
-        assertTrue(data.none { it.contains("REJECTED") }, "rejected revisions are not exported rows")
-        assertEquals(6, data.size - 1)
+        val current = data.drop(1).map { it.split(",")[header.indexOf("current")] }
+        assertTrue(data.any { it.contains("REJECTED") }, "the retaken reading stays visible")
+        assertEquals(6, current.count { it == "true" }, "and does not count as one of the six")
     }
 }

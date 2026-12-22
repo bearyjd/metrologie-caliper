@@ -35,7 +35,7 @@ internal object GuidanceMapper {
                 detectionLimitMm = plan.detectionLimitMm[pm.id],
                 dependsOn = pm.dependencies.map { DependencyView(it.planItemId, it.kind == io.github.bearyjd.metrologie.core.model.DependencyKind.HARD) },
                 alternatives = pm.alternatives.map { it.label }, measurementIds = pm.measurementIds,
-                value = d?.let { ItemValueView(it.valueMm, it.predictedMm, it.residualMm, it.sigmaMm, it.standardisedResidual, it.redundancyNumber, it.critical, it.flagged, it.placeholder) },
+                value = d?.let { ItemValueView(it.valueMm, it.predictedMm, it.residualMm, it.sigmaMm, it.standardisedResidual, it.redundancyNumber, it.critical, it.flagged, it.placeholder, mid) },
                 pinned = pm.id == pinned,
             )
         }

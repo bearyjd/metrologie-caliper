@@ -372,7 +372,7 @@ def drawing_of(name, data):
     return [(q[0], q[1] - x0, q[2] - y0, q[3] - x0, q[4] - y0) for q in lines], [(q[0], q[1] - x0, q[2] - y0, q[3]) for q in circles], texts
 
 
-def check_drawing(name, data, kind, s, placeholder):
+def check_drawing(name, data, kind, s, placeholder, synthetic=False):
     lines, circles, texts = drawing_of(name, data)
     problems = []
     near = lambda a, b: all(abs(p - q) <= SIZE_LIMIT for p, q in zip(a, b))  # noqa: E731
@@ -429,7 +429,8 @@ def check_drawing(name, data, kind, s, placeholder):
         layer, m = found[0]
         if abs(float(m[2]) - s[label]) > SIZE_LIMIT:
             problems.append(f"text of {label} says {m[2]}, expected {s[label]:.3f}")
-        if m[3] != layer:
+        # The layer names the value class. A size that rests on simulated readings says SIMULATED in place of the class.
+        if m[3] != layer and not (synthetic and m[3] == "SIMULATED"):
             problems.append(f"{label} is {m[3]} but drawn on layer {layer}")
         if placeholder and not m[4]:
             problems.append(f"{label} is not marked as PLACEHOLDER")
@@ -446,6 +447,8 @@ def check_drawing(name, data, kind, s, placeholder):
             problems.append(f"no dimension line of length {s[label]:.3f} with arrowheads for {label}")
     if placeholder and not any("WARNING: PLACEHOLDER uncertainty" in q[1] for q in texts):
         problems.append("the PLACEHOLDER warning is missing")
+    if synthetic and not any(q[1].startswith("SYNTHETIC DATA") for q in texts):
+        problems.append("the SYNTHETIC line is missing")
     if problems:
         raise Mismatch(f"against the {ANALYTIC}: " + "; ".join(problems))
     return f"{max(len(views), 1)} views, {len(circles)} circles, {len(across) + len(up) + len(diameters) + len(own_diameters)} dimension texts, arrowheads on {len(across) + len(up) + len(own_diameters)}"
@@ -501,7 +504,7 @@ class Case:
 
     def check_file(self, name, data, pythons, changed=False):
         if name.endswith((".svg", ".dxf")):
-            return check_drawing(name, data, self.kind, self.sizes, self.header["placeholderUncertainty"])
+            return check_drawing(name, data, self.kind, self.sizes, self.header["placeholderUncertainty"], self.header.get("synthetic", False))
         want = self.expected(name, changed)
         if name.endswith((".scad", ".py")):
             text = data.decode()
