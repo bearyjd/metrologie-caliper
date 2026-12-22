@@ -61,16 +61,20 @@ internal object Verifier {
             val rel = cp.file
             val sf = scanned[rel]
             if (sf == null) { if (cp.entries > 0) out += Problem.MissingFile(rel); return@forEach }
+            val numbered = sf.lines.filter { it.entry != null }
             val entries = sf.entries
             when {
                 entries.size < cp.entries -> {
                     // with an intact chain the lines were cut from the end, so the first missing entry can be named
                     val missing = entries.size.toLong().takeIf { chains[rel].orEmpty().isEmpty() }
                     val first = if (missing == null) "" else "; the first missing entry is seq $missing"
-                    out += Problem.CheckpointMismatch(rel, "ledger has ${entries.size} entries, manifest checkpoint recorded ${cp.entries}$first", missing)
+                    // where it belongs: after the last line left, and after any torn line recorded there
+                    var line = sf.lines.size
+                    while ("$rel#$line" in excused) line++
+                    out += Problem.CheckpointMismatch(rel, "ledger has ${entries.size} entries, manifest checkpoint recorded ${cp.entries}$first", line.takeIf { missing != null })
                 }
                 cp.headSeq >= 0 && entries.getOrNull(cp.headSeq.toInt())?.hash != cp.headHash ->
-                    out += Problem.CheckpointMismatch(rel, "entry ${cp.headSeq} hash does not match manifest headHash", cp.headSeq)
+                    out += Problem.CheckpointMismatch(rel, "hash of entry seq ${cp.headSeq} does not match manifest headHash", numbered.getOrNull(cp.headSeq.toInt())?.index)
             }
         }
 

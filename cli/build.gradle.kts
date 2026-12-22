@@ -15,4 +15,5 @@ dependencies {
     implementation(project(":project"))
     testImplementation(kotlin("test"))
     testImplementation(project(":testing:fixtures"))
+    testImplementation(libs.kotlinx.coroutines.test)
 }

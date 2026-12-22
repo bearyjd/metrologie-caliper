@@ -1,6 +1,11 @@
 package io.github.bearyjd.metrologie.cli
 
+import io.github.bearyjd.metrologie.core.model.ToolInfo
+import io.github.bearyjd.metrologie.project.Ledgers
+import io.github.bearyjd.metrologie.project.ProjectStore
+import io.github.bearyjd.metrologie.project.StoreConfig
 import io.github.bearyjd.metrologie.project.ZipArchiveCodec
+import io.github.bearyjd.metrologie.testing.fixtures.Fx
 import io.github.bearyjd.metrologie.testing.fixtures.GoldenProject
 import io.github.bearyjd.metrologie.testing.fixtures.GoldenProjects
 import java.io.ByteArrayOutputStream
@@ -15,6 +20,8 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonObject
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 
@@ -128,6 +135,43 @@ class VerifyTest {
                 val f = dir.resolve(ledger)
                 f.writeText(f.readText().dropLast(lines(f).last().length / 2 + 1))
             }
+        }
+    }
+
+    /** After the app recovers a torn tail the fragment stays in the file, so an entry's seq is no longer its line. */
+    @Test fun findingsAfterARecoveredTornTailNameTheLineNotTheSeq() {
+        for (g in GoldenProjects.all()) {
+            val n = lines(write(g).resolve(ledger)).size
+            // line n is the fragment, lines n+1 and n+2 hold seq n and n+1
+            fun recovered(dir: File) = runBlocking {
+                dir.resolve(ledger).appendText("{\"seq\":$n,\"prev\":\"ab")
+                var ms = 500_000L
+                val config = StoreConfig(ToolInfo("metrologie-cli-tests", "0.0.0-test", "foss", "none"), { Fx.stamp(++ms) })
+                val store = ProjectStore.open(FileSystem.SYSTEM, dir.toOkioPath(), config)
+                // payloads the model cannot decode: kept and quarantined, so they add warnings and no evidence
+                for (id in listOf("later-1", "later-2")) store.putRaw(Ledgers.MEASUREMENTS, id, JsonObject(emptyMap()))
+                store.close()
+            }
+            fun damagedAfter(line: Int, message: String, edit: (List<String>) -> List<String>) =
+                damaged(g, "$ledger#$line", message) { dir ->
+                    recovered(dir)
+                    val f = dir.resolve(ledger)
+                    f.writeLines(edit(lines(f)))
+                }
+            fun List<String>.changed(at: Int) = mapIndexed { i, l -> if (i == at) l.replace("\"revision\":1", "\"revision\":4") else l }
+
+            val intact = write(g).also { recovered(it) }
+            val r = verify(intact)
+            assertEquals(Exit.OK, r.exit, "${g.name}: ${r.out}")
+            assertContains(r.out, "WARNING $ledger#${n + 1}: quarantined")
+            assertContains(r.out, "WARNING $ledger#${n + 2}: quarantined")
+
+            damagedAfter(n + 2, "does not match manifest headHash") { it.changed(n + 2) }
+            damagedAfter(n + 1, "line was changed") { it.changed(n + 1) }
+            damagedAfter(n + 2, "first missing entry is seq ${n + 1}") { it.dropLast(1) }
+            damagedAfter(n + 1, "first missing entry is seq $n") { it.dropLast(2) }
+            // cut back through the fragment: the first missing entry still belongs after the line it took
+            damagedAfter(n + 1, "first missing entry is seq $n") { it.take(n) }
         }
     }
 

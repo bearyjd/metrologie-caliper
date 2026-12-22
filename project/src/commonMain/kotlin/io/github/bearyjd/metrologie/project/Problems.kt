@@ -54,18 +54,24 @@ public sealed interface Problem {
         override val message: String get() =
             if (changed != null) "line was changed: the prev hash of line $line no longer matches it" else "prev hash does not match the previous line"
     }
-    /** [entry] is the seq of the entry that fails the manifest checkpoint, when one entry can be named. */
-    public data class CheckpointMismatch(val ledger: String, override val message: String, val entry: Long? = null) : Problem {
-        override val subject: String get() = if (entry == null) ledger else "$ledger#$entry"
+    /**
+     * [line] holds the entry that fails the manifest checkpoint, or is where a missing one belongs, when one line can be
+     * named. It is a line position, not a seq: the two differ after a recovered torn tail.
+     */
+    public data class CheckpointMismatch(val ledger: String, override val message: String, val line: Int? = null) : Problem {
+        override val subject: String get() = if (line == null) ledger else "$ledger#$line"
     }
     public data class RawSequenceGap(val file: String, val session: String, val expected: Long, val actual: Long) : Problem {
         override val subject: String get() = file
         override val message: String get() = "session $session: seq $actual, expected $expected"
     }
     /** A record the typed model cannot decode (for example an unknown enum value). Preserved, quarantined from evidence. */
-    public data class UndecodableRecord(val ledger: String, val seq: Long, val entityId: String, val reason: String) : Problem {
+    public data class UndecodableRecord(
+        val ledger: String, val seq: Long, val entityId: String, val reason: String, val line: Int = seq.toInt(),
+    ) : Problem {
         override val severity: Severity get() = Severity.WARNING
-        override val subject: String get() = "$ledger#$seq"
+        /** [ledger] is a ledger name, or the path of a raw log or snapshot; a ledger entry is named by line, not seq. */
+        override val subject: String get() = "${if ('/' in ledger) ledger else ProjectPaths.ledger(ledger)}#$line"
         override val message: String get() = "quarantined (not used as evidence): $reason"
     }
     public data class InvariantViolated(val violation: Violation) : Problem {
