@@ -65,7 +65,7 @@ import java.io.File
 import java.util.Locale
 import kotlin.math.ceil
 
-private val SketchRole.label: Int get() = when (this) {
+internal val SketchRole.label: Int get() = when (this) {
     SketchRole.CAMERA -> R.string.sketch_camera
     SketchRole.BUTTON -> R.string.sketch_button
     SketchRole.PORT -> R.string.sketch_port
@@ -331,7 +331,7 @@ internal fun SketchOnPhoto(lengthMm: Double, widthMm: Double, saved: SketchDraft
                     if (cuts.any { it.role == SketchRole.BUMPOUT }) Text(stringResource(R.string.sketch_bumpout_hint), style = MaterialTheme.typography.bodySmall)
                     // The same checks the export makes, against the sizes typed so far (a guess until measured): said now, in plain words, not only at export.
                     current?.problems(lengthMm, widthMm)?.filter { it.startsWith("bump-out") && "not a number" !in it && CaseSketch.UNIT_CHECK_PHRASE !in it }?.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-                    // Two openings that cannot both be made: one of them must be deleted here, because the sketch cannot be changed once the project exists.
+                    // Two openings that cannot both be made: one of them must be deleted here, before the project is made with a sketch its case could not use.
                     remember(current, lengthMm, widthMm) { current?.let { cutoutMessages(it, lengthMm, widthMm) } }?.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                     // A box that missed the edge by a few millimetres is used all the same; the user is told where the bulge goes. Not an error.
                     current?.nearMisses(lengthMm, widthMm)?.forEach { Text(plugNotice(it), style = MaterialTheme.typography.bodySmall) }

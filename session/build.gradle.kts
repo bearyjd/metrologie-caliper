@@ -11,6 +11,7 @@ kotlin {
             api(libs.okio)
             api(libs.kotlinx.coroutines.core)
             implementation(project(":core:numerics"))
+            implementation(project(":calibration"))
             implementation(project(":engine:planner"))
             implementation(project(":engine:constraints"))
             implementation(project(":drivers:decoders"))

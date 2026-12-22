@@ -26,6 +26,15 @@ public data class NewProjectRequest(
  */
 public data class VisualPrior(val mm: Double, val sigmaMm: Double, val source: ValueSource = ValueSource.VISION)
 
+/** One row of a gauge-block table: the block's marked length and the readings of it, all as typed, in mm. */
+public data class GaugeBlockRow(val nominal: String, val readings: List<String>)
+
+/**
+ * A gauge-block check of the outside jaws, as typed. [resolution] is the display step; [blockTolerance] the blocks' stated plus-or-minus
+ * limit (required: an unknown one is a missing budget term, not zero).
+ */
+public data class InstrumentCheckRequest(val blocks: List<GaugeBlockRow>, val resolution: String, val blockTolerance: String)
+
 /** What an export contains. Everything is labelled when any uncertainty is a PLACEHOLDER. */
 public data class ExportRequest(
     val scripts: Boolean = true,
@@ -60,6 +69,13 @@ public sealed interface UserEvent {
     /** The user's declaration of the jaw mode in use; the instrument cannot report it (rule 8). */
     public data class DeclareJawMode(val id: InstrumentId, val mode: ContactMode) : UserEvent
 
+    /**
+     * Records a gauge-block check of [id] into the open project (an `InstrumentCheck`, E2-7). Refused, with nothing written, when the table has too
+     * few or inconsistent readings. Readings that arrive from this instrument afterwards, and that the check covers, carry its uncertainty and a
+     * `CalibrationRef`; earlier readings and every raw or decoded value stay as they are. The instrument must have been connected in this project.
+     */
+    public data class RecordInstrumentCheck(val id: InstrumentId, val request: InstrumentCheckRequest) : UserEvent
+
     // ---- plan
     /** Makes [id] the item awaiting a reading (not persisted; the planner's order is unchanged). */
     public data class SelectItem(val id: PlanItemId) : UserEvent
@@ -88,6 +104,13 @@ public sealed interface UserEvent {
     /** Takes the newest live value of [instrument] now (STREAM_USER_TAP). */
     public data class CaptureLive(val instrument: InstrumentId) : UserEvent
 
+    /**
+     * [on] while the user holds a printed copy instead of the part ("Compare print to model", E5-9): no reading becomes a capture, whether a
+     * connected caliper sends it by button, by key or by the stable-reading rule, or it is typed. The raw log still records what
+     * arrives. Switching it off also needs the jaws to move before the stable-reading rule captures again. Nothing is written.
+     */
+    public data class SetPrintComparison(val on: Boolean) : UserEvent
+
     // ---- model
     public data class ToggleAssumption(val id: String, val on: Boolean) : UserEvent
 
@@ -106,6 +129,14 @@ public sealed interface UserEvent {
      * phone block is NOT checked here; the case export checks that and refuses.
      */
     public data class SaveSketch(val sketch: CaseSketch) : UserEvent
+
+    /**
+     * Changes the saved sketch of the open project from [base] (what the user was shown) to [sketch]. Only the records that change get a
+     * new revision; nothing is changed in place and nothing is deleted, and [Undo] writes the old records back as new revisions. Refused
+     * for the reasons of [SketchCheck.problems], when no sketch is saved, when the saved sketch is no longer [base], and for a project
+     * with a tapped outline (its case is not made from the sketch).
+     */
+    public data class EditSketch(val base: CaseSketch, val sketch: CaseSketch) : UserEvent
 
     // ---- tapped outline
     /**

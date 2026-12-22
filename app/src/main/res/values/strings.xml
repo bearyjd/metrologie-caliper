@@ -27,6 +27,7 @@
     <string name="nav_camera">Camera</string>
     <string name="nav_instruments">Devices</string>
     <string name="nav_export">Export</string>
+    <string name="nav_compare">Compare print to model</string>
 
     <!-- Bluetooth permission flow. -->
     <string name="bt_permission_title">Bluetooth access</string>
