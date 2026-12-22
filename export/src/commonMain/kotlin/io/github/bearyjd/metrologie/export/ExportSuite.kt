@@ -328,7 +328,7 @@ public object ExportHeader {
                         "instrument" to p.instrument, "evidence" to p.evidence,
                     ).also { if (carrier) it["meaning"] = meaning(p) }
                 },
-            ).also { if (carrier) it["describesObject"] = false },
+            ).also { if (carrier) it["describesObject"] = false; model.assumedShape?.let { s -> it["assumedShape"] = s } },
             "placeholderUncertainty" to placeholder,
             "placeholderParameters" to model.placeholderParams.map { it.name },
             "placeholderStatement" to if (placeholder) "This export contains values whose uncertainty is a PLACEHOLDER; they are unverified and make no accuracy claim." else null,

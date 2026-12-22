@@ -106,7 +106,7 @@ import. Archives for other projects, new ids and forks are unaffected.
 
 ## Gaps the UI must know
 
-- Exports are produced only for the 2x2 plate (4 holes), rectangular block and cylinder (the `:export` module's
+- Exports are produced only for the 2x2 plate (4 holes), rectangular block, cylinder (plain, hollow, blind bore) and stepped shaft (the `:export` module's
   template ids); other templates show a reason in `export.readiness`.
 - No ReadingGroups: repeats are modelled as retake supersession, not as groups.
 - Persisted plan snapshots and ModelIR blobs are immutable, so after a correction or unwaive older ones refer to

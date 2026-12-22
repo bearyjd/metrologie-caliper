@@ -34,6 +34,18 @@ public object Scripts {
     private fun assumedLine(m: ExportModel, c: String, stmt: (String, String) -> String): String =
         if (m.has("ey")) "" else stmt("ey", "ex") + "  $c ASSUMED (layout convention): y edge margin equals ex\n"
 
+    /** `l_1 + ... + l_n`, the z where step n + 1 begins; `0` for n = 0. */
+    private fun position(n: Int): String = if (n == 0) "0" else (1..n).joinToString(" + ") { "l_$it" }
+
+    /** Half section of a turned part as (radius, z) in script text; the same points as [PartGeometry.Turned.meridian]. */
+    private fun halfSection(part: PartGeometry.Turned): List<Pair<String, String>> = when (part) {
+        is PartGeometry.BoredCylinder ->
+            if (part.depth == null) listOf("Di / 2" to "0", "D / 2" to "0", "D / 2" to "L", "Di / 2" to "L")
+            else listOf("0" to "0", "D / 2" to "0", "D / 2" to "L", "Di / 2" to "L", "Di / 2" to "L - Hb", "0" to "L - Hb")
+        is PartGeometry.SteppedShaft -> listOf("0" to "0") +
+            part.diameters.indices.flatMap { listOf("D_${it + 1} / 2" to position(it), "D_${it + 1} / 2" to position(it + 1)) } + ("0" to position(part.lengths.size))
+    }
+
     // ------------------------------------------------------------------ OpenSCAD
 
     public fun openScad(m: ExportModel): String {
@@ -57,6 +69,24 @@ public object Scripts {
             is PartGeometry.Cylinder -> {
                 sb.append("\n\$fn = ${PartGeometry.scriptSegments(part.d / 2, PartGeometry.stockChordTol(part.d / 2, Parts.DEFAULT_CHORD_TOL))};  // matches the on-device mesh chord tolerance of 0.005 mm or finer\n")
                 sb.append("cylinder(d = D, h = L);\n")
+            }
+            is PartGeometry.Turned -> {
+                sb.append("\n\$fn = ${part.segments()};  // one number for every circle; matches the on-device mesh chord tolerance of 0.005 mm or finer\n")
+                when (part) {
+                    is PartGeometry.BoredCylinder -> {
+                        sb.append("difference() {\n")
+                        sb.append("    cylinder(d = D, h = L);\n")
+                        sb.append(if (part.depth == null) "    translate([0, 0, -1]) cylinder(d = Di, h = L + 2);\n" else "    translate([0, 0, L - Hb]) cylinder(d = Di, h = Hb + 1);\n")
+                        sb.append("}\n")
+                    }
+                    is PartGeometry.SteppedShaft -> {
+                        // One outline and not a stack of cylinders: rounding in the sums could leave a gap between two of those.
+                        sb.append("// half section, [radius, z], turned about the z axis\n")
+                        sb.append("rotate_extrude() polygon([\n")
+                        sb.append(halfSection(part).joinToString(",\n") { (r, z) -> "    [$r, $z]" })
+                        sb.append("\n]);\n")
+                    }
+                }
             }
         }
         return sb.toString()
@@ -294,6 +324,23 @@ public object Scripts {
             }
             is PartGeometry.Block -> sb.append("\nresult = cq.Workplane(\"XY\").box(L, W, H, centered=False)\n")
             is PartGeometry.Cylinder -> sb.append("\nresult = cq.Workplane(\"XY\").circle(D / 2).extrude(L)\n")
+            is PartGeometry.BoredCylinder -> {
+                sb.append("\nresult = (\n")
+                sb.append("    cq.Workplane(\"XY\")\n")
+                sb.append("    .circle(D / 2).extrude(L)\n")
+                sb.append("    .faces(\">Z\").workplane(centerOption=\"ProjectedOrigin\")\n")
+                sb.append(if (part.depth == null) "    .hole(Di)\n" else "    .circle(Di / 2).cutBlind(-Hb)\n")
+                sb.append(")\n")
+            }
+            is PartGeometry.SteppedShaft -> {
+                sb.append("\nresult = (\n")
+                sb.append("    cq.Workplane(\"XY\")\n")
+                for (k in 1..part.diameters.size) {
+                    if (k > 1) sb.append("    .faces(\">Z\").workplane(centerOption=\"ProjectedOrigin\")\n")
+                    sb.append("    .circle(D_$k / 2).extrude(l_$k)\n")
+                }
+                sb.append(")\n")
+            }
         }
         sb.append("\n# cq.exporters.export(result, \"${m.stem}.step\")  # STEP/STL/3MF via CadQuery on a workstation\n")
         return sb.toString()
@@ -326,6 +373,19 @@ public object Scripts {
                 sb.append("\nwith BuildPart() as part:\n")
                 sb.append("    Cylinder(D / 2, L, align=(Align.CENTER, Align.CENTER, Align.MIN))\n")
             }
+            is PartGeometry.BoredCylinder -> {
+                sb.append("\nwith BuildPart() as part:\n")
+                sb.append("    Cylinder(D / 2, L, align=(Align.CENTER, Align.CENTER, Align.MIN))\n")
+                sb.append(if (part.depth == null) "    with Locations((0, 0, -1)):\n" else "    with Locations((0, 0, L - Hb)):\n")
+                sb.append("        Cylinder(Di / 2, ${if (part.depth == null) "L + 2" else "Hb + 1"}, align=(Align.CENTER, Align.CENTER, Align.MIN), mode=Mode.SUBTRACT)\n")
+            }
+            is PartGeometry.SteppedShaft -> {
+                sb.append("\nwith BuildPart() as part:\n")
+                for (k in 1..part.diameters.size) {
+                    sb.append("    with Locations((0, 0, ${position(k - 1)})):\n")
+                    sb.append("        Cylinder(D_$k / 2, l_$k, align=(Align.CENTER, Align.CENTER, Align.MIN))\n")
+                }
+            }
         }
         sb.append("\nresult = part.part\n")
         sb.append("# export_step(result, \"${m.stem}.step\")  # build123d exporters on a workstation\n")
@@ -353,7 +413,7 @@ public object Scripts {
         sb.append("doc = App.newDocument(\"${m.stem}\")\n")
         sb.append("body = doc.addObject(\"PartDesign::Body\", \"Body\")\n")
         sb.append("sk = body.newObject(\"Sketcher::SketchObject\", \"Profile\")\n")
-        sb.append("sk.Support = (next(o for o in body.Origin.OriginFeatures if o.Role == \"XY_Plane\"), [\"\"])\n")
+        sb.append("sk.Support = (next(o for o in body.Origin.OriginFeatures if o.Role == \"${if (part is PartGeometry.Turned) "XZ_Plane" else "XY_Plane"}\"), [\"\"])\n")
         sb.append("sk.MapMode = \"FlatFace\"\n\n")
         sb.append("def named(constraint, name):\n    idx = sk.addConstraint(constraint)\n    sk.renameConstraint(idx, name)\n    return idx\n\n")
         when (part) {
@@ -414,6 +474,7 @@ public object Scripts {
                     """.trimIndent()
                 ).append("\n")
             }
+            is PartGeometry.Turned -> sb.append(halfSectionSketch(part)).append("\n")
         }
         sb.append(
             """
@@ -424,13 +485,45 @@ public object Scripts {
             assert not sk.ConflictingConstraints, "conflicting constraints: %r" % (sk.ConflictingConstraints,)
             assert not sk.RedundantConstraints, "redundant constraints: %r" % (sk.RedundantConstraints,)
 
-            pad = body.newObject("PartDesign::Pad", "Pad")
-            pad.Profile = sk
-            pad.Length = PAD_LENGTH
-            doc.recompute()
-            # doc.saveAs("${m.stem}.FCStd")
             """.trimIndent()
         ).append("\n")
+        sb.append(
+            if (part is PartGeometry.Turned) "rev = body.newObject(\"PartDesign::Revolution\", \"Revolution\")\nrev.Profile = sk\nrev.ReferenceAxis = (sk, [\"V_Axis\"])\nrev.Angle = 360.0\n"
+            else "pad = body.newObject(\"PartDesign::Pad\", \"Pad\")\npad.Profile = sk\npad.Length = PAD_LENGTH\n"
+        )
+        sb.append("doc.recompute()\n# doc.saveAs(\"${m.stem}.FCStd\")\n")
+        return sb.toString()
+    }
+
+    /**
+     * The half section as a sketch: horizontal and vertical lines only. Such an outline of N corners has N free coordinates, and there is
+     * one constraint for each: the lowest corner on the origin (a through bore: on the horizontal axis), then one named dimension per parameter.
+     */
+    private fun halfSectionSketch(part: PartGeometry.Turned): String {
+        val points = halfSection(part)
+        val n = points.size
+        val sb = StringBuilder()
+        sb.append("# half section: x is the radius, y is the height along the axis; line i runs from corner i to corner i + 1\n")
+        sb.append("corners = [\n").append(points.joinToString("") { (r, z) -> "    ($r, $z),\n" }).append("]\n")
+        sb.append("for i in range($n):\n")
+        sb.append("    a, b = corners[i], corners[(i + 1) % $n]\n")
+        sb.append("    sk.addGeometry(Part.LineSegment(V(a[0], a[1], 0), V(b[0], b[1], 0)), False)\n")
+        sb.append("for i in range($n):\n")
+        sb.append("    sk.addConstraint(Sketcher.Constraint(\"Coincident\", i, 2, (i + 1) % $n, 1))\n")
+        sb.append("    sk.addConstraint(Sketcher.Constraint(\"Vertical\" if i % 2 else \"Horizontal\", i))\n")
+        fun radius(line: Int, d: String) = sb.append("named(Sketcher.Constraint(\"DistanceX\", -1, 1, $line, 1, $d / 2), \"${d}_half\")\n")
+        // Upwards for a line that is drawn upwards: from its start to its end.
+        fun height(line: Int, l: String, down: Boolean = false) =
+            sb.append("named(Sketcher.Constraint(\"DistanceY\", $line, ${if (down) "2, $line, 1" else "1, $line, 2"}, $l), \"$l\")\n")
+        if (part is PartGeometry.BoredCylinder && part.depth == null) sb.append("sk.addConstraint(Sketcher.Constraint(\"PointOnObject\", 0, 1, -1))\n")
+        else sb.append("sk.addConstraint(Sketcher.Constraint(\"Coincident\", 0, 1, -1, 1))\n")
+        when (part) {
+            is PartGeometry.BoredCylinder -> {
+                radius(1, "D"); height(1, "L"); radius(3, "Di")
+                if (part.depth != null) height(3, "Hb", down = true)
+            }
+            is PartGeometry.SteppedShaft -> for (k in 1..part.diameters.size) { radius(2 * k - 1, "D_$k"); height(2 * k - 1, "l_$k") }
+        }
         return sb.toString()
     }
 }
