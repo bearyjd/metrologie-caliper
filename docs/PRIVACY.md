@@ -1,0 +1,89 @@
+# Privacy statement and permission inventory
+
+BACKLOG L-5. This page describes what the source code in this repository does today. It is not legal advice and not a policy of any service you choose to send data to. Design notes and plans are in [LICENSING_AND_PRIVACY.md](LICENSING_AND_PRIVACY.md) section 7; where they differ, this page describes what is built.
+
+Evidence: the permission tables are **VERIFIED** against the built APKs by `./gradlew :app:apkAudit` (run in CI), which fails when a table and `aapt2 dump permissions` differ in either direction. Everything else was read from the source code. Network traffic, backup behaviour and behaviour on a device were **not measured**.
+
+## The two builds
+
+| Build | Application id | Network |
+|---|---|---|
+| `foss` | `io.github.bearyjd.metrologie` | Does not request `INTERNET`, so it cannot open network connections itself. |
+| `arcore` | `io.github.bearyjd.metrologie.arcore` | Requests `INTERNET`, used by the opt-in phone lookup below. Despite its name it links no ARCore, Google Play services or ML Kit library today. |
+
+## In both builds
+
+The project's code has no account, no advertising, no analytics and no crash reporting, and writes nothing to the Android system log. Libraries the app is built from were not audited for logging; the dependency list of each release variant is produced by the build.
+
+**What is stored, in the app's private storage**
+
+- Your projects: readings, their history, the instruments used (maker, model, serial number and firmware where the instrument reports them), the phone model that wrote the project, photo sketch outlines, and exported files. A Bluetooth caliper is identified by a salted hash of its address.
+- A random per-install salt, and small settings such as whether a permission was already asked.
+- Temporary copies: packages and files staged for sharing (removed after 24 hours, the next time something of the same kind is shared), the last imported package (removed at the next import), and camera pictures (below).
+
+The app sets `android:allowBackup="false"`. What a phone's device-to-device transfer does with that was not tested. The app does not encrypt its files itself. A project can be deleted in the app.
+
+**Camera and photos.** The live camera view is analysed in memory and no frame is saved. "Take a photo" opens your camera app, which writes the picture to the app's cache; the app deletes its copy once it has read it, and clears the folder again at the next start. The camera app is a separate program: what it keeps, and whether it records your location, is up to it. "Pick a photo" reads the one picture you choose in the system picker. No screen in the app saves a photo into a project; a project package you import may contain photos.
+
+**Bluetooth.** With the Nearby devices permission, the app scans for Bluetooth LE devices while it is visible and connects to the instrument you choose. The scan permission is declared `neverForLocation`; the app requests no location permission.
+
+**Diagnostic log.** The Instruments screen can show a raw log. It holds the names and addresses of nearby Bluetooth LE devices, instrument data, and recent key presses from external physical keyboards (including keyboards that are not a caliper). It is kept in memory only and leaves the app only if you copy it.
+
+**What leaves the app, always because you did something**
+
+- **Share or export.** The file goes to the app you pick in the share sheet. A project package can be shared as "Full", which keeps everything, including photo EXIF data, serial numbers and Bluetooth identifiers, or as "Share" (the default), which removes them. Exported files such as CSV or JSON can name the instrument: read them before passing them on.
+- **"Ask my Claude or ChatGPT app".** A downscaled, re-encoded copy of your photo (no EXIF) and a fixed question go to the app you pick. The question is also put on the clipboard. When you press paste, the app reads the clipboard. What the chosen app and its provider do with the picture is under their terms.
+- **Copy buttons** (photo sketch, raw log) put text on the system clipboard.
+- **Spoken cues**, off by default, hand the prompt and reading text to the phone's text-to-speech engine, which is a separate program.
+
+## Only in `arcore`: the opt-in phone lookup
+
+[ADR-0014](adr/0014-opt-in-online-assist-arcore.md). Nothing is sent until you have entered your own API key, seen the picture that will be sent and pressed Send.
+
+- **Sent:** the picture (longest side 1024 px, re-encoded as JPEG, so without EXIF), a fixed question, a model name, and your key in a request header. As with any connection, the service also sees your network address.
+- **To:** the one service your key belongs to: `generativelanguage.googleapis.com` (Gemini), `api.anthropic.com` (Claude) or `api.openai.com` (OpenAI), over HTTPS. The request to OpenAI asks it not to store the request (`store: false`). What any service keeps is governed by its terms, not by this app.
+- **The key** is stored in the app's private preferences, not encrypted by the app. "Forget key" removes it.
+
+No live lookup call has been made yet, so this is a reading of the code, not an observation.
+
+## Permission inventory
+
+Each row's first cell is a line of `aapt2 dump permissions` for the debug and release APKs, with the application id written `${applicationId}`. When a permission changes, change the table in the same pull request.
+
+### `foss`
+
+<!-- permissions:foss -->
+| aapt2 line | Why |
+|---|---|
+| `uses-permission: name='android.permission.BLUETOOTH_SCAN' usesPermissionFlags='neverForLocation'` | Find a Bluetooth caliper. Asked at run time. |
+| `uses-permission: name='android.permission.BLUETOOTH_CONNECT'` | Connect to the chosen caliper. Asked at run time. |
+| `uses-permission: name='android.permission.CAMERA'` | Live view and taking a photo. Asked at run time; measuring works without it. |
+| `permission: ${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | Declared by an AndroidX library to keep the app's own broadcast receivers private. Grants no access to anything. |
+| `uses-permission: name='${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'` | The app's use of that permission of its own. |
+<!-- /permissions:foss -->
+
+### `arcore`
+
+<!-- permissions:arcore -->
+| aapt2 line | Why |
+|---|---|
+| `uses-permission: name='android.permission.INTERNET'` | The opt-in phone lookup only. |
+| `uses-permission: name='android.permission.BLUETOOTH_SCAN' usesPermissionFlags='neverForLocation'` | Find a Bluetooth caliper. Asked at run time. |
+| `uses-permission: name='android.permission.BLUETOOTH_CONNECT'` | Connect to the chosen caliper. Asked at run time. |
+| `uses-permission: name='android.permission.CAMERA'` | Live view and taking a photo. Asked at run time; measuring works without it. |
+| `permission: ${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | Declared by an AndroidX library to keep the app's own broadcast receivers private. Grants no access to anything. |
+| `uses-permission: name='${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'` | The app's use of that permission of its own. |
+<!-- /permissions:arcore -->
+
+Removed on purpose: `ACCESS_NETWORK_STATE`, which a camera library would otherwise add to both builds. There is no location, storage, media, microphone or notification permission.
+
+## Recommendations
+
+- Run the app on a device with a network monitor and record what each build sends.
+- Check what a device-to-device transfer copies.
+
+## Open questions / unverified
+
+- Network traffic of either build: not observed.
+- Behaviour of backup and device transfer, of the camera app and of the share targets: not observed.
+- The three online services' handling of the request: not checked beyond the request fields the code sets.
