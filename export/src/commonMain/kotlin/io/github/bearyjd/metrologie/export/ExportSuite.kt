@@ -122,9 +122,22 @@ public object ExportSuite {
         // [CASE_3MF_MARK] is appended when the bundle holds a case 3MF (step G1). Such a bundle has one file more than the bundle the
         // same project gave before G1, so it gets a new id and with it a new folder: in the old folder the stored export.json would stay
         // (stored files are not rewritten) and would not list the 3MF written next to it. A bundle without a case mesh keeps its id.
-        "ex-" + Sha256.hex((listOf(model.modelId, model.templateHash, model.ledgerHeads.entries.joinToString(",") { it.key + "=" + it.value }, options.toString()) + listOfNotNull(caseOutline?.toString(), if (outlineOnly && caseOutline != null) "outline-only" else null, if (hasCaseMesh(model, options, caseOutline)) CASE_3MF_MARK else null)).joinToString("\u001f")).substring(0, 12)
+        "ex-" + Sha256.hex((listOf(model.modelId, model.templateHash, model.ledgerHeads.entries.joinToString(",") { it.key + "=" + it.value }, options.toString()) + listOfNotNull(caseOutline?.toString(), if (outlineOnly && caseOutline != null) "outline-only" else null, if (hasCaseMesh(model, options, caseOutline)) CASE_3MF_MARK else null) + shapeMarks(model, options, caseOutline)).joinToString("\u001f")).substring(0, 12)
 
     internal const val CASE_3MF_MARK: String = "case-3mf"
+
+    /**
+     * Marks for exports whose SHAPE changed when the export check found a fault (E6-6). A stored bundle is never rewritten, so with the
+     * old id a project exported before would keep handing out the old, wrong files. Exports that did not change get no mark.
+     */
+    internal fun shapeMarks(model: ExportModel, options: ExportOptions, caseOutline: CaseOutline?): List<String> {
+        val part = try { PartGeometry.from(model) } catch (e: ExportRefused) { null }
+        return listOfNotNull(
+            if (part is PartGeometry.Plate && (part.eyMm != null || part.pyMm != null)) "plate-rows-from-readings" else null,
+            if (part is PartGeometry.Cylinder && PartGeometry.stockChordTol(part.d / 2, options.chordTolMm) < options.chordTolMm) "cylinder-finer" else null,
+            if (hasCaseMesh(model, options, caseOutline)) "case-edges-kept" else null,
+        )
+    }
 
     /** Whether [generate] writes the two case mesh files for these inputs: meshes selected, and an outline or a block to build the case around. */
     internal fun hasCaseMesh(model: ExportModel, options: ExportOptions, caseOutline: CaseOutline?): Boolean =
