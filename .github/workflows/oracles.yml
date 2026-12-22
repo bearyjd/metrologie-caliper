@@ -58,7 +58,7 @@ jobs:
         run: |
           "$RUNNER_TEMP/oracles/bin/python" oracles/check.py engine/constraints/build/oracle --ezpz "$RUNNER_TEMP/ezpz/release/ezpz-oracle" --self-test
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: oracle-files
