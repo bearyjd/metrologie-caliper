@@ -40,8 +40,8 @@ import kotlinx.serialization.json.JsonPrimitive
  * template and the session exports. All sizes are made up. None is a measurement and nothing here is an accuracy claim.
  */
 internal object ExportCheckFiles {
-    /** A template measured through the session. [sizes] are the true sizes by engine parameter name; [sketch] is saved before exporting. */
-    class TemplateCase(val name: String, val kind: String, val templateId: String, val sizes: Map<String, Double>, val change: Pair<String, Double>, val sketch: CaseSketch? = null)
+    /** A template measured through the session. [sizes] are the true sizes by engine parameter name; [sketch] is saved before exporting; [relax] are assumptions turned off before measuring. */
+    class TemplateCase(val name: String, val kind: String, val templateId: String, val sizes: Map<String, Double>, val change: Pair<String, Double>, val sketch: CaseSketch? = null, val relax: List<String> = emptyList())
 
     /** A case around an outline, made by the exporter directly (the taps and the photo are not part of this check). */
     class OutlineCase(val name: String, val outline: CaseOutline, val features: CaseSketch?, val change: Pair<String, Double>)
@@ -52,6 +52,19 @@ internal object ExportCheckFiles {
 
     val templateCases: List<TemplateCase> = listOf(
         TemplateCase("plate", "plate", "plate_rect_holes_2x2", plate, "W" to 45.0),
+        TemplateCase("plate_3x2", "grid", "plate_rect_holes_3x2", mapOf("L" to 84.61, "W" to 46.22, "T" to 3.41, "d" to 4.72, "ex" to 8.31, "ey" to 7.12, "sx" to 31.53, "sy" to 26.04), "sx" to 30.0),
+        TemplateCase("plate_1x4", "grid", "plate_rect_holes_1x4", mapOf("L" to 24.02, "W" to 90.03, "T" to 5.01, "d" to 6.52, "ex" to 9.14, "ey" to 8.23, "sy" to 21.12), "ey" to 10.0),
+        TemplateCase("plate_one_hole", "grid", "plate_rect_holes_1x1", mapOf("L" to 50.02, "W" to 30.03, "T" to 6.01, "ex" to 19.14, "ey" to 12.23, "d_0_0" to 9.03), "d_0_0" to 11.0),
+        // Little material is left around the hole, so the polygon in its place must be finer than the usual 0.005 mm.
+        TemplateCase("plate_ring", "grid", "plate_rect_holes_1x1", mapOf("L" to 12.04, "W" to 12.02, "T" to 3.01, "ex" to 6.02, "ey" to 6.01, "d_0_0" to 11.01), "L" to 13.0),
+        // Four holes that share neither a diameter nor a grid.
+        TemplateCase("plate_free", "grid", "plate_rect_holes_2x2", mapOf("L" to 70.04, "W" to 50.02, "T" to 4.03,
+            "x_0_0" to 11.02, "y_0_0" to 10.11, "d_0_0" to 4.02, "x_1_0" to 55.23, "y_1_0" to 12.34, "d_1_0" to 6.05,
+            "x_0_1" to 13.41, "y_0_1" to 35.52, "d_0_1" to 8.01, "x_1_1" to 52.62, "y_1_1" to 33.03, "d_1_1" to 10.03), "x_1_1" to 50.0, relax = listOf("regular_grid", "equal_diameter")),
+        // The template assumes the slot in the middle of the width; the second case does not.
+        TemplateCase("slot", "slot", "slot_plate", mapOf("L" to 72.42, "W" to 38.62, "T" to 4.21, "sw" to 6.82, "sl" to 31.43, "ex" to 14.64, "ey" to 15.9), "sl" to 40.0),
+        TemplateCase("slot_off_centre", "slot", "slot_plate", mapOf("L" to 64.02, "W" to 23.04, "T" to 5.03, "sw" to 14.02, "sl" to 56.01, "ex" to 3.02, "ey" to 3.03), "sw" to 12.0, relax = listOf("centred_slot")),
+        TemplateCase("bracket", "bracket", "l_bracket", mapOf("A" to 52.43, "B" to 37.92, "Wd" to 24.61, "t1" to 3.22, "t2" to 4.14), "t1" to 5.0),
         TemplateCase("block", "block", "block", phone, "L" to 140.0),
         TemplateCase("cylinder", "cylinder", "cylinder", mapOf("D" to 30.01, "H" to 40.03), "D" to 34.0),
         TemplateCase("cylinder_small", "cylinder", "cylinder", mapOf("D" to 6.02, "H" to 20.05), "D" to 7.0),
@@ -101,24 +114,31 @@ internal object ExportCheckFiles {
         for ((path, bytes) in files) File(dir, path).writeBytes(bytes)
     }
 
+    /** Holes along x and y of a plate. */
+    private fun grid(c: TemplateCase): Pair<Int, Int> = c.templateId.substringAfterLast('_').split('x').let { (nx, ny) -> nx.toInt() to ny.toInt() }
+
     /** Measures [c] with the simulated caliper until the template is determined, exports, and returns the stored files. */
     fun measureAndExport(c: TemplateCase): List<Pair<String, ByteArray>> {
         val out = ArrayList<Pair<String, ByteArray>>()
         runTest(timeout = 20.minutes) {
             val rig = Rig(this)
             val request = when (c.kind) {
-                "plate" -> NewProjectRequest(c.name, "plate_rect_holes", mapOf("nx" to 2, "ny" to 2))
+                "plate", "grid" -> grid(c).let { (nx, ny) -> NewProjectRequest(c.name, "plate_rect_holes", mapOf("nx" to nx, "ny" to ny)) }
                 "stepped" -> NewProjectRequest(c.name, "stepped_shaft", mapOf("steps" to c.sizes.size / 2))
                 else -> NewProjectRequest(c.name, c.templateId)
             }
             val id = (rig.ok(UserEvent.CreateProject(request)) as CommandResult.Done).message!!
             rig.connect()
+            for (a in c.relax) rig.ok(UserEvent.ToggleAssumption(a, false))
             val template = Templates.byId(c.templateId)!!
             // techniques are written against one centre and diameter per hole
-            val truth = if (c.kind != "plate") c.sizes else c.sizes + buildMap {
-                for (i in 0..1) for (j in 0..1) {
-                    put("x_${i}_$j", c.sizes.getValue("ex") + i * c.sizes.getValue("sx")); put("y_${i}_$j", c.sizes.getValue("ey") + j * c.sizes.getValue("sy")); put("d_${i}_$j", c.sizes.getValue("d"))
+            val truth = if (c.kind !in listOf("plate", "grid")) c.sizes else buildMap {
+                val s = c.sizes; val (nx, ny) = grid(c)
+                for (i in 0 until nx) for (j in 0 until ny) {
+                    if ("ex" in s) { put("x_${i}_$j", s.getValue("ex") + i * (s["sx"] ?: 0.0)); put("y_${i}_$j", s.getValue("ey") + j * (s["sy"] ?: 0.0)) }
+                    s["d"]?.let { put("d_${i}_$j", it) }
                 }
+                putAll(s)
             }
             var guard = 0
             while (rig.guidance.status == ModelStatus.UNDER_CONSTRAINED) {

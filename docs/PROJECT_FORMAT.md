@@ -280,7 +280,7 @@ The structured parts are negligible; photos dominate. Quality tiers for companio
 
 ### 11.2 Export
 
-Exports are produced from a ledger head and are themselves recorded as artefacts. Each `exports/<exportId>/export.json` is a provenance header: source `manifestSha256` and `ledgerHeads`, profile, redactions, app, estimator and planner versions, and per-file hashes. An export that contains placeholder-uncertainty values states so in its header and in a visible line in human-readable files (DATA_MODEL I-6). For a hollow cylinder or a stepped shaft `model.assumedShape` says in words what no reading shows (coaxial bore, flat floor, square shoulders); it is absent for the other parts.
+Exports are produced from a ledger head and are themselves recorded as artefacts. Each `exports/<exportId>/export.json` is a provenance header: source `manifestSha256` and `ledgerHeads`, profile, redactions, app, estimator and planner versions, and per-file hashes. An export that contains placeholder-uncertainty values states so in its header and in a visible line in human-readable files (DATA_MODEL I-6). For a hollow cylinder, a stepped shaft, a plate with a slot or an L-bracket `model.assumedShape` says in words what no reading shows (coaxial bore, flat floor, square shoulders, round slot ends, square legs); it is absent for the other parts.
 
 | Export | Format | Notes |
 |---|---|---|
