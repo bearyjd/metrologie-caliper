@@ -36,13 +36,28 @@ public sealed interface Problem {
     }
     public data class UnsafePath(val path: String, val reason: String) : Problem { override val subject: String get() = path; override val message: String get() = "unsafe path: $reason" }
     public data class CaseCollision(val paths: List<String>) : Problem { override val subject: String get() = paths.first(); override val message: String get() = "paths differ only by case: $paths" }
-    public data class LedgerUnparseable(val ledger: String, val line: Int) : Problem { override val subject: String get() = "$ledger#$line"; override val message: String get() = "line is not a ledger entry" }
+    /** [torn]: the line is the unterminated last line of the file, as an interrupted append leaves it. */
+    public data class LedgerUnparseable(val ledger: String, val line: Int, val torn: Boolean = false) : Problem {
+        override val subject: String get() = "$ledger#$line"
+        override val message: String get() = if (torn) "torn tail: the unterminated last line is not a ledger entry" else "line is not a ledger entry"
+    }
     public data class LedgerSeqGap(val ledger: String, val line: Int, val expected: Long, val actual: Long) : Problem {
         override val subject: String get() = "$ledger#$line"
         override val message: String get() = "seq is $actual, expected $expected"
     }
-    public data class ChainBroken(val ledger: String, val line: Int) : Problem { override val subject: String get() = "$ledger#$line"; override val message: String get() = "prev hash does not match the previous line" }
-    public data class CheckpointMismatch(val ledger: String, override val message: String) : Problem { override val subject: String get() = ledger }
+    /**
+     * The `prev` hash of [line] does not match the line before it. [changed] is that earlier line when a later entry or
+     * the manifest checkpoint confirms that [line] itself is as written; then it is the failing entry.
+     */
+    public data class ChainBroken(val ledger: String, val line: Int, val changed: Int? = null) : Problem {
+        override val subject: String get() = "$ledger#${changed ?: line}"
+        override val message: String get() =
+            if (changed != null) "line was changed: the prev hash of line $line no longer matches it" else "prev hash does not match the previous line"
+    }
+    /** [entry] is the seq of the entry that fails the manifest checkpoint, when one entry can be named. */
+    public data class CheckpointMismatch(val ledger: String, override val message: String, val entry: Long? = null) : Problem {
+        override val subject: String get() = if (entry == null) ledger else "$ledger#$entry"
+    }
     public data class RawSequenceGap(val file: String, val session: String, val expected: Long, val actual: Long) : Problem {
         override val subject: String get() = file
         override val message: String get() = "session $session: seq $actual, expected $expected"

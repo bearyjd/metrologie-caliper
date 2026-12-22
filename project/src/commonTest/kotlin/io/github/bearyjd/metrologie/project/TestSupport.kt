@@ -31,4 +31,4 @@ internal fun FakeFileSystem.text(p: Path): String = read(p) { readUtf8() }
 internal fun FakeFileSystem.put(p: Path, s: String) { createDirectories(p.parent!!); write(p) { writeUtf8(s) } }
 
 /** The state fields that a ledger fold can reproduce from a golden project (manifest differs in representation). */
-internal fun ProjectState.comparable(): ProjectState = copy(manifest = null, readingGroups = emptyList())
+internal fun ProjectState.comparable(): ProjectState = copy(manifest = null)

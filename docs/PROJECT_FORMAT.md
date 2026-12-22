@@ -153,6 +153,8 @@ Step F6 (2026-12-19, ADR-0017 note of that day) added one optional mark to two r
 
 Verification (`metrologie verify` and the app's import path): (1) hash `manifest.json` and compare to the sidecar; (2) for each `files[]` entry check existence, size, hash; (3) for each ledger recompute the chain, confirm the manifest checkpoint appears in it (the ledger may extend past the checkpoint, never contradict it); (4) check raw segment sequence continuity; (5) run the invariant validator. A failure is reported with the exact entry, never auto-repaired silently.
 
+The Kotlin JVM tool is in `cli/` (BACKLOG E3-7): `./gradlew :cli:installDist`, then `cli/build/install/metrologie/bin/metrologie verify <project directory | file.metrologie>` (needs a Java 17 runtime). It does not open the project, so it performs no crash recovery: a torn tail that the app would record on its next open is reported as an error. Exit status 0 means no errors (warnings, such as an unlisted file, are allowed), 1 means verification failed, 2 means nothing was verified. Ledger entries are named `file#line`, counting from 0. An archive is unpacked with the import safety rules into a temporary directory that is removed afterwards. A change to the last entry of a ledger made after the last manifest checkpoint has nothing to be compared with and is not detected. The Python equivalent for the companion is not written (FUTURE).
+
 This is tamper-evident for accidents and for casual edits. It is **not** protection against a deliberate attacker who can rewrite the whole chain and manifest; a signed manifest (FUTURE) would be needed for that. No claim of legal evidentiary value is made.
 
 ---
