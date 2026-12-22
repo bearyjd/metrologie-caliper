@@ -76,4 +76,23 @@ class InstrumentsLogicTest {
         assertFalse(canDeclare(inst(), ContactMode.UNSPECIFIED))
         assertFalse(canDeclare(inst(connected = false, link = LinkView.IDLE), ContactMode.OUTSIDE))
     }
+
+    @Test fun checkDraftSurvivesSavingAndSplitsReadings() {
+        val d = CheckDraft("0.01", " 0.001 ", listOf(CheckRow(" 25 ", "25.01  25.02\n25.01 "), CheckRow()))
+        assertEquals(d, CheckDraft.decode(d.encode()))
+        val r = d.toRequest()
+        assertEquals("0.001", r.blockTolerance)
+        assertEquals("25", r.blocks[0].nominal)
+        assertEquals(listOf("25.01", "25.02", "25.01"), r.blocks[0].readings)
+        assertTrue(r.blocks[1].readings.isEmpty())
+        assertEquals(CheckDraft.EMPTY, CheckDraft.decode(listOf("x")))
+        assertEquals("the tolerance is never invented", "", CheckDraft.EMPTY.tolerance)
+    }
+
+    @Test fun theCheckIsOfferedOnlyForACaliperTheProjectKnows() {
+        assertFalse(canOfferCheck(inst()))
+        assertTrue(canOfferCheck(inst().copy(canRecordCheck = true)))
+        assertTrue("still offered after disconnecting", canOfferCheck(inst(connected = false, caps = emptySet()).copy(canRecordCheck = true)))
+        assertFalse(canOfferCheck(inst(caps = setOf(InstrumentCapability.ANGLE_SOURCE)).copy(canRecordCheck = true)))
+    }
 }

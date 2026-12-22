@@ -12,10 +12,11 @@ val dependencyAudit = tasks.register("dependencyAudit") {
 }
 val apkAudit = tasks.register("apkAudit") {
     group = "verification"
-    description = "Builds the debug and release APKs of both flavours and checks native library alignment and bundled model weights."
+    description = "Builds the debug and release APKs of both flavours and checks native library alignment, bundled model weights and the permissions in docs/PRIVACY.md."
 }
 
 extensions.configure<ApplicationAndroidComponentsExtension> {
+    val sdk = sdkComponents
     onVariants { variant ->
         val suffix = variant.name.replaceFirstChar { it.uppercase() }
         val classpath = ResolvedClasspath(variant.runtimeConfiguration, dependencies)
@@ -33,6 +34,10 @@ extensions.configure<ApplicationAndroidComponentsExtension> {
         val apk = tasks.register<ApkAuditTask>("apkAudit$suffix") {
             apks = variant.artifacts.get(SingleArtifact.APK)
             modelsLock = rootProject.layout.projectDirectory.file("config/models.lock")
+            privacyDocument = rootProject.layout.projectDirectory.file("docs/PRIVACY.md")
+            aapt2 = sdk.aapt2.flatMap { it.executable }
+            flavour = variant.flavorName
+            applicationId = variant.applicationId
             report = layout.buildDirectory.file("reports/apk-audit/${variant.name}.txt")
         }
         // The profile build type is for timing on a device and is never distributed.

@@ -15,6 +15,7 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
@@ -126,6 +127,22 @@ class ConstraintsTest {
         val a2 = plate.analyse(listOf(plate.read("edge_near_x_0", truth), plate.read("dia_0_0", truth)))
         assertTrue(a2.isDetermined("ex"))
         assertTrue(a2.isDetermined("d"))
+    }
+
+    @Test fun whatReadingsShareDoesNotAverageDown() {
+        val one = plate.read("len_L", truth, unc = datasheet(0.05))
+        fun sigma(readings: List<Reading>, name: String = "L") = plate.analyse(readings).let { a ->
+            assertEquals(a.output(name)!!.uncertainty.standard, a.parameters.first { it.name == name }.posterior.sigma, 1e-12); a.output(name)!!.uncertainty.standard
+        }
+        fun repeats(n: Int, shared: Double) = List(n) { one.copy(id = MeasurementId("r$it"), sharedMm = shared) }
+        assertEquals(0.05 / 2, sigma(repeats(4, 0.0)), 1e-7)
+        for (n in listOf(1, 2, 9)) assertEquals(0.05, sigma(repeats(n, 0.05)), 1e-7, "all shared, $n readings")
+        assertEquals(0.05, sigma(repeats(1, 0.04)), 1e-7, "one reading keeps its whole budget")
+        assertEquals(0.04 + 0.01 / 2, sigma(repeats(4, 0.04)), 1e-7)
+        // In a quantity made of two readings the shared errors add with their worst signs.
+        val lig = listOf("dia_0_0", "pitch_lig_x_0_0").map { plate.read(it, truth, unc = datasheet(0.05)).copy(sharedMm = 0.05) }
+        assertEquals(0.10, plate.analyse(lig).output("pitch_x")!!.uncertainty.standard, 1e-7)
+        assertFailsWith<IllegalArgumentException> { one.copy(sharedMm = -0.01) }
     }
 
     @Test fun extraSpanHalvesPitchSigma() {

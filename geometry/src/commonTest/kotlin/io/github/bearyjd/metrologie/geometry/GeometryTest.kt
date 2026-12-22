@@ -2,6 +2,8 @@ package io.github.bearyjd.metrologie.geometry
 
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.hypot
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -110,6 +112,36 @@ class GeometryTest {
         val tri = Triangulator.triangulate(p)
         assertNear(p.area, triArea(p, tri), 1e-8)
         assertMeshValid(Extrude.extrude(p, 3.0))
+    }
+
+    /** The straight line from the left hole to the plate's corner, below the ray to its right side, runs through the other hole. */
+    @Test fun aBridgeDoesNotRunThroughAnotherHole() {
+        fun diamond(x: Double, y: Double, r: Double) = listOf(Vec2(x + r, y), Vec2(x, y + r), Vec2(x - r, y), Vec2(x, y - r))
+        for (holes in listOf(
+            listOf(diamond(28.0, 4.0, 1.0), diamond(19.0, 7.0, 2.0)),
+            listOf(diamond(39.0, 4.0, 1.0), diamond(31.0, 12.0, 2.0), diamond(16.0, 8.0, 2.0)),
+            listOf(diamond(9.0, 9.0, 2.0), diamond(25.0, 9.0, 2.0), diamond(3.0, 17.0, 1.0)),
+        )) assertTriangulated(Profile(Profiles.rect(0.0, 0.0, 41.0, 21.0), holes))
+    }
+
+    /** Whole-number corners put many of them on one ray, one line and one bridge corner. */
+    @Test fun randomHolesOnALatticeAreTriangulated() {
+        val r = Random(5)
+        var done = 0
+        while (done < 3000) {
+            val holes = List(r.nextInt(2, 7)) { HoleSpec(r.nextInt(3, 38).toDouble(), r.nextInt(3, 18).toDouble(), 2.0 * r.nextInt(1, 3)) }
+            if (holes.indices.any { a -> (0 until a).any { b -> hypot(holes[a].cx - holes[b].cx, holes[a].cy - holes[b].cy) < (holes[a].diameter + holes[b].diameter) / 2 + 0.1 } }) continue
+            assertTriangulated(Profile(Profiles.rect(0.0, 0.0, 41.0, 21.0), holes.map { Profiles.regular(it.cx, it.cy, it.diameter / 2, 4) }))
+            done++
+        }
+    }
+
+    /** No triangle is turned over and together they have the area of the profile, so none overlap. */
+    private fun assertTriangulated(p: Profile) {
+        val t = Triangulator.triangulate(p); val v = p.vertices
+        for (i in t.indices step 3) assertTrue(((v[t[i + 1]] - v[t[i]]) cross (v[t[i + 2]] - v[t[i]])) >= -1e-9, "turned over in ${p.holes}")
+        assertNear(p.area, triArea(p, t), 1e-8, "${p.holes}")
+        assertMeshValid(Extrude.extrude(p, 1.0))
     }
 
     @Test fun cylinderVolumeAndBore() {
