@@ -73,7 +73,7 @@ Before printing, open the file in your slicer and look at it. After printing, ho
 3. **Finish with the caliper**: two sides and the height, plus how far each thing sticks out. On each line type the number and press **Use this number**, or **Use the caliper value**, then **Yes, use it**. Then press **Next**.
 4. **Make the case**. It opens the result screen, titled **Your case**.
 
-For a measured model of a part, use **Other part** in the Library menu and choose a template. Files can be written for three shapes only: a rectangular plate with 2 x 2 holes, a rectangular block and a cylinder. A plate with any other number of holes, and the other templates, can be measured but not exported. The app does not warn about the number of holes when you create the project, so check it before you take readings.
+For a measured model of a part, use **Other part** in the Library menu and choose a template. Files can be written for a rectangular plate with 2 x 2 holes, a rectangular block, a cylinder (plain, hollow or with a blind bore) and a stepped shaft. A plate with any other number of holes, the L-bracket and the plate with a slot can be measured but not exported. A hollow part or a shaft is refused, with the reason, when two readings leave no wall, no floor or no shoulder. The app does not warn about the number of holes when you create the project, so check it before you take readings.
 
 In the files of a plate, the hole rows are as far from the two long edges as the first hole column is from the short edge. That layout is assumed: the row position and row spacing that your readings give are not used. A rectangular block also gets the case files listed below.
 
