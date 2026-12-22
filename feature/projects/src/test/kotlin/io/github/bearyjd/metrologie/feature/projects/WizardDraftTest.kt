@@ -40,7 +40,7 @@ class WizardDraftTest {
     }
 
     @Test fun resumeNeverPassesThePhotoStep() {
-        // The sketch is not kept, so a draft saved at the Go step reopens at the photo step, and the Home card says so.
+        // A draft saved at the Go step reopens at the photo step, where the kept sketch can still be seen and changed, and the Home card says so.
         assertEquals(STEP_PHOTO, resumeStep(STEP_GO))
         assertEquals(STEP_PHOTO, resumeStep(99))
         assertEquals(0, resumeStep(-1))
