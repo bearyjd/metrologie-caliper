@@ -5,6 +5,11 @@ import io.github.bearyjd.metrologie.core.model.Assumption
 import io.github.bearyjd.metrologie.core.model.Association
 import io.github.bearyjd.metrologie.core.model.Confirmation
 import io.github.bearyjd.metrologie.core.model.Feature
+import io.github.bearyjd.metrologie.core.model.FeatureDecision
+import io.github.bearyjd.metrologie.core.model.FeatureId
+import io.github.bearyjd.metrologie.core.model.FeatureKind
+import io.github.bearyjd.metrologie.core.model.FeatureOrigin
+import io.github.bearyjd.metrologie.core.model.FrameRef
 import io.github.bearyjd.metrologie.core.model.InstrumentRef
 import io.github.bearyjd.metrologie.core.model.Measurement
 import io.github.bearyjd.metrologie.core.model.MeasurementId
@@ -12,6 +17,7 @@ import io.github.bearyjd.metrologie.core.model.ModelIR
 import io.github.bearyjd.metrologie.core.model.PlanDecision
 import io.github.bearyjd.metrologie.core.model.PlanItemId
 import io.github.bearyjd.metrologie.core.model.TemplateInstance
+import io.github.bearyjd.metrologie.core.model.ValueClass
 import io.github.bearyjd.metrologie.core.model.isAccepted
 import io.github.bearyjd.metrologie.engine.constraints.ConstraintModel
 import io.github.bearyjd.metrologie.engine.constraints.TemplateDef
@@ -120,7 +126,24 @@ internal class ProjectDoc(
         byId[m.id] = m
     }
 
+    /**
+     * Records feature [id] if a technique of the template names it and the project has no record of it. The width of the
+     * L-bracket names `stock`, which its template does not list; listing it there would change the hash stored projects pin.
+     */
+    suspend fun declareFeature(id: FeatureId) {
+        if (features.any { it.id == id } || template.techniques.none { it.feature == id.v }) return
+        putFeature(
+            Feature(
+                id = id, revision = 1, kind = FeatureKind.OTHER, templateRole = id.v, origin = FeatureOrigin.TEMPLATE,
+                decision = FeatureDecision.CONFIRMED, frame = FrameRef.Part(instance.id), valueClass = ValueClass.ESTIMATED,
+                basis = "named by a technique of the template; values are priors until measured",
+            ),
+            appActor,
+        )
+    }
+
     suspend fun putAssociation(a: Association) {
+        a.featureId?.let { declareFeature(it) }   // the feature first, so that no association names a missing one (I-13)
         head(Ledgers.ASSOCIATIONS, store.put(Ledgers.ASSOCIATIONS, Association.serializer(), a.id, a, a.decidedBy, a.revision))
         associations += a
     }

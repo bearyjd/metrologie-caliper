@@ -122,4 +122,25 @@ class ExportSafetyTest {
             assertNoProblems(rig.problems(pid))
         }
     }
+
+    /** The app died after a file of the export was renamed into place and before the manifest listed it. */
+    @Test fun anExportFileACrashLeftUnlistedDoesNotBlockTheNextExport() = runTest {
+        for ((dying, folder) in listOf("export.json" to "-2", ".scad" to "")) {
+            val fs = CrashingFileSystem()
+            val rig = Rig(this, fs = fs.disk, sessionFs = fs)
+            val pid = rig.measuredCylinder()
+            fs.dieAfterMoving = { "exports/" in it.toString() && it.name.endsWith(dying) }
+            assertFalse(rig.send(UserEvent.Export(ExportRequest())).ok)
+            val left = assertNotNull(fs.diedAt)
+            val bytes = fs.disk.read(left) { readByteArray() }
+
+            val next = Rig(this, fs = fs.disk, link = "sim-2")
+            next.ok(UserEvent.OpenProject(pid))
+            val ex = next.export()
+            assertTrue(fs.disk.read(left) { readByteArray() }.contentEquals(bytes), "the file left by the crash is not overwritten")
+            assertEquals(left.parent!!.name + folder, ex.exportId, "an identical file is adopted, any other keeps its folder")
+            next.ok(UserEvent.CloseProject)
+            assertNoProblems(next.problems(pid))
+        }
+    }
 }
