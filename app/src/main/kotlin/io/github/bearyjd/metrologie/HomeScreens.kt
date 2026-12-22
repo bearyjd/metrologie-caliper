@@ -105,7 +105,7 @@ internal fun SettingsScreen(onOpen: (Dest) -> Unit, modifier: Modifier = Modifie
     Column(modifier.verticalScroll(rememberScrollState())) {
         LargeTitle(stringResource(R.string.settings_title))
         SectionLabel(stringResource(R.string.settings_tools))
-        listOf(Dest.GUIDED, Dest.INSTRUMENTS, Dest.CAMERA, Dest.EXPORT).forEach { d ->
+        listOf(Dest.GUIDED, Dest.INSTRUMENTS, Dest.CAMERA, Dest.EXPORT, Dest.COMPARE).forEach { d ->
             SettingsRow(stringResource(d.label), onClick = { onOpen(d) })
             HorizontalDivider()
         }

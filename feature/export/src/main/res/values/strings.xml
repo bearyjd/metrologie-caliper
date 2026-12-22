@@ -66,4 +66,28 @@
     <string name="export_file_share_description">Share %1$s</string>
     <string name="export_case_result_title_outline">Your case</string>
     <string name="export_case_caveat_outline">Never printed. The outline, its corner rounding and the marked features were tapped on a photo: estimates with PLACEHOLDER uncertainty, not measurements. Only the caliper readings are measured. The fit constants (wall, clearance) are assumed. Check the printed case against the object before relying on the fit.</string>
+
+    <!-- Compare print to model (E5-9). For information only; the label must keep saying that it is not a validation. -->
+    <string name="compare_title">Compare print to model</string>
+    <string name="compare_open">Compare a print to the model</string>
+    <string name="compare_not_validation_title">For information. This is not a validation.</string>
+    <string name="compare_not_validation_body">Measure your printed part and type each reading below. You see the difference from the model, and nothing else: no pass or fail, and no accuracy figure. A difference can come from the caliper, the way it was held, the printer, or the model itself, and this screen cannot tell which.</string>
+    <string name="compare_not_stored">What you type here is not saved and never becomes a reading of your part. It is gone when you leave this screen.</string>
+    <string name="compare_caliper_ignored">Readings sent by a connected caliper are not used as readings of your part while this screen is open; only the raw log keeps them. Type the number you see on its display.</string>
+    <string name="compare_case_note">These are the sizes of the object you measured, not of a case for it. A case is larger, by its wall and its clearance. Do not compare a printed case here.</string>
+    <string name="compare_synthetic">SYNTHETIC: this project holds simulated readings, so its dimensions are not of a real part.</string>
+    <string name="compare_no_project">Open a project to compare a print of it.</string>
+    <string name="compare_none">No dimension of this model is determined yet, so there is nothing to compare with.</string>
+    <string name="compare_undetermined">Left out, not determined yet: %1$s</string>
+    <string name="compare_model">Model</string>
+    <string name="compare_field">Reading of the print, mm</string>
+    <string name="compare_worked_out">No jaw touches a hole centre. Work this number out from wall readings: add half a hole diameter to an edge distance, or one diameter to the web between two equal holes.</string>
+    <string name="compare_origin_typed">Print, typed by you</string>
+    <string name="compare_origin_calculated">Difference, calculated (print minus model)</string>
+    <string name="compare_value_line">%1$s: %2$s</string>
+    <string name="compare_larger">%1$s mm, print larger</string>
+    <string name="compare_smaller">%1$s mm, print smaller</string>
+    <string name="compare_same">%1$s mm, no difference at 0.001 mm</string>
+    <string name="compare_not_usable">Cannot use this: %1$s</string>
+    <string name="compare_back">Back to export</string>
 </resources>
