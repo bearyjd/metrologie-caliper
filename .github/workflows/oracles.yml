@@ -1,0 +1,66 @@
+name: Oracles
+
+# BACKLOG E4-1 and E4-13, MVP AC-07: rank, DOF and what is determined, as the engine computes them, against NumPy, libslvs and ezpz.
+# See oracles/README.md for what it does and does not show.
+#
+# Pinned: NumPy and slvs by version and hash (oracles/check.lock); ezpz and its dependencies by oracles/ezpz/Cargo.lock, the Rust
+# toolchain by oracles/ezpz/rust-toolchain.toml. libslvs is GPL-3.0: a test oracle only, never part of the app (ADR-0004 item 3).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: oracles-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  oracles:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install NumPy and libslvs
+        run: |
+          python -m venv "$RUNNER_TEMP/oracles"
+          "$RUNNER_TEMP/oracles/bin/pip" install -q --no-deps --only-binary :all: --require-hashes -r oracles/check.lock
+
+      - name: Build the ezpz command line
+        working-directory: oracles/ezpz
+        run: |
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+          cargo build --release --locked --target-dir "$RUNNER_TEMP/ezpz"
+
+      - name: Write the matrices, the templates and the engine's results
+        run: ./gradlew --no-daemon :engine:constraints:oracleFiles
+
+      - name: Compare with NumPy, libslvs and ezpz
+        run: |
+          "$RUNNER_TEMP/oracles/bin/python" oracles/check.py engine/constraints/build/oracle --ezpz "$RUNNER_TEMP/ezpz/release/ezpz-oracle"
+
+      - name: Corrupted ranks must be noticed
+        run: |
+          "$RUNNER_TEMP/oracles/bin/python" oracles/check.py engine/constraints/build/oracle --ezpz "$RUNNER_TEMP/ezpz/release/ezpz-oracle" --self-test
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: oracle-files
+          path: engine/constraints/build/oracle/
+          retention-days: 7
