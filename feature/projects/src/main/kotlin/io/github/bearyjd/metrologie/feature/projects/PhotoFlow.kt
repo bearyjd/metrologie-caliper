@@ -655,9 +655,9 @@ private fun MakeStep(view: OutlineView, state: SessionViewState) {
     Estimates(ev.derived)
     AdjustmentNoticeText(ev.derived)
     // A "sticks out" box that missed the edge by a few millimetres: the bulge is built at the nearest edge, and the user is told. Not an error.
-    if (ev.notices.isNotEmpty()) {
+    if (ev.nearMisses.isNotEmpty()) {
         Text(stringResource(R.string.photo_bump_notice_title), style = MaterialTheme.typography.titleSmall)
-        ev.notices.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        ev.nearMisses.forEach { Text(plugNotice(it), style = MaterialTheme.typography.bodyMedium) }
     }
     Problems(ev.problems)
     Text(stringResource(R.string.photo_make_caveat), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

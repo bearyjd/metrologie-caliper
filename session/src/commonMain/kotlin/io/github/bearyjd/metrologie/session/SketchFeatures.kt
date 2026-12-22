@@ -37,6 +37,9 @@ import io.github.bearyjd.metrologie.export.OutlinePointMm
  *
  * Saving again writes new revisions under the same ids; a cut-out that is no longer in the sketch gets a REJECTED
  * revision, kept as history and never deleted.
+ *
+ * A change made after the project exists ([edit]) writes a new revision only for the records that change, with a basis that says the
+ * numbers were edited: they are then no longer only what was read from the photo. They stay ESTIMATED and PROPOSED.
  */
 internal object SketchFeatures {
     const val CORNER_ID = "sketch-corner"
@@ -50,6 +53,11 @@ internal object SketchFeatures {
     private const val BUMPOUT_ROLE_PREFIX = "bumpout:"
     private const val BUMPOUT_CHECKED = "mm-checked"
     private const val BUMPOUT_BASIS = "photo sketch; footprint ESTIMATED from pixels, not measured; protrusion typed by the user from a caliper reading, not captured as a reading, PLACEHOLDER uncertainty; not confirmed by the user"
+    private const val EDITED = "photo sketch, edited after the project was made: one or more numbers typed by the user, not read from the photo; "
+    private const val EDITED_BASIS = EDITED + "ESTIMATED, not measured; no uncertainty estimated; not confirmed by the user"
+    private const val EDITED_BUMPOUT_BASIS = EDITED + "footprint ESTIMATED, not measured; protrusion typed by the user, not captured as a reading, PLACEHOLDER uncertainty; not confirmed by the user"
+    /** The sentence for the reader of the case files when [edited] is true. */
+    const val EDITED_NOTE = "the photo sketch was edited after the project was made: some of its numbers were typed by the user, not read from the photo. All of them stay estimates, not measurements"
     private const val CORNER_ROLE_PREFIX = "corner-radius-mm:"
     private const val CUTOUT_ROLE_PREFIX = "cutout:"
     private const val BASIS = "photo sketch; ESTIMATED from pixels, not measured; no uncertainty estimated; not confirmed by the user"
@@ -83,6 +91,39 @@ internal object SketchFeatures {
             .forEach { out += it.copy(revision = it.revision + 1, decision = FeatureDecision.REJECTED) }
         return out
     }
+
+    /**
+     * The revisions for a change of the saved sketch to [sketch]: as [revisions], without the records that stay the same. A cut-out that
+     * only moved to another number (one before it was deleted) keeps the basis it had; every other changed record says it was edited.
+     */
+    fun edit(sketch: CaseSketch, existing: List<Feature>, frame: FrameRef): List<Feature> {
+        val latest = latestById(existing)
+        val live = latest.values.filter { it.decision != FeatureDecision.REJECTED && it.isSketch }
+        return revisions(sketch, existing, frame).mapNotNull { f ->
+            val was = latest[f.id.v]
+            when {
+                f.decision == FeatureDecision.REJECTED -> f
+                was != null && was.decision == f.decision && was.sameShape(f) -> null
+                else -> f.copy(basis = live.firstOrNull { it.sameShape(f) }?.basis ?: if (f.id.v.startsWith(BUMPOUT_PREFIX)) EDITED_BUMPOUT_BASIS else EDITED_BASIS)
+            }
+        }
+    }
+
+    /** The revisions that take back [written] (what [edit] gave): the records as they were in [before], or REJECTED when there was none. */
+    fun restore(written: List<Feature>, before: List<Feature>, now: List<Feature>): List<Feature> {
+        val old = latestById(before); val latest = latestById(now)
+        return written.map { f ->
+            val rev = latest.getValue(f.id.v).revision + 1
+            old[f.id.v]?.copy(revision = rev) ?: f.copy(revision = rev, decision = FeatureDecision.REJECTED)
+        }
+    }
+
+    /** True when the current sketch holds a number that was typed after the project was made. */
+    fun edited(features: List<Feature>): Boolean =
+        latestById(features).values.any { it.isSketch && it.decision != FeatureDecision.REJECTED && it.basis.startsWith(EDITED) }
+
+    private val Feature.isSketch: Boolean get() = id.v == CORNER_ID || id.v.startsWith(CUTOUT_PREFIX) || id.v.startsWith(BUMPOUT_PREFIX)
+    private fun Feature.sameShape(o: Feature): Boolean = kind == o.kind && templateRole == o.templateRole && geometry == o.geometry
 
     private fun cutoutFeature(id: String, rev: Int, c: CaseCutout, frame: FrameRef) = Feature(
         id = FeatureId(id), revision = rev, kind = FeatureKind.OTHER, templateRole = (if (c.isPolygon) POLYGON_ROLE_PREFIX else CUTOUT_ROLE_PREFIX) + c.role.name,

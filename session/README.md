@@ -112,8 +112,8 @@ import. Archives for other projects, new ids and forks are unaffected.
 
 ## Gaps the UI must know
 
-- Exports are produced only for the 2x2 plate (4 holes), rectangular block, cylinder (plain, hollow, blind bore) and stepped shaft (the `:export` module's
-  template ids); other templates show a reason in `export.readiness`.
+- Every built-in template can be exported. Readings that make no part (holes that overlap, a slot outside the plate, a bracket leg shorter than
+  the other is thick) are refused when `Export` runs, with the reason in `export.refusal`, not before in `export.readiness`.
 - No ReadingGroups: repeats are modelled as retake supersession, not as groups.
 - Persisted plan snapshots and ModelIR blobs are immutable, so after a correction or unwaive older ones refer to
   superseded evidence; `project.verify()` reports I-3/I-7 findings on those historic blobs (tests tolerate exactly

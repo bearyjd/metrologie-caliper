@@ -106,6 +106,27 @@ class GoldenRoundTripTest {
         assertFailsWith<ProjectException> { store.readBlob("photos/a.jpg") }
     }
 
+    @Test fun aBlobACrashLeftUnlistedIsAdoptedByTheSameBytesAndNeverOverwritten() = runTest {
+        val fs = fakeFs()
+        ProjectStore.create(fs, root, "p-crash", "crash", testConfig())
+        // The app died after the blob was renamed into place and before the manifest was written.
+        fs.createDirectories(root / "photos")
+        fs.write(root / "photos/a.jpg") { write(byteArrayOf(1, 2, 3)) }
+        val store = ProjectStore.open(fs, root, testConfig())
+        fs.write(root / "photos/b.jpg.tmp") { write(byteArrayOf(1)) }   // a write that failed while the project was open
+        assertEquals(listOf("photos/a.jpg"), store.unlistedPaths("photos"))
+        fs.delete(root / "photos/b.jpg.tmp")
+        assertFailsWith<ProjectException> { store.putBlob("photos/a.jpg", byteArrayOf(9)) }
+        assertFailsWith<ProjectException> { store.putBlob("photos/a.jpg", byteArrayOf(1, 2, 4)) }
+        assertContentEquals(byteArrayOf(1, 2, 3), fs.read(root / "photos/a.jpg") { readByteArray() }, "refused bytes change nothing")
+        assertEquals(emptyList(), store.blobs("photo"))
+
+        assertEquals(3L, store.putBlob("photos/a.jpg", byteArrayOf(1, 2, 3)).size)
+        assertEquals(emptyList(), store.unlistedPaths("photos"))
+        assertEquals(emptyList(), store.verify(includeInvariants = false))
+        assertContentEquals(byteArrayOf(1, 2, 3), ProjectStore.open(fs, root, testConfig()).readBlob("photos/a.jpg"))
+    }
+
     @Test fun revisionHistoryUndoAndNamedCheckpoints() = runTest {
         val fs = fakeFs()
         val store = ProjectStore.create(fs, root, "p-hist", "hist", testConfig())
