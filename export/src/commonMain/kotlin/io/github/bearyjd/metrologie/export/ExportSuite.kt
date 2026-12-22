@@ -109,12 +109,12 @@ internal fun caseMeshFiles(stem: String, name: String, mesh: Mesh, stlHeader: St
 
 /**
  * Why the mesh of a case with a cut-out tapped point by point (ADR-0019) must not be written, or null when it is one closed surface in one piece. The
- * two case mesh files are then left out with this warning; the rest of the bundle, the case script included, is still written.
+ * two case mesh files are then left out with this warning (a triangle without area on a straight edge leaves the surface closed and is no reason); the rest of the bundle, the case script included, is still written.
  */
 internal fun polygonCaseMeshProblem(mesh: Mesh): String? {
     val report = mesh.validate()
     val pieces = CaseMesh.pieces(mesh)
-    return if (!report.valid) "the phone case STL and 3MF were not written: the case with the tapped cut-out did not come out as one closed surface (${report.problems.joinToString("; ")}). " +
+    return if (!report.manifold || report.volume <= 0) "the phone case STL and 3MF were not written: the case with the tapped cut-out did not come out as one closed surface (${report.problems.joinToString("; ")}). " +
         "This is a limit of the app's mesh builder. The OpenSCAD script of the case is in the export"
     else if (pieces != 1) "the phone case STL and 3MF were not written: the cut-outs would cut the case into $pieces separate pieces. The OpenSCAD script of the case is in the export and has the same fault"
     else null
@@ -135,9 +135,22 @@ public object ExportSuite {
         // [CASE_3MF_MARK] is appended when the bundle holds a case 3MF (step G1). Such a bundle has one file more than the bundle the
         // same project gave before G1, so it gets a new id and with it a new folder: in the old folder the stored export.json would stay
         // (stored files are not rewritten) and would not list the 3MF written next to it. A bundle without a case mesh keeps its id.
-        "ex-" + Sha256.hex((listOf(model.modelId, model.templateHash, model.ledgerHeads.entries.joinToString(",") { it.key + "=" + it.value }, options.toString()) + listOfNotNull(caseOutline?.toString(), if (outlineOnly && caseOutline != null) "outline-only" else null, if (hasCaseMesh(model, options, caseOutline)) CASE_3MF_MARK else null)).joinToString("\u001f")).substring(0, 12)
+        "ex-" + Sha256.hex((listOf(model.modelId, model.templateHash, model.ledgerHeads.entries.joinToString(",") { it.key + "=" + it.value }, options.toString()) + listOfNotNull(caseOutline?.toString(), if (outlineOnly && caseOutline != null) "outline-only" else null, if (hasCaseMesh(model, options, caseOutline)) CASE_3MF_MARK else null) + shapeMarks(model, options, caseOutline)).joinToString("\u001f")).substring(0, 12)
 
     internal const val CASE_3MF_MARK: String = "case-3mf"
+
+    /**
+     * Marks for exports whose SHAPE changed when the export check found a fault (E6-6). A stored bundle is never rewritten, so with the
+     * old id a project exported before would keep handing out the old, wrong files. Exports that did not change get no mark.
+     */
+    internal fun shapeMarks(model: ExportModel, options: ExportOptions, caseOutline: CaseOutline?): List<String> {
+        val part = try { PartGeometry.from(model) } catch (e: ExportRefused) { null }
+        return listOfNotNull(
+            if (part is PartGeometry.Plate && (part.eyMm != null || part.pyMm != null)) "plate-rows-from-readings" else null,
+            if (part is PartGeometry.Cylinder && PartGeometry.stockChordTol(part.d / 2, options.chordTolMm) < options.chordTolMm) "cylinder-finer" else null,
+            if (hasCaseMesh(model, options, caseOutline)) "case-edges-kept" else null,
+        )
+    }
 
     /** Whether [generate] writes the two case mesh files for these inputs: meshes selected, and an outline or a block to build the case around. */
     internal fun hasCaseMesh(model: ExportModel, options: ExportOptions, caseOutline: CaseOutline?): Boolean =

@@ -124,7 +124,7 @@ class CutoutPolygonTest {
         assertTrue("cut_round = 0.45;  // ASSUMED" in scad && "(6 points, ESTIMATED)" in scad, scad)
         assertTrue("offset(r = -cut_round) offset(r = cut_margin + cut_round) polygon([\n        [cx - (-8), cy - (-6)],\n" in scad, scad)
         val stl = Stl.parseBinary(b.files.single { it.path.endsWith("_phone_case.stl") }.bytes)!!
-        assertTrue(stl.validate().valid)
+        assertTrue(stl.validate().manifold)
         val stlBox = Stl.parseBinary(asBox.files.single { it.path.endsWith("_phone_case.stl") }.bytes)!!
         // The bite of the L is 6 x 6 mm. The margin moves its inner sides and the outer sides of the opening by the same 1 mm, so 6 x 6 mm
         // of the floor stay that the rectangle removes, give or take the rounded corners (under 1 square mm).
@@ -136,7 +136,8 @@ class CutoutPolygonTest {
 
     private fun checkOnePiece(m: Mesh, what: String) {
         val rep = m.validate()
-        assertTrue(rep.valid && rep.manifold, "$what: ${rep.problems.joinToString()}")
+        // Not `valid`: the 32-bit numbers of an STL can leave a triangle on a straight edge without area, in a box case as well.
+        assertTrue(rep.manifold && rep.watertight && rep.consistentWinding && rep.volume > 0, "$what: ${rep.problems.joinToString()}")
         assertEquals(1, CaseMesh.pieces(m), what)
     }
 

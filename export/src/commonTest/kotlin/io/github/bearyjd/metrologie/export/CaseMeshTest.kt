@@ -312,4 +312,38 @@ class StlParseTest {
             assertEquals(hit, "PARTLY SIMPLIFIED (time budget hit)" in header, "partial-run note survives truncation: $header")
         }
     }
+
+    /**
+     * Found by the export check (E6-6): the mesh cut every edge off and was 0.14 % too small, with a limit of 0.1 % (AC-14).
+     * Expected value: three rounded rectangles worked out by hand, outer shape minus pocket minus screen opening.
+     */
+    @Test fun thePlainCaseHasItsAnalyticVolumeAndSharpEdges() {
+        val l = 150.3; val w = 72.1; val h = 8.2
+        fun rr(x: Double, y: Double, r: Double) = x * y - (4 - kotlin.math.PI) * r * r
+        val exact = rr(l + 3.8, w + 3.8, 9.9) * (h + 3.4) - rr(l + 0.6, w + 0.6, 8.3) * (h + 0.6) - rr(l - 1.0, w - 1.0, 7.5) * 1.21
+        val mesh = CaseMesh.build(l, w, h)
+        val report = mesh.validate()
+        assertTrue(report.valid, report.problems.joinToString())
+        assertTrue(abs(report.volume / exact - 1) < 5e-4, "mesh ${report.volume}, analytic $exact")
+        val cut = CaseMesh.build(l, w, h, keepEdges = false).signedVolume()
+        assertTrue(abs(cut / exact - 1) > 1e-3, "without the edges kept the volume is off by more than the limit: $cut")
+        // no triangle was turned over by moving vertices onto the edges: every one still faces out of a flat or gently curved wall
+        assertEquals(0, foldedEdges(mesh), "edges whose two triangles face against each other")
+    }
+
+    /** Edges with their two triangles folded back onto each other (normals more than 170 degrees apart). */
+    private fun foldedEdges(m: io.github.bearyjd.metrologie.geometry.Mesh): Int {
+        val owner = HashMap<Long, Int>(); var folded = 0
+        for (t in 0 until m.triangleCount) {
+            val c = m.triangle(t).toList()
+            for (k in 0..2) owner[c[k].toLong() * m.vertexCount + c[(k + 1) % 3]] = t
+        }
+        for ((e, t) in owner) {
+            val other = owner[(e % m.vertexCount) * m.vertexCount + e / m.vertexCount] ?: continue
+            if (other <= t) continue
+            val a = m.normal(t); val b = m.normal(other)
+            if (a.x * b.x + a.y * b.y + a.z * b.z < -0.985) folded++
+        }
+        return folded
+    }
 }

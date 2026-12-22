@@ -15,17 +15,17 @@ class BoxCutoutPinTest {
         ))
         val b = ExportSuite.generate(modelOf(GoldenProjects.block()), ExportContext("p", null, "0", createdWall = "2026-12-22T00:00:00Z"), options = ExportOptions(caseSketch = sk))
         assertEquals(emptyList(), b.warnings)
-        // Taken on main at aa68c1b. export.json holds the export id and the hash of every other file.
+        // Taken on main at 331eecd, which has no tapped cut-outs (E6-6 had changed the mesh and the id before that). export.json holds the export id and the hash of every other file.
         assertEquals(PINNED, listOf("_phone_case.scad", "_phone_case.stl", "_phone_case.3mf", "export.json").map { s -> s + " " + sha(b.files.single { it.path.endsWith(s) }.bytes) } + b.exportId)
     }
 
     private companion object {
         val PINNED = listOf(
             "_phone_case.scad fcbf8f44e7a2c147de699ae63bc05623930801f05794db704295cdb1119b13ee",
-            "_phone_case.stl be9979fbed11a506b4ebd31022bd8f52703a87f08b05452d9f37a13eff3160c0",
-            "_phone_case.3mf 73916f55a99af42061cbdfdb1e7e41f34f0c5a3c216a771d52277cb7acd48f8a",
-            "export.json fbd84b728b417dd527d1f37c3d87634ef5a50df2eaff8f401e6c1baafa0b2f19",
-            "ex-1d8c8322544e",
+            "_phone_case.stl 4ef59bc008c924265541f60ba4972afde40603563df4708e983b76085e4ac15a",
+            "_phone_case.3mf 398443ebe2ded704e73284544723a2b322988596d1a49399936880530923dc3e",
+            "export.json 9c6d929cdc38521c00551a156a171c49b2d9566e7aaf09c2eb83b33a9a5aa332",
+            "ex-15226cc03878",
         )
     }
 }

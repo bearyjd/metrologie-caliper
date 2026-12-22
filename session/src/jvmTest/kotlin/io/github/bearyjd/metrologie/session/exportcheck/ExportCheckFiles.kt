@@ -1,0 +1,162 @@
+package io.github.bearyjd.metrologie.session.exportcheck
+
+import io.github.bearyjd.metrologie.core.model.Confirmation
+import io.github.bearyjd.metrologie.core.model.ModelStatus
+import io.github.bearyjd.metrologie.core.model.ValueSource
+import io.github.bearyjd.metrologie.engine.constraints.Templates
+import io.github.bearyjd.metrologie.export.BumpoutKind
+import io.github.bearyjd.metrologie.export.CaseBumpout
+import io.github.bearyjd.metrologie.export.CaseCutout
+import io.github.bearyjd.metrologie.export.CaseOutline
+import io.github.bearyjd.metrologie.export.CaseReading
+import io.github.bearyjd.metrologie.export.CaseSketch
+import io.github.bearyjd.metrologie.export.CutoutRole
+import io.github.bearyjd.metrologie.export.ExportContext
+import io.github.bearyjd.metrologie.export.ExportModel
+import io.github.bearyjd.metrologie.export.ExportOptions
+import io.github.bearyjd.metrologie.export.ExportSuite
+import io.github.bearyjd.metrologie.export.OutlinePointMm
+import io.github.bearyjd.metrologie.session.CommandResult
+import io.github.bearyjd.metrologie.session.NewProjectRequest
+import io.github.bearyjd.metrologie.session.Rig
+import io.github.bearyjd.metrologie.session.SIM
+import io.github.bearyjd.metrologie.session.UserEvent
+import io.github.bearyjd.metrologie.testing.fixtures.GoldenProjects
+import java.io.File
+import kotlin.time.Duration.Companion.minutes
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+/**
+ * Writes every export of every template for the export check (BACKLOG E6-6, Experiment 12): `./gradlew :session:exportCheckFiles`.
+ * One folder per case plus `cases.json`, which holds the INPUT sizes only. The expected volumes and boxes are worked out from those
+ * by `scripts/export-check/check.py` with its own formulas, so nothing that is checked is also the source of the expected value.
+ *
+ * The template cases go the way of the app: a session with a simulated caliper reads the given sizes, the estimator solves the
+ * template and the session exports. All sizes are made up. None is a measurement and nothing here is an accuracy claim.
+ */
+internal object ExportCheckFiles {
+    /** A template measured through the session. [sizes] are the true sizes by engine parameter name; [sketch] is saved before exporting. */
+    class TemplateCase(val name: String, val kind: String, val templateId: String, val sizes: Map<String, Double>, val change: Pair<String, Double>, val sketch: CaseSketch? = null)
+
+    /** A case around an outline, made by the exporter directly (the taps and the photo are not part of this check). */
+    class OutlineCase(val name: String, val outline: CaseOutline, val features: CaseSketch?, val change: Pair<String, Double>)
+
+    // The hole pattern is off centre on purpose, in x and in y, so a layout that is assumed instead of read shows.
+    private val plate = mapOf("L" to 60.12, "W" to 40.05, "T" to 4.02, "d" to 5.03, "ex" to 10.1, "ey" to 8.4, "sx" to 38.02, "sy" to 19.3)
+    private val phone = mapOf("L" to 150.3, "W" to 72.1, "T" to 8.2)
+
+    val templateCases: List<TemplateCase> = listOf(
+        TemplateCase("plate", "plate", "plate_rect_holes_2x2", plate, "W" to 45.0),
+        TemplateCase("block", "block", "block", phone, "L" to 140.0),
+        TemplateCase("cylinder", "cylinder", "cylinder", mapOf("D" to 30.01, "H" to 40.03), "D" to 34.0),
+        TemplateCase("cylinder_small", "cylinder", "cylinder", mapOf("D" to 6.02, "H" to 20.05), "D" to 7.0),
+        // Every kind of cut-out and every side wall, without a bump-out.
+        TemplateCase("block_cutouts", "block", "block", phone, "T" to 10.0, CaseSketch(9.5, listOf(
+            CaseCutout(CutoutRole.CAMERA, -70.0, -30.0, -45.0, -8.0), CaseCutout(CutoutRole.BUTTON, -10.0, -36.0, 8.0, -33.0),
+            CaseCutout(CutoutRole.PORT, 72.0, -6.0, 75.0, 6.0), CaseCutout(CutoutRole.SPEAKER, 20.0, 33.0, 34.0, 36.0), CaseCutout(CutoutRole.BUTTON, -75.0, 5.0, -73.0, 15.0),
+        ))),
+        // Cut-outs tapped point by point (ADR-0019): an L whose opening ends at the edge of the phone, and a triangle.
+        TemplateCase("block_tapped", "block", "block", phone, "T" to 10.0, CaseSketch(9.5, listOf(
+            CaseCutout.polygon(CutoutRole.CAMERA, listOf(-72.0 to -30.0, -40.0 to -31.0, -39.0 to -18.0, -58.0 to -17.0, -57.0 to -4.0, -72.5 to -5.0).map { OutlinePointMm(it.first, it.second) }),
+            CaseCutout.polygon(CutoutRole.CAMERA, listOf(-20.0 to -10.0, 4.0 to -4.0, -12.0 to 12.0).map { OutlinePointMm(it.first, it.second) }),
+        ))),
+        TemplateCase("block_bumpout", "block", "block", phone, "T" to 10.0,
+            CaseSketch(9.5, listOf(CaseCutout(CutoutRole.CAMERA, -70.0, -30.0, -45.0, -8.0)), listOf(CaseBumpout(BumpoutKind.EDGE, -7.0, 30.0, 6.0, 36.0, 6.5)))),
+    )
+
+    private fun reading(id: String, mm: Double) = CaseReading(id, mm, Confirmation.CONFIRMED_BY_USER, ValueSource.INSTRUMENT)
+    private fun outline(h: Double, vararg xy: Double) =
+        CaseOutline((0 until xy.size / 2).map { OutlinePointMm(xy[2 * it], xy[2 * it + 1]) }, reading("m-h", h), listOf(reading("m-len", 60.0)), "made-up outline of the export check")
+
+    private val ell = outline(8.0, -30.0, -20.0, 30.0, -20.0, 30.0, 0.0, 0.0, 0.0, 0.0, 20.0, -30.0, 20.0)
+    val outlineCases: List<OutlineCase> = listOf(
+        OutlineCase("outline_convex", outline(9.0, -40.0, -18.0, 35.0, -22.0, 44.0, 10.0, 5.0, 27.0, -36.0, 19.0), null, "H" to 12.0),
+        OutlineCase("outline_reflex", ell, null, "H" to 11.0),
+        OutlineCase("outline_features", ell, CaseSketch(0.0, listOf(CaseCutout(CutoutRole.CAMERA, -24.0, -14.0, -12.0, -6.0), CaseCutout(CutoutRole.PORT, 28.0, -14.0, 31.0, -6.0)),
+            listOf(CaseBumpout(BumpoutKind.EDGE, -20.0, 17.0, -10.0, 22.0, 5.0))), "H" to 11.0),
+    )
+
+    /** Engine templates the exporter refuses: no file exists to check. Listed in `cases.json`; `ExportCheckCoverageTest` keeps the list true. */
+    val notExported: List<String> get() = Templates.all().map { it.id } - templateCases.map { it.templateId }.toSet()
+
+    private fun json(m: Map<String, Any?>): JsonObject = JsonObject(m.mapValues { (_, v) -> element(v) })
+    private fun element(v: Any?): JsonElement = when (v) {
+        null -> kotlinx.serialization.json.JsonNull
+        is Number -> JsonPrimitive(v); is String -> JsonPrimitive(v)
+        is Pair<*, *> -> JsonArray(listOf(element(v.first), element(v.second)))
+        is List<*> -> JsonArray(v.map(::element))
+        is Map<*, *> -> JsonObject(v.entries.associate { it.key.toString() to element(it.value) })
+        else -> error("no JSON for $v")
+    }
+
+    private fun write(dir: File, files: List<Pair<String, ByteArray>>) {
+        check(dir.mkdirs()) { "cannot make $dir" }
+        for ((path, bytes) in files) File(dir, path).writeBytes(bytes)
+    }
+
+    /** Measures [c] with the simulated caliper until the template is determined, exports, and returns the stored files. */
+    fun measureAndExport(c: TemplateCase): List<Pair<String, ByteArray>> {
+        val out = ArrayList<Pair<String, ByteArray>>()
+        runTest(timeout = 20.minutes) {
+            val rig = Rig(this)
+            val request = if (c.kind == "plate") NewProjectRequest(c.name, "plate_rect_holes", mapOf("nx" to 2, "ny" to 2)) else NewProjectRequest(c.name, c.templateId)
+            val id = (rig.ok(UserEvent.CreateProject(request)) as CommandResult.Done).message!!
+            rig.connect()
+            val template = Templates.byId(c.templateId)!!
+            // techniques are written against one centre and diameter per hole
+            val truth = if (c.kind != "plate") c.sizes else c.sizes + buildMap {
+                for (i in 0..1) for (j in 0..1) {
+                    put("x_${i}_$j", c.sizes.getValue("ex") + i * c.sizes.getValue("sx")); put("y_${i}_$j", c.sizes.getValue("ey") + j * c.sizes.getValue("sy")); put("d_${i}_$j", c.sizes.getValue("d"))
+                }
+            }
+            var guard = 0
+            while (rig.guidance.status == ModelStatus.UNDER_CONSTRAINED) {
+                check(guard++ < 40) { "${c.name}: still not determined after 40 readings" }
+                val item = checkNotNull(rig.guidance.active) { "${c.name}: nothing left to measure" }
+                if (rig.state.instruments.first { it.id == SIM }.declaredJaw != item.jaw) rig.ok(UserEvent.DeclareJawMode(SIM, item.jaw))
+                rig.press(template.technique(item.techniqueId)!!.expr.eval { truth.getValue(it) })
+                rig.ok(UserEvent.ConfirmCapture(rig.pending.single { it.planItemId == item.id }.id))
+            }
+            c.sketch?.let { rig.ok(UserEvent.SaveSketch(it)) }
+            rig.ok(UserEvent.Export())
+            val last = checkNotNull(rig.state.export.last)
+            val store = rig.reopen(id)
+            for (f in last.files) out += f.path to store.readBlob("${last.directory}/${f.path}")
+        }
+        return out
+    }
+
+    private fun featuresJson(s: CaseSketch?): Map<String, Any?>? = s?.let {
+        mapOf("cornerRadius" to it.cornerRadiusMm, "cutouts" to it.cutouts.size, "bumpouts" to it.bumpouts.size)
+    }
+
+    @JvmStatic
+    fun main(args: Array<String>) {
+        val root = File(args.single())
+        root.deleteRecursively()
+        val ctx = ExportContext("FULL", null, "export-check", createdWall = "2026-01-01T00:00:00Z")
+        val cases = ArrayList<Map<String, Any?>>()
+        // A sketched case has no analytic value, so its script with one changed parameter needs the app's own mesh of the changed part.
+        fun writeChanged(name: String, files: List<Pair<String, ByteArray>>) = write(File(root, "$name/changed"), files.filter { it.first.endsWith("_case.stl") })
+        for (c in templateCases) {
+            write(File(root, c.name), measureAndExport(c))
+            if (c.sketch != null) writeChanged(c.name, measureAndExport(TemplateCase(c.name, c.kind, c.templateId, c.sizes + c.change, c.change, c.sketch)))
+            cases += mapOf("name" to c.name, "kind" to c.kind, "template" to c.templateId, "sizes" to c.sizes, "change" to c.change, "features" to featuresJson(c.sketch))
+        }
+        for (c in outlineCases) {
+            val p = GoldenProjects.block().state
+            val model = ExportModel.from(p.modelIRs.single(), p.templateInstances.firstOrNull(), p.measurements)
+            fun export(o: CaseOutline) = ExportSuite.generate(model, ctx, p.measurements, p.rawFrames, ExportOptions(caseSketch = c.features), caseOutline = o, outlineOnly = true).files.map { it.path to it.bytes }
+            write(File(root, c.name), export(c.outline))
+            if (c.features != null) writeChanged(c.name, export(c.outline.copy(height = reading("m-h", c.change.second))))
+            cases += mapOf("name" to c.name, "kind" to "outline", "sizes" to mapOf("H" to c.outline.height!!.valueMm), "outline" to c.outline.vertices.map { listOf(it.x, it.y) }, "change" to c.change, "features" to featuresJson(c.features))
+        }
+        File(root, "cases.json").writeText(Json { prettyPrint = true }.encodeToString(JsonObject.serializer(), json(mapOf("cases" to cases, "notExported" to notExported))))
+        println("export check files: ${cases.size} cases in $root; refused by the exporter: $notExported")
+    }
+}
