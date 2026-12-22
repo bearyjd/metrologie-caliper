@@ -56,7 +56,11 @@ public data class CaseOutline(val vertices: List<OutlinePointMm>, val height: Ca
      * (the rule and the sentence of [CaseSketch.notices]). Empty when there is nothing to say and when there are [problems].
      */
     public fun notices(cutouts: List<CaseCutout> = emptyList(), bumpouts: List<CaseBumpout> = emptyList(), stepMm: Double = 0.3): List<String> =
-        OutlinePlan.analyse(this, cutouts, bumpouts, stepMm).second?.notices.orEmpty()
+        nearMisses(cutouts, bumpouts, stepMm).map { it.sentence }
+
+    /** The facts behind [notices], for a screen that words them itself. */
+    public fun nearMisses(cutouts: List<CaseCutout> = emptyList(), bumpouts: List<CaseBumpout> = emptyList(), stepMm: Double = 0.3): List<PlugNearMiss> =
+        OutlinePlan.analyse(this, cutouts, bumpouts, stepMm).second?.nearMisses.orEmpty()
 
     public companion object {
         public const val MIN_VERTICES: Int = 3
@@ -117,8 +121,8 @@ internal class OutlinePlan(
     val outL: Double, val outW: Double,
     val holes: List<FloorHole>, val notches: List<EdgeFeature>, val bumps: List<EdgeFeature>,
     val minX: Double, val minY: Double, val maxX: Double, val maxY: Double,
-    /** Sentences for the user about a bump-out box that was a near miss ([CaseOutline.notices]). Not part of the geometry. */
-    val notices: List<String> = emptyList(),
+    /** The bump-out boxes that were a near miss ([CaseOutline.nearMisses]). Not part of the geometry. */
+    val nearMisses: List<PlugNearMiss> = emptyList(),
 ) {
     val n: Int get() = xs.size
 
@@ -304,7 +308,7 @@ internal class OutlinePlan(
                 max(max(sd(ox - x0, oy - y0), sd(ox - x1, oy - y0)), max(sd(ox - x1, oy - y1), sd(ox - x0, oy - y1)))
 
             val slack = CaseSketch.EDGE_SLACK; val minSize = CaseSketch.MIN_SIZE; val nearLimit = CaseSketch.EDGE_NEAR_MISS; val mmDec = CaseSketch.MM_DECIMALS
-            val notices = ArrayList<String>()
+            val nearMisses = ArrayList<PlugNearMiss>()
             /**
              * A near miss of [miss] on the edge of [p] with another edge about as near: the rule of [nearMissAmbiguous] in the frames
              * of the polygon's edges. Another edge counts when the box misses its line by at most the near-miss limit, the box's
@@ -385,7 +389,7 @@ internal class OutlinePlan(
                                 problems += "$name is too close to another wall of the outline: the bulge would run into that wall, so it is not built"
                             rangeOk -> {
                                 bumps += EdgeFeature("bump-out", p.edge, p.ax, p.ay, p.tx, p.ty, atan2(p.ty, p.tx) * 180 / PI, p.s0, p.s1, b.protrusionMm)
-                                if (nearMiss) notices += CaseSketch.nearMissNotice(name, miss, inside = p.nMax < 0)
+                                if (nearMiss) nearMisses += CaseSketch.nearMiss(i + 1, miss, inside = p.nMax < 0)
                             }
                         }
                     }
@@ -405,7 +409,7 @@ internal class OutlinePlan(
             if (points > CaseOutline.MAX_GRID_POINTS)
                 problems += "the case would be ${Fmt.num(maxX - minX, 1)} by ${Fmt.num(maxY - minY, 1)} by ${Fmt.num(totalH, 1)} mm, too large to build on the device at ${Fmt.num(stepMm)} mm detail; a smaller object or a lower one is needed"
             if (problems.isNotEmpty()) return problems to null
-            return problems to OutlinePlan(xs, ys, h.valueMm, outL, outW, holes, notches, bumps, minX, minY, maxX, maxY, notices)
+            return problems to OutlinePlan(xs, ys, h.valueMm, outL, outW, holes, notches, bumps, minX, minY, maxX, maxY, nearMisses)
         }
 
         /** sin of 1 degree: neighbouring edges that turn back on each other within this are refused as doubling back. */
