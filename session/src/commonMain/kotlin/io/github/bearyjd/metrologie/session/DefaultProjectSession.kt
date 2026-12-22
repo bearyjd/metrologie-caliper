@@ -1123,6 +1123,8 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         if (SketchFeatures.current(d.features) == sketch) return CommandResult.Done("no change")
         // Before the first bump-out is written: an older app must refuse to open (and so to export) a project that holds one (ADR-0017, PROJECT_FORMAT 5.2).
         if (sketch.bumpouts.isNotEmpty()) d.store.requireReader(SketchFeatures.BUMPOUT_MIN_READER)
+        // The same for a cut-out tapped point by point (ADR-0019): an older app would make the case without that opening.
+        if (sketch.cutouts.any { it.isPolygon }) d.store.requireReader(SketchFeatures.POLYGON_MIN_READER)
         for (f in SketchFeatures.revisions(sketch, d.features, FrameRef.Part(d.instance.id))) d.putFeature(f, userActor, "photo sketch saved")
         refreshActive(d, afterConfirm = false)
         return CommandResult.Done("sketch saved")

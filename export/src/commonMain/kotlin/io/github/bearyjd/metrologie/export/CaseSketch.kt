@@ -11,7 +11,27 @@ public enum class CutoutRole { CAMERA, BUTTON, PORT, SPEAKER }
  * A cut-out sketched on a photo of the phone's back, in millimetres from the phone's centre: x along the length (right in the
  * picture), y along the width (down in the picture), as the picture shows it. ESTIMATED from pixels, never measured.
  */
-public data class CaseCutout(val role: CutoutRole, val x0: Double, val y0: Double, val x1: Double, val y1: Double)
+public data class CaseCutout(
+    val role: CutoutRole, val x0: Double, val y0: Double, val x1: Double, val y1: Double,
+    /**
+     * Corners of a cut-out tapped point by point (ADR-0019), in the order tapped, same millimetres as the box; empty for a box.
+     * When not empty the box is the bounding box of these points: make one with [polygon]. Only a [CutoutRole.CAMERA] opening may have them.
+     */
+    val points: List<OutlinePointMm> = emptyList(),
+) {
+    public val isPolygon: Boolean get() = points.isNotEmpty()
+
+    /** The export id is hashed from this text (`ExportSuite.exportId`): for a box it is the text from before [points] existed, so no id changes. */
+    override fun toString(): String = "CaseCutout(role=$role, x0=$x0, y0=$y0, x1=$x1, y1=$y1${if (points.isEmpty()) "" else ", points=$points"})"
+
+    public companion object {
+        /** A cut-out through the tapped [points] with its bounding box. Whether the points make a usable shape is said by [CaseSketch.problems]. */
+        public fun polygon(role: CutoutRole, points: List<OutlinePointMm>): CaseCutout {
+            require(points.isNotEmpty()) { "a polygon cut-out needs points" }
+            return CaseCutout(role, points.minOf { it.x }, points.minOf { it.y }, points.maxOf { it.x }, points.maxOf { it.y }, points)
+        }
+    }
+}
 
 /** Where an attached plug stands out of the phone. Only [EDGE] is built (ADR-0017); [BACK] is kept so the data model can hold it, and is refused at export. */
 public enum class BumpoutKind { EDGE, BACK }
@@ -181,18 +201,41 @@ public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseC
         return if (check(lengthMm, widthMm, false, notices).isEmpty()) notices else emptyList()
     }
 
+    /**
+     * What is wrong with a sketch whose tapped cut-out, together with the others, would cut a piece of the case loose on a phone of [lengthMm] x [widthMm]
+     * ([CutoutPolygon.cutsLoose]); null when nothing is, when the sketch has [problems], and for a sketch without a tapped shape. Not one
+     * of the [problems]: it depends on the phone's size, and a caliper reading can still change that after the sketch can no longer be
+     * edited. The app refuses such a sketch before the project is made; an export then only leaves out the case STL and 3MF.
+     */
+    public fun looseProblem(lengthMm: Double, widthMm: Double): String? =
+        if (cutouts.none { it.isPolygon } || problems(lengthMm, widthMm).isNotEmpty() || !CutoutPolygon.cutsLoose(cutouts, cornerRadiusMm, lengthMm, widthMm)) null
+        else "cut-outs at the edge of the phone would together cut a piece of the case loose: move one of them, or keep the shape inside the edge"
+
+    private fun usableBox(c: CaseCutout): Boolean = !c.isPolygon && listOf(c.x0, c.y0, c.x1, c.y1).all { it.isFinite() } && c.x1 - c.x0 >= MIN_SIZE && c.y1 - c.y0 >= MIN_SIZE
+
     private fun check(lengthMm: Double, widthMm: Double, dimensionFree: Boolean, notices: MutableList<String>?): List<String> = buildList {
         val halfShort = min(lengthMm, widthMm) / 2
         if (!(cornerRadiusMm.isFinite() && cornerRadiusMm in 0.0..halfShort)) add("corner radius ${Fmt.num(cornerRadiusMm)} mm is not between 0 and half the width")
         if (cutouts.size > MAX_CUTOUTS) add("more than $MAX_CUTOUTS cut-outs")
         cutouts.forEachIndexed { i, c ->
             val v = listOf(c.x0, c.y0, c.x1, c.y1)
+            if (c.isPolygon) CutoutPolygon.problem(c)?.let { add("cut-out ${i + 1} (${c.role}) $it"); return@forEachIndexed }
             when {
                 v.any { !it.isFinite() } -> add("cut-out ${i + 1} has a value that is not a number")
                 c.x1 - c.x0 < MIN_SIZE || c.y1 - c.y0 < MIN_SIZE -> add("cut-out ${i + 1} (${c.role}) is smaller than $MIN_SIZE mm")
                 abs((c.x0 + c.x1) / 2) > lengthMm / 2 || abs((c.y0 + c.y1) / 2) > widthMm / 2 -> add("cut-out ${i + 1} (${c.role}) is centred outside the phone")
                 c.x0 < -lengthMm / 2 - EDGE_SLACK || c.x1 > lengthMm / 2 + EDGE_SLACK || c.y0 < -widthMm / 2 - EDGE_SLACK || c.y1 > widthMm / 2 + EDGE_SLACK ->
                     add("cut-out ${i + 1} (${c.role}) sticks out of the phone by more than $EDGE_SLACK mm")
+            }
+        }
+        // A tapped shape next to another opening (ADR-0019). Boxes among themselves are not looked at: what they export must not change.
+        val shapes = cutouts.map { it.isPolygon && CutoutPolygon.problem(it) == null }
+        if (cutouts.size <= MAX_CUTOUTS) cutouts.forEachIndexed { i, a ->
+            for (j in i + 1 until cutouts.size) {
+                val b = cutouts[j]
+                if (a.role != CutoutRole.CAMERA || b.role != CutoutRole.CAMERA || !(shapes[i] || shapes[j]) || !(shapes[i] || usableBox(a)) || !(shapes[j] || usableBox(b))) continue
+                if (CutoutPolygon.tooClose(a, b))
+                    add("cut-outs ${i + 1} and ${j + 1} (${CutoutRole.CAMERA}) overlap or leave a strip of case thinner than ${Fmt.num(CutoutPolygon.MIN_STRIP_MM)} mm between them: tap one shape round both, or move them apart")
             }
         }
         if (bumpouts.size > MAX_BUMPOUTS) add("more than $MAX_BUMPOUTS bump-out")

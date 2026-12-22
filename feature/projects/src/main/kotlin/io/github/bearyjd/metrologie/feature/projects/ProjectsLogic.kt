@@ -5,6 +5,9 @@ import io.github.bearyjd.metrologie.session.CommandResult
 import io.github.bearyjd.metrologie.export.CaseBumpout
 import io.github.bearyjd.metrologie.export.CaseCutout
 import io.github.bearyjd.metrologie.export.CaseSketch
+import io.github.bearyjd.metrologie.export.CutoutPolygon
+import io.github.bearyjd.metrologie.export.CutoutRole
+import io.github.bearyjd.metrologie.export.OutlinePointMm
 import io.github.bearyjd.metrologie.session.NewProjectRequest
 import io.github.bearyjd.metrologie.session.ProjectListItem
 import io.github.bearyjd.metrologie.session.TemplateOption
@@ -109,9 +112,38 @@ internal fun phoneCaseRequest(name: String, l: String, w: String, t: String): Ne
  */
 internal fun caseSketchOf(radiusMm: Double, cutouts: List<CaseCutout>, bumpouts: List<CaseBumpout> = emptyList()): CaseSketch = CaseSketch(
     radiusMm,
-    cutouts.map { CaseCutout(it.role, minOf(it.x0, it.x1), minOf(it.y0, it.y1), maxOf(it.x0, it.x1), maxOf(it.y0, it.y1)) },
+    cutouts.map { if (it.isPolygon) it else CaseCutout(it.role, minOf(it.x0, it.x1), minOf(it.y0, it.y1), maxOf(it.x0, it.x1), maxOf(it.y0, it.y1)) },
     bumpouts.map { CaseBumpout(it.kind, minOf(it.x0, it.x1), minOf(it.y0, it.y1), maxOf(it.x0, it.x1), maxOf(it.y0, it.y1), it.protrusionMm, it.unitChecked) },
 )
+
+/** Adds a tap to a cut-out shape being drawn (ADR-0019), in phone millimetres. A second tap on the spot of the last one (a double tap) is left out. */
+internal fun addShapePoint(points: List<OutlinePointMm>, p: OutlinePointMm): List<OutlinePointMm> {
+    val last = points.lastOrNull()
+    return if (last != null && kotlin.math.hypot(p.x - last.x, p.y - last.y) < CutoutPolygon.MIN_EDGE_MM) points else points + p
+}
+
+/** What came of finishing a tapped shape: the cut-out, or the reason it cannot be used as a sentence for the user. */
+internal class ShapeResult(val cutout: CaseCutout?, val message: String?)
+
+/**
+ * Finishes a camera cut-out tapped point by point (ADR-0019), with the checks of the save and the export, against the phone size typed so far. The points are ESTIMATED from
+ * taps and are never changed here: a shape that cannot be used is refused, not repaired. [others]: the cut-outs already marked, which it must not
+ * run into; what is wrong among those themselves is not this shape's fault and is left to [cutoutMessages].
+ */
+internal fun finishShape(points: List<OutlinePointMm>, lengthMm: Double, widthMm: Double, others: List<CaseCutout> = emptyList()): ShapeResult {
+    if (points.size < CutoutPolygon.MIN_POINTS) return ShapeResult(null, "The shape needs at least ${CutoutPolygon.MIN_POINTS} points (it has ${points.size}).")
+    val c = CaseCutout.polygon(CutoutRole.CAMERA, points)
+    CaseSketch(0.0, listOf(c)).problems(lengthMm, widthMm).firstOrNull()?.let {
+        return ShapeResult(null, it.replace("cut-out 1 (${CutoutRole.CAMERA})", "The shape").replaceFirstChar { ch -> ch.uppercase() } + ".")
+    }
+    val before = cutoutMessages(CaseSketch(0.0, others), lengthMm, widthMm)
+    val clash = cutoutMessages(CaseSketch(0.0, others + c), lengthMm, widthMm).firstOrNull { it !in before }
+    return if (clash != null) ShapeResult(null, clash) else ShapeResult(c, null)
+}
+
+/** Sentences for the user about cut-outs that cannot be made next to each other because one of them is a tapped shape (ADR-0019). The numbers count the cut-outs in the order of the list on the screen, a "sticks out" box not counted. */
+internal fun cutoutMessages(sketch: CaseSketch, lengthMm: Double, widthMm: Double): List<String> =
+    (sketch.problems(lengthMm, widthMm).filter { it.startsWith("cut-outs ") } + listOfNotNull(sketch.looseProblem(lengthMm, widthMm))).map { it.replaceFirstChar { c -> c.uppercase() } + "." }
 
 /**
  * The protrusion the user typed for a bump-out (ADR-0017), in millimetres; comma or point. Null when blank or not a plain finite number.
@@ -122,9 +154,11 @@ internal fun typedProtrusionMm(text: String): Double? = text.trim().replace(',',
 
 /**
  * False while the session would refuse to save the sketch (a bump-out with no number, a protrusion outside range, an overlap, ...). The wizard keeps Done disabled then,
- * because creating the project would otherwise clear the draft and lose the sketch when the save is refused.
+ * because creating the project would otherwise clear the draft and lose the sketch when the save is refused. With the phone size typed so far it is also
+ * false for a sketch that would cut a piece of the case loose: the save accepts it, but its case STL and 3MF could never be written (ADR-0019).
  */
-internal fun sketchComplete(sketch: CaseSketch?): Boolean = sketch == null || sketch.problems(SANE_PHONE_MM, SANE_PHONE_MM, dimensionFree = true).isEmpty()
+internal fun sketchComplete(sketch: CaseSketch?, lengthMm: Double? = null, widthMm: Double? = null): Boolean = sketch == null ||
+    (sketch.problems(SANE_PHONE_MM, SANE_PHONE_MM, dimensionFree = true).isEmpty() && (lengthMm == null || widthMm == null || sketch.looseProblem(lengthMm, widthMm) == null))
 
 /** Same bound the session uses when saving a sketch (dimension-free), so the wizard gates on exactly what the save would refuse. */
 private const val SANE_PHONE_MM = 1000.0

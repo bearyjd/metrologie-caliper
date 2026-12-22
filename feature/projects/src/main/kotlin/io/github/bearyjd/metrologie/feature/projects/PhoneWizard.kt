@@ -81,6 +81,7 @@ internal fun PhoneWizard(
     val problem = phoneCaseProblem(name, l, w, t)
     val request = phoneCaseRequest(name, l, w, t)
     val sl = l.trim().replace(',', '.').toDoubleOrNull(); val sw = w.trim().replace(',', '.').toDoubleOrNull()
+    val sketchReady = remember(sketch, sl, sw) { sketchComplete(sketch, sl, sw) }
     val fill = { spec: PhoneSpec -> name = spec.name; l = fmtMm(spec.lengthMm); w = fmtMm(spec.widthMm); t = fmtMm(spec.thicknessMm) }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -131,11 +132,11 @@ internal fun PhoneWizard(
                             PairingAction.NONE -> PrimaryButton(stringResource(R.string.wiz_connect), onClick = {}, enabled = false)
                         }
                     } else if (step == STEP_PHOTO) {
-                        PrimaryButton(stringResource(if (photoButton(sketch != null) == PhotoButton.DONE) R.string.wiz_done else R.string.wiz_skip), onClick = { goTo(nextStep(step, connected)) }, enabled = sketchComplete(sketch))
+                        PrimaryButton(stringResource(if (photoButton(sketch != null) == PhotoButton.DONE) R.string.wiz_done else R.string.wiz_skip), onClick = { goTo(nextStep(step, connected)) }, enabled = sketchReady)
                     } else if (step < WIZARD_STEPS - 1) {
                         PrimaryButton(stringResource(if (step == STEP_SIZE && l.isBlank() && w.isBlank() && t.isBlank()) R.string.wiz_skip else R.string.wiz_next), onClick = { goTo(nextStep(step, connected)) }, enabled = problem == null)
                     } else {
-                        PrimaryButton(stringResource(R.string.wiz_start_measuring), onClick = { request?.let { onCreate(it, sketch, typeOnlyChosen && !connected) } }, enabled = request != null && sketchComplete(sketch))
+                        PrimaryButton(stringResource(R.string.wiz_start_measuring), onClick = { request?.let { onCreate(it, sketch, typeOnlyChosen && !connected) } }, enabled = request != null && sketchReady)
                     }
                     if (step > 0) SecondaryButton(stringResource(R.string.wiz_back), onClick = { goTo(previousStep(step, connected)) })
                     Spacer(Modifier.height(Space.xs))
