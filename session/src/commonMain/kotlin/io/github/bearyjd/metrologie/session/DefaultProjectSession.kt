@@ -518,7 +518,8 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         for (def in tmpl.assumptions) if (def.id !in d.assumptions) d.assumptions[def.id] = ConstraintModel.defaultAssumption(instance.id, def)
         d.nextMeasurement = (s.measurements.mapNotNull { it.id.v.removePrefix("m-").toIntOrNull() }.maxOrNull() ?: 0) + 1
         d.nextAssociation = (s.associations.mapNotNull { it.id.removePrefix("a-").toIntOrNull() }.maxOrNull() ?: 0) + 1
-        d.nextSnapshot = (s.planSnapshots.mapNotNull { it.id.removePrefix("ps-").toIntOrNull() }.maxOrNull() ?: 0) + 1
+        // Plan and model snapshots share a number, and a model snapshot can be there without its plan (imported package): count the files.
+        d.nextSnapshot = (store.blobs().mapNotNull { snapshotFile.matchEntire(it.path)?.groupValues?.get(1)?.toInt() }.maxOrNull() ?: 0) + 1
         for (l in Ledgers.all) store.entries(l).lastOrNull()?.let { d.heads[l.name] = it.hash }
         d.lastIr = s.modelIRs.maxByOrNull { it.id }
         d.lastConfirmedJaw = d.accepted().maxByOrNull { it.sequence }?.contactMode?.takeIf { it != ContactMode.UNSPECIFIED }
@@ -1191,9 +1192,16 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
 
     // ============================================================ export, share, import
 
+    /**
+     * The model to export, always computed here from the ledgers: a snapshot on disk can come from an imported package and say
+     * anything. The stored one only lends its id and time, and only to a computation that agrees with it in everything else.
+     */
     private suspend fun currentIr(d: ProjectDoc): ModelIR {
-        val ir = d.lastIr
-        if (ir != null && ir.ledgerHeads == d.evidenceHeads()) return ir
+        val stored = d.lastIr
+        if (stored != null && stored.ledgerHeads == d.evidenceHeads() && snapshotId.matches(stored.id)) {
+            val computed = d.plan.analysis.toModelIR(stored.id, d.evidenceHeads(), stored.generatedAt)
+            if (computed == stored) return computed
+        }
         replan(d, persist = true)
         return d.lastIr!!
     }
@@ -1318,21 +1326,28 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         }
     }
 
-    private suspend fun storeBundle(d: ProjectDoc, model: io.github.bearyjd.metrologie.export.ExportModel, ir: ModelIR, bundle: io.github.bearyjd.metrologie.export.ExportBundle, tappedOutline: Boolean = false): CommandResult {
+    /** Whether the stored folder of [bundle] can hold it as it is: see [foldersDiffer]. */
+    private fun fits(d: ProjectDoc, bundle: io.github.bearyjd.metrologie.export.ExportBundle): Boolean {
+        val dir = "exports/${bundle.exportId}"
+        val stored = d.store.blobs().associate { it.path to it.sha256 }
+        return !foldersDiffer(
+            stored, dir, bundle.files.associate { it.path to it.sha256 },
+            storedHeader = { try { d.store.readBlob("$dir/export.json").decodeToString() } catch (_: Exception) { "" } },
+            newHeader = { bundle.file("export.json").bytes.decodeToString() },
+        )
+    }
+
+    private suspend fun storeBundle(d: ProjectDoc, model: io.github.bearyjd.metrologie.export.ExportModel, ir: ModelIR, generated: io.github.bearyjd.metrologie.export.ExportBundle, tappedOutline: Boolean = false): CommandResult {
         // A case from a tapped outline always rests on PLACEHOLDER uncertainty (ADR-0018 decision 3), whatever the readings carry.
         val placeholder = model.hasPlaceholder || tappedOutline
         val tappedNote = if (tappedOutline) "The outline, the corner radius and the marked features were tapped on a photo: unmeasured estimates with PLACEHOLDER uncertainty. Only the caliper readings are measurements. Nothing has been printed; no fit or accuracy claim." else null
+        // Stored files are never rewritten, and never trusted either: a folder that holds other bytes than this export (planted by an
+        // imported package, or written by another version of the app) is left as it is and the export goes to the next free folder.
+        var bundle = generated
+        var copy = 1
+        while (!fits(d, bundle)) bundle = generated.withId("${generated.exportId}-${++copy}")
         val dir = "exports/${bundle.exportId}"
-        val listed = d.store.blobs("export").associateBy { it.path }
-        // Stored files are never rewritten, so a folder that already has its export.json is a finished bundle and that header lists
-        // its files. A file added next to it would be in the folder without a hash or provenance entry. The export id changes with the
-        // set of files (ExportSuite.exportId), so this is not expected to happen; if it does, nothing is written and the export says why.
-        val unlisted = filesMissingFromStoredBundle(listed.keys, dir, bundle.files.map { it.path })
-        if (unlisted.isNotEmpty()) {
-            val reasons = listOf("an export with the id ${bundle.exportId} is already stored and its export.json does not list ${unlisted.joinToString(", ")}; stored files are not rewritten, so nothing was written. This is a fault in the app, not in the readings")
-            exportView = exportView.copy(refusal = reasons)
-            return CommandResult.Rejected(reasons)
-        }
+        val listed = d.store.blobs().associateBy { it.path }
         for (f in bundle.files) {
             val path = "$dir/${f.path}"
             if (path !in listed) d.store.putBlob(path, f.bytes, "export", f.mediaType)
@@ -1416,18 +1431,31 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
 }
 
 /**
+ * Whether the folder [dir] holds anything that is not part of the new bundle: a file with other bytes, a file the bundle does not
+ * have, or an `export.json` that differs in more than the hash of the project manifest it was made from (that changes with every
+ * export). [stored] is path to SHA-256 of all listed files, [bundle] the same for the new files, relative to [dir]. Files of the
+ * bundle that are not stored yet are no difference: a store that stopped half way is completed.
+ */
+internal fun foldersDiffer(stored: Map<String, String>, dir: String, bundle: Map<String, String>, storedHeader: () -> String, newHeader: () -> String): Boolean {
+    val inFolder = stored.filterKeys { it.equals(dir, ignoreCase = true) || it.startsWith("$dir/", ignoreCase = true) }
+    val others = inFolder.filterKeys { it != "$dir/export.json" }
+    if (others.any { (path, sha) -> !path.startsWith("$dir/") || bundle[path.removePrefix("$dir/")] != sha }) return true
+    if ("$dir/export.json" !in inFolder) return false
+    // A finished folder: its header lists its files, so nothing may be added to it.
+    if (others.size != bundle.size - 1) return true
+    fun comparable(s: String) = manifestHashInHeader.replaceFirst(s, "\"manifestSha256\": null")
+    return comparable(storedHeader()) != comparable(newHeader())
+}
+
+private val manifestHashInHeader = Regex("\"manifestSha256\": \"[0-9a-f]{64}\"")
+private val snapshotId = Regex("ir-[0-9]{4,9}")
+private val snapshotFile = Regex("snapshots/(?:plan/ps|model/ir)-([0-9]{1,8})\\.json")
+
+/**
  * Provenance wording for a rough-size prior, chosen by its source. A prior is ESTIMATED, never MEASURED (I-4); what the
  * wording may say about where it came from depends on the source only, so it never claims a confirmation or a published
  * origin the source does not record.
  */
-/**
- * The files of a new bundle ([bundlePaths], relative to [dir]) that a bundle already stored in [dir] does not hold. Empty when [dir]
- * has no `export.json` yet (nothing stored, or a store that stopped before its last file), and empty when every file is there.
- * Stored files are not rewritten, so a file added to a finished bundle would not be listed in that bundle's `export.json`.
- */
-internal fun filesMissingFromStoredBundle(storedPaths: Set<String>, dir: String, bundlePaths: List<String>): List<String> =
-    if ("$dir/export.json" !in storedPaths) emptyList() else bundlePaths.filter { "$dir/$it" !in storedPaths }
-
 internal fun priorBasis(source: ValueSource): String = when (source) {
     ValueSource.VISION -> "rough size from a photo of the part; ESTIMATED, not measured"
     ValueSource.USER_ASSUMPTION -> "size the user entered or accepted (for example a published or looked-up size), not measured; ESTIMATED, source USER_ASSUMPTION"

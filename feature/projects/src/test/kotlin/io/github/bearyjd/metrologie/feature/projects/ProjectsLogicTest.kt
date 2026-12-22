@@ -90,6 +90,7 @@ class ProjectsLogicTest {
         assertTrue(strippedBy(ExportProfile.FULL).isEmpty())
         assertTrue("instrument.serial" in strippedBy(ExportProfile.SHARE))
         assertTrue("photo.exif" in strippedBy(ExportProfile.SHARE))
+        assertTrue("exports" in strippedBy(ExportProfile.SHARE))
     }
 }
 
