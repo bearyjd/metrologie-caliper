@@ -1,5 +1,10 @@
 package io.github.bearyjd.metrologie.engine.planner
 
+import io.github.bearyjd.metrologie.core.model.PlanItemId
+import io.github.bearyjd.metrologie.core.model.PlanDecisionKind
+import io.github.bearyjd.metrologie.core.model.PlanDecision
+import io.github.bearyjd.metrologie.core.model.ActorInfo
+import io.github.bearyjd.metrologie.core.model.Actor
 import io.github.bearyjd.metrologie.core.model.ClockStamp
 import io.github.bearyjd.metrologie.core.model.Confirmation
 import io.github.bearyjd.metrologie.core.model.MeasurementId
@@ -49,8 +54,8 @@ class GrossErrorSimulationTest {
             return Reading(MeasurementId(id), tid, t.expr.eval { truth.getValue(it) } + errorMm, SIGMAS.uncertaintyFor(t))
         }
 
-        fun plan(taken: List<String>, maxExtra: Int): PlanResult = MeasurementPlanner.plan(
-            PlanInput(m, taken.map { reading(it) }, STAMP, options = PlannerOptions(computeAlternatives = false, maxExtraChecks = maxExtra)),
+        fun plan(taken: List<String>, maxExtra: Int, pin: PlanItemId? = null): PlanResult = MeasurementPlanner.plan(
+            PlanInput(m, taken.map { reading(it) }, STAMP, listOfNotNull(pin?.let { PlanDecision(it, PlanDecisionKind.PIN_NEXT, null, ActorInfo(Actor.USER, "test", "foss"), STAMP) }), options = PlannerOptions(computeAlternatives = false, maxExtraChecks = maxExtra)),
         )
 
         /** Takes every proposed reading in turn, replanning after each, as the app does. */
@@ -204,6 +209,7 @@ class GrossErrorSimulationTest {
                 val r = s.plan(taken.take(k), PlannerOptions().maxExtraChecks)
                 assertEquals(taken.drop(k).firstOrNull(), r.next?.technique?.id, "${s.name} after $k readings")
                 assertNull(r.weakerCheck, "${s.name} after $k readings")
+                for (item in r.queue) assertNull(s.plan(taken.take(k), PlannerOptions().maxExtraChecks, item.id).weakerCheck, "${s.name} after $k readings, ${item.technique.id} pinned")
             }
         }
     }
@@ -225,6 +231,36 @@ class GrossErrorSimulationTest {
         // The same plate when nothing practical is enough: no extra reading is asked for, and the warning stands from the start.
         assertEquals(WeakerCheck.NOT_PRACTICAL, s.plan(emptyList(), 0).weakerCheck)
         assertEquals(WeakerCheck.NOT_PRACTICAL, s.plan(base, 0).weakerCheck)
+    }
+
+    /**
+     * On every part that is asked for extra checks: pin one and take everything else first. The warning may only
+     * go when the readings are enough without the pinned check, which the engine confirms once nothing else is open.
+     */
+    @Test fun aPinnedExtraCheckKeepsTheWarningUntilItIsTaken() {
+        val weak = subjects.map { it to it.walk(0) }.filter { (s, base) -> s.plan(base, 3).weakerCheck == WeakerCheck.EXTRA_CHECKS_OPEN }
+        assertTrue(weak.size > 10)
+        val lost = weak.parallelStream().map { (s, base) ->
+            val out = ArrayList<String>()
+            // The first state with a warning: ordinary checks can still be open there.
+            val start = base.indices.map { base.take(it) }.firstOrNull { s.plan(it, 3).weakerCheck != null } ?: base
+            for (pin in s.plan(start, 3).let { r -> r.queue.filter { r.explanations.getValue(it.id).startsWith("Stage 6") } }) {
+                val taken = start.toMutableList()
+                val silent = ArrayList<String>()
+                while (true) {
+                    val r = s.plan(taken, 3, pin.id)
+                    if (r.weakerCheck == null) silent += "${s.name}: ${pin.technique.id} pinned, ${taken.size - start.size} others taken, ${r.queue.size} open"
+                    val other = r.queue.firstOrNull { it.id != pin.id }
+                    if (other == null) {
+                        if (r.analysis.verifiedBlockers.any { it.startsWith("weaker check") }) out += silent
+                        break
+                    }
+                    taken += other.technique.id
+                }
+            }
+            out
+        }.toList().flatten()
+        assertEquals(emptyList<String>(), lost)
     }
 
     /** Unconfirmed readings change what is asked next, never the warning: it is the one the confirmed readings alone give. */

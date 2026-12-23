@@ -82,6 +82,32 @@ class WeakerCheckTest {
         assertFalse("weakerCheck" in rig.exported("export.json"))
     }
 
+    /** Pinning moves a reading to the front of the plan. It is not a reading, so the warning stays until the extra check is taken and confirmed. */
+    @Test fun pinningAnExtraCheckDoesNotEndTheWarning() = runTest {
+        val rig = plate(relax = true)
+        while (rig.guidance.weakerCheck == null) rig.measure()
+        val extra = (listOf(assertNotNull(rig.guidance.active)) + rig.guidance.queue).first { it.why.startsWith("Stage 6") }.id
+        rig.ok(UserEvent.PinItem(extra))
+        suspend fun warned(whenIs: String) {
+            assertEquals(GuidanceMapper.WEAKER_CHECK_OPEN, rig.guidance.weakerCheck, whenIs)
+            assertTrue(ExportModel.WEAKER_CHECK_STATEMENT in rig.exported(".svg"), whenIs)
+            assertTrue("\"weakerCheck\": true" in rig.exported("export.json"), whenIs)
+        }
+        warned("pinned")
+        while (true) {
+            val other = (listOf(assertNotNull(rig.guidance.active)) + rig.guidance.queue).firstOrNull { it.id != extra } ?: break
+            rig.ok(UserEvent.SelectItem(other.id))
+            rig.measure()
+            warned("pinned, after ${other.techniqueId}")
+        }
+        assertEquals(extra, assertNotNull(rig.guidance.active).id, "only the pinned extra check is left")
+        val waiting = rig.pressActive()
+        warned("pinned and read, but not confirmed")
+        rig.ok(UserEvent.ConfirmCapture(waiting))
+        assertNull(rig.guidance.weakerCheck)
+        assertFalse("weakerCheck" in rig.exported("export.json"))
+    }
+
     @Test fun aPartThatCannotBeCheckedWellEnoughCarriesTheWarningFromTheStartIntoTheReport() = runTest {
         val rig = plate(relax = true, maxExtra = 0)
         assertEquals(GuidanceMapper.WEAKER_CHECK, rig.guidance.weakerCheck)

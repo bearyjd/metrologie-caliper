@@ -167,6 +167,6 @@ public data class PlanResult(
     val modeStrip: List<ModeGroup>,
     /** Parameters that no feasible technique can determine with the declared inventory (empty normally). */
     val unreachable: List<String>,
-    /** Non-null when the user must be warned that a wrong reading is more likely to go unnoticed. Unconfirmed readings do not count here. */
+    /** Non-null when the user must be warned that a wrong reading is more likely to go unnoticed. Unconfirmed readings and pinned items do not end it. */
     val weakerCheck: WeakerCheck? = null,
 )

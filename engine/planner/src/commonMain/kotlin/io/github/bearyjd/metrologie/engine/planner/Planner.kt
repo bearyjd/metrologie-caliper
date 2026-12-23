@@ -220,13 +220,33 @@ internal class Run(val input: PlanInput) {
 
     fun execute(): PlanResult {
         val sel = select()
-        // An unconfirmed reading counts for what to ask next, but not for the warning: neither the analysis nor an export uses it yet.
-        val weaker = if (proposed.isEmpty()) sel.weakerCheck
-        else Run(input.copy(readings = input.readings.filter { it.confirmation != Confirmation.PROPOSED })).select().weakerCheck
-        return assemble(sel.steps, sel.unreachable, sel.finalDof, weaker)
+        return assemble(sel.steps, sel.unreachable, sel.finalDof, sel.weakerCheck ?: if (weakerWithoutOpenReadings(sel)) WeakerCheck.EXTRA_CHECKS_OPEN else null)
     }
 
-    private class Selection(val steps: List<Step>, val unreachable: List<String>, val finalDof: Int, val weakerCheck: WeakerCheck?)
+    /**
+     * [sel] counts an unconfirmed reading and a pinned item as taken, because it plans what to ask next. The warning must not rest on
+     * them: neither the analysis nor an export uses such a reading yet. So a plan that looks good enough is judged again without them.
+     */
+    private fun weakerWithoutOpenReadings(sel: Selection): Boolean {
+        val pinOpen = pinnedTech?.takeIf { t -> accepted.none { it.techniqueId == t } && (sel.steps.any { it.pinned } || proposed.any { it.techniqueId == t }) }
+        val open = (proposed.map { it.techniqueId } + listOfNotNull(pinOpen)).distinct()
+        if (open.isEmpty()) return false
+        val unpinned = input.decisions.filter { it.kind != PlanDecisionKind.PIN_NEXT }
+        val fresh = Run(input.copy(readings = input.readings.filter { it.confirmation != Confirmation.PROPOSED }, decisions = unpinned)).select()
+        if (fresh.weakerCheck != null) return true
+        if (analysis.dof > 0) return false
+        // The fresh plan can be good enough thanks to an ordinary check that is not in the user's queue. So the queue must be good enough
+        // without the open readings too, unless they are ordinary checks themselves: those do not warn while they are open. After other
+        // readings the planner may count a pinned extra check as an ordinary one; on a part that needs extra checks it is still judged.
+        val rest = (sel.steps + sel.later).filter { !it.pinned }.map { it.c }
+        val rows = accepted.map { whitenedRow(tmpl.technique(it.techniqueId)!!, it.uncertainty.standard) } + rest.map { whitened(it) }
+        val p = sim(rows).gramInv
+        if (p != null && CheckSet(p, rows, accepted.map { it.uncertainty.standard } + rest.map { it.sigma }).enough()) return false
+        if (!(fresh.steps + fresh.later).map { it.c.t.id }.containsAll(open)) return true
+        return pinOpen != null && Run(input.copy(readings = emptyList(), decisions = unpinned)).select().steps.any { it.stage == 6 }
+    }
+
+    private class Selection(val steps: List<Step>, val later: List<Step>, val unreachable: List<String>, val finalDof: Int, val weakerCheck: WeakerCheck?)
 
     /** Chooses the readings to ask for, one stage after the other. */
     private fun select(): Selection {
@@ -363,7 +383,7 @@ internal class Run(val input: PlanInput) {
                 }
             }
         }
-        return Selection(steps, unreachable, finalDof, weaker)
+        return Selection(steps, later, unreachable, finalDof, weaker)
     }
 
     // ------------------------------------------------------------------ extra checks (stage 6)
