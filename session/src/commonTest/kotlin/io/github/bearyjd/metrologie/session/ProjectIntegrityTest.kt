@@ -61,7 +61,7 @@ class ProjectIntegrityTest {
             next.ok(UserEvent.CloseProject)
             assertTrue(fs.disk.read(left) { readByteArray() }.contentEquals(bytes), "the file left by the crash is not overwritten")
             assertTrue(next.reopen(pid).blobs().none { it.path == rel }, "nor passed off as a snapshot of another reading")
-            assertNoProblemsExceptHistoricSnapshots(next.problems(pid))
+            assertNoProblems(next.problems(pid))
         }
     }
 
@@ -105,7 +105,7 @@ class ProjectIntegrityTest {
         val pid = rig.measuredBracket()
         rig.ok(UserEvent.CloseProject)
         assertEquals(listOf("leg[1]", "leg[2]", "stock"), rig.featureIds(pid))
-        assertNoProblemsExceptHistoricSnapshots(rig.problems(pid))
+        assertNoProblems(rig.problems(pid))
     }
 
     /** As saved before the fix: the width reading names `stock` and no record of it exists. */
@@ -120,7 +120,7 @@ class ProjectIntegrityTest {
         rig.fs.write(ledger) { writeUtf8(old) }
         rig.reopenForWriting(pid) // brings the manifest checkpoint in line, as that version of the app had left it
         assertTrue(rig.reopen(pid).verify().any { it is Problem.OlderRecordMissing }, "reported, as a warning")
-        assertNoProblemsExceptHistoricSnapshots(rig.problems(pid))
+        assertNoProblems(rig.problems(pid))
 
         repeat(2) {
             rig.ok(UserEvent.OpenProject(pid))
@@ -128,7 +128,7 @@ class ProjectIntegrityTest {
             assertEquals(listOf("leg[1]", "leg[2]", "stock"), rig.featureIds(pid))
         }
         assertTrue(rig.fs.read(ledger) { readUtf8() }.startsWith(old), "nothing stored was rewritten")
-        assertNoProblemsExceptHistoricSnapshots(rig.problems(pid))
+        assertNoProblems(rig.problems(pid))
     }
 
     /** Opening and closing leaves the features of a project that lacks no record alone. */

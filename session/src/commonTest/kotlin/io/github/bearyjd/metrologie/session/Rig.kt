@@ -129,12 +129,3 @@ internal fun jawOf(g: GuidanceState, id: io.github.bearyjd.metrologie.core.model
     (listOfNotNull(g.active) + g.queue + g.completed).firstOrNull { it.id == id }?.jaw
 
 internal fun assertNoProblems(problems: List<Problem>) = assertEquals(emptyList(), problems.map { "${it.subject}: ${it.message}" })
-
-/**
- * Like [assertNoProblems] but tolerates the two checks that judge HISTORICAL immutable blobs against the CURRENT ledger
- * state: I-3 "evidence ... is superseded" on earlier ModelIR snapshots and I-7 "not derivable" on earlier plan snapshots
- * after an UNWAIVE. Blobs are immutable, so a superseded revision necessarily leaves such traces; all else must be clean.
- */
-internal fun assertNoProblemsExceptHistoricSnapshots(problems: List<Problem>) = assertNoProblems(
-    problems.filterNot { "I3_MEASURED" in it.message && "is superseded" in it.message || "I7_VOCABULARIES" in it.message && "not derivable" in it.message },
-)

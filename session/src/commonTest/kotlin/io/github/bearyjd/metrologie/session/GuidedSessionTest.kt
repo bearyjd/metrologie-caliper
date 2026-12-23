@@ -217,7 +217,7 @@ class GuidedSessionTest {
         // Nothing was edited: the bad reading is still in the ledger, superseded by a rejection.
         val ms = rig.reopen(pid).fold().state.measurements
         assertTrue(ms.any { it.confirmation == Confirmation.REJECTED && it.supersedes != null })
-        assertNoProblemsExceptHistoricSnapshots(rig.problems(pid))
+        assertNoProblems(rig.problems(pid))
     }
 
     @Test fun undoCorrectAndRetakeKeepHistory() = runTest {
@@ -264,7 +264,7 @@ class GuidedSessionTest {
         val ledgerAfter = rig.reopen(pid).entries(Ledgers.MEASUREMENTS).map { it.line }
         assertEquals(ledgerBefore, ledgerAfter.take(ledgerBefore.size))
         rig.session.shutdown()
-        assertNoProblemsExceptHistoricSnapshots(rig.problems(pid))
+        assertNoProblems(rig.problems(pid))
     }
 
     @Test fun waiveNeedsReasonAndUndoes() = runTest {
@@ -280,7 +280,7 @@ class GuidedSessionTest {
         rig.ok(UserEvent.PinItem(next.id))
         assertEquals(next.id, rig.guidance.active?.id)
         rig.session.shutdown()
-        assertNoProblemsExceptHistoricSnapshots(rig.problems(pid))
+        assertNoProblems(rig.problems(pid))
     }
 
     @Test fun assumptionToggleReplansAndIsUndoable() = runTest {

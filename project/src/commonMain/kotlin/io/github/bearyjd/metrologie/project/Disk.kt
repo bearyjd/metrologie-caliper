@@ -5,6 +5,7 @@ import io.github.bearyjd.metrologie.core.model.Assumption
 import io.github.bearyjd.metrologie.core.model.CalibrationRecord
 import io.github.bearyjd.metrologie.core.model.ExportProfile
 import io.github.bearyjd.metrologie.core.model.Feature
+import io.github.bearyjd.metrologie.core.model.LedgerMark
 import io.github.bearyjd.metrologie.core.model.Measurement
 import io.github.bearyjd.metrologie.core.model.ModelIR
 import io.github.bearyjd.metrologie.core.model.ModelJson
@@ -95,31 +96,39 @@ public class FoldResult(
 )
 
 internal object Folder {
-    fun fold(fs: FileSystem, root: Path, migrations: Migrations): FoldResult {
+    /** [withMarks] adds [ProjectState.ledgerMarks], which costs a hash of every ledger line; only verification needs them. */
+    fun fold(fs: FileSystem, root: Path, migrations: Migrations, withMarks: Boolean = false): FoldResult {
         val quarantine = mutableListOf<Problem.UndecodableRecord>()
         val retracted = linkedSetOf<String>()
         val excused = Disk.excusedLines(fs, root)
+        val marks = LinkedHashMap<String, List<LedgerMark>>()
 
         fun <T> ledger(spec: LedgerSpec, ser: KSerializer<T>): List<T> {
             val p = root / spec.path
             if (!fs.exists(p)) return emptyList()
             val out = mutableListOf<T>()
-            for (line in ScannedFile.scan(fs.readBytes(p)).lines) {
-                val e = line.entry ?: continue
-                if (e.entity != spec.entity) continue
+            fun read(line: ScannedLine, e: RawEntry) {
+                if (e.entity != spec.entity) return
                 when (e.op) {
-                    "RETRACT" -> { retracted += "${spec.name}/${e.entityId}"; continue }
+                    "RETRACT" -> { retracted += "${spec.name}/${e.entityId}"; return }
                     "PUT" -> Unit
-                    else -> { quarantine += Problem.UndecodableRecord(spec.name, e.seq, e.entityId, "unknown op '${e.op}'", line.index); continue }
+                    else -> { quarantine += Problem.UndecodableRecord(spec.name, e.seq, e.entityId, "unknown op '${e.op}'", line.index); return }
                 }
                 val payload = e.payload
-                if (payload == null) { quarantine += Problem.UndecodableRecord(spec.name, e.seq, e.entityId, "PUT without payload", line.index); continue }
+                if (payload == null) { quarantine += Problem.UndecodableRecord(spec.name, e.seq, e.entityId, "PUT without payload", line.index); return }
                 try {
                     out += ModelJson.json.decodeFromJsonElement(ser, migrations.upconvert(e.entity, e.v, payload))
                 } catch (ex: Exception) {
                     quarantine += Problem.UndecodableRecord(spec.name, e.seq, e.entityId, ex.message?.lineSequence()?.first() ?: ex::class.simpleName.orEmpty(), line.index)
                 }
             }
+            val lines = mutableListOf<LedgerMark>()
+            for (line in ScannedFile.scan(fs.readBytes(p)).lines) {
+                val e = line.entry ?: continue
+                read(line, e)
+                if (withMarks) lines += LedgerMark(e.hash, e.at, out.size)
+            }
+            if (withMarks) marks[spec.name] = lines
             return out
         }
 
@@ -161,6 +170,7 @@ internal object Folder {
             modelIRs = files(ProjectPaths.SNAPSHOT_MODEL_DIR, ModelIR.serializer()),
             manifest = manifest,
             exportProfile = manifest?.redaction?.profile ?: ExportProfile.FULL,
+            ledgerMarks = marks,
         )
         return FoldResult(state, quarantine, retracted)
     }

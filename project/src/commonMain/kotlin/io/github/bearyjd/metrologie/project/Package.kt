@@ -58,10 +58,12 @@ internal object Stager {
                 yieldAll(fs.readBytes(src / f.path).decodeToString().lineSequence().mapNotNull { if (it.isEmpty()) null else Jsons.parseObject(it) })
         })
 
+        val newHashes = HashMap<String, Map<String, String>>()   // ledger -> hash of a line -> hash of the line it became
         val checkpoints = sortedMapOf<String, LedgerCheckpoint>()
         for (rel in Disk.ledgerFiles(fs, src)) {
             val name = rel.removePrefix("${ProjectPaths.LEDGER_DIR}/").removeSuffix(".jsonl")
             val lines = mutableListOf<String>()
+            val hashes = HashMap<String, String>()
             var lastSeq = -1L
             for (l in ScannedFile.scan(fs.readBytes(src / rel)).lines) {
                 val e = l.entry ?: continue
@@ -69,8 +71,10 @@ internal object Stager {
                 val prevHash = lines.lastOrNull()?.let(LedgerChain::hashLine)
                 val withPrev = JsonObject(transformed + ("prev" to (prevHash?.let { JsonPrimitive(it) } ?: JsonNull)))
                 lines += if (withPrev == e.json) e.line else linkLine(transformed, lines.lastOrNull())
+                hashes[e.hash] = LedgerChain.hashLine(lines.last())
                 lastSeq = e.seq
             }
+            newHashes[name] = hashes
             if (lines.isEmpty()) continue
             fs.durableWrite(dst / rel, (lines.joinToString("\n") + "\n").encodeToByteArray())
             checkpoints[name] = LedgerCheckpoint(lines.size.toLong(), rel, LedgerChain.head(lines), lastSeq)
@@ -78,7 +82,7 @@ internal object Stager {
 
         val out = mutableListOf<ManifestFile>()
         for (f in read.manifest.files) {
-            val bytes = rw.file(f, fs.readBytes(src / f.path)) ?: continue
+            val bytes = rw.file(f, fs.readBytes(src / f.path))?.let { if (f.role == "snapshot-plan" || f.role == "snapshot-model") withNewHeads(it, newHashes) else it } ?: continue
             val path = rw.mapPath(f.path)
             fs.durableWrite(dst / path, bytes)
             out += f.copy(path = path, size = bytes.size.toLong(), sha256 = Sha256.hex(bytes))
@@ -95,6 +99,14 @@ internal object Stager {
         val bytes = Jsons.canonical(obj).encodeToByteArray()
         fs.durableWrite(dst / ProjectPaths.MANIFEST, bytes)
         fs.durableWrite(dst / ProjectPaths.MANIFEST_SHA256, (Sha256.hex(bytes) + "\n").encodeToByteArray())
+    }
+
+    /** A copied snapshot names the copied ledger lines, or nobody could tell what was recorded when it was made. A head that names no line stays as it is. */
+    private fun withNewHeads(snapshot: ByteArray, newHashes: Map<String, Map<String, String>>): ByteArray {
+        val o = Jsons.parseObject(snapshot.decodeToString()) ?: return snapshot
+        val old = o["ledgerHeads"] as? JsonObject ?: return snapshot
+        val new = JsonObject(old.mapValues { (name, h) -> (h as? JsonPrimitive)?.content?.let { newHashes[name]?.get(it) }?.let(::JsonPrimitive) ?: h })
+        return if (new == old) snapshot else Jsons.compact(JsonObject(o + ("ledgerHeads" to new))).encodeToByteArray()
     }
 }
 

@@ -82,6 +82,11 @@ public sealed interface Problem {
         override val severity: Severity get() = Severity.WARNING
         override val message: String get() = "feature stock has no record, as L-bracket projects were saved before 2026-12-22; opening the project adds it"
     }
+    /** The newest stored model rests on a reading that was replaced after it was made. The app never reads it back; it computes the model from the readings. */
+    public data class ModelOutOfDate(override val subject: String) : Problem {
+        override val severity: Severity get() = Severity.WARNING
+        override val message: String get() = "the newest stored model $subject was made before a reading it uses was replaced; it is computed again from the readings when the project is opened"
+    }
     public data class InvariantViolated(val violation: Violation) : Problem {
         override val subject: String get() = violation.subject
         override val message: String get() = "${violation.invariant}: ${violation.message}"

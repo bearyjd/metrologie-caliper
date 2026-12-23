@@ -12,6 +12,9 @@ public enum class Invariant {
 /** A typed invariant violation. [subject] names the offending entity (id, ledger line, ...). */
 public data class Violation(val invariant: Invariant, val subject: String, val message: String)
 
+/** One entry line of a ledger: its [hash], when it was written, and how many folded records that ledger had with it. */
+public data class LedgerMark(val hash: String, val at: ClockStamp?, val records: Int)
+
 /**
  * Folded project state handed to the validators. Lists contain every revision (history), not just the latest;
  * "live" views are computed by the validators. All validators are pure functions of this value.
@@ -36,6 +39,8 @@ public data class ProjectState(
     val manifest: ProjectManifest? = null,
     /** Profile of the archive being validated; FULL for the live project. */
     val exportProfile: ExportProfile = ExportProfile.FULL,
+    /** Entry lines by ledger name, so that a stored snapshot is judged by what was recorded when it was made ([recordsAt]). Without them it is judged by the whole ledgers. */
+    val ledgerMarks: Map<String, List<LedgerMark>> = emptyMap(),
 ) {
     /** Measurements not superseded by a later revision. */
     public val liveMeasurements: List<Measurement>
@@ -55,6 +60,28 @@ public fun ProjectState.isEstimatorEvidence(m: Measurement): Boolean =
 public fun ProjectState.isModeDeclared(m: Measurement): Boolean =
     m.modeDeclaredBy == ModeDeclaredBy.USER &&
         liveAssociations.any { it.measurementId == m.id && it.method == AssociationMethod.USER_ASSIGNED && it.planItemId != null }
+
+/**
+ * How many of the [size] records of ledger [name] existed when the snapshot with [heads] was made at [at]. Normally one number: the
+ * head names the line, and a ledger without a head was still empty.
+ *
+ * Redacted packages made before 2026-12-23 have new ledger lines but snapshots with the heads of the original, which name none of
+ * them. For those it is the range the time stamps allow; only stamps of one boot are compared (I-9), so lines of another boot next to
+ * the snapshot leave it open. In a project that was never redacted such heads prove nothing, and the whole ledger counts.
+ */
+internal fun ProjectState.recordsAt(name: String, heads: Map<String, String>, at: ClockStamp, size: Int): IntRange {
+    val marks = ledgerMarks[name].orEmpty()
+    val head = heads[name]
+    if (head != null) marks.firstOrNull { it.hash == head }?.let { return it.records..it.records }
+    else if (heads.any { (n, h) -> ledgerMarks[n].orEmpty().any { it.hash == h } }) return 0..0
+    if (exportProfile == ExportProfile.FULL || marks.isEmpty()) return size..size
+    // The app's boot id is a boot count, so two phones can have the same one. Stamps that go back show it, and then say nothing.
+    if (marks.mapNotNull { it.at?.takeIf { a -> a.bootId == at.bootId } }.zipWithNext().any { (a, b) -> b.bootNanos < a.bootNanos }) return 0..size
+    val before = marks.indexOfLast { m -> m.at?.nanosSince(at)?.let { it < 0 } == true }
+    val after = (before + 1..marks.lastIndex).firstOrNull { i -> marks[i].at?.nanosSince(at)?.let { it > 0 } == true } ?: marks.size
+    fun records(lines: Int) = if (lines == 0) 0 else marks[lines - 1].records
+    return records(before + 1)..records(after)
+}
 
 /** Derives plan progress from linked readings and the latest decision (I-7). Returns the statuses consistent with the evidence. */
 public fun derivePlanStatuses(linked: List<Measurement>, latestDecision: PlanDecisionKind?): Set<PlanStatus> {
@@ -151,22 +178,38 @@ public object ProjectValidator {
     public fun i3(s: ProjectState): List<Violation> {
         val out = mutableListOf<Violation>()
         val byId = s.measurements.associateBy { it.id }
-        val live = s.liveMeasurements.map { it.id }.toSet()
-        fun check(use: String, id: MeasurementId) {
+        val size = s.measurements.size
+        // A reading is live from its own record until the one that supersedes it; both are counted in records of the ledger.
+        val since = HashMap<MeasurementId, Int>()
+        val until = HashMap<MeasurementId, Int>()
+        s.measurements.forEachIndexed { i, m ->
+            if (m.id !in since) since[m.id] = i + 1
+            m.supersedes?.let { if (it !in until) until[it] = i }
+        }
+        /** [records]: how many records there were when [id] was used. */
+        fun check(use: String, id: MeasurementId, records: Int = size) {
             val m = byId[id]
             when {
                 m == null -> out += v(Invariant.I3_MEASURED_REQUIRES_CONFIRMED, use, "evidence ${id.v} does not exist")
                 !m.confirmation.isAccepted -> out += v(Invariant.I3_MEASURED_REQUIRES_CONFIRMED, use, "evidence ${id.v} is ${m.confirmation}, not confirmed")
                 !m.source.canBeMeasured -> out += v(Invariant.I3_MEASURED_REQUIRES_CONFIRMED, use, "evidence ${id.v} has source ${m.source}")
-                id !in live -> out += v(Invariant.I3_MEASURED_REQUIRES_CONFIRMED, use, "evidence ${id.v} is superseded")
+                since.getValue(id) > records -> out += v(Invariant.I3_MEASURED_REQUIRES_CONFIRMED, use, "evidence ${id.v} was recorded after the model")
+                (until[id] ?: size) < records -> out += v(Invariant.I3_MEASURED_REQUIRES_CONFIRMED, use, "evidence ${id.v} is superseded")
             }
         }
         s.readingGroups.forEach { g -> g.members.forEach { check("group ${g.id}", it) } }
         s.modelIRs.forEach { ir ->
-            ir.parameters.filter { it.valueClass == ValueClass.MEASURED }.forEach { p ->
+            val measured = ir.parameters.filter { it.valueClass == ValueClass.MEASURED }
+            val used = measured.flatMap { it.evidence }.filter { it.kind == EvidenceKind.MEASUREMENT }.map { MeasurementId(it.id) }
+            // Where the moment is only known as a range, one moment in it must fit all the evidence of the model.
+            val range = s.recordsAt("measurements", ir.ledgerHeads, ir.generatedAt, size)
+            val from = maxOf(range.first, used.maxOfOrNull { since[it] ?: 0 } ?: 0)
+            val to = minOf(range.last, used.minOfOrNull { until[it] ?: size } ?: size)
+            val records = if (from <= to) to else range.last
+            measured.forEach { p ->
                 val ms = p.evidence.filter { it.kind == EvidenceKind.MEASUREMENT }
                 if (ms.isEmpty()) out += v(Invariant.I3_MEASURED_REQUIRES_CONFIRMED, "${ir.id}/${p.name}", "MEASURED parameter has no measurement evidence")
-                ms.forEach { check("${ir.id}/${p.name}", MeasurementId(it.id)) }
+                ms.forEach { check("${ir.id}/${p.name}", MeasurementId(it.id), records) }
             }
         }
         return out
@@ -245,14 +288,20 @@ public object ProjectValidator {
     public fun i7(s: ProjectState): List<Violation> {
         val out = mutableListOf<Violation>()
         val byId = s.measurements.associateBy { it.id }
-        val decisions = s.planDecisions.groupBy { it.planItemId }
         s.planSnapshots.forEach { sn ->
-            sn.items.forEach { item ->
-                val linked = item.measurementIds.mapNotNull { byId[it] }
-                val latest = decisions[item.id]?.lastOrNull { it.kind != PlanDecisionKind.PIN_NEXT }?.kind
-                val effective = if (latest == PlanDecisionKind.UNWAIVE) null else latest
-                if (item.status !in derivePlanStatuses(linked, effective))
+            /** Items whose status does not follow from their readings and the first [records] decisions. */
+            fun underivable(records: Int): List<PlannedMeasurement> {
+                val latest = s.planDecisions.take(records).filter { it.kind != PlanDecisionKind.PIN_NEXT }.associate { it.planItemId to it.kind }
+                return sn.items.filter { item ->
+                    val effective = latest[item.id].takeIf { it != PlanDecisionKind.UNWAIVE }
+                    item.status !in derivePlanStatuses(item.measurementIds.mapNotNull { byId[it] }, effective)
+                }
+            }
+            val range = s.recordsAt("plan-decisions", sn.ledgerHeads, sn.createdAt, s.planDecisions.size)
+            if (range.none { underivable(it).isEmpty() }) {
+                underivable(range.last).forEach { item ->
                     out += v(Invariant.I7_VOCABULARIES, item.id.v, "plan status ${item.status} is not derivable from its readings and decisions")
+                }
             }
         }
         s.assumptions.forEach {
