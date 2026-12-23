@@ -1,5 +1,12 @@
 package io.github.bearyjd.metrologie.session
 
+import io.github.bearyjd.metrologie.core.model.InstrumentId
+import io.github.bearyjd.metrologie.core.model.TransportKind
+import io.github.bearyjd.metrologie.drivers.api.FakeConfig
+import io.github.bearyjd.metrologie.drivers.api.FakeInstrument
+import io.github.bearyjd.metrologie.drivers.api.Instrument
+import io.github.bearyjd.metrologie.drivers.api.ManualStampClock
+import io.github.bearyjd.metrologie.drivers.api.RawFrameRecorder
 import io.github.bearyjd.metrologie.project.Ledgers
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -7,6 +14,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.test.runTest
 
@@ -106,6 +114,47 @@ class ConnectWithoutProjectTest {
         assertTrue(rig.state.notices.any { "SYNTHETIC" in it.text })
         rig.ok(UserEvent.CloseProject)
         assertFalse(rig.reopen(pid).manifestSnapshot.synthetic)
+    }
+
+    /** After a loss the entry stays, and connecting it again must not answer "already connected". */
+    @Test fun aLostInstrumentIsConnectedAgain() = runTest {
+        val rig = Rig(this)
+        rig.createPlate()
+        rig.connect()
+        rig.caliper.sample(); rig.run()
+        rig.caliper.disconnect(); rig.run()
+        val lost = rig.state.instruments.single { it.id == SIM }
+        assertTrue(lost.connected && lost.link == LinkView.LOST)
+        assertFalse(rig.send(UserEvent.CaptureLive(SIM)).ok, "the last value before the loss is no reading")
+        rig.connect()
+        assertEquals(LinkView.READY, rig.state.instruments.single { it.id == SIM }.link)
+        rig.press(60.12)
+        assertEquals(1, rig.state.captures.size, "one connection, so one capture per press")
+    }
+
+    /** A keyboard comes back under another id. Its old entry goes once one is connected, and only then. */
+    @Test fun connectingAKeyboardRemovesTheLostOnes() = runTest {
+        val clock = ManualStampClock()
+        val ids = listOf("hid-keyboard-7", "hid-keyboard-13").map(::InstrumentId)
+        val keyboards = ids.associateWith { FakeInstrument(it, clock = clock, config = FakeConfig(session = it.v)) }
+        val present = ids.toMutableSet()
+        val factory = object : InstrumentFactory {
+            override fun offers() = present.map { InstrumentOffer(it, it.v, "hid-wedge", TransportKind.BLE_HID_KEYS) }
+            override fun create(id: InstrumentId, recorder: RawFrameRecorder, scope: CoroutineScope): Instrument? = keyboards[id]
+        }
+        val rig = Rig(this, extraFactories = listOf(factory), clock = clock)
+        fun view(n: Int) = rig.state.instruments.single { it.id == ids[n] }
+        rig.connect()
+        rig.ok(UserEvent.ConnectInstrument(ids[0]))
+        keyboards.getValue(ids[0]).disconnect(); rig.run()
+        present -= ids[0]
+        val refused = rig.send(UserEvent.ConnectInstrument(ids[0]))
+        assertTrue("connect its new entry" in refused.toString(), "$refused")
+        assertEquals(LinkView.LOST, view(0).link)
+        rig.ok(UserEvent.ConnectInstrument(ids[1]))
+        assertTrue(rig.state.instruments.none { it.id == ids[0] })
+        assertEquals(LinkView.READY, view(1).link)
+        assertTrue(rig.connected, "other instruments stay")
     }
 
     @Test fun shutdownDisconnectsWithNoProjectOpen() = runTest {

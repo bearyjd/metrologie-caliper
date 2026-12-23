@@ -40,6 +40,7 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.bearyjd.metrologie.core.model.InstrumentId
 import io.github.bearyjd.metrologie.export.CaseSketch
 import io.github.bearyjd.metrologie.session.InstrumentView
+import io.github.bearyjd.metrologie.session.LinkView
 import io.github.bearyjd.metrologie.session.NewProjectRequest
 import io.github.bearyjd.metrologie.ui.design.LargeTitle
 import io.github.bearyjd.metrologie.ui.design.PrimaryButton
@@ -214,8 +215,9 @@ private fun CaliperStep(
         list.forEach { i ->
             val on = i.id.v == selected
             val state = when {
-                i.connected -> stringResource(R.string.wiz_caliper_connected)
+                usable(i) -> stringResource(R.string.wiz_caliper_connected)
                 connecting(i) -> stringResource(R.string.wiz_connecting)
+                i.link == LinkView.IDLE -> stringResource(R.string.wiz_caliper_ready)
                 else -> i.linkText.ifBlank { stringResource(R.string.wiz_caliper_ready) }
             }
             Row(

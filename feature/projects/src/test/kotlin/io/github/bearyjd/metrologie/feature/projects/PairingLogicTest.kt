@@ -14,7 +14,7 @@ class PairingLogicTest {
     private fun inst(id: String, label: String = id, link: LinkView = LinkView.IDLE, connected: Boolean = false, length: Boolean = true, sim: Boolean = false) =
         InstrumentView(
             InstrumentId(id), label, "d", TransportKind.BLE_GATT, connected, link, "", null,
-            if (length) setOf(InstrumentCapability.LENGTH_SOURCE) else emptySet(), null, null, sim,
+            setOf(if (length) InstrumentCapability.LENGTH_SOURCE else InstrumentCapability.BATTERY_REPORTING), null, null, sim,
         )
 
     @Test fun connectedCaliperSkipsStep() {
@@ -59,6 +59,30 @@ class PairingLogicTest {
         assertEquals(STEP_GO, nextStep(STEP_PHOTO, true))
         assertEquals(STEP_CALIPER, previousStep(STEP_PHOTO, false))
         assertEquals(STEP_SIZE, previousStep(STEP_PHOTO, true))
+    }
+
+    /** `connected` stays true after a loss and is true from the first moment of connecting: the link decides. */
+    @Test fun aLostCaliperIsNotConnectedAndCanBeConnectedAgain() {
+        for (l in listOf(LinkView.LOST, LinkView.CLOSED)) {
+            val lost = listOf(inst("a", link = l, connected = true))
+            assertEquals(CaliperPill.NotConnected, caliperPill(lost))
+            assertFalse(caliperConnected(lost))
+            assertEquals(PairingAction.CONNECT, pairingAction(lost, "a"))
+            assertEquals(CaliperPill.Connected("b"), caliperPill(lost + inst("b", link = LinkView.READY, connected = true)))
+        }
+        for (l in listOf(LinkView.IDLE, LinkView.CONNECTING, LinkView.BONDING, LinkView.SETTING_UP, LinkView.RECONNECTING)) {
+            val busy = listOf(inst("a", link = l, connected = true))
+            assertEquals(CaliperPill.Connecting, caliperPill(busy))
+            assertEquals(PairingAction.WAIT, pairingAction(busy, "a"))
+        }
+    }
+
+    /** The session knows no capabilities of an instrument before it is connected. */
+    @Test fun anInstrumentThatWasNeverConnectedCanBePicked() {
+        val fresh = inst("a").copy(capabilities = emptySet())
+        assertEquals(listOf(fresh), nearbyCalipers(listOf(fresh)))
+        assertEquals(PairingAction.CONNECT, pairingAction(listOf(fresh), "a"))
+        assertEquals(emptyList<InstrumentView>(), nearbyCalipers(listOf(fresh.copy(driverId = "ble-inspector"), fresh.copy(id = InstrumentId("hid-keyboard")))))
     }
 
     @Test fun pillKeepsTheSimulatedMarker() {

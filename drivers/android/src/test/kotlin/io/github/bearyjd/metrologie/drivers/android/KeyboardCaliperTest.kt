@@ -94,7 +94,7 @@ class KeyboardCaliperTest {
         assertEquals(2 * "-14.54\n25.00\n".length, p.frames.size, "each key down and up")
         assertEquals(listOf("-14.54", "25.00"), p.readings)
         assertTrue(p.frames.none { "K380" in it.toString() })
-        assertFalse(p.press(caliper, '1'), "nothing is taken once it is disconnected")
+        assertTrue(p.press(caliper, '1'), "once disconnected its keys are dropped, not typed into a field")
         assertEquals("-14.5425.00", p.typed)
     }
 
@@ -103,10 +103,10 @@ class KeyboardCaliperTest {
         val i = p.make(caliper); i.start()
         p.keyboards.list += mine
         assertFalse(p.press(mine, 'x'))
-        // Not even one that Android gives the same name, ids and descriptor.
+        // Not even one that Android gives the same name, ids and descriptor; its keys are dropped.
         val twin = caliper.copy(deviceId = 12)
         p.keyboards.list += twin
-        assertFalse(p.press(twin, 'x'))
+        assertTrue(p.press(twin, 'x'))
         assertTrue(p.press(caliper, '1'))
         assertEquals("1", p.typed)
         i.close()
@@ -120,13 +120,38 @@ class KeyboardCaliperTest {
         assertIs<LinkState.Lost>(first.status.value.link)
         val back = caliper.copy(deviceId = 13)
         p.keyboards.list += back
-        assertFalse(p.press(back, '2'), "Android gives no proof that it is the same one")
+        assertTrue(p.press(back, '2'), "dropped: not typed into a field")
         assertEquals("1", p.typed)
         val second = p.make(back); second.start()
         first.close()   // closing the lost one does not end the new one
         assertTrue(p.press(back, '3'))
         assertEquals("13", p.typed)
         second.close()
+    }
+
+    /** A press between the loss and the next Connect must not reach the text field that has the focus, and is not recorded either. */
+    @Test fun theKeysOfACaliperThatIsNotConnectedAgainAreDropped() = phoneTest { phone ->
+        val p = phone(arrayOf(mine, caliper))
+        assertFalse(p.sink.handleGone(caliper.deviceId))
+        assertFalse(p.press(caliper, '1'), "never connected in this run: left to the app")
+        val i = p.make(caliper); i.start()
+        p.keyboards.remove(caliper.deviceId)
+        assertTrue(p.sink.handleGone(caliper.deviceId), "a key that arrives after its keyboard went away")
+        assertFalse(p.sink.handleGone(mine.deviceId))
+        val same = listOf(caliper.copy(deviceId = 13), caliper.copy(deviceId = 14, name = "gr-cp", descriptor = "new"), caliper.copy(deviceId = 15, name = null))
+        fun check() {
+            for (k in same) for (c in "25.00\n") assertTrue(p.press(k, c), "$k")
+            for (c in "ab\n") assertFalse(p.press(mine, c), "another keyboard still types")
+            assertFalse(p.press(HidSourceInfo(-1, "GR-CP", 0, 0, virtual = true, alphabetic = true), '1'), "the on-screen keyboard still types")
+            assertFalse(p.press(HidSourceInfo(16, null, 0, 0, virtual = false, alphabetic = true), '1'), "no name and no descriptor in common")
+        }
+        check()
+        i.close()
+        check()
+        assertTrue(p.frames.isEmpty() && p.readings.isEmpty())
+        val log = p.log.render().joinToString("\n")
+        assertTrue(HidKeySink.DROPPED in log)
+        assertFalse("char=" in log, "which key it was is not logged")
     }
 
     @Test fun whatCannotBeToldApartIsNotConnected() = phoneTest { phone ->

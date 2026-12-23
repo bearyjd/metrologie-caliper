@@ -641,9 +641,13 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     private suspend fun connect(id: InstrumentId): CommandResult {
         val rt: InstrumentRuntime = mutex.withLock {
             // No project is needed: with none open nothing is stored, and opening or creating one takes the connection over.
-            if (runtimes.containsKey(id)) return CommandResult.Done("already connected")
-            if (offers.none { it.id == id }) refreshOffers()
-            val offer = offers.firstOrNull { it.id == id } ?: return CommandResult.Rejected("unknown instrument ${id.v}")
+            val old = runtimes[id]
+            if (old != null && !ended(old)) return CommandResult.Done("already connected")
+            if (old != null || offers.none { it.id == id }) refreshOffers()
+            val offer = offers.firstOrNull { it.id == id } ?: return CommandResult.Rejected(
+                if (old == null) "unknown instrument ${id.v}" else "${old.offer.label}: this connection is over. Switch the caliper on, then connect its new entry in the list",
+            )
+            if (old != null) { stopRuntime(old); runtimes.remove(id); publish() }   // its link is over: connecting again starts a new one
             val recorder = SessionRecorder(id.v, { doc?.store }, { cfg.clock.now() }, opts.rawFlushMs)
             val inst = cfg.instrumentFactories.firstNotNullOfOrNull { it.create(id, recorder, cfg.scope) }
                 ?: return CommandResult.Rejected("no driver available for ${offer.label}")
@@ -667,9 +671,16 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
                 if (runtimes[id] === rt) { stopRuntime(rt); runtimes.remove(id) }
                 publish()
                 CommandResult.Rejected("connect failed: ${failure.message}")
-            } else { publish(); CommandResult.Done() }
+            } else {
+                // A keyboard that went away never comes back under its old id, so its entry is of no more use once one is connected.
+                if (rt.offer.transport == TransportKind.BLE_HID_KEYS)
+                    runtimes.values.filter { it !== rt && it.offer.transport == TransportKind.BLE_HID_KEYS && ended(it) }.forEach { stopRuntime(it); runtimes.remove(it.offer.id) }
+                publish(); CommandResult.Done()
+            }
         }
     }
+
+    private fun ended(rt: InstrumentRuntime): Boolean = rt.link is LinkState.Lost || rt.link == LinkState.Closed
 
     private suspend fun stopRuntime(rt: InstrumentRuntime) {
         rt.jobs.forEach { it.cancel() }
@@ -1139,6 +1150,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     private suspend fun captureLive(d: ProjectDoc, id: InstrumentId): CommandResult {
         if (comparingPrint) return CommandResult.Rejected(COMPARING_PRINT)
         val rt = runtimes[id] ?: return CommandResult.Rejected("${id.v} is not connected")
+        if (rt.link != LinkState.Ready) return CommandResult.Rejected("${rt.offer.label} is not ready; its last value is not a reading")
         val s = rt.live?.takeIf { it.kind == io.github.bearyjd.metrologie.drivers.api.ReadingKind.LIVE && it.valid && it.value != null }
             ?: return CommandResult.Rejected("no live value from ${rt.offer.label}")
         if (s.dimension != io.github.bearyjd.metrologie.core.model.Dimension.LENGTH) return CommandResult.Rejected("the live value of ${rt.offer.label} is not a length; only lengths can be captured")
