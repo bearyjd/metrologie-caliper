@@ -88,7 +88,7 @@ public data class PlanInput(
 
 /** Why a wrong reading is more likely to go unnoticed on this part than AC-09 allows (ADR-0022). */
 public enum class WeakerCheck {
-    /** The part is determined and the planned extra checks would be enough, but they have not all been taken. */
+    /** The part is determined and the planned extra checks would be enough, but they have not all been taken and confirmed. */
     EXTRA_CHECKS_OPEN,
 
     /** Not even [PlannerOptions.maxExtraChecks] more checks than usual would be enough on this part. */
@@ -167,6 +167,6 @@ public data class PlanResult(
     val modeStrip: List<ModeGroup>,
     /** Parameters that no feasible technique can determine with the declared inventory (empty normally). */
     val unreachable: List<String>,
-    /** Non-null when the user must be warned that a wrong reading is more likely to go unnoticed. */
+    /** Non-null when the user must be warned that a wrong reading is more likely to go unnoticed. Unconfirmed readings do not count here. */
     val weakerCheck: WeakerCheck? = null,
 )

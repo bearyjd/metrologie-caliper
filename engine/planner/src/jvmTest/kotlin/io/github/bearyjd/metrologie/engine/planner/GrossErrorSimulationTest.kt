@@ -1,6 +1,7 @@
 package io.github.bearyjd.metrologie.engine.planner
 
 import io.github.bearyjd.metrologie.core.model.ClockStamp
+import io.github.bearyjd.metrologie.core.model.Confirmation
 import io.github.bearyjd.metrologie.core.model.MeasurementId
 import io.github.bearyjd.metrologie.core.model.ModelStatus
 import io.github.bearyjd.metrologie.core.numerics.Matrix
@@ -224,6 +225,21 @@ class GrossErrorSimulationTest {
         // The same plate when nothing practical is enough: no extra reading is asked for, and the warning stands from the start.
         assertEquals(WeakerCheck.NOT_PRACTICAL, s.plan(emptyList(), 0).weakerCheck)
         assertEquals(WeakerCheck.NOT_PRACTICAL, s.plan(base, 0).weakerCheck)
+    }
+
+    /** Unconfirmed readings change what is asked next, never the warning: it is the one the confirmed readings alone give. */
+    @Test fun unconfirmedReadingsDoNotChangeTheWarning() {
+        for (name in listOf("3x2 [regular_grid]", "3x2 [equal_diameter, regular_grid]", "stepped_shaft_8 []", "4x3 [regular_grid, centred_pattern]")) {
+            val s = subjects.first { it.name == name }
+            val full = s.walk(3)
+            for (k in full.indices) {
+                val confirmed = full.take(k)
+                val pending = s.reading(full[k]).copy(confirmation = Confirmation.PROPOSED)
+                val r = MeasurementPlanner.plan(PlanInput(s.m, confirmed.map { s.reading(it) } + pending, STAMP, options = PlannerOptions(computeAlternatives = false)))
+                assertEquals(s.plan(confirmed, 3).weakerCheck, r.weakerCheck, "$name with reading ${k + 1} unconfirmed")
+                assertEquals(k == full.lastIndex, r.next == null, "$name with reading ${k + 1} unconfirmed: it is not asked for again")
+            }
+        }
     }
 
     private companion object {

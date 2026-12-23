@@ -19,7 +19,7 @@ internal object GuidanceMapper {
             "within the block lengths. Nothing is claimed for the others."
 
     const val WEAKER_CHECK_OPEN: String =
-        "Weaker check: a wrong reading is more likely to go unnoticed on this part until the extra checks still in the plan are taken."
+        "Weaker check: a wrong reading is more likely to go unnoticed on this part until the extra checks in the plan are taken and confirmed."
 
     const val WEAKER_CHECK: String =
         "Weaker check: on this part a wrong reading is more likely to go unnoticed, even when every check in the plan is taken. " +

@@ -1,5 +1,6 @@
 package io.github.bearyjd.metrologie.session
 
+import io.github.bearyjd.metrologie.core.model.PlanStatus
 import io.github.bearyjd.metrologie.engine.constraints.Templates
 import io.github.bearyjd.metrologie.engine.planner.PlannerOptions
 import io.github.bearyjd.metrologie.export.ExportModel
@@ -29,11 +30,14 @@ class WeakerCheckTest {
         return rig
     }
 
-    private suspend fun Rig.measure() {
+    private suspend fun Rig.measure() = ok(UserEvent.ConfirmCapture(pressActive()))
+
+    /** Takes the reading asked for and leaves it unconfirmed. */
+    private suspend fun Rig.pressActive(): CaptureId {
         val item = assertNotNull(guidance.active)
         if (state.instruments.first { it.id == SIM }.declaredJaw != item.jaw) ok(UserEvent.DeclareJawMode(SIM, item.jaw))
         press(Templates.plateWithHoles(nx, ny).technique(item.techniqueId)!!.expr.eval { sizes.getValue(it) })
-        ok(UserEvent.ConfirmCapture(pending.single { it.planItemId == item.id }.id))
+        return pending.single { it.planItemId == item.id }.id
     }
 
     private suspend fun Rig.exported(name: String): String {
@@ -60,6 +64,21 @@ class WeakerCheckTest {
         assertNull(rig.guidance.weakerCheck)
         assertFalse(rig.guidance.verifiedBlockers.any { it.startsWith("weaker check") })
         assertFalse("WEAKER CHECK" in rig.exported(".svg"))
+        assertFalse("weakerCheck" in rig.exported("export.json"))
+    }
+
+    /** An export leaves an unconfirmed reading out, so that reading must not end the warning either. */
+    @Test fun anExtraCheckThatIsNotConfirmedDoesNotEndTheWarning() = runTest {
+        val rig = plate(relax = true)
+        while (!assertNotNull(rig.guidance.active).why.startsWith("Stage 6")) rig.measure()
+        val waiting = rig.pressActive()
+        assertEquals(PlanStatus.CAPTURED, assertNotNull(rig.guidance.active).status, "the last extra check waits for an answer")
+        assertEquals(GuidanceMapper.WEAKER_CHECK_OPEN, rig.guidance.weakerCheck)
+        assertTrue(rig.guidance.verifiedBlockers.any { it.startsWith("weaker check") })
+        assertTrue(ExportModel.WEAKER_CHECK_STATEMENT in rig.exported(".svg"))
+        assertTrue("\"weakerCheck\": true" in rig.exported("export.json"))
+        rig.ok(UserEvent.ConfirmCapture(waiting))
+        assertNull(rig.guidance.weakerCheck)
         assertFalse("weakerCheck" in rig.exported("export.json"))
     }
 

@@ -219,6 +219,17 @@ internal class Run(val input: PlanInput) {
     val allTestTechs: Set<String> = model.activeAssumptions.flatMap { it.testTechniques }.toSet()
 
     fun execute(): PlanResult {
+        val sel = select()
+        // An unconfirmed reading counts for what to ask next, but not for the warning: neither the analysis nor an export uses it yet.
+        val weaker = if (proposed.isEmpty()) sel.weakerCheck
+        else Run(input.copy(readings = input.readings.filter { it.confirmation != Confirmation.PROPOSED })).select().weakerCheck
+        return assemble(sel.steps, sel.unreachable, sel.finalDof, weaker)
+    }
+
+    private class Selection(val steps: List<Step>, val unreachable: List<String>, val finalDof: Int, val weakerCheck: WeakerCheck?)
+
+    /** Chooses the readings to ask for, one stage after the other. */
+    private fun select(): Selection {
         val rows = ArrayList<DoubleArray>()
         val rowTech = ArrayList<String>()
         val rowSigma = ArrayList<Double>()
@@ -352,7 +363,7 @@ internal class Run(val input: PlanInput) {
                 }
             }
         }
-        return assemble(steps, unreachable, finalDof, weaker)
+        return Selection(steps, unreachable, finalDof, weaker)
     }
 
     // ------------------------------------------------------------------ extra checks (stage 6)
