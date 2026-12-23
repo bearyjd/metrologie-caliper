@@ -93,7 +93,7 @@ class AndroidDriversTest {
         assertTrue(sink.handle(caliper, true, 12, 6, '5'.code, repeatCount = 1))
         assertTrue(sink.handle(caliper, false, 12, 6, '5'.code))
         sink.deselect(caliper.deviceId)
-        assertFalse(sink.handle(caliper, true, 12, 6, '5'.code))
+        assertTrue(sink.handle(caliper, true, 12, 6, '5'.code), "dropped, not published")
         j.cancel()
         assertEquals(2, got.size); assertTrue(got[0].down); assertFalse(got[1].down)
     }

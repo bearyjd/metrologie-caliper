@@ -24,7 +24,7 @@ You can do everything by typing the number from the caliper's display. To start,
 
 You can connect a caliper before there is any project: in the phone-case steps, behind the Home pill, or from **Settings** > **Devices**. The connection carries over into the project you then create or open, and closing a project disconnects. A reading that arrives while no project is open is not saved; a short message says so.
 
-A caliper that types like a keyboard must first be paired in the Android Bluetooth settings. **Devices** then lists it under its keyboard name; connect that entry. Only its keys are recorded. After the caliper has been off, press **Disconnect** and connect it again. See [INSTRUMENT_SUPPORT.md](INSTRUMENT_SUPPORT.md) for what has been tried.
+A caliper that types like a keyboard must first be paired in the Android Bluetooth settings. **Devices** then lists it under its keyboard name; connect that entry. Only its keys are recorded. After the caliper has been off, connect it again; until then the app ignores its keys. See [INSTRUMENT_SUPPORT.md](INSTRUMENT_SUPPORT.md) for what has been tried.
 
 The app asks for the Bluetooth permission (**Allow Bluetooth**) only on the caliper screens. It asks for no location permission.
 

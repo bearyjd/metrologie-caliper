@@ -18,9 +18,9 @@ Write down for each step: worked, failed, or looked wrong, with a screenshot. Pu
 3. On **Measure**, take 10 readings, more than a second apart (the same value within a second is ignored). Compare each with the caliper's display and write both down before the next press, because an unconfirmed reading is replaced by the next one. This is the start of AC-04, which asks for 100.
 4. If you have another external keyboard: open **Settings** > **Devices** > **Show raw input log** and type a few letters on it there, not Enter, Space or Tab (they could press a button), and not on **Measure**. Expected: lines with that keyboard's name saying it was not captured, without characters or key codes.
 5. With a project open and **Measure** showing, switch the caliper to inch and press once. Expected: a notice that it looks like inch mode and was not recorded. Switch back to mm.
-6. Switch the caliper off and on. Expected in **Settings** > **Devices**: **Connection lost**. The Home pill may still say connected (known defect).
-7. **Known risk, use a test project:** before connecting again, open **Measure** (it should say that the caliper is not ready) and press the data button once. The number may land in **Type a reading** and be stored as if you had typed it. Write down what happens, then undo it.
-8. In **Settings** > **Devices**: **Disconnect**, wait until the entry is back, **Connect**. Do this every time the caliper has been off.
+6. Switch the caliper off and on. Expected in **Settings** > **Devices**: **Connection lost**, and on Home: **No caliper connected. Tap to pair**.
+7. In a test project, before connecting again, open **Measure** (it should say that the caliper is not ready) and press the data button once. Expected: nothing appears in **Type a reading** and no reading is stored. If one is, write down what happens, then undo it. An app that was closed and opened again does not know the caliper yet, so there the number may still be typed.
+8. Tap the pill on Home, choose the caliper's new entry (the old one says **Lost**) and **Connect**. Expected: the old entry disappears. Do this every time the caliper has been off.
 
 ## 2. A project with corrections (about 20 min)
 

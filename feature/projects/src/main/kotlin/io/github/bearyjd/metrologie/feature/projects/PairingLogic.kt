@@ -13,17 +13,27 @@ internal const val STEP_PHOTO = 3
 internal const val STEP_GO = 4
 internal const val WIZARD_STEPS = 5
 
+/** [InstrumentView.connected] says only that the user connected it and has not disconnected it; whether it can send a reading is its link. */
+internal fun usable(i: InstrumentView): Boolean = i.connected && i.link == LinkView.READY
+
 /** A caliper (anything that can supply a length) is connected, so the pairing step has nothing to do. */
 internal fun caliperConnected(all: List<InstrumentView>): Boolean =
-    all.any { it.connected && InstrumentCapability.LENGTH_SOURCE in it.capabilities }
+    all.any { usable(it) && InstrumentCapability.LENGTH_SOURCE in it.capabilities }
 
-/** Instruments offered on the pairing step: length sources, connected ones first, then by label. */
+/** Offers that can never give a reading: an unknown Bluetooth device (inspector only), and the entry that stands for "no keyboard present". */
+private fun noCaliper(i: InstrumentView): Boolean = i.driverId == "ble-inspector" || i.id.v == "hid-keyboard"
+
+/**
+ * Instruments offered on the pairing step: length sources, connected ones first, then by label. What an instrument can do is known
+ * only once it has been connected, so one without capabilities is listed too; otherwise none could be picked to connect.
+ */
 internal fun nearbyCalipers(all: List<InstrumentView>): List<InstrumentView> =
-    all.filter { InstrumentCapability.LENGTH_SOURCE in it.capabilities }.sortedWith(compareByDescending<InstrumentView> { it.connected }.thenBy { it.label })
+    all.filter { !noCaliper(it) && (it.capabilities.isEmpty() || InstrumentCapability.LENGTH_SOURCE in it.capabilities) }.sortedWith(compareByDescending<InstrumentView> { usable(it) }.thenBy { it.label })
 
-internal fun connectable(i: InstrumentView): Boolean = !i.connected && i.link in setOf(LinkView.IDLE, LinkView.LOST, LinkView.CLOSED)
+/** Not connected, or its link ended: the session then starts a new connection. */
+internal fun connectable(i: InstrumentView): Boolean = i.link in setOf(LinkView.LOST, LinkView.CLOSED) || (!i.connected && i.link == LinkView.IDLE)
 
-internal fun connecting(i: InstrumentView): Boolean = !i.connected && i.link in setOf(LinkView.CONNECTING, LinkView.BONDING, LinkView.SETTING_UP, LinkView.RECONNECTING)
+internal fun connecting(i: InstrumentView): Boolean = !usable(i) && !connectable(i)
 
 /** Forward: the caliper step is skipped when a caliper is already connected. */
 internal fun nextStep(step: Int, connected: Boolean): Int = when {
@@ -63,12 +73,12 @@ sealed interface CaliperPill {
     data class Connected(val label: String, val simulated: Boolean = false) : CaliperPill
     /** One is connecting (no connected one yet). */
     data object Connecting : CaliperPill
-    /** None connected or connecting. */
+    /** None connected or connecting; also when the link of the one that was connected is lost. */
     data object NotConnected : CaliperPill
 }
 
 fun caliperPill(all: List<InstrumentView>): CaliperPill {
     val calipers = nearbyCalipers(all)
-    calipers.firstOrNull { it.connected }?.let { return CaliperPill.Connected(it.label, it.simulated) }
+    calipers.firstOrNull(::usable)?.let { return CaliperPill.Connected(it.label, it.simulated) }
     return if (calipers.any { connecting(it) }) CaliperPill.Connecting else CaliperPill.NotConnected
 }

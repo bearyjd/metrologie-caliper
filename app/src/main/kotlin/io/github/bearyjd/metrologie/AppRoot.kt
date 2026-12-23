@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import io.github.bearyjd.metrologie.session.ExportFileView
+import io.github.bearyjd.metrologie.session.CommandResult
 import io.github.bearyjd.metrologie.session.UserEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -202,7 +203,12 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
         if (showPairing) CaliperPairingSheet(
             instruments = state.instruments,
             onScan = { scope.launch { send(UserEvent.RefreshInstruments) } },
-            onConnect = { scope.launch { send(UserEvent.ConnectInstrument(it)) } },
+            onConnect = { id ->
+                scope.launch {
+                    val r = send(UserEvent.ConnectInstrument(id))
+                    if (r is CommandResult.Rejected) Toast.makeText(context, r.reasons.joinToString("; "), Toast.LENGTH_LONG).show()
+                }
+            },
             bluetoothPrompt = { BluetoothPermissionBanner() },
             onDismiss = { showPairing = false },
         )

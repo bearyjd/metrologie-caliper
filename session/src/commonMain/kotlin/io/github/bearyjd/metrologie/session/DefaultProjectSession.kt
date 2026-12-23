@@ -641,7 +641,11 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     private suspend fun connect(id: InstrumentId): CommandResult {
         val rt: InstrumentRuntime = mutex.withLock {
             // No project is needed: with none open nothing is stored, and opening or creating one takes the connection over.
-            if (runtimes.containsKey(id)) return CommandResult.Done("already connected")
+            runtimes[id]?.let { old ->
+                if (!ended(old)) return CommandResult.Done("already connected")
+                stopRuntime(old)   // its link is over: connecting again starts a new one
+                runtimes.remove(id)
+            }
             if (offers.none { it.id == id }) refreshOffers()
             val offer = offers.firstOrNull { it.id == id } ?: return CommandResult.Rejected("unknown instrument ${id.v}")
             val recorder = SessionRecorder(id.v, { doc?.store }, { cfg.clock.now() }, opts.rawFlushMs)
@@ -667,9 +671,16 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
                 if (runtimes[id] === rt) { stopRuntime(rt); runtimes.remove(id) }
                 publish()
                 CommandResult.Rejected("connect failed: ${failure.message}")
-            } else { publish(); CommandResult.Done() }
+            } else {
+                // A keyboard that went away never comes back under its old id, so its entry is of no more use once one is connected.
+                if (rt.offer.transport == TransportKind.BLE_HID_KEYS)
+                    runtimes.values.filter { it !== rt && it.offer.transport == TransportKind.BLE_HID_KEYS && ended(it) }.forEach { stopRuntime(it); runtimes.remove(it.offer.id) }
+                publish(); CommandResult.Done()
+            }
         }
     }
+
+    private fun ended(rt: InstrumentRuntime): Boolean = rt.link is LinkState.Lost || rt.link == LinkState.Closed
 
     private suspend fun stopRuntime(rt: InstrumentRuntime) {
         rt.jobs.forEach { it.cancel() }
