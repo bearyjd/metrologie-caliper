@@ -4,7 +4,7 @@
     <string name="instruments_refresh">Search again</string>
     <string name="instruments_empty_title">No instruments found</string>
     <string name="instruments_empty_body">Switch the caliper on and press Search again. You can always type a reading by hand during a project. Bluetooth permission is only used to talk to your instrument and never to find your location.</string>
-    <string name="instruments_open_project_note">Instruments connect only while a project is open, and are disconnected when it is closed.</string>
+    <string name="instruments_open_project_note">You can connect without a project. A reading is saved only while a project is open. Closing a project, or switching to another, disconnects.</string>
     <string name="instruments_connect">Connect</string>
     <string name="instruments_disconnect">Disconnect</string>
     <string name="instruments_connect_description">Connect %1$s</string>
@@ -87,7 +87,7 @@
     <string name="instruments_hid_step_press">Switch the caliper on and connect the entry with its name. Only the keys of that keyboard are recorded; after it has been off, disconnect it here and connect it again. Press the data button on the caliper to send a value. There is no live value for these calipers.</string>
     <string name="instruments_hid_step_foreground">Keys are captured only while this app is in the foreground. If you switch away, presses are not recorded.</string>
     <string name="instruments_hid_step_confirm">A keyboard reading always waits for your confirmation, because a stray key press cannot be told from a measurement.</string>
-    <string name="instruments_hid_unverified">Whether the GemRed I-DCB caliper acts as a keyboard or needs its own app mode has not been verified. Try it and see which behaviour you get.</string>
+    <string name="instruments_hid_observed">Seen once, on 2026-12-11, with one GemRed caliper and one Pixel 10 Pro Fold: it acted as a Bluetooth keyboard and typed each number, then Enter, with no unit and no prefix (two decimals in mm, four for the one inch reading). Keep it in mm. Reconnecting after power-off and an app mode that sends units were not tested.</string>
 
     <string name="instruments_manual_title">Typing a reading</string>
     <string name="instruments_manual_body">Manual entry always works, with or without an instrument. A typed reading is recorded as typed, not as an instrument reading.</string>
@@ -97,7 +97,7 @@
     <string name="instruments_sim_show">Show simulated instruments</string>
 
     <string name="instruments_inspector_title">Raw frame inspector</string>
-    <string name="instruments_inspector_body">Raw frames are stored with every reading before they are decoded. The raw input log below shows what the phone receives right now. Connecting an unknown Bluetooth device (this needs an open project) lists its services and notifications without decoding anything.</string>
+    <string name="instruments_inspector_body">Raw frames are stored with every reading before they are decoded. The raw input log below shows what the phone receives right now. Connecting an unknown Bluetooth device lists its services and notifications without decoding anything.</string>
 
     <string name="rawlog_title">Raw input log</string>
     <string name="rawlog_body">Last key events (device name; key code and scan code only for the connected keyboard caliper), Bluetooth adverts with service UUIDs, GATT tables and the latest notification bytes. Kept in memory only. It includes device addresses: copy it only where you mean to.</string>

@@ -2,6 +2,7 @@ package io.github.bearyjd.metrologie.session
 
 import io.github.bearyjd.metrologie.engine.constraints.Templates
 import io.github.bearyjd.metrologie.project.Ledgers
+import io.github.bearyjd.metrologie.project.Problem
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -118,7 +119,8 @@ class ProjectIntegrityTest {
         val old = lines.dropLast(1).joinToString("") { "$it\n" }
         rig.fs.write(ledger) { writeUtf8(old) }
         rig.reopenForWriting(pid) // brings the manifest checkpoint in line, as that version of the app had left it
-        assertTrue(rig.problems(pid).any { "feature stock not found" in it.message })
+        assertTrue(rig.reopen(pid).verify().any { it is Problem.OlderRecordMissing }, "reported, as a warning")
+        assertNoProblemsExceptHistoricSnapshots(rig.problems(pid))
 
         repeat(2) {
             rig.ok(UserEvent.OpenProject(pid))
