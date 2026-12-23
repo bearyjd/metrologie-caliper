@@ -70,7 +70,7 @@ class OldBracketPackageTest {
             assertEquals(listOf("leg[1]", "leg[2]", "stock"), rig.entries(pid, Ledgers.FEATURES).map { it.entityId })
             val left = rig.reopen(pid).verify()
             assertTrue(left.none { "feature stock" in it.message }, "$name: $left")
-            assertNoProblemsExceptHistoricSnapshots(rig.problems(pid))
+            assertNoProblems(rig.problems(pid))
         }
     }
 

@@ -84,11 +84,16 @@ internal object Verifier {
 
         // 5. invariants
         if (includeInvariants) {
-            val fold = Folder.fold(fs, root, migrations)
+            val fold = Folder.fold(fs, root, migrations, withMarks = true)
             out += fold.quarantined
             var violations = ProjectValidator.validate(fold.state)
             if (fold.state.exportProfile == ExportProfile.DATA_ONLY)   // raw frames are removed by definition (I-21)
                 violations = violations.filterNot { it.invariant == Invariant.I2_RAW_FIRST && it.message.startsWith("raw frame ") }
+            // The newest model may be from before the last change of the readings (a crash between the two): said, not refused.
+            fold.state.modelIRs.maxByOrNull { it.id }?.let { newest ->
+                val today = ProjectValidator.i3(ProjectState(fold.state.projectId, measurements = fold.state.measurements, modelIRs = listOf(newest)))
+                if (today.isNotEmpty() && violations.none { v -> today.any { it.subject == v.subject } }) out += Problem.ModelOutOfDate(newest.id)
+            }
             val older = olderBracketWidths(fold.state, scanned[Ledgers.FEATURES.path])
             out += violations.map {
                 if (it.invariant == Invariant.I13_STRING_REFERENCES && it.subject in older && it.message == "feature stock not found") Problem.OlderRecordMissing(it.subject)

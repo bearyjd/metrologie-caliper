@@ -1,5 +1,6 @@
 package io.github.bearyjd.metrologie.project
 
+import io.github.bearyjd.metrologie.core.model.ClockStamp
 import io.github.bearyjd.metrologie.core.model.LedgerChain
 import io.github.bearyjd.metrologie.core.model.ModelJson
 import kotlinx.serialization.json.JsonElement
@@ -50,6 +51,9 @@ public class RawEntry internal constructor(public val line: String, public val j
     public val revision: Int = (json["revision"] as? JsonPrimitive)?.longOrNull?.toInt() ?: 0
     public val op: String = str("op") ?: ""
     public val payload: JsonObject? get() = json["payload"] as? JsonObject
+    /** When it was written; null if the stamp cannot be read. */
+    internal val at: ClockStamp? get() =
+        try { json["at"]?.let { ModelJson.json.decodeFromJsonElement(ClockStamp.serializer(), it) } } catch (_: Exception) { null }
     public val hash: String by lazy { LedgerChain.hashLine(line) }
 
     private fun str(k: String): String? = (json[k] as? JsonPrimitive)?.takeIf { it.isString }?.content

@@ -115,7 +115,7 @@ class InstrumentCheckTest {
         assertTrue(typed.uncertainty.isPlaceholder); assertTrue(typed.calibrationRefs.isEmpty())
         rig.ok(UserEvent.Undo)
         assertFalse(rig.capture(c.id).placeholderUncertainty)
-        assertNoProblemsExceptHistoricSnapshots(rig.problems(pid))
+        assertNoProblems(rig.problems(pid))
     }
 
     @Test fun typedReadingsAndLengthsOutsideTheBlocksStayPlaceholder() = runTest {

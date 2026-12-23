@@ -622,7 +622,7 @@ class TappedOutlineSessionTest {
         // what was derived is in the ledger as an estimate with PLACEHOLDER uncertainty, naming the readings used
         rig.ok(UserEvent.CloseProject)
         val store = rig.reopen(id)
-        assertNoProblemsExceptHistoricSnapshots(rig.problems(id))
+        assertNoProblems(rig.problems(id))
         val d = store.fold().state.features.single { it.id.v == "tap-outline-derived" }
         assertEquals(ValueClass.ESTIMATED, d.valueClass); assertEquals(UncertaintyBasis.PLACEHOLDER, d.geometryUncertainty?.basis)
         assertEquals(12, (d.geometry as FeatureGeometry.Outline2D).pointsMm.size)
@@ -794,7 +794,7 @@ class TappedOutlineSessionTest {
         rig.ok(UserEvent.CloseProject)
         val d = rig.reopen(id).fold().state.features.single { it.id.v == "tap-outline-derived" }
         assertFalse(d.templateRole!!.contains("plug box") || d.templateRole!!.contains("near"), d.templateRole)
-        assertNoProblemsExceptHistoricSnapshots(rig.problems(id))
+        assertNoProblems(rig.problems(id))
     }
 
     @Test fun readingsThatDisagreeBy6Point6PercentAdjustTheOutlineAndTheExportAndTheLedgerSaySo() = runTest {
@@ -819,7 +819,7 @@ class TappedOutlineSessionTest {
         // persistence round trip: the adjustment record is in the ledger with the derived outline, and reads back as it was written
         rig.ok(UserEvent.CloseProject)
         val store = rig.reopen(id)
-        assertNoProblemsExceptHistoricSnapshots(rig.problems(id))
+        assertNoProblems(rig.problems(id))
         val features = store.fold().state.features
         assertEquals(live, TapOutlineFeatures.storedAdjustment(features))
         val d = features.single { it.id.v == "tap-outline-derived" }
@@ -924,7 +924,7 @@ class TappedOutlineSessionTest {
         rig.ok(UserEvent.CloseProject)
         // the record of the export that was not made is kept, marked as withdrawn; it is not left reading as the snapshot of an export
         assertEquals(listOf(FeatureDecision.PROPOSED, FeatureDecision.REJECTED), rig.derivedRevisions(id).map { it.decision })
-        assertNoProblemsExceptHistoricSnapshots(rig.problems(id))
+        assertNoProblems(rig.problems(id))
         rig.ok(UserEvent.OpenProject(id)); rig.ok(UserEvent.Export()); rig.ok(UserEvent.CloseProject)
         val all = rig.derivedRevisions(id)
         assertEquals(listOf(FeatureDecision.PROPOSED, FeatureDecision.REJECTED, FeatureDecision.PROPOSED), all.map { it.decision })
