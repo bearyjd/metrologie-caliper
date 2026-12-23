@@ -1,6 +1,20 @@
-# Where we are (2026-12-22)
+# Where we are (2026-12-23)
 
 Labels per AGENTS.md. DEMONSTRATED = ran in this repo's tests or on the owner's device in the stated way; VERIFIED = read; UNVERIFIED = not run. The problem statement is in [PROBLEM.md](PROBLEM.md).
+
+## Defects fixed and tools updated on 2026-12-23 (PRs #139, #140, #168 to #171, all merged)
+
+Tested on the JVM and in CI only, with made-up readings, keyboards and serials. **Nothing was run on a phone, with a caliper, in a slicer or on a printer.**
+
+| PR | What changed | Evidence and limits |
+|---|---|---|
+| #170 sharing and keyboards | A single shared export is a copy without the caliper's known serial; the stored export is unchanged. Only the keyboard-type caliper the user connects by name is recorded, not other keyboards | DEMONSTRATED in JVM tests. A keyboard-type caliper that was switched off must be connected again in the app; two keyboards with the same name are refused. **Projects recorded before this change can still hold keys of other keyboards, and so can packages made from them.** Remaining redaction gaps: [PROJECT_FORMAT.md](PROJECT_FORMAT.md) 9.3 and the list below |
+| #169 connecting and import | Connect works with no project open and carries over into the next project opened or created; a reading taken without a project is announced, not stored. L-bracket packages shared before #159 import with a warning. Devices and Export texts corrected | DEMONSTRATED in JVM session tests; the screens were not looked at. Switching from one open project to another still disconnects |
+| #171 case cut-outs | A box cut-out at the phone's edge gives a closed manifold mesh; if one still fails the check, its STL and 3MF are left out with a warning. Some outline cases that were refused are now built | DEMONSTRATED in JVM tests on a smaller set (`CutoutEdgeMeshTest`). In a one-off run that is not in the repository, 48 of 1,308 made-up sketches were faulty before and 0 after. Only the case STL and 3MF of faulty cases, and their hashes in `export.json`, change. **Export such a case again before printing it.** A repaired case is meshed twice; the time on a phone is not known |
+| #168 AC-09 | The planner asks for up to three extra check readings where that reaches 95 %; other parts get a "weaker check" warning and never become VERIFIED ([ADR-0022](adr/0022-extra-checks-and-weaker-check-warning.md), Proposed) | DEMONSTRATED on synthetic readings with PLACEHOLDER uncertainties, 74 combinations of part and assumptions: 19 fell short before; 16 now reach 95 %, and three 4x3 plate variants still miss it and get the warning. The limit of three is ASSUMED. Grids above 4x3 were not simulated |
+| #139, #140 tools | Gradle 9.9.4, AGP 9.5.3, Kotlin 2.5.0, small library updates, upload-artifact v7. Python stays 3.12 in CI (no pinned `slvs` and `cadquery-ocp` wheels for 3.15) | All five CI checks pass. Kotlin's compatibility page lists full support only up to Gradle 9.8.1 and AGP 9.4.1 (VERIFIED 2026-12-23), so this combination is outside it |
+
+`main` now requires the checks `build`, `dco`, `export-check`, `oracles` and `compare` before a pull request merges (set 2026-12-23). Administrators can still bypass this, and a branch need not be up to date with `main`, so its checks may have run against an older `main`.
 
 ## Roadmap run of 2026-12-22 (PRs #142 to #166, all merged)
 
@@ -9,11 +23,11 @@ The status of every backlog story is in [BACKLOG.md](BACKLOG.md), "Status per st
 | Area (PR) | What `main` has now | Evidence and limits |
 |---|---|---|
 | Exporters (#144, #152, #155) | Every built-in template exports: hole plates from 1x1 to 6x6, slot plate, L-bracket, block, plain, hollow, blind-bore and stepped cylinders. **Plates exported before #144 had misplaced hole rows whenever `ey` differed from `ex` or the pattern was not symmetric in y; export them again** | DEMONSTRATED in the CI job `Export check` (commit 0cc8aa9): 251 of 251 checks passed over 23 cases, 708 of 708 corrupted dimensions noticed; volume within 0.1 %, box within 0.05 mm. Cases with cut-outs are only compared with the app's own mesh. Minimum wall 0.01 mm ASSUMED |
-| Engine (#149, #157) | False alarms are limited per set of readings (0.5 %, ASSUMED); rank, DOF and determinacy compared with NumPy, libslvs and ezpz in the CI job `Oracles` | DEMONSTRATED on synthetic readings: AC-06, AC-07, AC-08. **AC-09 is not met for some plates with `equal_diameter` off** (as low as 80.8 % instead of 95 %, [MEASUREMENT_PLANNER.md](MEASUREMENT_PLANNER.md) section 13) |
+| Engine (#149, #157) | False alarms are limited per set of readings (0.5 %, ASSUMED); rank, DOF and determinacy compared with NumPy, libslvs and ezpz in the CI job `Oracles` | DEMONSTRATED on synthetic readings: AC-06, AC-07, AC-08. AC-09 fell short for some plates with `equal_diameter` off; see #168 above and [MEASUREMENT_PLANNER.md](MEASUREMENT_PLANNER.md) section 13 |
 | Templates (#162) | JSON form, published schema, errors with line and field (ADR-0021, Proposed) | DEMONSTRATED in unit tests. No geometry program in a template, no import screen |
 | Gauge-block check (#154) and gauge R&R (#146) | A check typed in the app replaces the placeholder for later outside readings of that caliper; gauge R&R is a JVM command only | DEMONSTRATED in JVM tests with made-up numbers. Not for keyboard-type calipers, inside jaws or depth. Table limits ASSUMED. No study run |
 | Reading honesty (#164), compare print to model (#165), replay harness (#166) | Exports of simulated readings say SYNTHETIC; every revision is a row in the readings files; a print can be compared for information only; a raw log can be replayed to final parameters | DEMONSTRATED in JVM tests; the replay harness has met SYNTHETIC logs only |
-| Project integrity (#159), export safety (#151), `metrologie verify` (#163) | Files a crash left behind no longer block a reading or an export; SHARE packages carry no known serial or Bluetooth address; a standalone verifier in `cli/` | DEMONSTRATED in JVM tests with simulated crashes and made-up identifiers. Remaining redaction limits: [PROJECT_FORMAT.md](PROJECT_FORMAT.md) 9.3. L-bracket packages shared before #159 are still rejected on import |
+| Project integrity (#159), export safety (#151), `metrologie verify` (#163) | Files a crash left behind no longer block a reading or an export; SHARE packages carry no known serial or Bluetooth address; a standalone verifier in `cli/` | DEMONSTRATED in JVM tests with simulated crashes and made-up identifiers. Remaining redaction limits: [PROJECT_FORMAT.md](PROJECT_FORMAT.md) 9.3. |
 | Photo sketch (#145, #158, #161) | Camera cut-out tapped as a shape of 3 to 64 points (ADR-0019, Proposed); the sketch is kept with the wizard draft; a saved sketch can be viewed and changed later | DEMONSTRATED in JVM tests on made-up shapes. Values ESTIMATED, margins ASSUMED. No screen seen on a device, no real photo |
 | Compliance (#143, #153, #156, #160) | Claims lint, dependency and licence audit with SBOM, native library and permission checks, reproducible unsigned `foss` release, [PRIVACY.md](PRIVACY.md) | DEMONSTRATED in CI. Two builds on one machine are byte-identical; another machine, signed APKs and `arcore` were not compared |
 | Documents (#142, #147, #148, #150) | [First-day guide](FIRST_DAY.md), [instrument matrix](INSTRUMENT_SUPPORT.md), [claims](CLAIMS.md), [value-test protocol](VALUE_TEST.md), [distribution status](DISTRIBUTION.md), [patent summary for counsel](PATENT_US9342743.md) | VERIFIED as read from code and pages. The guide was not followed on a phone, the value test was not run, and the patent page is no legal opinion |
@@ -21,18 +35,17 @@ The status of every backlog story is in [BACKLOG.md](BACKLOG.md), "Status per st
 **Still open, and what it needs**
 
 - **Phone and caliper:** Exp 20 with gauge blocks, AC-01 to AC-04, AC-10, AC-19, a recorded raw log (V-1), and every screen added in this run.
-- **Slicer, CAD programs, printer:** Snapmaker Orca (AC-15), FreeCAD and LibreCAD (AC-16), the FreeCAD macro (E6-7, not offered in the app), a printed case. Draft PR #141 (owner) records a PrusaSlicer import; it is not merged.
+- **Slicer, CAD programs, printer:** Snapmaker Orca (AC-15), FreeCAD and LibreCAD (AC-16), the FreeCAD macro (E6-7, not offered in the app), a printed case. PR #141 (owner; an open draft on 2026-12-23) records a PrusaSlicer import.
 - **People:** value test and usability trials (AC-11, AC-17, AC-18, AC-23; OQ-28), and a review of the user documents by someone other than the author (E7-2).
-- **Owner decisions:** AC-09 shortfall (accept it, ask for more check readings, or restate the criterion); distribution, signing and developer registration (OQ-25); licence tiers (OQ-20); counsel (OQ-31, OQ-32); the E9-1 gate rule, before the value test; whether failing CI jobs must block a merge (`main` has no branch protection, VERIFIED 2026-12-22).
-- **Dependency updates:** Renovate PRs #139 and #140 were open and were not part of the run.
+- **Owner decisions:** for ADR-0022, the limit of three extra readings and that a part with the lasting warning cannot become VERIFIED; distribution, signing and developer registration (OQ-25); licence tiers (OQ-20); counsel (OQ-31, OQ-32); the E9-1 gate rule, before the value test.
+- **Dependency updates:** whether to keep Gradle and AGP above the range Kotlin 2.5.0 lists; `kotlinx-datetime` 0.9 (held at 0.8.0); compiler warnings under Kotlin 2.5.0.
 
 **Known defects, not fixed** (read in the code or reported by the PR that found them; not reproduced on a device)
 
-- Connect in the phone wizard's caliper step and in the Home pairing sheet is refused while no project is open, so it cannot connect on a fresh install.
-- The Devices screen still says the GemRed's keyboard behaviour is unverified, although [a run](results/2026-12-11-gemred-hid.md) recorded its keys. The Export screen lists a FreeCAD macro that the app never writes.
-- While the keyboard-type caliper is connected, keys from any external keyboard Android reports as eligible go into the project's raw log and into FULL and SHARE packages ([PRIVACY.md](PRIVACY.md)).
-- A box cut-out near the phone's edge can still give a non-manifold case mesh; fixing it changes the bytes of existing exports.
-- Sharing a single exported file, unlike a SHARE package, still includes the caliper's serial.
+- **A project in which a confirmed reading was retaken or undone can be rejected on import** (`I3_MEASURED_REQUIRES_CONFIRMED`, evidence superseded), for any template. Reproduced with a plate (PR #169). A confirmed reading corrected by typing probably has the same problem (read in the code, not run).
+- Besides the gaps in [PROJECT_FORMAT.md](PROJECT_FORMAT.md) 9.3, some serials are missed in a shared single file: a bare field of 8 or more hexadecimal digits, even in number (the app writes no such field itself), a serial containing `; `, a control character or a no-break space.
+- While a part's ordinary check readings are still open or unconfirmed, no "weaker check" warning shows if the full plan would be good enough, so an export made at that point carries none. Parts that cannot reach 95 % warn from the start. The STL, the readings files and the viewfinder overlay never carry it.
+- Dragged boxes that together cut a case into separate pieces are exported without a warning.
 
 ## Built and merged on `main` before that run (PRs up to #138)
 
@@ -330,7 +343,7 @@ If it still crashes: setting `android:enableOnBackInvokedCallback="false"` on `<
 
 ## Where to look
 
-[PROBLEM.md](PROBLEM.md) · [UI_PLAN.md](UI_PLAN.md) · [PHONE_CASE_PLAN.md](PHONE_CASE_PLAN.md) · [PHOTO_SKETCH_PLAN.md](PHOTO_SKETCH_PLAN.md) · [PHOTO_FIRST_DESIGN.md](PHOTO_FIRST_DESIGN.md) · ADRs 0014-0019 and 0021 · [results/](results/)
+[PROBLEM.md](PROBLEM.md) · [UI_PLAN.md](UI_PLAN.md) · [PHONE_CASE_PLAN.md](PHONE_CASE_PLAN.md) · [PHOTO_SKETCH_PLAN.md](PHOTO_SKETCH_PLAN.md) · [PHOTO_FIRST_DESIGN.md](PHOTO_FIRST_DESIGN.md) · ADRs 0014-0019, 0021 and 0022 · [results/](results/)
 
 ## Recommendations
 
