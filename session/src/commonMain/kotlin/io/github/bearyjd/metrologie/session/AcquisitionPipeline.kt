@@ -230,6 +230,8 @@ internal interface PipelineHost {
     val options: SessionOptions
     val hasOpenProject: Boolean
     fun notice(level: NoticeLevel, text: String)
+    /** Tells the user that a reading arrived with no project open and was not stored. */
+    fun unusedReading(text: String)
     /** Called for every instrument reading that is a capture candidate. */
     suspend fun ingest(incoming: IncomingReading)
     /** Plausibility of a streaming value against the active item (S8). */
@@ -291,7 +293,12 @@ internal class AcquisitionPipeline(private val host: PipelineHost) {
             return
         }
         rt.live = sample
-        if (!host.hasOpenProject) { host.publish(); return }
+        if (!host.hasOpenProject) {
+            // Nothing is stored and no project is made for it; the user must not believe it was kept.
+            val what = if (r.valid && exact != null) " $exact" + if (r.value?.dimension == Dimension.LENGTH) " mm" else "" else ""
+            host.unusedReading("${rt.offer.label}: reading$what not used and not saved, because no project is open")
+            host.publish(); return
+        }
         if (!r.valid || r.value == null) { host.notice(NoticeLevel.WARN, "${rt.offer.label}: the instrument reported no valid reading"); host.publish(); return }
         if (exact == null || r.value!!.dimension != io.github.bearyjd.metrologie.core.model.Dimension.LENGTH) {
             host.notice(NoticeLevel.WARN, "${rt.offer.label}: only exact length readings are captured; ignored (kept in the raw log)")
@@ -321,7 +328,9 @@ internal class AcquisitionPipeline(private val host: PipelineHost) {
         val p = host.options.stable
         val step = (r.resolution?.magnitude?.asDouble ?: 0.01).takeIf { it > 0.0 } ?: 0.01
         if (rt.detector == null || rt.detectorStep != step) {
-            rt.detector = StableReadingDetector(p, step); rt.detectorStep = step; rt.stable = StableState()
+            // A first detector keeps what [requireMove] set before it existed; a changed resolution starts afresh.
+            if (rt.detector != null) rt.stable = StableState()
+            rt.detector = StableReadingDetector(p, step); rt.detectorStep = step
         }
         val sample = StableSample.of(r) ?: return
         rt.recentFrames.addLast(r.at.bootNanos to r.frames)

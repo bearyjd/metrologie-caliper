@@ -129,6 +129,10 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
             }
         }
 
+        // A reading that arrives with no project open is not stored. Say so on whatever screen is up, a dialog or a sheet too.
+        val unusedReading = state.unusedReading
+        LaunchedEffect(unusedReading) { if (unusedReading != null) Toast.makeText(context, unusedReading.text, Toast.LENGTH_LONG).show() }
+
         // Share: the session writes the package to the destination we handed out; then open the share sheet once.
         val lastShare = state.export.lastShare
         LaunchedEffect(lastShare) {

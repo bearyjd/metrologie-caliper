@@ -62,6 +62,7 @@ public fun ComparePrintScreen(state: SessionViewState, onBack: () -> Unit, modif
             if (state.project?.synthetic == true) Text(stringResource(R.string.compare_synthetic), style = MaterialTheme.typography.bodyMedium)
             StatusLine(g.status, g.statusText, g.completeness.summary)
             g.banner?.let { PlaceholderBanner(it) }
+            g.weakerCheck?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
             val dimensions = PrintComparison.dimensions(g)
             if (dimensions.isEmpty()) Text(stringResource(R.string.compare_none))
             dimensions.forEach { d ->

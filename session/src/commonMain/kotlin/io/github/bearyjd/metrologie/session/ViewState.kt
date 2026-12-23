@@ -56,6 +56,8 @@ public data class SessionViewState(
     val sketchSize: SketchSize? = null,
     /** True while no reading is captured because a print is being compared ([UserEvent.SetPrintComparison]). */
     val comparingPrint: Boolean = false,
+    /** The last reading that arrived with no project open and was therefore not stored; cleared when a project is opened or created. */
+    public val unusedReading: Notice? = null,
 ) {
     public companion object {
         public val EMPTY: SessionViewState = SessionViewState(
@@ -154,6 +156,8 @@ public data class GuidanceState(
     val banner: String?,
     /** Why the model cannot be VERIFIED yet, in words. */
     val verifiedBlockers: List<String>,
+    /** Non-null when the user must be told that a wrong reading is more likely to go unnoticed on this part (AC-09, ADR-0022). */
+    val weakerCheck: String? = null,
 )
 
 public data class ModeGroupView(val jaw: ContactMode, val count: Int)

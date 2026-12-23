@@ -28,7 +28,9 @@ Kotlin Multiplatform, `commonMain` only (jvm target). No `java.*`/`android.*`. P
    an export directory).
 4. **Banner.** `guidance.banner` is non-null whenever any uncertainty in play is PLACEHOLDER (ADR-0001). Show it
    persistently. With placeholder uncertainty the model stays DETERMINED_UNVERIFIED; no accuracy figure is claimed.
-5. **Display resolution is not accuracy.** `sigmaMm` on a capture is the uncertainty used; `placeholderUncertainty`
+5. **Weaker check.** `guidance.weakerCheck` is non-null when a wrong reading is more likely to go unnoticed on this part
+   (ADR-0022). Show it as it is; do not add a percentage.
+6. **Display resolution is not accuracy.** `sigmaMm` on a capture is the uncertainty used; `placeholderUncertainty`
    says whether it is a placeholder.
 
 ### Guidance
@@ -47,9 +49,13 @@ persists a PIN_NEXT decision; selecting does not.
 
 `instruments[]` lists offers with `link` (`LinkView`), `live` (newest value; **a live value is not a capture**),
 battery, and `declaredJaw`. The instrument cannot report its jaw mode: send `DeclareJawMode` whenever the user
-changes it. MIN/MAX/DELTA readings need a declared mode. Instruments connect only while a project is open and are
-disconnected when it closes. Raw frames are written (and flushed, at most 250 ms late or before the measurement that
-cites them) before they are decoded.
+changes it. MIN/MAX/DELTA readings need a declared mode.
+
+Connecting needs no project. With none open, no reading or raw frame is stored and no project is created;
+`unusedReading` says that a reading was not saved. A connection made then carries over into the project next opened or
+created, except that a simulated instrument is disconnected, not carried into a project that holds readings and is not
+synthetic. Closing a project, or opening or creating another in its place, disconnects. With a project open, raw frames
+are written (and flushed, at most 250 ms late or before the measurement that cites them) before they are decoded.
 
 ### Gauge-block check (E2-7)
 

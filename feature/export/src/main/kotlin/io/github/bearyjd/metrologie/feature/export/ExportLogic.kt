@@ -62,7 +62,6 @@ internal fun sortedFiles(files: List<ExportFileView>): List<ExportFileView> = fi
 /** Formats named in the screen, grouped by the request flag that produces them. */
 internal enum class ExportFormat(val group: ExportGroup) {
     SCRIPTS(ExportGroup.SCRIPTS),
-    FREECAD_MACRO(ExportGroup.SCRIPTS),
     SVG_DXF(ExportGroup.DRAWINGS),
     STL_3MF(ExportGroup.MESHES),
     JSON_CSV(ExportGroup.READINGS),
