@@ -30,7 +30,7 @@ public enum class ConfirmationPolicy {
 
 /**
  * An instrument the app can connect to (paired, discovered, simulated). [id] must stand for one physical device, because a gauge-block
- * check is applied by it; the exception is `BLE_HID_KEYS`, where all calipers share one id and no check is accepted.
+ * check is applied by it; the exception is `BLE_HID_KEYS`, where the id only tells the keyboards present now apart and no check is accepted.
  */
 public data class InstrumentOffer(val id: InstrumentId, val label: String, val driverId: String, val transport: TransportKind)
 

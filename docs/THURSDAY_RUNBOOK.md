@@ -15,7 +15,7 @@ The debug build shows the demo bar (simulated caliper). Grant **Nearby devices**
 3. Android Settings → Bluetooth → pair. **Does it appear as a keyboard?** Note the device name exactly. Photograph the label and the manual page.
 
 ## 2. Raw input log (Exp 18 and Exp 1; 20 min)
-App → Instruments → *Show raw input log*. Press the caliper's data button 5 times at different readings (0.00, 25.40, 100.00 mm, inch mode once).
+Open a project, then App → Instruments → connect the caliper's **Keyboard-type caliper** entry (since 2026-12-23 key and scan codes are logged only for the connected keyboard) → *Show raw input log*. Press the caliper's data button 5 times at different readings (0.00, 25.40, 100.00 mm, inch mode once).
 - **HID lines appear?** Record: key codes, scan codes (is F24 = scan 194 seen?), device name/descriptor, whether digits arrive as characters, the terminator (Enter?), the delay between keys, decimal separator.
 - **Ignored lines?** The log states why (e.g. "internal key source"). That means the keyboard-eligibility heuristic excluded it; copy the lines, it is the bug report.
 - **Nothing at all?** Unpair, switch the caliper to its app/GATT mode (manual), then watch *BLE adverts* for its name and service UUIDs.
