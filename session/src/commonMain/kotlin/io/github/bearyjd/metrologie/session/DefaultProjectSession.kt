@@ -140,6 +140,8 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     private val simActor: ActorInfo = appActor.copy(kind = Actor.SIMULATOR)
 
     private var doc: ProjectDoc? = null
+    /** The last reading that arrived with no project open ([SessionViewState.unusedReading]). */
+    private var unused: Notice? = null
     private val runtimes = LinkedHashMap<InstrumentId, InstrumentRuntime>()
     private var offers: List<InstrumentOffer> = emptyList()
     private var projects: List<ProjectListItem> = emptyList()
@@ -304,7 +306,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     override suspend fun shutdown() {
         mutex.withLock {
             clearFailures()
-            if (doc != null) closeProject()
+            if (doc != null) closeProject() else stopAllInstruments()
             publish()
         }
     }
@@ -360,6 +362,12 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         while (notices.size > opts.maxNotices) notices.removeAt(0)
     }
 
+    override fun unusedReading(text: String) {
+        val n = Notice(NoticeLevel.INFO, text, cfg.clock.now().bootNanos)
+        addNotice(n)
+        unused = n
+    }
+
     override fun publish() {
         revision++
         val d = doc
@@ -376,6 +384,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             outline = d?.let { outlineView(it) },
             sketchSize = if (d != null && sketch != null) sketchSize(d) else null,
             comparingPrint = comparingPrint,
+            unusedReading = unused,
         )
     }
 
@@ -472,8 +481,10 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         }))
         for (l in listOf(Ledgers.TEMPLATE_INSTANCES, Ledgers.FEATURES)) store.entries(l).lastOrNull()?.let { d.heads[l.name] = it.hash }
         doc = d
+        attachInstruments(d)
         replan(d, persist = true)
         refreshActive(d, afterConfirm = false)
+        pipeline.requireMove(runtimes.values)
         undo.clear()
         refreshProjects()
         notice(NoticeLevel.INFO, "Created project '$title' from template ${tmpl.id}")
@@ -553,6 +564,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         // A project saved before every feature its readings name was recorded gets the missing records.
         d.associations.mapNotNull { it.featureId }.distinct().forEach { d.declareFeature(it) }
         doc = d
+        attachInstruments(d)
         store.openNotes.forEach { notice(NoticeLevel.INFO, "Recovery: $it") }
         fold.quarantined.forEach { notice(NoticeLevel.WARN, "Unreadable record kept but not used: ${it.message}") }
         exportView = ExportView() // before replan: replan fills in the readiness, and a reset after it showed "no project open" on a reopened, finished project
@@ -563,6 +575,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         pending.sortedBy { it.sequence }.lastOrNull { d.liveAssociation(it.id)?.planItemId != null }
             ?.let { activate(d, d.liveAssociation(it.id)!!.planItemId, 0) }
         refreshActive(d, afterConfirm = false)
+        pipeline.requireMove(runtimes.values)
         undo.clear()
         return CommandResult.Done("opened ${store.manifestSnapshot.title}")
     }
@@ -586,8 +599,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val d = doc ?: return CommandResult.Done()
         timers.values.forEach { it.cancel() }
         timers.clear()
-        for (rt in runtimes.values.toList()) stopRuntime(rt)
-        runtimes.clear()
+        stopAllInstruments()
         d.store.close()
         doc = null
         guidance = null
@@ -599,9 +611,35 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
 
     // ============================================================ instruments
 
+    private suspend fun stopAllInstruments() {
+        for (rt in runtimes.values.toList()) stopRuntime(rt)
+        runtimes.clear()
+    }
+
+    /** Makes a connected instrument part of the open project, before any of its frames or readings is stored there. */
+    private suspend fun attach(d: ProjectDoc, rt: InstrumentRuntime) {
+        if (rt.simulated && !d.store.manifestSnapshot.synthetic) d.store.markSynthetic()   // I-14, before any frame is recorded
+        d.putInstrument(instrumentRef(rt))
+    }
+
+    /**
+     * Carries the connections made while no project was open into the project just opened or created. The one exception: a
+     * simulated instrument is not carried into a project that holds real readings, because that would mark it SYNTHETIC for good.
+     */
+    private suspend fun attachInstruments(d: ProjectDoc) {
+        unused = null
+        for ((id, rt) in runtimes.entries.map { it.key to it.value }) {
+            if (rt.simulated && !d.store.manifestSnapshot.synthetic && d.measurements.isNotEmpty()) {
+                stopRuntime(rt)
+                runtimes.remove(id)
+                notice(NoticeLevel.WARN, "${rt.offer.label}: disconnected, because connecting a simulated instrument would mark this project SYNTHETIC; connect it again to do that")
+            } else attach(d, rt)
+        }
+    }
+
     private suspend fun connect(id: InstrumentId): CommandResult {
         val rt: InstrumentRuntime = mutex.withLock {
-            val d = doc ?: return CommandResult.Rejected("open a project before connecting an instrument (raw frames are recorded into it)")
+            // No project is needed: with none open nothing is stored, and opening or creating one takes the connection over.
             if (runtimes.containsKey(id)) return CommandResult.Done("already connected")
             if (offers.none { it.id == id }) refreshOffers()
             val offer = offers.firstOrNull { it.id == id } ?: return CommandResult.Rejected("unknown instrument ${id.v}")
@@ -610,8 +648,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
                 ?: return CommandResult.Rejected("no driver available for ${offer.label}")
             val r = InstrumentRuntime(offer, inst, recorder)
             runtimes[id] = r
-            if (r.simulated && !d.store.manifestSnapshot.synthetic) d.store.markSynthetic()   // I-14, before any frame is recorded
-            d.putInstrument(instrumentRef(r))
+            doc?.let { attach(it, r) }
             r.jobs += cfg.scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 inst.events.collect { e -> collectorStep(r.offer.label) { pipeline.onEvent(r, e) } }
             }

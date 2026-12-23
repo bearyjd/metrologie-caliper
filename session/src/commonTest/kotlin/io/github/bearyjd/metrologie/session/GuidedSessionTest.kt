@@ -300,7 +300,6 @@ class GuidedSessionTest {
     @Test fun commandsNeedAnOpenProject() = runTest {
         val rig = Rig(this)
         assertTrue(rig.send(UserEvent.ConfirmCapture(CaptureId("m-0001"))) is CommandResult.Rejected)
-        assertTrue(rig.send(UserEvent.ConnectInstrument(SIM)) is CommandResult.Rejected)
         assertNull(rig.state.guidance)
         assertTrue(rig.state.templates.any { it.id == "plate_rect_holes" })
         assertEquals(listOf(SIM), rig.state.instruments.map { it.id })

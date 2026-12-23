@@ -129,7 +129,7 @@ public fun InstrumentsScreen(
             )
         }
         item { PolicyCard(state.settings, onSelect = { run(UserEvent.SetConfirmationPolicy(it)) }) }
-        item { HidHelpCard(showUnverifiedNote = true) }
+        item { HidHelpCard(showObservedNote = true) }
         item { InfoCard(R.string.instruments_manual_title, R.string.instruments_manual_body) }
         item {
             Card(Modifier.fillMaxWidth()) {
@@ -331,7 +331,7 @@ private fun PolicyCard(settings: SettingsView, onSelect: (ConfirmationPolicy) ->
 }
 
 @Composable
-private fun HidHelpCard(showUnverifiedNote: Boolean) {
+private fun HidHelpCard(showObservedNote: Boolean) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(stringResource(R.string.instruments_hid_title), style = MaterialTheme.typography.titleSmall)
@@ -340,7 +340,7 @@ private fun HidHelpCard(showUnverifiedNote: Boolean) {
                 R.string.instruments_hid_step_pair, R.string.instruments_hid_step_press,
                 R.string.instruments_hid_step_foreground, R.string.instruments_hid_step_confirm,
             ).forEachIndexed { n, r -> Text("${n + 1}. " + stringResource(r), style = MaterialTheme.typography.bodySmall) }
-            if (showUnverifiedNote) Text(stringResource(R.string.instruments_hid_unverified), style = MaterialTheme.typography.bodySmall)
+            if (showObservedNote) Text(stringResource(R.string.instruments_hid_observed), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

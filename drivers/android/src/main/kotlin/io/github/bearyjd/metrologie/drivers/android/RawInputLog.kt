@@ -173,7 +173,7 @@ class RawInputLog(
             adverts.values.sortedByDescending { it.advert.rssi ?: -127 }.take(maxAdverts)
                 .forEach { add(RawLogFormat.advert(it.advert, it.count)) }
             add("== GATT tables ==")
-            if (gatt.isEmpty()) add("(none: connect an instrument, which needs an open project)")
+            if (gatt.isEmpty()) add("(none: connect an instrument)")
             gatt.values.forEach { addAll(it) }
             add("== Notify / read frames (newest first, last $maxFrames) ==")
             if (frames.isEmpty()) add("(none)")

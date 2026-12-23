@@ -22,7 +22,7 @@ On a wide screen (unfolded foldable, tablet) the tabs are a rail at the side.
 
 You can do everything by typing the number from the caliper's display. To start, do that.
 
-Connecting a caliper needs an **open project**, because what the caliper sends is stored in the project. On a fresh install there is none, so **Connect** in the phone-case steps or behind the Home pill does not connect yet. Choose **I'll type the numbers**, create the project, and connect from **Settings** > **Devices** (step 5).
+You can connect a caliper before there is any project: in the phone-case steps, behind the Home pill, or from **Settings** > **Devices**. The connection carries over into the project you then create or open, and closing a project disconnects. A reading that arrives while no project is open is not saved; a short message says so.
 
 A caliper that types like a keyboard must first be paired in the Android Bluetooth settings. See [INSTRUMENT_SUPPORT.md](INSTRUMENT_SUPPORT.md) for what has been tried.
 
@@ -34,7 +34,7 @@ Press **Start** on **Home**. There are five short steps and **Back** on each aft
 
 1. **Which phone?** A name for the file; it can stay empty. **Ask my Claude or ChatGPT app (photo)** hands a photo, which you see first, to a chat app you choose; **Paste the answer** fills the fields. The app itself sends nothing. The `arcore` build also has **Fill from a photo (online, my key)**; no live call with it has ever been made.
 2. **Do you know its size?** Optional rough length, width and thickness in millimetres: fill all three or none (**Skip**). They are a guess that your readings replace.
-3. **Connect your caliper** Pick **I'll type the numbers** on a first run. This step is left out if a caliper is already connected.
+3. **Connect your caliper** Press **Connect**, or pick **I'll type the numbers** on a first run. This step is left out if a caliper is already connected.
 4. **Cut-outs** Optional, and only if you typed length and width. **Take photo** of the back of the phone, tap its four corners, then pick **Camera**, **Button**, **Port**, **Speaker** or **Bump-out** and drag a box. A **Bump-out** is for a plug that stays attached: you type how far it stands out. Sizes from the photo are estimates. **Skip** leaves this out.
 5. **Ready to measure** Press **Start measuring**.
 

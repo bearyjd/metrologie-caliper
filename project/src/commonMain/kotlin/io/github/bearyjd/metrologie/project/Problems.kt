@@ -74,6 +74,14 @@ public sealed interface Problem {
         override val subject: String get() = "${if ('/' in ledger) ledger else ProjectPaths.ledger(ledger)}#$line"
         override val message: String get() = "quarantined (not used as evidence): $reason"
     }
+    /**
+     * An L-bracket saved before 2026-12-22 (#159): the association [subject] of its width names the feature `stock`, and the
+     * app of that time wrote no record of it. The session writes the record when the project is opened.
+     */
+    public data class OlderRecordMissing(override val subject: String) : Problem {
+        override val severity: Severity get() = Severity.WARNING
+        override val message: String get() = "feature stock has no record, as L-bracket projects were saved before 2026-12-22; opening the project adds it"
+    }
     public data class InvariantViolated(val violation: Violation) : Problem {
         override val subject: String get() = violation.subject
         override val message: String get() = "${violation.invariant}: ${violation.message}"
