@@ -1150,7 +1150,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     private suspend fun captureLive(d: ProjectDoc, id: InstrumentId): CommandResult {
         if (comparingPrint) return CommandResult.Rejected(COMPARING_PRINT)
         val rt = runtimes[id] ?: return CommandResult.Rejected("${id.v} is not connected")
-        if (ended(rt)) return CommandResult.Rejected("the connection to ${rt.offer.label} is lost; its last value is not a reading")
+        if (rt.link != LinkState.Ready) return CommandResult.Rejected("${rt.offer.label} is not ready; its last value is not a reading")
         val s = rt.live?.takeIf { it.kind == io.github.bearyjd.metrologie.drivers.api.ReadingKind.LIVE && it.valid && it.value != null }
             ?: return CommandResult.Rejected("no live value from ${rt.offer.label}")
         if (s.dimension != io.github.bearyjd.metrologie.core.model.Dimension.LENGTH) return CommandResult.Rejected("the live value of ${rt.offer.label} is not a length; only lengths can be captured")
