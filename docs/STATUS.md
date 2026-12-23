@@ -47,7 +47,7 @@ The status of every backlog story is in [BACKLOG.md](BACKLOG.md), "Status per st
 - While a part's ordinary check readings are still open or unconfirmed, no "weaker check" warning shows if the full plan would be good enough, so an export made at that point carries none. Parts that cannot reach 95 % warn from the start. The STL, the readings files and the viewfinder overlay never carry it.
 - Dragged boxes that together cut a case into separate pieces are exported without a warning.
 - After a keyboard-type caliper was off and before it is connected again, its key presses can land in **Type a reading** on Measure and be stored as a typed reading, confirmed at once if plausible. That path has no inch check. The same holds for any other external keyboard. Read in the code, not run on a device.
-- After such a loss the Home pill still says connected, and its sheet offers no way to disconnect; only the Devices screen shows the loss.
+- After such a loss the Home pill still says connected, and its sheet offers no way to disconnect. Measure says the caliper is not ready, and the Devices screen shows the lost connection; only there can it be disconnected. Read in the code, not run on a device.
 
 ## Built and merged on `main` before that run (PRs up to #138)
 

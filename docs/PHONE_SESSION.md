@@ -15,11 +15,11 @@ Write down for each step: worked, failed, or looked wrong, with a screenshot. Pu
 
 1. With **no project open**, tap the caliper pill on Home, choose the entry with the GemRed's keyboard name, **Connect**, then **Done**. Only after the sheet is closed, press the data button once. Expected: a short message that the reading was not saved.
 2. Start a phone case or another part. Expected: the caliper is still connected. This works only for the first project: opening or creating another one disconnects.
-3. On **Measure**, take 10 readings, more than a second apart (the same value within a second is ignored). Compare each with the caliper's display and write both down. This is the start of AC-04, which asks for 100.
-4. If you have another external keyboard: open **Settings** > **Devices** > **Show raw input log** and type on it there, not on **Measure**. Expected: lines with that keyboard's name saying it was not captured, without characters or key codes.
+3. On **Measure**, take 10 readings, more than a second apart (the same value within a second is ignored). Compare each with the caliper's display and write both down before the next press, because an unconfirmed reading is replaced by the next one. This is the start of AC-04, which asks for 100.
+4. If you have another external keyboard: open **Settings** > **Devices** > **Show raw input log** and type a few letters on it there, not Enter, Space or Tab (they could press a button), and not on **Measure**. Expected: lines with that keyboard's name saying it was not captured, without characters or key codes.
 5. With a project open and **Measure** showing, switch the caliper to inch and press once. Expected: a notice that it looks like inch mode and was not recorded. Switch back to mm.
 6. Switch the caliper off and on. Expected in **Settings** > **Devices**: **Connection lost**. The Home pill may still say connected (known defect).
-7. **Known risk, use a test project:** before connecting again, open **Measure** and press the data button once. The number may land in **Type a reading** and be stored as if you had typed it. Write down what happens, then undo it.
+7. **Known risk, use a test project:** before connecting again, open **Measure** (it should say that the caliper is not ready) and press the data button once. The number may land in **Type a reading** and be stored as if you had typed it. Write down what happens, then undo it.
 8. In **Settings** > **Devices**: **Disconnect**, wait until the entry is back, **Connect**. Do this every time the caliper has been off.
 
 ## 2. A project with corrections (about 20 min)
@@ -27,7 +27,7 @@ Write down for each step: worked, failed, or looked wrong, with a screenshot. Pu
 1. In a test project, measure a real object until every size is determined. Use **Retake** and **Correct** on a **Confirm reading** card and **Undo** at least once. Also change a reading that is already confirmed: **Plan and status** > **Done**, then tap its row.
 2. Write both packages (**Full (private archive)** and **Share**) and save them outside the app. Then use **Import package**. A second phone is best: both should import with the same sizes. On the same phone:
    - **Share** should report `FORKED` and add a second project with the same name. Open it and compare the sizes.
-   - **Full** should report `ALREADY_CURRENT`, which tests nothing. To test it, check that the saved file is there, delete **this test project only**, and import the file. Expected: `IMPORTED`.
+   - **Full** should report `ALREADY_CURRENT`, which tests nothing. To test it, check that the saved file is there, delete **this test project only** (the original, not the copy that Share added), and import the file. Expected: `IMPORTED`.
 3. **Settings** > **Export** > **Export**, then **Share** on one script and one CSV. Search both for the caliper's serial number and its Bluetooth name, and write down what you find. A keyboard connection gives the app no serial, so finding none says little about other calipers.
 4. Keep the Full package private. It holds the raw log, which is wanted as the first real one for the replay harness (V-1). Do not commit it.
 
