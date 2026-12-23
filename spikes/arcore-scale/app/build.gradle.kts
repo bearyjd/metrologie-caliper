@@ -8,5 +8,5 @@ android {
 }
 kotlin { jvmToolchain(17) }
 dependencies {
-    implementation("com.google.ar:core:1.58.0") // present on Google Maven 2026-12-13 (maven-metadata); proprietary terms apply
+    implementation("com.google.ar:core:1.58.0") // present on Google Maven 2026-12-23 (POM); proprietary terms apply
 }

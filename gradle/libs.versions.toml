@@ -1,9 +1,11 @@
 [versions]
+# 2026-12-23: Kotlin 2.5.0 lists Gradle up to 9.8.1 and AGP up to 9.4.1 as fully supported (kotlinlang.org, "Configure a
+# Gradle project"). Gradle 9.9.4 (the wrapper) and AGP 9.5.3 are above that; `check` and both flavours build with them.
 kotlin = "2.5.0"
 agp = "9.5.3"
 coroutines = "1.11.0"
 serialization = "1.13.0"
-datetime = "0.9.0-0.6.x-compat"
+datetime = "0.8.0"
 okio = "3.18.2"
 kable = "0.46.1"
 composeBom = "2026.12.00"
