@@ -213,7 +213,7 @@ class CutoutPolygonTest {
         assertTrue("cut a piece of the case loose" in loose.looseProblem(len, wid)!!)
         val m = CaseMesh.build(len, wid, thick, loose)
         assertEquals(2, CaseMesh.pieces(m))
-        assertTrue("2 separate pieces" in polygonCaseMeshProblem(m)!!)
+        assertTrue("2 separate pieces" in caseMeshProblem(m, tapped = true)!!)
         // A C open to the edge, with a button over its mouth.
         val c = shape(-10.0, 5.0, 10.0, 5.0, 10.0, 21.5, 6.0, 21.5, 6.0, 9.0, -6.0, 9.0, -6.0, 21.5, -10.0, 21.5)
         assertTrue(CaseSketch(5.0, listOf(c, button(-5.5, 5.5))).looseProblem(len, wid) != null)
@@ -244,8 +244,8 @@ class CutoutPolygonTest {
 
     @Test fun aMeshThatIsNotClosedIsReportedAndABoxKeepsItsText() {
         val open = Mesh(doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0), intArrayOf(0, 1, 2))
-        assertTrue("were not written" in polygonCaseMeshProblem(open)!!)
-        assertEquals(null, polygonCaseMeshProblem(CaseMesh.build(len, wid, thick)))
+        assertTrue("were not written" in caseMeshProblem(open, tapped = true)!!)
+        assertEquals(null, caseMeshProblem(CaseMesh.build(len, wid, thick), tapped = true))
         // the export id is hashed from this text
         assertEquals("CaseCutout(role=CAMERA, x0=1.0, y0=2.0, x1=3.0, y1=4.0)", CaseCutout(CutoutRole.CAMERA, 1.0, 2.0, 3.0, 4.0).toString())
     }

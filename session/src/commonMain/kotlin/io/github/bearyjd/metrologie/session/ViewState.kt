@@ -56,6 +56,8 @@ public data class SessionViewState(
     val sketchSize: SketchSize? = null,
     /** True while no reading is captured because a print is being compared ([UserEvent.SetPrintComparison]). */
     val comparingPrint: Boolean = false,
+    /** The last reading that arrived with no project open and was therefore not stored; cleared when a project is opened or created. */
+    public val unusedReading: Notice? = null,
 ) {
     public companion object {
         public val EMPTY: SessionViewState = SessionViewState(

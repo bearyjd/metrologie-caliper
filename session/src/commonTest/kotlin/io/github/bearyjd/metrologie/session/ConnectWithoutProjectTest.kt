@@ -1,0 +1,119 @@
+package io.github.bearyjd.metrologie.session
+
+import io.github.bearyjd.metrologie.project.Ledgers
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.test.runTest
+
+/** The phone wizard's caliper step and the pairing sheet on Home both connect while no project may be open, as on a fresh install. */
+class ConnectWithoutProjectTest {
+    private val Rig.connected: Boolean get() = state.instruments.single { it.id == SIM }.connected
+
+    /** A reading no plate dimension has, so that it can be searched for in a project's files. */
+    private val before = 77.77
+
+    private fun Rig.storedText(pid: String): String =
+        fs.listRecursively(root / pid).filter { fs.metadata(it).isRegularFile }.joinToString("\n") { fs.read(it) { readUtf8() } }
+
+    private fun Rig.rawLines(pid: String): Int =
+        fs.listRecursively(root / pid / "raw").filter { fs.metadata(it).isRegularFile }.sumOf { p -> fs.read(p) { readUtf8() }.lines().count { it.isNotBlank() } }
+
+    /** The wizard: a fresh install, connect in the caliper step, then the project is created. */
+    @Test fun aCaliperConnectedOnAFreshInstallCarriesOverIntoTheNewProject() = runTest {
+        val rig = Rig(this)
+        rig.ok(UserEvent.RefreshInstruments)
+        rig.connect()
+        assertTrue(rig.connected)
+        assertNull(rig.state.project)
+
+        rig.press(before)
+        val told = assertNotNull(rig.state.unusedReading, "a reading with no project is not dropped without a word")
+        assertTrue("77.77" in told.text && "no project is open" in told.text, told.text)
+        assertTrue(told in rig.state.notices)
+        assertNull(rig.state.project, "a reading creates no project")
+        assertFalse(rig.fs.exists(rig.root) && rig.fs.list(rig.root).isNotEmpty(), "and writes nothing")
+
+        val pid = rig.createPlate()
+        assertTrue(rig.connected)
+        assertNull(rig.state.unusedReading)
+        assertEquals(emptyList(), rig.state.captures, "the earlier reading does not turn up in the project")
+        assertEquals(listOf(SIM.v), rig.entries(pid, Ledgers.INSTRUMENTS).map { it.entityId })
+        assertTrue(rig.reopen(pid).manifestSnapshot.synthetic, "a simulated caliper marks the project it is carried into")
+        rig.measureAndConfirm()
+        rig.ok(UserEvent.CloseProject)
+        assertEquals(1, rig.rawLines(pid), "only the frame of the reading taken in the project")
+        assertFalse("77.77" in rig.storedText(pid))
+        assertNoProblems(rig.problems(pid))
+    }
+
+    /** The pill on Home: a project exists, none is open, and it is opened after connecting. */
+    @Test fun aCaliperConnectedWithNoProjectOpenCarriesOverIntoTheOpenedOne() = runTest {
+        val rig = Rig(this)
+        val other = rig.createPlate(name = "Other")
+        rig.ok(UserEvent.CloseProject)
+        val pid = rig.createPlate()
+        rig.ok(UserEvent.CloseProject)
+
+        rig.connect()
+        rig.press(before)
+        rig.ok(UserEvent.OpenProject(pid))
+        assertTrue(rig.connected)
+        rig.measureAndConfirm()
+        rig.ok(UserEvent.CloseProject)
+        assertFalse(rig.connected, "closing a project still disconnects")
+        assertTrue(rig.entries(pid, Ledgers.MEASUREMENTS).isNotEmpty())
+        assertTrue(rig.entries(other, Ledgers.MEASUREMENTS).isEmpty() && rig.entries(other, Ledgers.INSTRUMENTS).isEmpty())
+        for (p in listOf(pid, other)) assertFalse("77.77" in rig.storedText(p))
+        assertNoProblems(rig.problems(pid))
+    }
+
+    /** Small steps: the clock the samples are stamped with only moves with [Rig.tick]. */
+    private fun Rig.stream(ms: Int) = repeat(ms / 50) { tick(50) }
+
+    /** A streaming value that already rested on something before the project existed is not a reading of it. */
+    @Test fun aValueRestingSinceBeforeTheProjectIsNotCaptured() = runTest {
+        val rig = Rig(this)
+        rig.connect()
+        val stream = rig.caliper.startStreaming(rig.scope)
+        try {
+            rig.caliper.setTrueValueMm(60.12)
+            rig.stream(3000)
+            rig.createPlate()
+            rig.stream(5000)
+            assertEquals(emptyList(), rig.state.captures)
+            rig.caliper.setTrueValueMm(40.05)
+            rig.stream(5000)
+            assertEquals(listOf(40.05), rig.state.captures.map { it.valueMm })
+        } finally {
+            stream.cancelAndJoin()
+        }
+    }
+
+    /** Opening a project must not turn its real readings SYNTHETIC because a simulator happens to be connected. */
+    @Test fun aSimulatorIsNotCarriedIntoAProjectWithRealReadings() = runTest {
+        val rig = Rig(this)
+        val pid = rig.createPlate()
+        rig.ok(UserEvent.EnterManualReading("60.12", assertNotNull(rig.guidance.active).id))
+        rig.ok(UserEvent.CloseProject)
+        rig.connect()
+        rig.ok(UserEvent.OpenProject(pid))
+        assertFalse(rig.connected)
+        assertTrue(rig.state.notices.any { "SYNTHETIC" in it.text })
+        rig.ok(UserEvent.CloseProject)
+        assertFalse(rig.reopen(pid).manifestSnapshot.synthetic)
+    }
+
+    @Test fun shutdownDisconnectsWithNoProjectOpen() = runTest {
+        val rig = Rig(this)
+        rig.connect()
+        rig.session.shutdown()
+        rig.run()
+        assertFalse(rig.connected)
+        assertNull(rig.caliper.pressButton(), "the instrument is closed")
+    }
+}

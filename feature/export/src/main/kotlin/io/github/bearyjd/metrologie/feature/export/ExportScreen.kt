@@ -125,7 +125,6 @@ public fun ExportScreen(
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.export_formats_title), style = MaterialTheme.typography.titleSmall)
                     GroupRow(ExportGroup.SCRIPTS, R.string.export_format_scripts, R.string.export_format_scripts_body, selection) { selection = selection.toggled(it) }
-                    Text(stringResource(R.string.export_format_freecad) + ": " + stringResource(R.string.export_format_freecad_body), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 48.dp))
                     GroupRow(ExportGroup.DRAWINGS, R.string.export_format_drawings, R.string.export_format_drawings_body, selection) { selection = selection.toggled(it) }
                     GroupRow(ExportGroup.MESHES, R.string.export_format_meshes, R.string.export_format_meshes_body, selection) { selection = selection.toggled(it) }
                     GroupRow(ExportGroup.READINGS, R.string.export_format_readings, R.string.export_format_readings_body, selection) { selection = selection.toggled(it) }
