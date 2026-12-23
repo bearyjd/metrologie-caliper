@@ -70,22 +70,38 @@ class ShareNameTest {
         assertEquals("noext", ShareFiles.shareName("noext", true))
     }
 
-    @Test fun stagedCopyKeepsOriginalAndBytes() {
+    @Test fun theCopyOfAnExportHasAPlaceOfItsOwnAndOldCopiesArePruned() {
         val cache = kotlin.io.path.createTempDirectory("stage").toFile()
-        val src = File(cache, "p_phone_case.stl").also { it.writeText("solid") }
-        val out = ShareFiles.stageForShare(cache, src, true, 5L)
+        val now = 10L * ShareFiles.SHARE_RETENTION_MS
+        val old = ShareFiles.newStagedFile(cache, "old.scad", false, 1L).also { it.writeText("x") }
+        old.parentFile.setLastModified(now - ShareFiles.SHARE_RETENTION_MS - 1)
+        val out = ShareFiles.newStagedFile(cache, "p_phone_case.stl", true, now)
         assertEquals("p_phone_case_PLACEHOLDER.stl", out.name)
-        assertEquals("solid", out.readText()); assertTrue(src.exists())
-        assertTrue(out.path.contains("/shares/"))
+        assertTrue(out.parentFile.isDirectory && !out.exists() && !old.exists())
+        assertTrue(ShareFiles.isShareCopy(cache, out))
+    }
+}
+
+/** A stored export names the caliper with its serial, so only copies the session wrote may leave the app. */
+class ShareOnlyCopiesTest {
+    private val root = generateSequence(File("").absoluteFile) { it.parentFile }.first { File(it, "settings.gradle.kts").isFile }
+
+    @Test fun aStoredFileIsNoShareCopy() {
+        val dir = kotlin.io.path.createTempDirectory("app").toFile()
+        val cache = File(dir, "cache").also { File(it, "shares").mkdirs() }
+        for (p in listOf("files/projects/p-1/exports/e-1/a.scad", "cache/shares/../../files/projects/a.scad", "cache/shares", "cache/shares2/a"))
+            assertFalse(ShareFiles.isShareCopy(cache, File(dir, p)), p)
     }
 
-    @Test fun stagingAMissingSourceThrowsSoTheCallerCanRefuseToShareAnUnmarkedFile() {
-        val cache = kotlin.io.path.createTempDirectory("stage").toFile()
-        val missing = File(cache, "p_phone_case.stl")
-        assertTrue(runCatching { ShareFiles.stageForShare(cache, missing, true, 5L) }.isFailure)
-        // The fallback rule used by the app: the original may be shared only if renaming would not change its name.
-        assertTrue(ShareFiles.shareName(missing.name, true) != missing.name)
-        assertEquals("manifest.json", ShareFiles.shareName("manifest.json", true))
+    @Test fun everyPlaceThatSendsAFileIsKnown() {
+        val sources = root.walkTopDown().onEnter { it.name != "build" && !it.name.startsWith(".") }
+            .filter { it.extension == "kt" && "/src/" in it.invariantSeparatorsPath && "Test/" !in it.invariantSeparatorsPath && "/test/" !in it.invariantSeparatorsPath }.toList()
+        assertTrue(sources.size > 100)
+        // AskMyApp sends the photo the user just took or picked, never a project file.
+        assertEquals(setOf("ShareFiles.kt", "AskMyApp.kt"), sources.filter { "Intent.ACTION_SEND" in it.readText() }.map { it.name }.toSet())
+        // The package, a printable board, and the copy of an export file.
+        assertEquals(mapOf("AppRoot.kt" to 3), sources.associate { it.name to it.readText().split("ShareFiles.sendIntent(").size - 1 }.filterValues { it > 0 })
+        assertFalse("files-path" in File(root, "app/src/main/res/xml/file_paths.xml").readText(), "Android itself refuses a stored file")
     }
 }
 

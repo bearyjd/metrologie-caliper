@@ -159,6 +159,13 @@ public sealed interface UserEvent {
 
     /** Writes a `.metrologie` package of the open project with the given redaction profile to [destination]. */
     public data class SharePackage(val profile: ExportProfile, val destination: Path, val salt: String? = null) : UserEvent
+
+    /**
+     * Copies one stored export file ([ExportFileView.path] of export [exportId]) to [destination] for another app, with the serials and
+     * Bluetooth addresses a SHARE package replaces replaced in the copy. The stored file is not changed. Refused, with no file
+     * written, when that cannot be done; the stored file must then not be handed out in its place.
+     */
+    public data class ShareExportFile(val exportId: String, val path: String, val destination: Path) : UserEvent
     public data class ImportPackage(val archive: Path) : UserEvent
 }
 
