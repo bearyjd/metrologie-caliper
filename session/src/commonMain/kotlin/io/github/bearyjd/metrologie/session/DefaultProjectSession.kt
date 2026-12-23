@@ -343,6 +343,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         is UserEvent.Export -> withDoc { export(it, e.request) }
         UserEvent.CancelExport -> CommandResult.Done()
         is UserEvent.SharePackage -> withDoc { share(it, e) }
+        is UserEvent.ShareExportFile -> withDoc { shareExportFile(it, e) }
         is UserEvent.ImportPackage -> importPackage(e)
     }
 
@@ -1498,6 +1499,14 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         runtimes.values.forEach { it.recorder.flush() }
         val r = ProjectPackager(cfg.fs, codec, storeConfig).export(d.store, e.destination, PackageOptions(profile = e.profile, salt = e.salt))
         exportView = exportView.copy(lastShare = ShareSummary(e.profile.name, e.destination.toString(), r.redaction?.removed.orEmpty()))
+        return CommandResult.Done(e.destination.toString())
+    }
+
+    private suspend fun shareExportFile(d: ProjectDoc, e: UserEvent.ShareExportFile): CommandResult {
+        runtimes.values.forEach { it.recorder.flush() }
+        kotlinx.coroutines.withContext(cfg.workDispatcher) {
+            io.github.bearyjd.metrologie.project.ExportFileShare.copy(cfg.fs, d.store, "exports/${e.exportId}/${e.path}", e.destination)
+        }
         return CommandResult.Done(e.destination.toString())
     }
 

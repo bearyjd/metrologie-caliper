@@ -24,7 +24,7 @@ You can do everything by typing the number from the caliper's display. To start,
 
 Connecting a caliper needs an **open project**, because what the caliper sends is stored in the project. On a fresh install there is none, so **Connect** in the phone-case steps or behind the Home pill does not connect yet. Choose **I'll type the numbers**, create the project, and connect from **Settings** > **Devices** (step 5).
 
-A caliper that types like a keyboard must first be paired in the Android Bluetooth settings. See [INSTRUMENT_SUPPORT.md](INSTRUMENT_SUPPORT.md) for what has been tried.
+A caliper that types like a keyboard must first be paired in the Android Bluetooth settings. **Devices** then lists it under its keyboard name; connect that entry. Only its keys are recorded. After the caliper has been off, press **Disconnect** and connect it again. See [INSTRUMENT_SUPPORT.md](INSTRUMENT_SUPPORT.md) for what has been tried.
 
 The app asks for the Bluetooth permission (**Allow Bluetooth**) only on the caliper screens. It asks for no location permission.
 
@@ -90,6 +90,8 @@ In the files of a plate the holes are where your readings put them. A rectangula
 | `<stem>_outline_case.scad`, `.stl`, `.3mf` | The case around a tapped outline that is not a box; the plain-part files are then left out |
 | `readings.json`, `readings.csv` | Every reading with how it was taken, also those you took again (`current` is false for them) |
 | `export.json` | What the bundle contains and what it rests on |
+
+The share buttons hand out a copy in which the serial number of the caliper is replaced; the file in the project keeps it.
 
 To move a whole project, use the menu of the open project in the Library: **Share package** writes a `.metrologie` file. **Full (private archive)** keeps photos with their EXIF data, instrument serial numbers, Bluetooth addresses and inspector logs, so keep it to yourself. **Share** removes those, and the exported files too (they name the instrument; the receiver can export again). **Import package** reads one back.
 

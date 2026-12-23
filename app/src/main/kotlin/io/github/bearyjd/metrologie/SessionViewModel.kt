@@ -6,11 +6,11 @@ import android.os.Build
 import android.provider.Settings
 import androidx.lifecycle.AndroidViewModel
 import io.github.bearyjd.metrologie.core.model.ToolInfo
+import io.github.bearyjd.metrologie.drivers.android.AndroidHidKeyboards
 import io.github.bearyjd.metrologie.drivers.android.BleInstrumentFactory
 import io.github.bearyjd.metrologie.drivers.android.BlePermissions
 import io.github.bearyjd.metrologie.drivers.android.BleScanner
 import io.github.bearyjd.metrologie.drivers.android.ElapsedRealtimeClock
-import io.github.bearyjd.metrologie.drivers.android.HidDeviceFilter
 import io.github.bearyjd.metrologie.drivers.android.HidKeySink
 import io.github.bearyjd.metrologie.drivers.android.HidWedgeInstrumentFactory
 import io.github.bearyjd.metrologie.drivers.android.RawInputLog
@@ -53,16 +53,16 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Diagnostic log shown on the Instruments screen: HID key events, adverts, GATT tables, notify bytes. */
     val rawLog = RawInputLog(clock)
-    private val hidSink = HidKeySink(HidDeviceFilter(), clock, rawLog)
+    private val hidSink = HidKeySink(clock, rawLog)
     private val registry = DriverRegistry.default()
     private val bleFactory = BleInstrumentFactory(
         BleScanner(), registry, clock, rawLog, scope,
         canScan = { BlePermissions.missing(BlePermissions.grantedNow(app)).isEmpty() },
         idSalt = installSalt(app.filesDir),
     )
-    private val hidFactory = HidWedgeInstrumentFactory(hidSink, registry, clock, rawLog)
+    private val hidFactory = HidWedgeInstrumentFactory(hidSink, AndroidHidKeyboards(app), registry, clock, rawLog)
 
-    /** From `Activity.dispatchKeyEvent`; true when the event came from the instrument keyboard and is consumed. */
+    /** From `Activity.dispatchKeyEvent`; true when the event came from the keyboard connected as the caliper and is consumed. */
     fun onKeyEvent(event: android.view.KeyEvent): Boolean = hidSink.onKeyEvent(event)
 
     /** Scanning and key capture are foreground-only. */
@@ -99,6 +99,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun send(event: UserEvent): CommandResult = session.send(event)
 
     override fun onCleared() {
+        hidFactory.release()
         // Flush raw frames and close the project, then release the scope.
         scope.launch { session.shutdown() }.invokeOnCompletion { scope.cancel() }
     }

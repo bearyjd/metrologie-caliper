@@ -68,8 +68,7 @@ class FactoriesTest {
 
     // ---- HID key filtering
 
-    private val caliperInfo = HidDeviceInfo("GemRed I-DCB", 0x1234, 0x5678, "d1")
-    private val caliperSrc = HidSourceInfo(7, "GemRed I-DCB", 0x1234, 0x5678, virtual = false, alphabetic = true)
+    private val caliperSrc = HidSourceInfo(7, "GemRed I-DCB", 0x1234, 0x5678, virtual = false, alphabetic = true, descriptor = "d1")
     private val imeSrc = HidSourceInfo(-1, "Virtual", 0, 0, virtual = true, alphabetic = true)
     private val gpioSrc = HidSourceInfo(2, "gpio-keys", 0, 0, virtual = false, alphabetic = false)
 
@@ -81,30 +80,27 @@ class FactoriesTest {
         assertNotNull(HidEligibility.ineligibleReason(HidSourceInfo(-1, "x", 1, 1, virtual = false, alphabetic = true)))
     }
 
-    @Test fun sinkCapturesEligibleKeyboardOnlyWhileTheInstrumentIsOpen() {
-        val clock = ManualStampClock()
-        val sink = HidKeySink(HidDeviceFilter(), clock)
-        // Instrument closed: nothing consumed, the user's keyboard keeps working.
-        assertFalse(sink.handle(caliperInfo, true, 8, 3, '1'.code, source = caliperSrc))
-        sink.captureAnyEligible = true
-        assertTrue(sink.handle(caliperInfo, true, 8, 3, '1'.code, source = caliperSrc))
-        assertFalse(sink.handle(HidDeviceInfo("Virtual", 0, 0), true, 8, 3, '1'.code, source = imeSrc), "on-screen keyboard never captured")
-        assertFalse(sink.handle(HidDeviceInfo("gpio-keys", 0, 0), true, 24, 115, 0, source = gpioSrc), "volume keys never captured")
-        assertFalse(sink.handle(caliperInfo, true, 8, 3, '1'.code), "no source info and empty filter: not ours")
+    @Test fun onScreenAndInternalKeysAreNeverTakenEvenIfSelected() {
+        val sink = HidKeySink(ManualStampClock())
+        listOf(imeSrc, gpioSrc).forEach { sink.select(it); assertFalse(sink.handle(it, true, 8, 3, '1'.code)) }
     }
 
-    @Test fun logRecordsIgnoredAndMatchedKeysWithReason() {
+    @Test fun logSaysWhichKeyItWasOnlyForTheConnectedCaliper() {
         val clock = ManualStampClock()
         val log = RawInputLog(clock)
-        val sink = HidKeySink(HidDeviceFilter(), clock, log)
-        sink.captureAnyEligible = true
-        sink.handle(caliperInfo, true, 8, 194, 0, source = caliperSrc)
-        sink.handle(HidDeviceInfo("Virtual", 0, 0), true, 8, 3, '1'.code, source = imeSrc)
+        val sink = HidKeySink(clock, log)
+        sink.select(caliperSrc)
+        sink.handle(caliperSrc, true, 8, 194, 0)
+        sink.handle(imeSrc, true, 8, 3, '1'.code)
         val text = log.render().joinToString("\n")
         assertTrue("scan=194" in text && "kind=F24" in text && "-> instrument" in text, text)
         assertTrue("IGNORED(virtual device" in text, text)
         assertTrue("ignored so far: 1" in text)
         assertTrue("dev='GemRed I-DCB'" in text && "vid=0x1234" in text && "desc=d1" in text)
+        log.clear()
+        sink.handle(HidSourceInfo(9, "Logitech K380", 0x46d, 0xb342, virtual = false, alphabetic = true, descriptor = "k"), true, 44, 25, 'p'.code)
+        val other = log.render().first { "K380" in it }
+        assertFalse("44" in other.substringBefore(" bootMs") || "25" in other.substringBefore(" bootMs").drop(13) || "'p'" in other, other)
     }
 
     // ---- log formatting
@@ -122,7 +118,8 @@ class FactoriesTest {
         val other = RawLogFormat.hidKey(1_000, HidDeviceInfo("Dev", 1, 2, "abcdef0123456789"), k, matched = false, ignoredReason = null)
         assertTrue("not captured" in other)
         assertFalse("char=" in other || "'7'" in other, "non-captured keys must not log the typed character: $other")
-        assertTrue("scan=8 kind=CHAR" in other)
+        assertFalse("keyCode=" in other || "scan=" in other, "nor its codes: $other")
+        assertTrue("kind=CHAR" in other)
         val ign = RawLogFormat.hidKey(1_000, null, k, matched = false, ignoredReason = "virtual")
         assertFalse("char=" in ign)
     }
@@ -138,7 +135,7 @@ class FactoriesTest {
     @Test fun logBuffersAreBoundedNewestFirstAndClearable() {
         val clock = ManualStampClock()
         val log = RawInputLog(clock, maxHid = 3)
-        repeat(5) { n -> log.hidKey(null, KeyInput(KeyKind.CHAR, '0' + n, 1, n, 0, null, true), matched = false) }
+        repeat(5) { n -> log.hidKey(null, KeyInput(KeyKind.CHAR, '0' + n, 1, n, 0, null, true), matched = true) }
         val lines = log.render()
         val hid = lines.takeWhile { !it.startsWith("== BLE") }.drop(1)
         assertEquals(3, hid.size)
