@@ -19,6 +19,7 @@ import io.github.bearyjd.metrologie.drivers.api.ProtocolDecoder
 import io.github.bearyjd.metrologie.drivers.api.RawFrameRecorder
 import io.github.bearyjd.metrologie.drivers.api.StampClock
 import io.github.bearyjd.metrologie.drivers.api.Transport
+import io.github.bearyjd.metrologie.drivers.api.TransportException
 import io.github.bearyjd.metrologie.drivers.decoders.DriverRegistry
 import io.github.bearyjd.metrologie.drivers.decoders.HidWedgeDecoder
 import io.github.bearyjd.metrologie.drivers.decoders.SylvacSdsDecoder
@@ -28,6 +29,7 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 
@@ -276,16 +278,22 @@ class BleInstrumentFactory(
 }
 
 /**
- * HID keyboard-wedge [InstrumentFactory]: one standing offer, "Keyboard-type caliper", bound to the app's [HidKeySink]
- * (fed from `MainActivity.dispatchKeyEvent`) with [HidWedgeDecoder] ticking every [TICK_MS] ms for the silence rule.
- * While the instrument is open the sink consumes the keys of any eligible external keyboard (see [HidEligibility]);
- * keys arrive only while the app is in the foreground and the caliper is already paired in Android Bluetooth settings.
+ * HID keyboard-wedge [InstrumentFactory]: one offer per eligible external keyboard Android lists ([HidEligibility]), named after it, so
+ * that the user chooses which one is the caliper. While that instrument is open the app's [HidKeySink] (fed from
+ * `MainActivity.dispatchKeyEvent`) takes the keys of that one device and of no other; [HidWedgeDecoder] ticks every [TICK_MS] ms for the
+ * silence rule. Keys arrive only while the app is in the foreground and the caliper is already paired in Android Bluetooth settings.
  *
- * UNVERIFIED on hardware: the whole path (does the I-DCB present as a keyboard at all, does F24 arrive and with which
- * scan code, layout effects, the eligibility heuristics).
+ * With no such keyboard there is one offer without a name ([ID]); connecting it is refused and says what to do. Two keyboards of the same
+ * kind with one name or one descriptor are refused as well: the user could not tell which one is being connected.
+ *
+ * When the keyboard goes away (switched off, out of range) the link is lost. It is not picked up again by itself, see [HidKeySink].
+ *
+ * UNVERIFIED on hardware: the whole path (does F24 arrive and with which scan code, layout effects, the eligibility heuristics, the
+ * list of keyboards and the notice that one is gone).
  */
 class HidWedgeInstrumentFactory(
     private val sink: HidKeySink,
+    private val keyboards: HidKeyboards,
     private val registry: DriverRegistry,
     private val clock: StampClock,
     private val log: RawInputLog,
@@ -294,19 +302,53 @@ class HidWedgeInstrumentFactory(
         const val TICK_MS = 50L
         const val LABEL = "Keyboard-type caliper"
         val ID = InstrumentId("hid-keyboard")
+        const val NONE_PRESENT = "Android lists no external keyboard. Pair the caliper in the Bluetooth settings, switch it on, then refresh and connect the entry with its name."
+        const val GONE = "the keyboard is no longer connected to the phone. Switch the caliper on, then connect the entry with its name again."
+        const val ALIKE = "two keyboards look the same to Android, so it is not certain which one is the caliper. Disconnect the other one from the phone, then connect."
+
+        /** The number is Android's, valid while the keyboard stays connected to the phone. It identifies nothing beyond that. */
+        fun idFor(k: HidSourceInfo) = InstrumentId("${ID.v}-${k.deviceId}")
     }
 
-    override fun offers(): List<InstrumentOffer> = listOf(InstrumentOffer(ID, LABEL, "hid-wedge", TransportKind.BLE_HID_KEYS))
+    private val open = java.util.concurrent.ConcurrentHashMap<Int, HidKeyTransport>()
+
+    private val stopWatching = keyboards.watch { deviceId ->
+        sink.deselect(deviceId)
+        open.remove(deviceId)?.let { it.lost(GONE); log.note("keyboard instrument lost: its keyboard went away") }
+    }
+
+    /** Stops listening to Android; the factory is of no use afterwards. */
+    fun release() = stopWatching()
+
+    /** Keyboards that can type text first: the media keys of a device can be listed as a keyboard of their own. */
+    private fun eligible() = keyboards.present().filter { HidEligibility.ineligibleReason(it) == null }.sortedByDescending { it.alphabetic }
+
+    override fun offers(): List<InstrumentOffer> = eligible().map { offer(idFor(it), "$LABEL: ${it.name?.ifBlank { null } ?: "no name"}") }.ifEmpty { listOf(offer(ID, LABEL)) }
+
+    private fun offer(id: InstrumentId, label: String) = InstrumentOffer(id, label, "hid-wedge", TransportKind.BLE_HID_KEYS)
+
+    private fun alike(a: HidSourceInfo, b: HidSourceInfo) = a.deviceId != b.deviceId && a.alphabetic == b.alphabetic &&
+        (a.name.equals(b.name, ignoreCase = true) || a.descriptor != null && a.descriptor == b.descriptor)
 
     override fun create(id: InstrumentId, recorder: RawFrameRecorder, scope: CoroutineScope): Instrument? {
-        if (id != ID) return null
+        val deviceId = if (id == ID) null else (id.v.removePrefix("${ID.v}-").toIntOrNull()?.takeIf { id.v.startsWith("${ID.v}-") } ?: return null)
         val entry = registry.entry("hid-wedge") ?: return null
         val decoder = HidWedgeDecoder()
         val session = "hid-" + clock.now().wall.toEpochMilliseconds()
+        lateinit var raw: HidKeyTransport
+        raw = HidKeyTransport(if (deviceId == null) emptyFlow() else sink.keysOf(deviceId), session, id, clock, onOpen = {
+            if (deviceId == null) throw TransportException(NONE_PRESENT)
+            val k = eligible().firstOrNull { it.deviceId == deviceId } ?: throw TransportException(GONE)
+            if (eligible().any { alike(it, k) }) throw TransportException(ALIKE)
+            open[deviceId] = raw
+            sink.select(k)
+            // Gone between the look and the selection: the notice may have come before there was anything to end.
+            if (eligible().none { it.deviceId == deviceId }) { sink.deselect(deviceId); open.remove(deviceId, raw); throw TransportException(GONE) }
+        })
         val transport = HookedTransport(
-            HidKeyTransport(sink.keys, session, id, clock),
-            onOpened = { sink.captureAnyEligible = true; log.note("keyboard instrument open: capturing keys from eligible external keyboards") },
-            onClosed = { sink.captureAnyEligible = false; log.note("keyboard instrument closed") },
+            raw,
+            onOpened = { log.note("keyboard instrument open: taking the keys of the chosen keyboard only") },
+            onClosed = { if (deviceId != null && open.remove(deviceId, raw)) sink.deselect(deviceId); log.note("keyboard instrument closed") },
         )
         return DecodingInstrument(
             id, entry.type, DriverRef(entry.driverId, decoder.protocolId, decoder.version), transport, decoder, clock, scope,

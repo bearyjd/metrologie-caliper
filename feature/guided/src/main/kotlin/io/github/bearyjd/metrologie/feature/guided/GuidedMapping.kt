@@ -12,6 +12,7 @@ import io.github.bearyjd.metrologie.session.ConflictView
 import io.github.bearyjd.metrologie.session.GuidanceItem
 import io.github.bearyjd.metrologie.session.GuidanceState
 import io.github.bearyjd.metrologie.session.InstrumentView
+import io.github.bearyjd.metrologie.session.LinkView
 import io.github.bearyjd.metrologie.session.SessionViewState
 import io.github.bearyjd.metrologie.ui.design.AssignChoice
 import io.github.bearyjd.metrologie.ui.design.CaptureConfirmModel
@@ -159,9 +160,10 @@ object GuidedMapping {
     fun spreadText(rs: List<SuspectReading>): String? =
         if (rs.size == 2) ValueFormat.mm(kotlin.math.abs(rs[0].valueMm - rs[1].valueMm), 2) else null
 
-    /** The instrument whose live value and jaw declaration the screen shows: connected with a live value first. */
+    /** The instrument whose live value and jaw declaration the screen shows: connected with a live value first, and one whose link is lost only when no other is connected. */
     fun primaryInstrument(state: SessionViewState): InstrumentView? =
-        state.instruments.firstOrNull { it.connected && it.live != null }
+        state.instruments.filter { it.connected && it.link == LinkView.READY }.let { ready -> ready.firstOrNull { it.live != null } ?: ready.firstOrNull() }
+            ?: state.instruments.firstOrNull { it.connected && it.live != null }
             ?: state.instruments.firstOrNull { it.connected }
             ?: state.instruments.firstOrNull()
 

@@ -22,12 +22,15 @@ object RawLogFormat {
         return "${p(t / 3_600_000, 2)}:${p(t / 60_000 % 60, 2)}:${p(t / 1000 % 60, 2)}.${p(t % 1000, 3)}"
     }
 
-    /** One line per key event: key code, scan code, device name and descriptor, timestamps, and what the app did with it. */
+    /**
+     * One line per key event: device name and descriptor, timestamps, and what the app did with it. Which key it was (character, key code,
+     * scan code) is said only for the connected caliper: the codes of another keyboard give away what was typed as well as the characters do.
+     */
     fun hidKey(wallMs: Long, info: HidDeviceInfo?, key: KeyInput, matched: Boolean, ignoredReason: String?): String = buildString {
         append(clock(wallMs)).append(' ')
-        append(if (key.down) "DOWN" else "UP  ").append(" keyCode=").append(key.rawCode).append(" scan=").append(key.scanCode)
+        append(if (key.down) "DOWN" else "UP  ")
+        if (matched) append(" keyCode=").append(key.rawCode).append(" scan=").append(key.scanCode)
         append(" kind=").append(key.kind)
-        // Typed characters are logged only for keys the caliper instrument captured; other keyboards' text is never recorded.
         if (matched) key.char?.let { append(" char='").append(it).append('\'') }
         append(" bootMs=").append(key.timeNanos / 1_000_000)
         append(" dev='").append(info?.name ?: key.device ?: "?").append('\'')
@@ -38,7 +41,7 @@ object RawLogFormat {
             when {
                 ignoredReason != null -> " IGNORED($ignoredReason)"
                 matched -> " -> instrument"
-                else -> " (not captured: no keyboard instrument connected)"
+                else -> " (not captured: not the connected keyboard caliper)"
             },
         )
     }
@@ -166,7 +169,7 @@ class RawInputLog(
     fun render(): List<String> = synchronized(lock) {
         buildList {
             add("== HID key events (newest first, last $maxHid; ignored so far: $ignoredHid) ==")
-            if (hid.isEmpty()) add("(none: pair the caliper in Android Bluetooth settings, keep this app in the foreground and press its data button)")
+            if (hid.isEmpty()) add("(none: pair the caliper in Android Bluetooth settings, keep this app in the foreground and press its data button; key codes are shown once it is connected as an instrument)")
             addAll(hid)
             add("== BLE adverts (${adverts.size} devices, strongest first) ==")
             if (adverts.isEmpty()) add("(none: scanning needs the Nearby devices permission and the Instruments screen open)")
