@@ -62,6 +62,7 @@ public fun ExportScreen(
     onShare: (ExportFileView) -> Unit = {},
     caseMesh: Mesh? = null,
     onShowResult: () -> Unit = {},
+    onComparePrint: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var selection by remember { mutableStateOf(ExportSelection()) }
@@ -161,6 +162,9 @@ public fun ExportScreen(
         }
         message?.let { m -> item { Text(m, color = MaterialTheme.colorScheme.error) } }
         state.export.last?.let { last -> item { BundleCard(last, onShare) } }
+        if (state.project != null) item {
+            OutlinedButton(onClick = onComparePrint) { Text(stringResource(R.string.compare_open)) }
+        }
     }
 }
 

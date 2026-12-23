@@ -10,6 +10,7 @@ import io.github.bearyjd.metrologie.core.model.PlanItemId
 import io.github.bearyjd.metrologie.core.model.PlanRole
 import io.github.bearyjd.metrologie.core.model.PlanStatus
 import io.github.bearyjd.metrologie.core.model.TransportKind
+import io.github.bearyjd.metrologie.core.model.ValueSource
 import io.github.bearyjd.metrologie.core.model.UncertaintyBasis
 import io.github.bearyjd.metrologie.core.model.ValueClass
 import io.github.bearyjd.metrologie.core.model.AssumptionTestStatus
@@ -51,6 +52,10 @@ public data class SessionViewState(
     val sketch: io.github.bearyjd.metrologie.export.CaseSketch? = null,
     /** The outline tapped on a photo (ADR-0018), with its needs-a-reading list, or null when the open project has none. ESTIMATED; never a measurement. */
     val outline: OutlineView? = null,
+    /** The phone's length and width as far as they are known, for drawing and checking [sketch]; null when there is no sketch or neither size is known. */
+    val sketchSize: SketchSize? = null,
+    /** True while no reading is captured because a print is being compared ([UserEvent.SetPrintComparison]). */
+    val comparingPrint: Boolean = false,
 ) {
     public companion object {
         public val EMPTY: SessionViewState = SessionViewState(
@@ -80,7 +85,7 @@ public data class ProjectListItem(
 
 public enum class LinkView { IDLE, CONNECTING, BONDING, SETTING_UP, READY, RECONNECTING, LOST, CLOSED }
 
-/** The newest value an instrument streamed or sent. A live value is not a capture. */
+/** The newest value an instrument streamed or sent. A live value is not a capture. [text] is canonical (mm, deg), so [unit] is that unit and not the one on the instrument's display. */
 public data class LiveReading(val text: String, val unit: String, val atNanos: Long, val kind: String)
 
 public data class InstrumentView(
@@ -99,7 +104,28 @@ public data class InstrumentView(
     val declaredJaw: ContactMode?,
     /** True for simulated instruments (their readings label the project synthetic). */
     val simulated: Boolean,
+    /** The newest gauge-block check of this instrument in the open project, or null: its uncertainties are then placeholders. */
+    val check: InstrumentCheckView? = null,
+    /** Whether [UserEvent.RecordInstrumentCheck] can name it: it has been connected in the open project. */
+    val canRecordCheck: Boolean = false,
 )
+
+/** A recorded gauge-block check, outside jaws. [expandedMm] is U (k = 2) of a reading used uncorrected, [minMm] to [maxMm], for the conditions of the check only. */
+public data class InstrumentCheckView(
+    val id: String,
+    val recordedWall: String,
+    val blocks: Int,
+    val readings: Int,
+    val minMm: Double,
+    val maxMm: Double,
+    val zeroOffsetMm: Double,
+    val scaleErrorPpm: Double,
+    val repeatabilityMm: Double,
+    val expandedMm: Double,
+)
+
+/** The check behind a capture's uncertainty. [errorMm] is what the check found at this length (reading minus true); it is NOT applied to the value. */
+public data class CaptureCheckView(val id: String, val errorMm: Double)
 
 // ---------------------------------------------------------------- guidance
 
@@ -193,6 +219,8 @@ public data class ItemValueView(
     val critical: Boolean,
     val flagged: Boolean,
     val placeholder: Boolean,
+    /** The reading this value came from; null when it is not known. */
+    val measurementId: MeasurementId? = null,
 )
 
 public enum class ConflictKindView { SUSPECT_READING, ASSUMPTION_MISFIT }
@@ -308,6 +336,10 @@ public data class CaptureView(
     val autoConfirmInMs: Long?,
     val note: String?,
     val atNanos: Long,
+    /** Where the reading came from; SIMULATED for every simulated reading, also where the ledger says INSTRUMENT. */
+    val source: ValueSource,
+    /** Non-null when the uncertainty comes from a gauge-block check. */
+    val check: CaptureCheckView? = null,
 )
 
 // ---------------------------------------------------------------- export

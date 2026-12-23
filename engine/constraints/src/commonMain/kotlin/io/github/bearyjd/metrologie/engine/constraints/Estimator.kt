@@ -49,11 +49,25 @@ public data class Reading(
     val valueMm: Double,
     val uncertainty: Uncertainty,
     val confirmation: Confirmation = Confirmation.CONFIRMED_BY_USER,
+    /**
+     * The part of the standard uncertainty that other readings share (an instrument's bias), from 0 to `uncertainty.standard`. It never averages
+     * down: in a parameter or output it adds up linearly, as if every shared error had its worst sign (DATA_MODEL I-16).
+     */
+    val sharedMm: Double = 0.0,
 ) {
+    init { require(sharedMm.isFinite() && sharedMm >= 0.0) { "the shared part of an uncertainty must be finite and not negative" } }
+
+    /** What is left for independent scatter; with [sharedMm] it adds up to the standard uncertainty of a single reading. */
+    internal val independentMm: Double get() = (uncertainty.standard - sharedMm).coerceAtLeast(0.0)
+
     public companion object {
-        /** Builds a reading from a stored [Measurement] associated with [techniqueId] (the association is :session's job). */
+        /**
+         * Builds a reading from a stored [Measurement] associated with [techniqueId] (the association is :session's job). A budget taken from a
+         * calibration record is common to every reading that cites the record: its bias is not corrected, and how much of the rest is
+         * independent from reading to reading is not known. So all of it is [sharedMm].
+         */
         public fun of(m: Measurement, techniqueId: String): Reading =
-            Reading(m.id, techniqueId, m.value.magnitude.asDouble, m.uncertainty, m.confirmation)
+            Reading(m.id, techniqueId, m.value.magnitude.asDouble, m.uncertainty, m.confirmation, if (m.calibrationRefs.isEmpty()) 0.0 else m.uncertainty.standard)
     }
 }
 
@@ -63,10 +77,13 @@ public data class Reading(
  */
 public data class EstimatorOptions(
     val rankTolerance: Double = DEFAULT_RANK_TOLERANCE,
-    /** A reading is flagged when its internally standardised residual exceeds this (two-sided p about 0.001 for 3.29). */
-    val zFlag: Double = 3.29,
-    /** The global chi-square test fails when its survival probability is below this. */
-    val chiAlpha: Double = 0.01,
+    /**
+     * Upper bound on the probability that a set of readings without any gross error is called inconsistent, *for the whole
+     * set* and if the reading sigmas are right. Half goes to the global chi-square test and half to the per-reading test,
+     * the latter divided by the number of distinct residual tests (Bonferroni); with one redundant reading the two are the
+     * same test and it gets all of it. ASSUMED: half of the 1% that AC-09 allows, so that the limit is kept with margin.
+     */
+    val falseAlarmRate: Double = 0.005,
     /** Every used reading needs a redundancy number above this (or [redundancyWaived]) for VERIFIED. */
     val redundancyThreshold: Double = 0.10,
     /** Multiplier of the standard deviation of a check's discrepancy giving its minimal detectable error. */
@@ -141,7 +158,7 @@ public class Analysis internal constructor(
     public val options: EstimatorOptions,
     public val parameterNames: List<String>,
     public val thetaHat: List<Double>,
-    /** Posterior covariance (with the prior) in parameter units, row-major as nested lists. */
+    /** Posterior covariance (with the prior) in parameter units, row-major as nested lists. Treats every reading as independent ([Reading.sharedMm] is not in it). */
     public val posteriorCovariance: List<List<Double>>,
     public val parameters: List<ParameterState>,
     public val eliminated: Map<String, String>,
@@ -201,7 +218,7 @@ public class Analysis internal constructor(
             chiSquare = chiSquare, ledgerHeads = ledgerHeads, estimatorVersion = ESTIMATOR_VERSION, generatedAt = generatedAt,
         )
 
-    public companion object { public const val ESTIMATOR_VERSION: String = "constraints-0.1" }
+    public companion object { public const val ESTIMATOR_VERSION: String = "constraints-0.2" }
 }
 
 private class Row(val reading: Reading, val expr: Expr, val sigma: Double)
@@ -239,7 +256,9 @@ private fun weakestBasis(bases: List<UncertaintyBasis>): UncertaintyBasis = base
  * starting at the prior means, with minimum-norm steps, so determined directions fit the readings exactly (the prior
  * does not pull them) and undetermined directions stay at their prior values. Rank, null space and "determined"
  * come from the readings' Jacobian alone. Posterior covariance adds the prior as ordinary whitened rows; the
- * measurement-only (pseudo-inverse) covariance is used for determined quantities.
+ * measurement-only (pseudo-inverse) covariance is used for determined quantities. The covariance takes readings as independent, so
+ * [Reading.sharedMm] is taken out of it and added linearly to the sigma of every parameter and output. The consistency test keeps the
+ * full sigma: a bias that all readings share is invisible to it, and a large one makes it less sensitive.
  *
  * Thresholds are in [EstimatorOptions] and are HYPOTHESES (Experiments 9 and 10).
  */
@@ -320,27 +339,61 @@ private fun analyseInternal(model: ConstraintModel, all: List<Reading>, o: Estim
     val lev = DoubleArray(m)
     val crit = BooleanArray(m)
     var stdRes = DoubleArray(m) { Double.NaN }
+    var distinctTests = 0
     if (m > 0) {
         val ra = analyseRows(jw, o.rankTolerance)
+        distinctTests = ra.distinctTests
         for (i in 0 until m) { lev[i] = ra.leverage[i]; crit[i] = ra.rankDrop[i] > 0 }
         stdRes = ra.standardisedResiduals(wres)
     }
     val pValue = if (nu >= 1) chiSquareSurvival(chi2, nu) else Double.NaN
+    // Two consistency tests share the false-alarm budget. A fixed per-reading threshold would add up over the readings.
+    val globalFails: Boolean
+    val readingLevel: Double
+    if (distinctTests <= 1) {
+        globalFails = pValue < o.falseAlarmRate
+        readingLevel = o.falseAlarmRate
+    } else {
+        globalFails = pValue < o.falseAlarmRate / 2.0
+        readingLevel = o.falseAlarmRate / 2.0 / distinctTests
+    }
+    val absZ = DoubleArray(m) { if (stdRes[it].isNaN()) 0.0 else abs(stdRes[it]) }
+    val largestZ = absZ.maxOrNull() ?: 0.0
+    val byReading = BooleanArray(m) { absZ[it] > 0.0 && chiSquareSurvival(absZ[it] * absZ[it], 1) < readingLevel }
+    // Only the global test fails: name the largest residual (and its ties), so INCONSISTENT always comes with a suspect.
+    val flags = if (globalFails && byReading.none { it }) BooleanArray(m) { absZ[it] > 0.0 && absZ[it] >= largestZ * (1.0 - 1e-9) } else byReading
     val chi = if (m > 0) ChiSquare(chi2, nu.coerceAtLeast(0), pValue.takeIf { !it.isNaN() }) else null
     val diag = rows.mapIndexed { i, r ->
         val predicted = r.reading.valueMm + wres[i] * r.sigma
         val zi = stdRes[i].takeIf { !it.isNaN() }
         ReadingDiagnostic(
             r.reading.id, r.reading.techniqueId, r.reading.valueMm, predicted, r.reading.valueMm - predicted, r.sigma, zi,
-            lev[i], (1.0 - lev[i]).coerceIn(0.0, 1.0), crit[i], zi != null && abs(zi) > o.zFlag, r.reading.uncertainty.isPlaceholder,
+            lev[i], (1.0 - lev[i]).coerceIn(0.0, 1.0), crit[i], flags[i], r.reading.uncertainty.isPlaceholder,
         )
     }
     val flagged = diag.filter { it.flagged }
-    val consistent = flagged.isEmpty() && (pValue.isNaN() || pValue >= o.chiAlpha)
+    val consistent = flagged.isEmpty()
     val suspects = flagged.map {
         val i = diag.indexOf(it)
         Suspect(it.id, it.techniqueId, it.standardisedResidual!!, it.redundancyNumber, chi2 - wres[i] * wres[i] / (1.0 - lev[i]))
     }.sortedWith(compareByDescending<Suspect> { abs(it.standardisedResidual) }.thenBy { it.redundancyNumber }.thenBy { it.id.v })
+
+    /** Standard deviation of `gz . z` under the covariance [c], with the part the readings share added linearly instead of averaged. */
+    fun sigmaOf(gz: DoubleArray, c: Matrix): Double {
+        val cg = DoubleArray(n) { a -> var s = 0.0; for (b in 0 until n) s += c[a, b] * gz[b]; s }
+        var v = 0.0
+        for (a in 0 until n) v += gz[a] * cg[a]
+        var shared = 0.0
+        for ((i, r) in rows.withIndex()) if (r.reading.sharedMm > 0.0) {
+            var gain = 0.0   // change of the quantity per millimetre of error in reading i
+            for (a in 0 until n) gain += jw[i, a] * cg[a]
+            gain /= r.sigma
+            val independent = r.reading.independentMm
+            v -= gain * gain * (r.sigma * r.sigma - independent * independent)
+            shared += abs(gain) * (r.sigma - independent)
+        }
+        return sqrt(v.coerceAtLeast(0.0)) + shared
+    }
 
     // Parameters.
     val names = model.parameters.map { it.name }
@@ -352,7 +405,7 @@ private fun analyseInternal(model: ConstraintModel, all: List<Reading>, o: Estim
         val direct = rows.indices.filter { r -> abs(abs(jTheta[r][i]) - 1.0) < 1e-9 && jTheta[r].indices.all { k -> k == i || abs(jTheta[r][k]) < 1e-9 } }
         val involved = rows.indices.filter { r -> abs(jTheta[r][i]) > 1e-12 }
         val cls = when { !determined -> ValueClass.ESTIMATED; direct.isNotEmpty() -> ValueClass.MEASURED; else -> ValueClass.INFERRED }
-        val sigma = if (determined) sqrt(scaled(meas, i, i).coerceAtLeast(0.0)) else sqrt(post[i][i].coerceAtLeast(0.0))
+        val sigma = sigmaOf(DoubleArray(n) { if (it == i) s0[i] else 0.0 }, if (determined) meas else postZ)
         val evidence = if (determined) involved.map { EvidenceRef(EvidenceKind.MEASUREMENT, rows[it].reading.id.v) }
         else listOf(EvidenceRef(EvidenceKind.ESTIMATE, "prior:${ps.name}")) + involved.map { EvidenceRef(EvidenceKind.MEASUREMENT, rows[it].reading.id.v) }
         states += ParameterState(
@@ -368,10 +421,7 @@ private fun analyseInternal(model: ConstraintModel, all: List<Reading>, o: Estim
         var frac = 0.0
         for (k in 0 until nullBasis.cols) { var d = 0.0; for (i in 0 until n) d += nullBasis[i, k] * gz[i] / nrm; frac += d * d }
         val determined = frac <= tol
-        val c = if (determined) meas else postZ
-        var v = 0.0
-        for (a in 0 until n) for (b in 0 until n) v += gz[a] * c[a, b] * gz[b]
-        return sqrt(v.coerceAtLeast(0.0)) to determined
+        return sigmaOf(gz, if (determined) meas else postZ) to determined
     }
 
     // Eliminated parameters are ASSUMED: value follows the tie expression.
@@ -387,6 +437,7 @@ private fun analyseInternal(model: ConstraintModel, all: List<Reading>, o: Estim
     }
 
     val baseBasis = weakestBasis(rows.map { it.reading.uncertainty.basis })
+    val sharedBias = rows.any { it.reading.sharedMm > 0.0 }
     val anyPlaceholderReading = rows.any { it.reading.uncertainty.isPlaceholder }
     val readParams = rows.flatMap { model.template.technique(it.reading.techniqueId)!!.expr.params() }.toSet()
     val outputs = model.template.outputs.map { od ->
@@ -410,9 +461,9 @@ private fun analyseInternal(model: ConstraintModel, all: List<Reading>, o: Estim
             standard = sigma.coerceAtLeast(1e-12), effectiveDof = null,
             terms = listOf(UncertaintyTerm(
                 "first-order propagation", TermType.TYPE_B, Distribution.NORMAL, sigma.coerceAtLeast(1e-12), sigma.coerceAtLeast(1e-12),
-                if (placeholder) "PLACEHOLDER: propagated from placeholder reading uncertainties" else if (determined) "propagated from reading uncertainties" else "template prior",
+                if (placeholder) "PLACEHOLDER: propagated from placeholder reading uncertainties" else if (determined) "propagated from reading uncertainties" + (if (sharedBias) "; what readings share (instrument bias) is added linearly, not averaged" else "") else "template prior",
             )),
-            basis = if (placeholder) UncertaintyBasis.PLACEHOLDER else basis, modelVersion = "propagation-1",
+            basis = if (placeholder) UncertaintyBasis.PLACEHOLDER else basis, modelVersion = if (sharedBias) "propagation-2" else "propagation-1",
         )
         val target = o.outputTargetsMm[od.name]
         val gradient = lin.gradient

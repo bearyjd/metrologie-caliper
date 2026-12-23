@@ -27,9 +27,9 @@ import androidx.compose.runtime.Composable
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -67,21 +67,20 @@ internal fun PhoneWizard(
     /** Cancel button: the caller clears the draft and closes. System Back / outside tap is [onDismiss] and keeps the draft. */
     onCancel: () -> Unit = onDismiss,
 ) {
-    var step by rememberSaveable { mutableIntStateOf(resumeStep(draft.step)) }
-    var name by rememberSaveable { mutableStateOf(draft.name) }
-    var l by rememberSaveable { mutableStateOf(draft.length) }
-    var w by rememberSaveable { mutableStateOf(draft.width) }
-    var t by rememberSaveable { mutableStateOf(draft.thickness) }
+    // Everything entered, the sketch's geometry too, is one value saved by its own encode/decode, so a rotation loses none of it.
+    var entry by rememberSaveable(stateSaver = listSaver<WizardDraft, String>(save = { it.encode() }, restore = { WizardDraft.decode(it) })) { mutableStateOf(draft.copy(step = resumeStep(draft.step))) }
+    val step = entry.step; val name = entry.name; val l = entry.length; val w = entry.width; val t = entry.thickness
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    var sketch by remember { mutableStateOf<CaseSketch?>(null) }
-    var typeOnlyChosen by rememberSaveable { mutableStateOf(draft.typeOnly) }
-    LaunchedEffect(step, name, l, w, t, typeOnlyChosen) { onDraftChange(WizardDraft(resumeStep(step), name, l, w, t, typeOnlyChosen)) }
+    LaunchedEffect(entry) { onDraftChange(entry.copy(step = resumeStep(entry.step))) }
     val connected = caliperConnected(instruments)
-    fun goTo(to: Int) { sketch = sketchAfterMove(sketch, step, to); step = to }
+    fun goTo(to: Int) { entry = entry.goTo(to) }
     val problem = phoneCaseProblem(name, l, w, t)
     val request = phoneCaseRequest(name, l, w, t)
-    val sl = l.trim().replace(',', '.').toDoubleOrNull(); val sw = w.trim().replace(',', '.').toDoubleOrNull()
-    val fill = { spec: PhoneSpec -> name = spec.name; l = fmtMm(spec.lengthMm); w = fmtMm(spec.widthMm); t = fmtMm(spec.thicknessMm) }
+    val sl = sizeMm(l); val sw = sizeMm(w)
+    val sketchNow = remember(entry) { entry.sketchNow() }
+    val sketch = remember(sketchNow) { sketchNow?.toCaseSketch() }
+    val sketchReady = remember(sketch, sl, sw) { sketchComplete(sketch, sl, sw) }
+    val fill = { spec: PhoneSpec -> entry = entry.copy(name = spec.name, length = fmtMm(spec.lengthMm), width = fmtMm(spec.widthMm), thickness = fmtMm(spec.thicknessMm)) }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -95,25 +94,28 @@ internal fun PhoneWizard(
                     when (step) {
                         0 -> {
                             LargeTitle(stringResource(R.string.wiz_name_title), subtitle = stringResource(R.string.wiz_name_body))
-                            OutlinedTextField(name, { name = it.take(MAX_NAME_LENGTH) }, label = { Text(stringResource(R.string.phone_case_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(name, { entry = entry.copy(name = it.take(MAX_NAME_LENGTH)) }, label = { Text(stringResource(R.string.phone_case_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
                             AskMyApp(fill)
                             if (assist != null) PhoneLookup(assist, fill)
                         }
                         1 -> {
                             LargeTitle(stringResource(R.string.wiz_size_title), subtitle = stringResource(R.string.wiz_size_body))
                             Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                                OutlinedTextField(l, { l = it.take(7) }, label = { Text(stringResource(R.string.phone_case_length)) }, singleLine = true, modifier = Modifier.weight(1f))
-                                OutlinedTextField(w, { w = it.take(7) }, label = { Text(stringResource(R.string.phone_case_width)) }, singleLine = true, modifier = Modifier.weight(1f))
-                                OutlinedTextField(t, { t = it.take(7) }, label = { Text(stringResource(R.string.phone_case_thickness)) }, singleLine = true, modifier = Modifier.weight(1f))
+                                OutlinedTextField(l, { entry = entry.copy(length = it.take(7)) }, label = { Text(stringResource(R.string.phone_case_length)) }, singleLine = true, modifier = Modifier.weight(1f))
+                                OutlinedTextField(w, { entry = entry.copy(width = it.take(7)) }, label = { Text(stringResource(R.string.phone_case_width)) }, singleLine = true, modifier = Modifier.weight(1f))
+                                OutlinedTextField(t, { entry = entry.copy(thickness = it.take(7)) }, label = { Text(stringResource(R.string.phone_case_thickness)) }, singleLine = true, modifier = Modifier.weight(1f))
                             }
                             Text(stringResource(R.string.phone_lookup_check), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             if (problem != null) Text(problem, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                         }
-                        STEP_CALIPER -> CaliperStep(instruments, selected, { selected = it }, onScan, bluetoothPrompt) { typeOnlyChosen = true; goTo(nextStep(step, true)) }
+                        STEP_CALIPER -> CaliperStep(instruments, selected, { selected = it }, onScan, bluetoothPrompt) { entry = entry.copy(typeOnly = true).goTo(nextStep(step, true)) }
                         STEP_PHOTO -> {
                             LargeTitle(stringResource(R.string.wiz_photo_title), subtitle = stringResource(R.string.wiz_photo_body))
-                            if (sl != null && sw != null && sl > 0 && sw > 0) SketchOnPhoto(sl, sw) { sketch = it }
-                            else Text(stringResource(R.string.wiz_photo_needs_size), style = MaterialTheme.typography.bodyMedium)
+                            if (sl != null && sw != null) SketchOnPhoto(sl, sw, sketchNow) { entry = entry.copy(sketch = it) }
+                            else {
+                                Text(stringResource(R.string.wiz_photo_needs_size), style = MaterialTheme.typography.bodyMedium)
+                                if (entry.sketch != null) Text(stringResource(R.string.wiz_photo_sketch_waits), style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
                         else -> {
                             LargeTitle(stringResource(R.string.wiz_go_title), subtitle = stringResource(R.string.wiz_go_body))
@@ -131,11 +133,11 @@ internal fun PhoneWizard(
                             PairingAction.NONE -> PrimaryButton(stringResource(R.string.wiz_connect), onClick = {}, enabled = false)
                         }
                     } else if (step == STEP_PHOTO) {
-                        PrimaryButton(stringResource(if (photoButton(sketch != null) == PhotoButton.DONE) R.string.wiz_done else R.string.wiz_skip), onClick = { goTo(nextStep(step, connected)) }, enabled = sketchComplete(sketch))
+                        PrimaryButton(stringResource(if (photoButton(sketch != null) == PhotoButton.DONE) R.string.wiz_done else R.string.wiz_skip), onClick = { goTo(nextStep(step, connected)) }, enabled = sketchReady)
                     } else if (step < WIZARD_STEPS - 1) {
                         PrimaryButton(stringResource(if (step == STEP_SIZE && l.isBlank() && w.isBlank() && t.isBlank()) R.string.wiz_skip else R.string.wiz_next), onClick = { goTo(nextStep(step, connected)) }, enabled = problem == null)
                     } else {
-                        PrimaryButton(stringResource(R.string.wiz_start_measuring), onClick = { request?.let { onCreate(it, sketch, typeOnlyChosen && !connected) } }, enabled = request != null && sketchComplete(sketch))
+                        PrimaryButton(stringResource(R.string.wiz_start_measuring), onClick = { request?.let { onCreate(it, sketch, entry.typeOnly && !connected) } }, enabled = request != null && sketchReady)
                     }
                     if (step > 0) SecondaryButton(stringResource(R.string.wiz_back), onClick = { goTo(previousStep(step, connected)) })
                     Spacer(Modifier.height(Space.xs))

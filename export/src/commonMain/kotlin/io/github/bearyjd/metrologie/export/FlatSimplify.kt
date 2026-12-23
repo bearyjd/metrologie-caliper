@@ -31,6 +31,10 @@ internal object FlatSimplify {
     class Stats { var rounds = 0; var removed = 0; var budgetHit = false }
 
     private const val MAX_DEGREE = 64
+    /** No triangle with a doubled area (square mm) of this or less is made. */
+    const val MIN_AREA2: Double = 1e-9
+    /** The same for a mesh that must not get a triangle without area when its coordinates are rounded to 32 bits (4 to 8 millionths of a millimetre at the size of a phone), as an STL does. */
+    const val MIN_AREA2_STL: Double = 1e-4
 
     private class Scratch {
         val a = IntArray(MAX_DEGREE); val b = IntArray(MAX_DEGREE); val ring = IntArray(MAX_DEGREE); val idx = IntArray(MAX_DEGREE)
@@ -45,7 +49,7 @@ internal object FlatSimplify {
 
     fun run(
         mesh: Mesh, tolMm: Double = 1e-3, maxRounds: Int = 64, budgetMs: Long = Long.MAX_VALUE,
-        onProgress: ((Float) -> Unit)? = null, stats: Stats? = null,
+        onProgress: ((Float) -> Unit)? = null, stats: Stats? = null, minArea2: Double = MIN_AREA2,
         elapsedMs: () -> Long = TimeSource.Monotonic.markNow().let { c -> { c.elapsedNow().inWholeMilliseconds } }, // injectable for tests
     ): Mesh {
         val vx = mesh.vertices
@@ -95,7 +99,7 @@ internal object FlatSimplify {
                 if (!planeNormal(vx, tris, inc, s, e, sc.nrm)) continue
                 val n = sc.nrm
                 if (!planar(vx, v, sc.ring, deg, n, tolMm)) continue
-                if (!earClip(vx, sc, deg, n)) continue
+                if (!earClip(vx, sc, deg, n, minArea2)) continue
                 if (duplicatesEdge(tris, inc, start, sc, newEdges, nv)) { dirty[v] = true; next.add(v); continue }
                 var i2 = 0
                 while (i2 < sc.diagN) { newEdges.add(edgeKey(sc.diag[i2], sc.diag[i2 + 1], nv)); i2 += 2 }
@@ -197,7 +201,7 @@ internal object FlatSimplify {
      * ears the one with the shortest new diagonal is clipped first (cheap, and it avoids the fan of long slivers that clipping the first ear
      * each time gives). False on failure.
      */
-    private fun earClip(vx: DoubleArray, sc: Scratch, m: Int, n: DoubleArray): Boolean {
+    private fun earClip(vx: DoubleArray, sc: Scratch, m: Int, n: DoubleArray, minArea2: Double): Boolean {
         val idx = sc.idx; val ring = sc.ring
         val pos = sc.pos
         for (i in 0 until m) { idx[i] = ring[i]; pos[i] = i }
@@ -206,7 +210,7 @@ internal object FlatSimplify {
         // A ring without a reflex or flat corner is convex: every corner is an ear and no vertex can lie inside another's ear, so the
         // point-in-triangle scan is skipped (the common case for a vertex in the middle of a flat face); clipping an ear keeps it convex.
         var convex = true
-        for (i in 0 until m) if (cross(vx, n, idx[if (i == 0) m - 1 else i - 1], idx[i], idx[if (i + 1 == m) 0 else i + 1]) <= 1e-9) { convex = false; break }
+        for (i in 0 until m) if (cross(vx, n, idx[if (i == 0) m - 1 else i - 1], idx[i], idx[if (i + 1 == m) 0 else i + 1]) <= minArea2) { convex = false; break }
         while (size > 3) {
             var best = -1; var bestLen = Double.MAX_VALUE
             for (i in 0 until size) {
@@ -214,7 +218,7 @@ internal object FlatSimplify {
                 val len = dist2(vx, a, c)
                 if (len >= bestLen) continue
                 if (!convex) {
-                    if (cross(vx, n, a, b, c) <= 1e-9) continue
+                    if (cross(vx, n, a, b, c) <= minArea2) continue
                     var inside = false
                     for (j in 0 until size) {
                         val o = idx[j]
@@ -234,7 +238,7 @@ internal object FlatSimplify {
             for (i in best until size - 1) { idx[i] = idx[i + 1]; pos[i] = pos[i + 1] }
             size--
         }
-        if (cross(vx, n, idx[0], idx[1], idx[2]) <= 1e-9) return false
+        if (cross(vx, n, idx[0], idx[1], idx[2]) <= minArea2) return false
         sc.tri[sc.triN++] = idx[0]; sc.tri[sc.triN++] = idx[1]; sc.tri[sc.triN++] = idx[2]
         return true
     }

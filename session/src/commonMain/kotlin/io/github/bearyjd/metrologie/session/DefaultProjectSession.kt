@@ -7,6 +7,9 @@ import io.github.bearyjd.metrologie.core.model.Association
 import io.github.bearyjd.metrologie.core.model.AssociationMethod
 import io.github.bearyjd.metrologie.core.model.AlignmentMethod
 import io.github.bearyjd.metrologie.core.model.AssumptionId
+import io.github.bearyjd.metrologie.core.model.CalibrationId
+import io.github.bearyjd.metrologie.core.model.CalibrationRecord
+import io.github.bearyjd.metrologie.core.model.CalibrationRef
 import io.github.bearyjd.metrologie.core.model.CaptureMethod
 import io.github.bearyjd.metrologie.core.model.ClockStamp
 import io.github.bearyjd.metrologie.core.model.ContactMode
@@ -37,6 +40,7 @@ import io.github.bearyjd.metrologie.core.model.ProjectManifest
 import io.github.bearyjd.metrologie.core.model.ModelJson
 import io.github.bearyjd.metrologie.core.model.Quantity
 import io.github.bearyjd.metrologie.core.model.RawRef
+import io.github.bearyjd.metrologie.core.model.Sha256
 import io.github.bearyjd.metrologie.core.model.TemplateInstance
 import io.github.bearyjd.metrologie.core.model.Timing
 import io.github.bearyjd.metrologie.core.model.TimingQuality
@@ -49,6 +53,7 @@ import io.github.bearyjd.metrologie.core.model.ExportProfile
 import io.github.bearyjd.metrologie.core.model.InstrumentId
 import io.github.bearyjd.metrologie.core.model.isAccepted
 import io.github.bearyjd.metrologie.core.model.isExtremumOrHold
+import io.github.bearyjd.metrologie.core.model.isSimulated
 import io.github.bearyjd.metrologie.drivers.api.DecodedEvent
 import io.github.bearyjd.metrologie.drivers.api.LinkState
 import io.github.bearyjd.metrologie.drivers.api.MeasureMode
@@ -56,6 +61,7 @@ import io.github.bearyjd.metrologie.drivers.decoders.ManualEntryDecoder
 import io.github.bearyjd.metrologie.engine.constraints.ConstraintModel
 import io.github.bearyjd.metrologie.engine.constraints.Reading
 import io.github.bearyjd.metrologie.engine.constraints.TemplateDef
+import io.github.bearyjd.metrologie.engine.constraints.TemplateJson
 import io.github.bearyjd.metrologie.engine.constraints.Templates
 import io.github.bearyjd.metrologie.engine.planner.MeasurementPlanner
 import io.github.bearyjd.metrologie.engine.planner.PlanInput
@@ -107,11 +113,18 @@ private class MData(
     val note: String?,
     val declaredJaw: ContactMode?,
     val simulated: Boolean,
+    /** What the decoder (or the way of capture) took for granted; stored with the reading. */
+    val assumptions: List<String>,
 )
+
+/** The unit values of [d] are kept in ([Quantity] is canonical). */
+private fun canonicalUnit(d: Dimension): String = when (d) { Dimension.LENGTH -> "mm"; Dimension.ANGLE -> "deg"; Dimension.RATIO -> "" }
 
 /** Minimum spacing of state publishes caused by one repeating collector failure. */
 private const val FAILURE_PUBLISH_MS = 1_000L
 private const val FAILURE_QUIET_MS = 60_000L
+
+private const val COMPARING_PRINT = "a print is being compared with the model; leave that screen to measure the part"
 
 internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSession, PipelineHost {
     private val mutex = Mutex()
@@ -138,6 +151,8 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     private var revision = 0L
     private var guidance: GuidanceState? = null
     private var dirty = true
+    /** While true the user measures a print, not the part ([UserEvent.SetPrintComparison]): nothing may become a capture. */
+    private var comparingPrint = false
 
     override val hasOpenProject: Boolean get() = doc != null
 
@@ -307,6 +322,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         is UserEvent.ConnectInstrument -> CommandResult.Rejected("handled elsewhere")
         is UserEvent.DisconnectInstrument -> disconnect(e.id)
         is UserEvent.DeclareJawMode -> declare(e)
+        is UserEvent.RecordInstrumentCheck -> withDoc { recordCheck(it, e) }
         is UserEvent.SelectItem -> withDoc { selectItem(it, e.id, pin = false) }
         is UserEvent.PinItem -> withDoc { selectItem(it, e.id, pin = true) }
         is UserEvent.WaiveItem -> withDoc { waive(it, e.id, e.reason) }
@@ -317,10 +333,12 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         is UserEvent.AssignCapture -> withDoc { assign(it, e.id, e.item) }
         is UserEvent.EnterManualReading -> withDoc { manual(it, e.text, e.item) }
         is UserEvent.CaptureLive -> withDoc { captureLive(it, e.instrument) }
+        is UserEvent.SetPrintComparison -> { if (comparingPrint && !e.on) pipeline.requireMove(runtimes.values); comparingPrint = e.on; CommandResult.Done() }
         is UserEvent.ToggleAssumption -> withDoc { toggleAssumption(it, e.id, e.on) }
         UserEvent.Undo -> withDoc { undoLast() }
         is UserEvent.SetConfirmationPolicy -> { opts = opts.copy(confirmation = e.policy); CommandResult.Done() }
         is UserEvent.SaveSketch -> withDoc { saveSketch(it, e.sketch) }
+        is UserEvent.EditSketch -> withDoc { editSketch(it, e.base, e.sketch) }
         is UserEvent.SaveTappedOutline -> withDoc { saveTappedOutline(it, e.outline, e.retakeMovedReadings) }
         is UserEvent.Export -> withDoc { export(it, e.request) }
         UserEvent.CancelExport -> CommandResult.Done()
@@ -349,12 +367,15 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         if (d != null && (dirty || guidance == null)) { guidance = GuidanceMapper.build(d, 0, false); dirty = false }
         val settling = d?.activeSince?.nanosSince(now)?.let { it > 0 } ?: false
         val g = if (d == null) null else guidance?.copy(revision = revision, settling = settling)
+        val sketch = d?.let { SketchFeatures.current(it.features) }
         flow.value = SessionViewState(
             revision = revision, projects = projects, project = d?.let { listItem(it) }, instruments = instrumentViews(), guidance = g,
             captures = if (d == null) emptyList() else captureViews(d, now), export = exportView, undo = undo.lastOrNull()?.label,
             settings = SettingsView(opts.confirmation), templates = cfg.templates.templates, notices = notices.toList(),
-            sketch = d?.let { SketchFeatures.current(it.features) },
+            sketch = sketch,
             outline = d?.let { outlineView(it) },
+            sketchSize = if (d != null && sketch != null) sketchSize(d) else null,
+            comparingPrint = comparingPrint,
         )
     }
 
@@ -371,8 +392,10 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             InstrumentView(
                 id = o.id, label = o.label, driverId = o.driverId, transport = o.transport, connected = rt != null,
                 link = linkView(link), linkText = linkText(link), battery = rt?.battery, capabilities = rt?.instrument?.capabilities.orEmpty(),
-                live = rt?.live?.takeIf { it.valid && it.value != null }?.let { LiveReading(it.value.toString(), it.display?.unit ?: "mm", it.at.bootNanos, it.kind.name) },
+                live = rt?.live?.takeIf { it.valid && it.value != null }?.let { LiveReading(it.value.toString(), canonicalUnit(it.dimension ?: Dimension.LENGTH), it.at.bootNanos, it.kind.name) },
                 declaredJaw = rt?.declaredJaw, simulated = o.transport == TransportKind.SIMULATED || o.driverId == "sim",
+                check = doc?.checks?.lastOrNull { it.instrument == o.id && InstrumentChecks.isOneDevice(o.transport) }?.let(InstrumentChecks::view),
+                canRecordCheck = InstrumentChecks.isOneDevice(o.transport) && doc?.store?.latest(Ledgers.INSTRUMENTS, o.id.v) != null,
             )
         }
     }
@@ -424,6 +447,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val store = ProjectStore.create(cfg.fs, cfg.projectsRoot / pid, pid, title, storeConfig)
         val hash = store.putTemplate(tmpl.canonicalText())
         check(hash == tmpl.hash) { "stored template hash differs from the template hash (I-20)" }
+        store.putTemplate(TemplateJson.write(tmpl)) // the whole definition with its wording, for readers without this app (ADR-0021)
         val discrete = discreteOf(tmpl, req).mapValues { DiscreteChoice(it.value.toString(), Confirmation.CONFIRMED_BY_USER, ValueSource.USER_ASSUMPTION) }
         val instance = TemplateInstance(
             id = "ti-0001", revision = 1, templateId = tmpl.id, templateHash = tmpl.hash, discrete = discrete,
@@ -514,14 +538,20 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         d.associations += s.associations
         d.decisions += s.planDecisions
         d.features += s.features
+        d.checks += s.calibrations.filterIsInstance<CalibrationRecord.InstrumentCheck>()
         s.assumptions.groupBy { it.id }.forEach { (aid, revs) -> d.assumptions[aid.v] = revs.maxBy { it.revision } }
         for (def in tmpl.assumptions) if (def.id !in d.assumptions) d.assumptions[def.id] = ConstraintModel.defaultAssumption(instance.id, def)
         d.nextMeasurement = (s.measurements.mapNotNull { it.id.v.removePrefix("m-").toIntOrNull() }.maxOrNull() ?: 0) + 1
         d.nextAssociation = (s.associations.mapNotNull { it.id.removePrefix("a-").toIntOrNull() }.maxOrNull() ?: 0) + 1
-        d.nextSnapshot = (s.planSnapshots.mapNotNull { it.id.removePrefix("ps-").toIntOrNull() }.maxOrNull() ?: 0) + 1
+        // Plan and model snapshots share a number, and a model snapshot can be there without its plan (imported package): count the files,
+        // listed or not. A crash can leave an unlisted one, and its number must not be used again with other bytes.
+        val snapshotPaths = store.blobs().map { it.path } + store.unlistedPaths(ProjectPaths.SNAPSHOT_PLAN_DIR) + store.unlistedPaths(ProjectPaths.SNAPSHOT_MODEL_DIR)
+        d.nextSnapshot = (snapshotPaths.mapNotNull { snapshotFile.matchEntire(it)?.groupValues?.get(1)?.toInt() }.maxOrNull() ?: 0) + 1
         for (l in Ledgers.all) store.entries(l).lastOrNull()?.let { d.heads[l.name] = it.hash }
         d.lastIr = s.modelIRs.maxByOrNull { it.id }
         d.lastConfirmedJaw = d.accepted().maxByOrNull { it.sequence }?.contactMode?.takeIf { it != ContactMode.UNSPECIFIED }
+        // A project saved before every feature its readings name was recorded gets the missing records.
+        d.associations.mapNotNull { it.featureId }.distinct().forEach { d.declareFeature(it) }
         doc = d
         store.openNotes.forEach { notice(NoticeLevel.INFO, "Recovery: $it") }
         fold.quarantined.forEach { notice(NoticeLevel.WARN, "Unreadable record kept but not used: ${it.message}") }
@@ -622,6 +652,25 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         return CommandResult.Done()
     }
 
+    /** E2-7. The observations are written before the record that cites them; no measurement is touched. */
+    private suspend fun recordCheck(d: ProjectDoc, e: UserEvent.RecordInstrumentCheck): CommandResult {
+        val known = d.store.latest(Ledgers.INSTRUMENTS, e.id.v)?.payload
+            ?: return CommandResult.Rejected("connect ${e.id.v} in this project first, so that the check names a known instrument")
+        if (!InstrumentChecks.isOneDevice(ModelJson.json.decodeFromJsonElement(InstrumentRef.serializer(), known).transport))
+            return CommandResult.Rejected("the app cannot tell one keyboard-type caliper from another, so a check of one would also be used for the others; readings over this connection stay PLACEHOLDER")
+        val parsed = try { InstrumentChecks.parse(e.request) } catch (r: InstrumentChecks.Refused) { return CommandResult.Rejected(r.reasons) }
+        // Numbered from the ledger and the stored files: a file left by a write that stopped before its record keeps its name.
+        val used = d.store.entries(Ledgers.CALIBRATIONS).map { it.entityId } +
+            d.store.blobs("calibration-observations").map { it.path.substringAfterLast('/').removeSuffix(".observations.json") }
+        val id = CalibrationId("cal-" + pad((used.mapNotNull { it.removePrefix("cal-").toIntOrNull() }.maxOrNull() ?: 0) + 1))
+        val text = ModelJson.json.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), InstrumentChecks.observations(parsed))
+        val blob = d.store.putBlob("calibration/${id.v}.observations.json", text.encodeToByteArray(), refs = listOf("calibrations:${id.v}"))
+        val previous = d.checks.lastOrNull { it.instrument == e.id }
+        d.putCheck(InstrumentChecks.record(parsed, id, e.id, previous, cfg.clock.now(), d.nextMeasurement - 1, io.github.bearyjd.metrologie.core.model.BlobRef(blob.sha256, blob.path, blob.size)))
+        replan(d, persist = true)
+        return CommandResult.Done(id.v)
+    }
+
     private fun instrumentRef(rt: InstrumentRuntime): InstrumentRef {
         val i = rt.instrument.identity.value
         return InstrumentRef(rt.instrument.id, rt.instrument.type, i.manufacturer, i.model, i.serial, i.firmware, rt.instrument.driver, rt.instrument.transportKind)
@@ -663,7 +712,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     private fun readiness(d: ProjectDoc, ir: ModelIR): ExportReadiness {
         // A tapped outline adds its own reasons (a missing reading, the tilt check, a feature that does not fit): ADR-0018 decision 7.
         val blockers = (outlineView(d)?.evaluation?.problems.orEmpty() + ExportBridge.blockers(ir, d.instance, d.accepted())).distinct()
-        val placeholder = d.accepted().any { it.uncertainty.isPlaceholder } || d.plan.snapshot.items.any { it.expectedUncertainty.isPlaceholder }
+        val placeholder = d.placeholderInPlay()
         return ExportReadiness(blockers.isEmpty(), blockers, placeholder, ExportBridge.statusStatement(ir.status, placeholder))
     }
 
@@ -745,6 +794,22 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             ?: Uncertainty.placeholder(opts.planner.sigmaProfile.outsideMm, "placeholder: reading not yet assigned to a technique")
     }
 
+    /**
+     * Budget of a reading and the calibration records behind it. A gauge-block check replaces the placeholder only for a reading the instrument
+     * itself sent, first recorded after the check ([sequence]), that the check covers; everything else (typed values included) stays PLACEHOLDER (I-6).
+     */
+    private fun budgetFor(
+        d: ProjectDoc, item: PlannedMeasurement?, source: ValueSource, instrument: InstrumentRef?, valueMm: Double, sequence: Long, mode: InstrumentMode, resolution: Quantity?,
+    ): Pair<Uncertainty, List<CalibrationRef>> {
+        val tech = item?.let { d.template.technique(it.technique.id) }
+        val check = instrument?.takeIf { source == ValueSource.INSTRUMENT && tech != null }?.let { InstrumentChecks.at(d.checks, it, sequence) }
+        if (check == null || !InstrumentChecks.covers(check, tech!!, valueMm, mode, resolution?.magnitude?.asDouble)) return uncertaintyFor(d, item) to emptyList()
+        return check.derivedUncertainty to listOf(InstrumentChecks.ref(check))
+    }
+
+    private fun budgetFor(d: ProjectDoc, item: PlannedMeasurement?, md: MData) =
+        budgetFor(d, item, md.source, md.instrument, md.value.asDouble, d.nextMeasurement.toLong(), md.instrumentMode, md.resolution)
+
     private fun instrumentMode(m: MeasureMode?): InstrumentMode = when (m) {
         MeasureMode.MIN -> InstrumentMode.MIN; MeasureMode.MAX -> InstrumentMode.MAX; MeasureMode.DELTA -> InstrumentMode.DELTA
         MeasureMode.UNDEFINED -> InstrumentMode.NORMAL; null -> InstrumentMode.UNKNOWN
@@ -756,7 +821,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val quality = if (inc.method == CaptureMethod.HID_WEDGE) TimingQuality.COARSE else TimingQuality.FINE
         return MData(
             ValueSource.INSTRUMENT, instrumentRef(rt), inc.value, inc.display, inc.resolution, instrumentMode(inc.mode), inc.method, inc.receivedAt, quality,
-            RawRef(inc.frames, drv.protocolId, drv.decoderVersion, inc.rawText), inc.note, rt.declaredJaw, rt.simulated,
+            RawRef(inc.frames, drv.protocolId, drv.decoderVersion, inc.rawText), inc.note, rt.declaredJaw, rt.simulated, inc.assumptions,
         )
     }
 
@@ -764,6 +829,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     private fun buildMeasurement(d: ProjectDoc, md: MData, item: PlannedMeasurement?, confirmation: Confirmation, by: ActorInfo?): Measurement {
         val now = cfg.clock.now()
         val accepted = confirmation.isAccepted
+        val (uncertainty, refs) = budgetFor(d, item, md)
         val id = d.newMeasurementId()
         return Measurement(
             id = id, revision = 1, projectId = d.projectId, sequence = id.v.removePrefix("m-").toLong(), source = md.source, instrument = md.instrument,
@@ -771,9 +837,9 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             modeDeclaredBy = when { item == null -> null; md.declaredJaw == item.technique.jawMode -> ModeDeclaredBy.USER; else -> ModeDeclaredBy.PLAN },
             instrumentMode = md.instrumentMode, value = Quantity(Magnitude.Exact(md.value), Dimension.LENGTH),
             display = md.display ?: DisplayFormat("mm", md.value.scale.coerceIn(0, 9)), resolution = md.resolution,
-            uncertainty = uncertaintyFor(d, item),
+            uncertainty = uncertainty, calibrationRefs = refs,
             timing = Timing(md.receivedAt, null, md.quality, null, AlignmentMethod.NONE), captureMethod = md.method, confirmation = confirmation,
-            confirmedAt = if (accepted) now else null, confirmedBy = if (accepted) by else null, raw = md.raw, notes = md.note,
+            confirmedAt = if (accepted) now else null, confirmedBy = if (accepted) by else null, raw = md.raw, notes = md.note, assumptions = md.assumptions,
         )
     }
 
@@ -802,6 +868,11 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     override suspend fun ingest(incoming: IncomingReading) {
         val d = doc ?: return
         val rt = incoming.runtime
+        if (comparingPrint) {
+            notice(NoticeLevel.INFO, "Reading ${incoming.value} mm not used: a print is being compared, so it is not a reading of the part (kept in the raw log)")
+            publish()
+            return
+        }
         val active = d.activeId?.let { item(d, it) }
         val ai = active?.let { ActiveItem(it.id, d.activeSince ?: incoming.receivedAt, d.previousActive, it.technique.jawMode, it.instrument.kind) }
         val decision = AssociationRule.decide(
@@ -838,7 +909,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     private suspend fun capture(
         d: ProjectDoc, md: MData, item: PlannedMeasurement?, attention0: Attention, offered: List<PlanItemId>, method: AssociationMethod, value: Decimal,
     ): CaptureId {
-        val sigma = uncertaintyFor(d, item).standard
+        val sigma = budgetFor(d, item, md).first.standard
         val (verdict, expected) = item?.let { verdictFor(d, it, value.asDouble, sigma) } ?: (Verdict.UNKNOWN to null)
         val extremum = md.instrumentMode.isExtremumOrHold
         val attention = when {
@@ -958,7 +1029,10 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
                 confirmation = if (confirmNow) Confirmation.CONFIRMED_BY_USER else Confirmation.PROPOSED,
                 confirmedAt = if (confirmNow) now else null, confirmedBy = if (confirmNow) userActor else null,
                 raw = RawRef(emptyList(), "manual.entry/1", "0.1.0", text.trim()),
+                // A typed value did not come from the checked instrument, so it does not inherit its check.
+                uncertainty = if (it.calibrationRefs.isEmpty()) it.uncertainty else uncertaintyFor(d, item), calibrationRefs = emptyList(),
                 notes = "corrected by typing from ${m.value.magnitude.asDouble} (${m.captureMethod}, ${m.id.v})" + (m.notes?.let { n -> "; earlier: $n" } ?: ""),
+                assumptions = r.assumptions + "corrected by typing",
             )
         }
         d.notes[cid] = CaptureNote(if (item == null) Attention.UNASSIGNED else if (verdict == Verdict.IMPLAUSIBLE) Attention.IMPLAUSIBLE else Attention.NONE, verdict)
@@ -978,7 +1052,9 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         if (a?.planItemId == itemId) return CommandResult.Done("already assigned")
         val taken = d.accepted().firstOrNull { it.id != m.id && d.liveAssociation(it.id)?.planItemId == itemId }
         if (taken != null) return CommandResult.Rejected("that item already has a confirmed reading; retake it first")
-        val sigma = uncertaintyFor(d, target).standard
+        // The check that existed when the reading arrived, not a later one: assigning does not upgrade an earlier reading.
+        val (budget, refs) = budgetFor(d, target, m.source, m.instrument, m.value.magnitude.asDouble, d.firstSequence(cid), m.instrumentMode, m.resolution)
+        val sigma = budget.standard
         val (verdict, _) = verdictFor(d, target, m.value.magnitude.asDouble, sigma)
         val wasAccepted = m.confirmation.isAccepted
         if (wasAccepted && verdict == Verdict.IMPLAUSIBLE)
@@ -990,7 +1066,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         val extremum = m.instrumentMode.isExtremumOrHold
         revise(d, m, userActor, "assigned to ${target.technique.id}", target, AssociationMethod.USER_ASSIGNED) {
             it.copy(
-                contactMode = target.technique.jawMode, uncertainty = uncertaintyFor(d, target),
+                contactMode = target.technique.jawMode, uncertainty = budget, calibrationRefs = refs,
                 modeDeclaredBy = if (extremum) ModeDeclaredBy.USER else ModeDeclaredBy.PLAN,
             )
         }
@@ -1003,6 +1079,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     }
 
     private suspend fun manual(d: ProjectDoc, text: String, itemId: PlanItemId?): CommandResult {
+        if (comparingPrint) return CommandResult.Rejected(COMPARING_PRINT)
         val now = cfg.clock.now()
         val parsed = ManualEntryDecoder.parse(text, now)
         val r = parsed as? DecodedEvent.Reading ?: return CommandResult.Rejected((parsed as? DecodedEvent.Diagnostic)?.message ?: "not a number: '$text'")
@@ -1014,7 +1091,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         d.pendingFor(target.id)?.let { rejectCapture(d, it, "retake: replaced by a typed reading") }
         val md = MData(
             ValueSource.MANUAL_ENTRY, null, value, r.display, r.resolution, InstrumentMode.NORMAL, CaptureMethod.MANUAL_ENTRY, now, TimingQuality.UNKNOWN,
-            RawRef(emptyList(), "manual.entry/1", "0.1.0", text.trim()), null, null, simulated = false,
+            RawRef(emptyList(), "manual.entry/1", "0.1.0", text.trim()), null, null, simulated = false, assumptions = r.assumptions,
         )
         capture(d, md, target, Attention.NONE, emptyList(), AssociationMethod.USER_ASSIGNED, value)
         d.lastCapture = LastCapture(value, CaptureMethod.MANUAL_ENTRY, now)
@@ -1022,12 +1099,13 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
     }
 
     private suspend fun captureLive(d: ProjectDoc, id: InstrumentId): CommandResult {
+        if (comparingPrint) return CommandResult.Rejected(COMPARING_PRINT)
         val rt = runtimes[id] ?: return CommandResult.Rejected("${id.v} is not connected")
         val s = rt.live?.takeIf { it.kind == io.github.bearyjd.metrologie.drivers.api.ReadingKind.LIVE && it.valid && it.value != null }
             ?: return CommandResult.Rejected("no live value from ${rt.offer.label}")
         if (s.dimension != io.github.bearyjd.metrologie.core.model.Dimension.LENGTH) return CommandResult.Rejected("the live value of ${rt.offer.label} is not a length; only lengths can be captured")
         if (!rt.recorder.ensurePersisted(s.frames)) return CommandResult.Rejected("the raw frame of that value was not recorded")
-        ingest(IncomingReading(rt, s.value!!, CaptureMethod.STREAM_USER_TAP, s.at, s.frames, null, s.display, s.resolution, s.mode, listOf("user tap on a live value"), null))
+        ingest(IncomingReading(rt, s.value!!, CaptureMethod.STREAM_USER_TAP, s.at, s.frames, null, s.display, s.resolution, s.mode, s.assumptions + "user tap on a live value", null))
         return CommandResult.Done()
     }
 
@@ -1112,19 +1190,57 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         return CommandResult.Done(describeChanges(d, before) ?: "assumption updated")
     }
 
-    private companion object { const val SANE_PHONE_MM = 1000.0 }
-
     private suspend fun saveSketch(d: ProjectDoc, sketch: io.github.bearyjd.metrologie.export.CaseSketch): CommandResult {
         // The sketch is often drawn before the phone is measured, so only dimension-free sanity is checked here
         // (finite numbers, size, count). Whether it fits the measured block is checked again at export, which refuses.
-        val problems = sketch.problems(SANE_PHONE_MM, SANE_PHONE_MM, dimensionFree = true)
+        val problems = sketch.problems(SketchCheck.SANE_PHONE_MM, SketchCheck.SANE_PHONE_MM, dimensionFree = true)
         if (problems.isNotEmpty()) return CommandResult.Rejected(problems)
         if (SketchFeatures.current(d.features) == sketch) return CommandResult.Done("no change")
-        // Before the first bump-out is written: an older app must refuse to open (and so to export) a project that holds one (ADR-0017, PROJECT_FORMAT 5.2).
-        if (sketch.bumpouts.isNotEmpty()) d.store.requireReader(SketchFeatures.BUMPOUT_MIN_READER)
+        requireSketchReader(d, sketch)
         for (f in SketchFeatures.revisions(sketch, d.features, FrameRef.Part(d.instance.id))) d.putFeature(f, userActor, "photo sketch saved")
         refreshActive(d, afterConfirm = false)
         return CommandResult.Done("sketch saved")
+    }
+
+    private suspend fun requireSketchReader(d: ProjectDoc, sketch: io.github.bearyjd.metrologie.export.CaseSketch) {
+        // Before the first bump-out is written: an older app must refuse to open (and so to export) a project that holds one (ADR-0017, PROJECT_FORMAT 5.2).
+        if (sketch.bumpouts.isNotEmpty()) d.store.requireReader(SketchFeatures.BUMPOUT_MIN_READER)
+        // The same for a cut-out tapped point by point (ADR-0019): an older app would make the case without that opening.
+        if (sketch.cutouts.any { it.isPolygon }) d.store.requireReader(SketchFeatures.POLYGON_MIN_READER)
+    }
+
+    private suspend fun editSketch(d: ProjectDoc, base: io.github.bearyjd.metrologie.export.CaseSketch, sketch: io.github.bearyjd.metrologie.export.CaseSketch): CommandResult {
+        val saved = SketchFeatures.current(d.features) ?: return CommandResult.Rejected("this project has no saved sketch")
+        if (TapOutlineFeatures.current(d.features) != null) return CommandResult.Rejected("the case of this project is made from its tapped outline, not from a sketch")
+        if (saved != base) return CommandResult.Rejected("the saved sketch has changed since it was opened; open it again")
+        if (saved == sketch) return CommandResult.Done("no change")
+        val problems = SketchCheck.problems(sketch, sketchSize(d))
+        if (problems.isNotEmpty()) return CommandResult.Rejected(problems)
+        requireSketchReader(d, sketch)
+        val before = d.features.toList()
+        val written = SketchFeatures.edit(sketch, before, FrameRef.Part(d.instance.id))
+        putSketch(d, written, "photo sketch edited")
+        undo += UndoStep("change of the sketch") {
+            if (SketchFeatures.current(d.features) != sketch) return@UndoStep CommandResult.Rejected("the sketch has changed since")
+            putSketch(d, SketchFeatures.restore(written, before, d.features), "undo")
+            refreshActive(d, afterConfirm = false)
+            CommandResult.Done("restored")
+        }
+        refreshActive(d, afterConfirm = false)
+        return CommandResult.Done("sketch changed")
+    }
+
+    /** All of them or none: a caller that goes away half way (a rotation) must not leave a sketch that is neither the old nor the new one. */
+    private suspend fun putSketch(d: ProjectDoc, features: List<Feature>, reason: String) =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { for (f in features) d.putFeature(f, userActor, reason) }
+
+    /** See [SketchSize]. A size that is neither determined by readings nor entered or read from a photo is a template default and says nothing about this phone. */
+    private fun sketchSize(d: ProjectDoc): SketchSize? {
+        if (d.template.id != "block") return null
+        val a = d.plan.analysis
+        fun mm(name: String): Double? = (if (a.isDetermined(name)) a.valueOf(name) else d.instance.priors[name]?.takeIf { it.source == ValueSource.VISION || it.source == ValueSource.USER_ASSUMPTION }?.mean)
+            ?.takeIf { it.isFinite() && it > 0 }
+        return SketchSize(mm("L") ?: return null, mm("W") ?: return null, a.isDetermined("L") && a.isDetermined("W"))
     }
 
     // ============================================================ tapped outline (ADR-0018 step F4)
@@ -1189,26 +1305,38 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
 
     // ============================================================ export, share, import
 
+    /**
+     * The model to export, always computed here from the ledgers: a snapshot on disk can come from an imported package and say
+     * anything. The stored one only lends its id and time, and only to a computation that agrees with it in everything else.
+     */
     private suspend fun currentIr(d: ProjectDoc): ModelIR {
-        val ir = d.lastIr
-        if (ir != null && ir.ledgerHeads == d.evidenceHeads()) return ir
+        val stored = d.lastIr
+        if (stored != null && stored.ledgerHeads == d.evidenceHeads() && snapshotId.matches(stored.id)) {
+            val computed = d.plan.analysis.toModelIR(stored.id, d.evidenceHeads(), stored.generatedAt)
+            if (computed == stored) return computed
+        }
         replan(d, persist = true)
         return d.lastIr!!
     }
 
     /**
      * What each reading was taken for. The feature column names the dimension (the label of the template parameter the plan item
-     * targets: length, width, height), because a block has one feature for all three.  Only accepted evidence is exported (rejected and superseded
-     * revisions are not rows), so every exported reading has a live association.
+     * targets: length, width, height), because a block has one feature for all three. Every revision is a row. A rejection writes no
+     * association of its own, so its row says what the rejected revision was taken for. No other revision inherits: a reading that is put
+     * back unassigned by an undo has no association because it has no target, and the assignment that was undone is not its target.
      */
-    private fun ProjectDoc.readingTargets(): Map<MeasurementId, io.github.bearyjd.metrologie.export.ReadingTarget> =
-        measurements.mapNotNull { m ->
+    private fun ProjectDoc.readingTargets(): Map<MeasurementId, io.github.bearyjd.metrologie.export.ReadingTarget> {
+        val counting = active().map { it.id }.toSet()
+        return measurements.mapNotNull { m ->
             val a = liveAssociation(m.id)
-            a ?: return@mapNotNull null
+                ?: m.takeIf { it.confirmation == Confirmation.REJECTED }?.supersedes?.let { liveAssociation(it) }
+                ?: return@mapNotNull null
             val poly = TapOutlineFeatures.current(features)?.let { PhotoOutline.shape(it) as? OutlineShape.Polygon }
             // An outline that is not a box keeps its readings on the block template: say what each one really is, not "length" and "width".
             fun label(param: String): String? = when {
                 poly == null -> template.params.firstOrNull { it.name == param }?.label
+                // The outline may have been changed since a reading that no longer counts, so no edge of the present one is named for it.
+                m.id !in counting && (param == "L" || param == "W") -> "a side of the outline as it was then (which one is not known now)"
                 param == "L" -> "outline edge ${poly.firstEdge + 1} (sets the scale of the tapped outline)"
                 param == "W" -> "outline edge ${(poly.secondEdge ?: -1) + 1} (second reading: the tapped outline is adjusted to it, or it only checks the scale)"
                 else -> "height of the object"
@@ -1217,6 +1345,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             val name = if (dims.isNotEmpty()) dims.joinToString(" / ") else a.featureId?.let { fid -> features.lastOrNull { it.id == fid } }?.templateRole
             m.id to io.github.bearyjd.metrologie.export.ReadingTarget(a.featureId?.v, name, a.planItemId?.v)
         }.toMap()
+    }
 
     private suspend fun export(d: ProjectDoc, req: ExportRequest): CommandResult {
         runtimes.values.forEach { it.recorder.flush() }
@@ -1244,7 +1373,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         }
         var ir = currentIr(d)
         var evidence = d.accepted()
-        var model = ExportBridge.model(ir, d.instance, evidence, policy).getOrElse { return refused(it) }
+        var model = ExportBridge.model(ir, d.instance, evidence, policy, d.store.manifestSnapshot.synthetic).getOrElse { return refused(it) }
         // What was derived from the taps for this export goes into the ledger before the files are made (ESTIMATED, PLACEHOLDER
         // uncertainty), so the export's ledger heads cover it. It is written only once the model has passed every check above, so a
         // refused export leaves no derived record. An export that fails or is cancelled after this point withdraws it (below).
@@ -1253,7 +1382,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             d.putFeature(derived, appActor, "derived from the taps and the readings for an export")
             try { ir = currentIr(d) } catch (e: Throwable) { withdrawDerived(d, derived); throw e }
             evidence = d.accepted()
-            model = ExportBridge.model(ir, d.instance, evidence, policy).getOrElse { e -> withdrawDerived(d, derived); return refused(e) }
+            model = ExportBridge.model(ir, d.instance, evidence, policy, d.store.manifestSnapshot.synthetic).getOrElse { e -> withdrawDerived(d, derived); return refused(e) }
         }
         val frames = if (req.readings) d.store.fold().state.rawFrames else emptyList()
         val targets = if (req.readings) d.readingTargets() else emptyMap()
@@ -1269,7 +1398,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
                 null -> SketchFeatures.current(d.features)
             }
             val caseOutline = (casePlan as? OutlineCasePlan.PolygonCase)?.outline
-            ExportSuite.generate(model, ctx, evidence, frames, ExportFormats(req.scripts, req.drawings, req.meshes, false, req.readings, policy = policy, caseSketch = caseSketch), targets, caseOutline, outlineOnly = caseOutline != null, caseNotes = tapped?.evaluation?.exportNotes.orEmpty()) { p ->
+            ExportSuite.generate(model, ctx, evidence, frames, ExportFormats(req.scripts, req.drawings, req.meshes, false, req.readings, policy = policy, caseSketch = caseSketch), targets, caseOutline, outlineOnly = caseOutline != null, caseNotes = tapped?.evaluation?.exportNotes ?: listOfNotNull(SketchFeatures.EDITED_NOTE.takeIf { d.template.id == "block" && SketchFeatures.edited(d.features) }), allReadings = d.measurements.toList()) { p ->
                 cfg.onExportProgress?.invoke(p)
                 job?.ensureActive()   // cooperative cancel
                 val stage = when {
@@ -1316,21 +1445,32 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         }
     }
 
-    private suspend fun storeBundle(d: ProjectDoc, model: io.github.bearyjd.metrologie.export.ExportModel, ir: ModelIR, bundle: io.github.bearyjd.metrologie.export.ExportBundle, tappedOutline: Boolean = false): CommandResult {
-        // A case from a tapped outline always rests on PLACEHOLDER uncertainty (ADR-0018 decision 3), whatever the readings carry.
-        val placeholder = model.hasPlaceholder || tappedOutline
-        val tappedNote = if (tappedOutline) "The outline, the corner radius and the marked features were tapped on a photo: unmeasured estimates with PLACEHOLDER uncertainty. Only the caliper readings are measurements. Nothing has been printed; no fit or accuracy claim." else null
+    /** Whether the stored folder of [bundle] can hold it as it is: see [foldersDiffer]. A file left there unlisted must be byte for byte one of the bundle's. */
+    private fun fits(d: ProjectDoc, bundle: io.github.bearyjd.metrologie.export.ExportBundle): Boolean {
         val dir = "exports/${bundle.exportId}"
-        val listed = d.store.blobs("export").associateBy { it.path }
-        // Stored files are never rewritten, so a folder that already has its export.json is a finished bundle and that header lists
-        // its files. A file added next to it would be in the folder without a hash or provenance entry. The export id changes with the
-        // set of files (ExportSuite.exportId), so this is not expected to happen; if it does, nothing is written and the export says why.
-        val unlisted = filesMissingFromStoredBundle(listed.keys, dir, bundle.files.map { it.path })
-        if (unlisted.isNotEmpty()) {
-            val reasons = listOf("an export with the id ${bundle.exportId} is already stored and its export.json does not list ${unlisted.joinToString(", ")}; stored files are not rewritten, so nothing was written. This is a fault in the app, not in the readings")
-            exportView = exportView.copy(refusal = reasons)
-            return CommandResult.Rejected(reasons)
-        }
+        val stored = d.store.blobs().associate { it.path to it.sha256 }
+        val wanted = bundle.files.associate { "$dir/${it.path}" to it.sha256 }
+        if (d.store.unlistedPaths(dir).any { wanted[it] != Sha256.hex(d.store.readBlob(it)) }) return false
+        return !foldersDiffer(
+            stored, dir, bundle.files.associate { it.path to it.sha256 },
+            storedHeader = { try { d.store.readBlob("$dir/export.json").decodeToString() } catch (_: Exception) { "" } },
+            newHeader = { bundle.file("export.json").bytes.decodeToString() },
+        )
+    }
+
+    private suspend fun storeBundle(d: ProjectDoc, model: io.github.bearyjd.metrologie.export.ExportModel, ir: ModelIR, generated: io.github.bearyjd.metrologie.export.ExportBundle, tappedOutline: Boolean = false): CommandResult {
+        // A case from a tapped outline always rests on PLACEHOLDER uncertainty (ADR-0018 decision 3), whatever the readings carry.
+        // The same holds for a photo sketch: its cut-outs and bump-outs are estimates without a measured budget (ADR-0015, 0017).
+        val placeholder = model.hasPlaceholder || tappedOutline || SketchFeatures.current(d.features) != null
+        val sketched = !tappedOutline && SketchFeatures.current(d.features) != null
+        val tappedNote = if (sketched && !model.hasPlaceholder) "The corner radius and cut-outs were sketched on a photo: unmeasured estimates with PLACEHOLDER uncertainty. Only the caliper readings are measurements." else if (tappedOutline) "The outline, the corner radius and the marked features were tapped on a photo: unmeasured estimates with PLACEHOLDER uncertainty. Only the caliper readings are measurements. Nothing has been printed; no fit or accuracy claim." else null
+        // Stored files are never rewritten, and never trusted either: a folder that holds other bytes than this export (planted by an
+        // imported package, or written by another version of the app) is left as it is and the export goes to the next free folder.
+        var bundle = generated
+        var copy = 1
+        while (!fits(d, bundle)) bundle = generated.withId("${generated.exportId}-${++copy}")
+        val dir = "exports/${bundle.exportId}"
+        val listed = d.store.blobs().associateBy { it.path }
         for (f in bundle.files) {
             val path = "$dir/${f.path}"
             if (path !in listed) d.store.putBlob(path, f.bytes, "export", f.mediaType)
@@ -1346,7 +1486,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
                 // What is in the folder: a file stored by an earlier export of the same id was kept, so its size and hash are the stored
                 // ones (export.json differs on every run: it holds the manifest hash and the time).
                 bundle.exportId, dir, bundle.files.map { f -> listed["$dir/${f.path}"]?.let { ExportFileView(f.path, f.level.name, it.size.toInt(), it.sha256) } ?: ExportFileView(f.path, f.level.name, f.bytes.size, f.sha256) },
-                placeholder, (listOfNotNull(model.statusLine(), tappedNote) + bundle.warnings).filter { it.isNotBlank() }.joinToString("\n"),
+                placeholder, (listOfNotNull(model.statusLine(photoShape = sketched || tappedOutline), if (model.synthetic) io.github.bearyjd.metrologie.export.ExportModel.SYNTHETIC_STATEMENT else null, tappedNote) + bundle.warnings).filter { it.isNotBlank() }.joinToString("\n"),
             ),
         )
         return CommandResult.Done(bundle.exportId)
@@ -1400,6 +1540,9 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             expectedMm = if (showExpected) note.expectedMm else null, confirmation = m.confirmation, timing = m.timing.quality,
             placeholderUncertainty = m.uncertainty.isPlaceholder, sigmaMm = m.uncertainty.standard,
             autoConfirmInMs = note.autoConfirmAtNanos?.let { ((it - now.bootNanos) / 1_000_000).coerceAtLeast(0) }, note = m.notes, atNanos = m.timing.received.bootNanos,
+            source = if (m.isSimulated) ValueSource.SIMULATED else m.source,
+            check = m.calibrationRefs.firstNotNullOfOrNull { r -> d.checks.firstOrNull { InstrumentChecks.ref(it) == r } }
+                ?.let { c -> InstrumentChecks.errorAt(c, m.value.magnitude.asDouble)?.let { CaptureCheckView(c.id.v, it) } },
         )
     }
 
@@ -1414,18 +1557,31 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
 }
 
 /**
+ * Whether the folder [dir] holds anything that is not part of the new bundle: a file with other bytes, a file the bundle does not
+ * have, or an `export.json` that differs in more than the hash of the project manifest it was made from (that changes with every
+ * export). [stored] is path to SHA-256 of all listed files, [bundle] the same for the new files, relative to [dir]. Files of the
+ * bundle that are not stored yet are no difference: a store that stopped half way is completed.
+ */
+internal fun foldersDiffer(stored: Map<String, String>, dir: String, bundle: Map<String, String>, storedHeader: () -> String, newHeader: () -> String): Boolean {
+    val inFolder = stored.filterKeys { it.equals(dir, ignoreCase = true) || it.startsWith("$dir/", ignoreCase = true) }
+    val others = inFolder.filterKeys { it != "$dir/export.json" }
+    if (others.any { (path, sha) -> !path.startsWith("$dir/") || bundle[path.removePrefix("$dir/")] != sha }) return true
+    if ("$dir/export.json" !in inFolder) return false
+    // A finished folder: its header lists its files, so nothing may be added to it.
+    if (others.size != bundle.size - 1) return true
+    fun comparable(s: String) = manifestHashInHeader.replaceFirst(s, "\"manifestSha256\": null")
+    return comparable(storedHeader()) != comparable(newHeader())
+}
+
+private val manifestHashInHeader = Regex("\"manifestSha256\": \"[0-9a-f]{64}\"")
+private val snapshotId = Regex("ir-[0-9]{4,9}")
+private val snapshotFile = Regex("snapshots/(?:plan/ps|model/ir)-([0-9]{1,8})\\.json")
+
+/**
  * Provenance wording for a rough-size prior, chosen by its source. A prior is ESTIMATED, never MEASURED (I-4); what the
  * wording may say about where it came from depends on the source only, so it never claims a confirmation or a published
  * origin the source does not record.
  */
-/**
- * The files of a new bundle ([bundlePaths], relative to [dir]) that a bundle already stored in [dir] does not hold. Empty when [dir]
- * has no `export.json` yet (nothing stored, or a store that stopped before its last file), and empty when every file is there.
- * Stored files are not rewritten, so a file added to a finished bundle would not be listed in that bundle's `export.json`.
- */
-internal fun filesMissingFromStoredBundle(storedPaths: Set<String>, dir: String, bundlePaths: List<String>): List<String> =
-    if ("$dir/export.json" !in storedPaths) emptyList() else bundlePaths.filter { "$dir/$it" !in storedPaths }
-
 internal fun priorBasis(source: ValueSource): String = when (source) {
     ValueSource.VISION -> "rough size from a photo of the part; ESTIMATED, not measured"
     ValueSource.USER_ASSUMPTION -> "size the user entered or accepted (for example a published or looked-up size), not measured; ESTIMATED, source USER_ASSUMPTION"

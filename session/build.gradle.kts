@@ -11,6 +11,7 @@ kotlin {
             api(libs.okio)
             api(libs.kotlinx.coroutines.core)
             implementation(project(":core:numerics"))
+            implementation(project(":calibration"))
             implementation(project(":engine:planner"))
             implementation(project(":engine:constraints"))
             implementation(project(":drivers:decoders"))
@@ -24,4 +25,26 @@ kotlin {
             implementation(libs.kotlinx.coroutines.test)
         }
     }
+}
+
+// Files for the export check (BACKLOG E6-6): every export of every template, read by scripts/export-check/check.py. Not part of `check`.
+tasks.register<JavaExec>("exportCheckFiles") {
+    description = "Writes the export of every template to build/export-check for scripts/export-check/check.py"
+    val test = kotlin.jvm().compilations["test"]
+    dependsOn(test.compileTaskProvider)
+    classpath(test.output.allOutputs, test.runtimeDependencyFiles)
+    mainClass.set("io.github.bearyjd.metrologie.session.exportcheck.ExportCheckFiles")
+    args(layout.buildDirectory.dir("export-check").get().asFile.path)
+    outputs.dir(layout.buildDirectory.dir("export-check"))
+    outputs.upToDateWhen { false }
+}
+
+// Offline replay of a raw log (BACKLOG E4-15), see src/jvmTest/resources/replay/README.md. Not part of `check`; its tests are.
+tasks.register<JavaExec>("replayLog") {
+    description = "Replays raw instrument logs through the decoder, the session and the planner"
+    val test = kotlin.jvm().compilations["test"]
+    dependsOn(test.compileTaskProvider, "jvmTestProcessResources")
+    classpath(test.output.allOutputs, test.runtimeDependencyFiles)
+    mainClass.set("io.github.bearyjd.metrologie.session.replay.ReplayMainKt")
+    workingDir = rootDir
 }

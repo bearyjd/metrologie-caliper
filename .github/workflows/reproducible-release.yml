@@ -1,0 +1,59 @@
+name: Reproducible release
+
+# BACKLOG E7-1: the unsigned foss release APK, built twice from clean in different directories without the build cache, must be the
+# same bytes. No signing key is used and nothing is published. See scripts/reproducible-release/README.md for what it does not show.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reproducible-release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # No gradle/actions/setup-gradle here: both builds must start with an empty Gradle user home.
+
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0"
+
+      - name: Test the comparison
+        run: python3 -m unittest discover -v -s scripts/reproducible-release
+
+      - name: Build the foss release APK twice and compare the bytes
+        run: |
+          set -o pipefail
+          scripts/reproducible-release/build-twice.sh "$RUNNER_TEMP/reproducible" 2>&1 | tee "$RUNNER_TEMP/reproducible.log"
+
+      - name: Summarise the hashes
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/reproducible.log" ]; then
+            { echo '```'; sed -n '/^sha256 /,$p' "$RUNNER_TEMP/reproducible.log"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload both APKs when they differ
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: unsigned-apks-that-differ
+          path: ${{ runner.temp }}/reproducible/apk/
+          if-no-files-found: ignore
+          retention-days: 7

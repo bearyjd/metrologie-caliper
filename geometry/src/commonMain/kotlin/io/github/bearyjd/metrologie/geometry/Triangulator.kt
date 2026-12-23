@@ -8,7 +8,9 @@ import kotlin.math.max
  *
  * Holes are joined to the outer ring by zero-width bridges (Eberly): holes are processed by descending maximum x,
  * a ray is cast from the hole's rightmost vertex in +x to the nearest edge of the combined polygon, and the hole is
- * joined to the visible vertex (the nearest reflex vertex inside the triangle swept by the ray if there is one).
+ * joined to the visible vertex (the nearest vertex inside the triangle swept by the ray if there is one). A vertex
+ * that already carries a bridge is in the ring more than once; only the copy that has the hole on its inner side will
+ * do, because the ring would cross itself at any other.
  * The weakly simple result is then ear-clipped. No vertex is ever dropped, so collinear points stay vertices and
  * the cap triangles share every edge with the side walls (no T-junctions). Zero-area ears are clipped only when no
  * proper ear exists. Triangle indices refer to [Profile.vertices]; every triangle is counter-clockwise.
@@ -75,28 +77,31 @@ public object Triangulator {
         var p = head
         do {
             val q = p.next
-            if (p.y != q.y && ((p.y <= m.y && q.y >= m.y) || (p.y >= m.y && q.y <= m.y))) {
+            // The inside is left of an edge, so the ray leaves through one that goes up. A bridge is an edge in both directions.
+            if (p.y != q.y && p.y <= m.y && q.y >= m.y) {
                 val x = p.x + (m.y - p.y) * (q.x - p.x) / (q.y - p.y)
                 if (x >= m.x - epsL && x < bestX - epsL) {
                     bestX = x
                     when {
-                        abs(x - p.x) <= epsL -> { hit = p; exact = true }
-                        abs(x - q.x) <= epsL -> { hit = q; exact = true }
-                        else -> { hit = if (p.x > q.x) p else q; exact = false }
+                        // Both coordinates: every point of a vertical edge has the x of its ends.
+                        abs(x - p.x) <= epsL && abs(m.y - p.y) <= epsL -> { hit = p; exact = true }
+                        abs(x - q.x) <= epsL && abs(m.y - q.y) <= epsL -> { hit = q; exact = true }
+                        else -> { hit = if (p.x >= q.x - epsL) p else q; exact = false }
                     }
                 }
             }
             p = q
         } while (p !== head)
         val h = hit ?: throw GeometryException("hole is not inside the outer ring (no ray hit)")
-        if (exact) return h
-        // Nearest reflex vertex inside triangle (M, I, P) wins, by smallest angle to the ray.
+        if (exact) return copyFacing(h, m)
+        // Nearest vertex inside triangle (M, I, P) that has M on its inner side wins, by smallest angle to the ray. Not only
+        // reflex ones: a bridge can split a reflex corner into two convex copies.
         var best = h
         var bestTan = abs(h.y - m.y) / max(h.x - m.x, epsL)
         var bestDist = (h.x - m.x) * (h.x - m.x) + (h.y - m.y) * (h.y - m.y)
         p = head
         do {
-            if (p !== h && p.x - m.x > epsL && cross(p.prev, p, p.next) < -epsA &&
+            if (p !== h && p.x - m.x > epsL && facesInside(p, m) &&
                 inTriangle(m.x, m.y, bestX, m.y, h.x, h.y, p.x, p.y, epsA)
             ) {
                 val tan = abs(p.y - m.y) / (p.x - m.x)
@@ -106,6 +111,20 @@ public object Triangulator {
             p = p.next
         } while (p !== head)
         return best
+    }
+
+    /** Whether the segment from [k] towards [m] starts on the inner (left) side of the ring at this copy of the vertex. */
+    private fun facesInside(k: Node, m: Node): Boolean {
+        val before = cross(k.prev, k, m) > 0
+        val after = cross(k, k.next, m) > 0
+        return if (cross(k.prev, k, k.next) >= 0) before && after else before || after
+    }
+
+    /** The copy of vertex [k] that has [m] on its inner side. */
+    private fun copyFacing(k: Node, m: Node): Node {
+        var p = k
+        do { if (coincident(p, k, 0.0) && facesInside(p, m)) return p; p = p.next } while (p !== k)
+        return k
     }
 
     private fun coincident(a: Node, b: Node, eps: Double): Boolean = abs(a.x - b.x) <= eps && abs(a.y - b.y) <= eps

@@ -28,7 +28,10 @@ public enum class ConfirmationPolicy {
     TIMED,
 }
 
-/** An instrument the app can connect to (paired, discovered, simulated). */
+/**
+ * An instrument the app can connect to (paired, discovered, simulated). [id] must stand for one physical device, because a gauge-block
+ * check is applied by it; the exception is `BLE_HID_KEYS`, where all calipers share one id and no check is accepted.
+ */
 public data class InstrumentOffer(val id: InstrumentId, val label: String, val driverId: String, val transport: TransportKind)
 
 /**
@@ -117,7 +120,7 @@ public class TemplateCatalogue(private val options: List<TemplateOption>) {
     }
 
     public companion object {
-        /** All built-in templates. `exportable` mirrors what `:export` can build today (plate 2x2, block, cylinder). */
+        /** All built-in templates. `exportable` mirrors what `:export` can build today: all of them. */
         public fun default(): TemplateCatalogue = TemplateCatalogue(
             listOf(
                 TemplateOption(
@@ -126,11 +129,11 @@ public class TemplateCatalogue(private val options: List<TemplateOption>) {
                 ),
                 TemplateOption("block", "Rectangular block", exportable = true),
                 TemplateOption("cylinder", "Cylinder", exportable = true),
-                TemplateOption("cylinder_hollow", "Hollow cylinder", exportable = false),
-                TemplateOption("cylinder_hollow_blind", "Cylinder with blind bore", exportable = false),
-                TemplateOption("stepped_shaft", "Stepped shaft", listOf(DiscreteOption("steps", "Number of steps", 2, 8, 3)), exportable = false),
-                TemplateOption("l_bracket", "L-bracket", exportable = false),
-                TemplateOption("slot_plate", "Plate with a through slot", exportable = false),
+                TemplateOption("cylinder_hollow", "Hollow cylinder", exportable = true),
+                TemplateOption("cylinder_hollow_blind", "Cylinder with blind bore", exportable = true),
+                TemplateOption("stepped_shaft", "Stepped shaft", listOf(DiscreteOption("steps", "Number of steps", 2, 8, 3)), exportable = true),
+                TemplateOption("l_bracket", "L-bracket", exportable = true),
+                TemplateOption("slot_plate", "Plate with a through slot", exportable = true),
             ),
         )
     }

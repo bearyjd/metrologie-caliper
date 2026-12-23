@@ -56,7 +56,11 @@ public data class CaseOutline(val vertices: List<OutlinePointMm>, val height: Ca
      * (the rule and the sentence of [CaseSketch.notices]). Empty when there is nothing to say and when there are [problems].
      */
     public fun notices(cutouts: List<CaseCutout> = emptyList(), bumpouts: List<CaseBumpout> = emptyList(), stepMm: Double = 0.3): List<String> =
-        OutlinePlan.analyse(this, cutouts, bumpouts, stepMm).second?.notices.orEmpty()
+        nearMisses(cutouts, bumpouts, stepMm).map { it.sentence }
+
+    /** The facts behind [notices], for a screen that words them itself. */
+    public fun nearMisses(cutouts: List<CaseCutout> = emptyList(), bumpouts: List<CaseBumpout> = emptyList(), stepMm: Double = 0.3): List<PlugNearMiss> =
+        OutlinePlan.analyse(this, cutouts, bumpouts, stepMm).second?.nearMisses.orEmpty()
 
     public companion object {
         public const val MIN_VERTICES: Int = 3
@@ -117,8 +121,8 @@ internal class OutlinePlan(
     val outL: Double, val outW: Double,
     val holes: List<FloorHole>, val notches: List<EdgeFeature>, val bumps: List<EdgeFeature>,
     val minX: Double, val minY: Double, val maxX: Double, val maxY: Double,
-    /** Sentences for the user about a bump-out box that was a near miss ([CaseOutline.notices]). Not part of the geometry. */
-    val notices: List<String> = emptyList(),
+    /** The bump-out boxes that were a near miss ([CaseOutline.nearMisses]). Not part of the geometry. */
+    val nearMisses: List<PlugNearMiss> = emptyList(),
 ) {
     val n: Int get() = xs.size
 
@@ -304,7 +308,7 @@ internal class OutlinePlan(
                 max(max(sd(ox - x0, oy - y0), sd(ox - x1, oy - y0)), max(sd(ox - x1, oy - y1), sd(ox - x0, oy - y1)))
 
             val slack = CaseSketch.EDGE_SLACK; val minSize = CaseSketch.MIN_SIZE; val nearLimit = CaseSketch.EDGE_NEAR_MISS; val mmDec = CaseSketch.MM_DECIMALS
-            val notices = ArrayList<String>()
+            val nearMisses = ArrayList<PlugNearMiss>()
             /**
              * A near miss of [miss] on the edge of [p] with another edge about as near: the rule of [nearMissAmbiguous] in the frames
              * of the polygon's edges. Another edge counts when the box misses its line by at most the near-miss limit, the box's
@@ -321,6 +325,8 @@ internal class OutlinePlan(
             cutouts.forEachIndexed { i, c ->
                 val name = "cut-out ${i + 1} (${c.role})"
                 when {
+                    // Not reachable from the app: marks on a tapped outline are boxes (ADR-0019). Refused, never cut as the bounding box.
+                    c.isPolygon -> problems += "$name was tapped as a shape, which is not built in a case around a tapped outline yet; mark it with a box"
                     listOf(c.x0, c.y0, c.x1, c.y1).any { !it.isFinite() } -> problems += "cut-out ${i + 1} has a value that is not a number"
                     c.x1 - c.x0 < minSize || c.y1 - c.y0 < minSize -> problems += "$name is smaller than $minSize mm"
                     sd(ox - (c.x0 + c.x1) / 2, oy - (c.y0 + c.y1) / 2) > 0 -> problems += "$name is centred outside the outline"
@@ -383,7 +389,7 @@ internal class OutlinePlan(
                                 problems += "$name is too close to another wall of the outline: the bulge would run into that wall, so it is not built"
                             rangeOk -> {
                                 bumps += EdgeFeature("bump-out", p.edge, p.ax, p.ay, p.tx, p.ty, atan2(p.ty, p.tx) * 180 / PI, p.s0, p.s1, b.protrusionMm)
-                                if (nearMiss) notices += CaseSketch.nearMissNotice(name, miss, inside = p.nMax < 0)
+                                if (nearMiss) nearMisses += CaseSketch.nearMiss(i + 1, miss, inside = p.nMax < 0)
                             }
                         }
                     }
@@ -403,7 +409,7 @@ internal class OutlinePlan(
             if (points > CaseOutline.MAX_GRID_POINTS)
                 problems += "the case would be ${Fmt.num(maxX - minX, 1)} by ${Fmt.num(maxY - minY, 1)} by ${Fmt.num(totalH, 1)} mm, too large to build on the device at ${Fmt.num(stepMm)} mm detail; a smaller object or a lower one is needed"
             if (problems.isNotEmpty()) return problems to null
-            return problems to OutlinePlan(xs, ys, h.valueMm, outL, outW, holes, notches, bumps, minX, minY, maxX, maxY, notices)
+            return problems to OutlinePlan(xs, ys, h.valueMm, outL, outW, holes, notches, bumps, minX, minY, maxX, maxY, nearMisses)
         }
 
         /** sin of 1 degree: neighbouring edges that turn back on each other within this are refused as doubling back. */
@@ -535,7 +541,26 @@ internal class OffsetShape(private val xs: DoubleArray, private val ys: DoubleAr
         return if (p <= level) -d else d
     }
 
+    /** Number of closed curves the boundary consists of: pieces that share an end belong to one curve. */
+    fun loops(): Int {
+        val n = ns + na
+        val ends = DoubleArray(4 * n) // two ends (x, y) per piece
+        for (i in 0 until ns) for (k in 0 until 4) ends[4 * i + k] = seg[4 * i + k]
+        for (i in 0 until na) for (k in 0 until 2) {
+            ends[4 * (ns + i) + 2 * k] = arc[6 * i] + r * arc[6 * i + 2 + 2 * k]; ends[4 * (ns + i) + 2 * k + 1] = arc[6 * i + 1] + r * arc[6 * i + 3 + 2 * k]
+        }
+        val parent = IntArray(n) { it }
+        fun find(i: Int): Int { var a = i; while (parent[a] != a) a = parent[a]; return a }
+        for (i in 0 until n) for (j in 0 until i) for (a in 0..1) for (b in 0..1) {
+            val dx = ends[4 * i + 2 * a] - ends[4 * j + 2 * b]; val dy = ends[4 * i + 2 * a + 1] - ends[4 * j + 2 * b + 1]
+            if (dx * dx + dy * dy < SAME_END * SAME_END) parent[find(i)] = find(j)
+        }
+        return (0 until n).count { parent[it] == it }
+    }
+
     companion object {
+        /** Ends of two boundary pieces closer than this (mm) are one point: far above rounding, far below anything that is built. */
+        private const val SAME_END: Double = 1e-4
         /** Distance reported for an empty set: far outside anything the case generator builds. */
         const val EMPTY: Double = 1e6
     }

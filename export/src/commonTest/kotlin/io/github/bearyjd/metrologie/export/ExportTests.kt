@@ -1,6 +1,8 @@
 package io.github.bearyjd.metrologie.export
 
+import io.github.bearyjd.metrologie.core.model.Measurement
 import io.github.bearyjd.metrologie.core.model.ModelStatus
+import io.github.bearyjd.metrologie.core.model.TransportKind
 import io.github.bearyjd.metrologie.core.model.ValueClass
 import io.github.bearyjd.metrologie.testing.fixtures.GoldenProject
 import io.github.bearyjd.metrologie.testing.fixtures.GoldenProjects
@@ -12,9 +14,18 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
+/**
+ * The readings of a golden project as a real instrument would have left them. The projects were written by the simulator, and an export of
+ * simulated readings says so in every file ([SyntheticExportTest]); the tests of what an ordinary export looks like, the pinned bytes
+ * among them, need readings that are not simulated. Nothing the exports print but the simulator's mark changes.
+ */
+internal fun hardwareReadings(p: GoldenProject): List<Measurement> = p.state.measurements.map { m ->
+    m.copy(instrument = m.instrument?.copy(transport = TransportKind.BLE_GATT, driver = m.instrument!!.driver.copy(driverId = "sylvac")))
+}
+
 internal fun modelOf(p: GoldenProject, policy: PlaceholderPolicy = PlaceholderPolicy.LABEL): ExportModel {
     val ir = p.state.modelIRs.single()
-    return ExportModel.from(ir, p.state.templateInstances.firstOrNull(), p.state.measurements, policy)
+    return ExportModel.from(ir, p.state.templateInstances.firstOrNull(), hardwareReadings(p), policy)
 }
 
 class ModelAndPolicyTest {
@@ -248,6 +259,36 @@ class MeshExportTest {
         }
     }
 
+    /** Found by the export check (E6-6): at a fixed 0.005 mm chord error a 6 mm cylinder lost 0.21 % of its volume; the limit is 0.1 %. */
+    @Test fun aThinCylinderKeepsItsVolume() {
+        for (d in listOf(1.0, 3.0, 6.02, 13.0, 30.0, 150.0)) {
+            val g = PartGeometry.Cylinder(d, 20.0)
+            assertTrue(abs(g.mesh().signedVolume() / g.analyticVolume() - 1) < 5e-4, "D = $d")
+        }
+    }
+
+    @Test fun aPlateWithItsOwnRowsUsesThemAndOneWithoutKeepsTheAssumedLayout() {
+        val own = PartGeometry.Plate(60.0, 40.0, 4.0, 5.0, 10.0, 38.0, eyMm = 8.0, pyMm = 19.0)
+        assertEquals(listOf(10.0 to 8.0, 48.0 to 8.0, 10.0 to 27.0, 48.0 to 27.0), own.holeCentres())
+        val assumed = PartGeometry.Plate(60.0, 40.0, 4.0, 5.0, 10.0, 38.0)
+        assertEquals(listOf(10.0 to 10.0, 48.0 to 10.0, 10.0 to 30.0, 48.0 to 30.0), assumed.holeCentres())
+        assertFailsWith<IllegalArgumentException> { PartGeometry.Plate(60.0, 40.0, 4.0, 5.0, 10.0, 38.0, eyMm = 8.0, pyMm = 30.0) }
+        assertFailsWith<IllegalArgumentException> { PartGeometry.Plate(60.0, 40.0, 4.0, 5.0, 10.0, 38.0, eyMm = 8.0, pyMm = 4.0) }
+    }
+
+    /** A stored bundle is never rewritten, so an export whose shape was corrected needs another id; the others keep theirs. */
+    @Test fun onlyExportsWhoseShapeWasCorrectedGetANewId() {
+        val cylinder = modelOf(GoldenProjects.cylinder()); val plate = modelOf(GoldenProjects.fourHolePlate())
+        for (m in listOf(cylinder, plate)) { assertEquals(emptyList(), ExportSuite.shapeMarks(m, ExportOptions(), null)); assertEquals(idBeforeCase3mf(m), ExportSuite.exportId(m)) }
+        val ir = GoldenProjects.fourHolePlate().state.modelIRs.single()
+        val rows = ExportModel.from(ir.copy(parameters = ir.parameters + ir.parameters.first { it.name == "ex" }.copy(name = "ey")), null, GoldenProjects.fourHolePlate().state.measurements)
+        assertEquals(listOf("plate-rows-from-readings"), ExportSuite.shapeMarks(rows, ExportOptions(), null))
+        assertTrue(ExportSuite.exportId(rows) != idBeforeCase3mf(rows))
+        assertEquals(listOf("case-edges-kept"), ExportSuite.shapeMarks(modelOf(GoldenProjects.block()), ExportOptions(), null))
+        assertEquals(emptyList(), ExportSuite.shapeMarks(modelOf(GoldenProjects.block()), ExportOptions(meshes = false), null))
+        assertEquals(listOf("case-edges-kept", "sketch-labelled"), ExportSuite.shapeMarks(modelOf(GoldenProjects.block()), ExportOptions(caseSketch = CaseSketch(3.0, emptyList())), null))
+    }
+
     @Test fun plateAnalyticVolumeMatchesFixtureNumbers() {
         val g = PartGeometry.from(modelOf(GoldenProjects.fourHolePlate())) as PartGeometry.Plate
         assertEquals((60.12 * 40.05 - 4 * PI * 8.01 * 8.01 / 4) * 6.0, g.analyticVolume(), 1e-9)
@@ -394,7 +435,7 @@ class DataExportTest {
         val lines = s.trimEnd().split("\n")
         val data = lines.filter { !it.startsWith("#") }
         assertEquals(1 + p.state.measurements.size, data.size)
-        assertTrue(lines[0].startsWith("# Metrologie") && lines[1].contains("PLACEHOLDER"))
+        assertTrue(lines[0].startsWith("# Metrologie") && lines.any { it.startsWith("# ") && it.contains("PLACEHOLDER") })
         assertTrue(data[0].startsWith("id,revision"))
         val row = data.first { it.startsWith("m-L,") }
         assertTrue(row.contains(",60.12,"))
@@ -409,12 +450,28 @@ class DataExportTest {
         val csv = MeasurementExport.csv(ms, p.state.rawFrames, targets = targets)
         val data = csv.trimEnd().split("\n").filter { !it.startsWith("#") }
         val header = data[0].split(",")
-        assertEquals(listOf("feature_id", "feature", "plan_item_id"), header.takeLast(3))
+        assertEquals(listOf("feature_id", "feature", "plan_item_id", "current", "superseded_by", "synthetic", "assumptions"), header.takeLast(7), "columns are only ever appended")
         assertEquals("LENGTH", data.first { it.startsWith("m-L,") }.split(",")[header.indexOf("quantity")], "quantity stays LENGTH/ANGLE")
-        assertTrue(data.first { it.startsWith("m-L,") }.endsWith(",f-width,Width,pi-1234abcd"))
-        assertTrue(data.drop(1).filter { !it.startsWith("m-L,") }.all { it.endsWith(",,,") }, "unassociated rows have blank feature columns")
+        assertTrue(data.first { it.startsWith("m-L,") }.endsWith(",f-width,Width,pi-1234abcd,true,,true,"))
+        assertTrue(data.drop(1).filter { !it.startsWith("m-L,") }.all { l -> l.split(",").subList(header.indexOf("feature_id"), header.indexOf("current")).all { it.isEmpty() } }, "unassociated rows have blank feature columns")
         val json = MeasurementExport.json(ms, p.state.rawFrames, targets = targets)
-        assertTrue(json.contains("\"formatVersion\": 2") && json.contains("\"feature\": \"Width\""))
+        assertTrue(json.contains("\"formatVersion\": 3") && json.contains("\"feature\": \"Width\""))
+    }
+
+    @Test fun csvNeutralisesFormulaCellsButNotReadings() {
+        fun quoted(n: String) = if (n.any { it == ',' || it == '"' }) "\"" + n.replace("\"", "\"\"") + "\"" else n
+        for (n in listOf("-12.50", "+3", "0.01", "-1e-3", "60.12", "-12,50", "+.5", "-.5", "-12.50 mm", "+12,5mm", "-0.5 in", "-1,234.5", "-12.5 deg", "-12.5\"", "-12.5''"))
+            assertEquals(quoted(n), MeasurementExport.csvField(n), n)
+        for (f in listOf("=1+1", "+cmd", "-cmd", "@SUM(A1)", "\t=1", "\r=1", "\n=1", "\uFF1D1+1", "-1+2", "+1;cmd", "-12.50 mm+A1", "+.", "-", "-12 \"x\""))
+            assertTrue(MeasurementExport.csvField(f).removePrefix("\"").startsWith("'"), f)
+        assertEquals("\"'=a,b\"", MeasurementExport.csvField("=a,b"))
+
+        val m = p.state.measurements.first()
+        val hostile = m.copy(notes = "=HYPERLINK(\"x\")", instrument = m.instrument!!.copy(make = "@SUM(A1)"))
+        val target = mapOf(m.id to ReadingTarget("-f()", "+cmd", null))
+        val s = MeasurementExport.csv(listOf(hostile), p.state.rawFrames, targets = target)
+        for (cell in listOf("\"'=HYPERLINK(\"\"x\"\")\"", ",'@SUM(A1)", ",'-f()", ",'+cmd")) assertTrue(cell in s, "$cell in $s")
+        assertTrue("=HYPERLINK(\\\"x\\\")" in MeasurementExport.json(listOf(hostile)), "the JSON keeps the text as it was")
     }
 
     @Test fun unresolvedRawIsFlaggedNotDropped() {
@@ -457,5 +514,34 @@ class DataExportTest {
         val b = ExportSuite.generate(m, ctx, emptyList(), emptyList(), ExportOptions(readings = false))
         for (f in b.files.filter { it.level != ExportLevel.MESH }) assertTrue(!f.bytes.decodeToString().contains("WARNING: PLACEHOLDER"), f.path)
         assertTrue(b.file("export.json").bytes.decodeToString().contains("\"placeholderUncertainty\": false"))
+    }
+}
+
+class ScriptInjectionTest {
+    private fun model(change: (io.github.bearyjd.metrologie.core.model.ModelIR) -> io.github.bearyjd.metrologie.core.model.ModelIR): ExportModel {
+        val p = GoldenProjects.fourHolePlate()
+        return ExportModel.from(change(p.state.modelIRs.single()), p.state.templateInstances.firstOrNull(), p.state.measurements)
+    }
+    private fun renamed(to: String) = model { ir -> ir.copy(parameters = ir.parameters.map { if (it.name == "T") it.copy(name = to) else it }) }
+
+    @Test fun aParameterNameThatIsNotAnIdentifierIsRefusedAndNotRepeated() {
+        for (bad in listOf("x=1\nimport os", "a b", "__import__('os')", "1x", "", "\u00e9")) {
+            val e = assertFailsWith<ExportRefused>(bad) { renamed(bad) }
+            if (bad.isNotEmpty()) assertTrue(e.reasons.none { bad in it }, bad)
+        }
+    }
+
+    @Test fun aRepeatedParameterNameIsRefused() { assertFailsWith<ExportRefused> { renamed("L") } }
+
+    @Test fun aModelIdThatPythonWouldReadAsAnEncodingIsRefused() {
+        for (bad in listOf("x coding=raw_unicode_escape", "coding:utf-7", "a\nb", "")) assertFailsWith<ExportRefused>(bad) { model { it.copy(id = bad) } }
+    }
+
+    @Test fun storedTextStaysOnItsCommentLine() {
+        val m = model { it.copy(estimatorVersion = "v\nimport os\r\u0085\u2028\u0000x") }
+        for (s in listOf(Scripts.openScad(m), Scripts.cadQuery(m), Scripts.build123d(m), Scripts.freeCadMacro(m))) {
+            assertTrue(s.lines().none { it.startsWith("import os") })
+            assertTrue(s.none { it != '\n' && (it.isISOControl() || it == '\u2028') })
+        }
     }
 }

@@ -8,6 +8,7 @@ import io.github.bearyjd.metrologie.export.CaseBumpout
 import io.github.bearyjd.metrologie.export.CaseCutout
 import io.github.bearyjd.metrologie.export.CaseSketch
 import io.github.bearyjd.metrologie.export.CutoutRole
+import io.github.bearyjd.metrologie.export.OutlinePointMm
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -35,6 +36,26 @@ class SketchSaveTest {
         assertTrue(saved.all { it.decision == FeatureDecision.PROPOSED && it.geometryUncertainty == null })
         rig.ok(UserEvent.OpenProject(id))
         assertEquals(sk, rig.state.sketch)
+    }
+
+    @Test fun aRadiusThatWasNotFoundIsStoredAsAssumedAndComesBackSo() = runTest {
+        val rig = Rig(this)
+        val id = rig.createPlate()
+        val default = CaseSketch(8.0, listOf(cam), cornerAssumed = true)
+        rig.ok(UserEvent.SaveSketch(default))
+        rig.ok(UserEvent.CloseProject)
+        val store = rig.reopen(id)
+        assertEquals(emptyList(), store.verify().map { it.message })
+        val corner = store.fold().state.features.single { it.id.v == "sketch-corner" }
+        assertEquals(ValueClass.ASSUMED, corner.valueClass)
+        assertEquals("1.0", store.manifestSnapshot.minReaderVersion, "an older reader may still open it")
+        assertTrue("ASSUMED" in corner.basis && "ESTIMATED" !in corner.basis, corner.basis)
+        assertEquals(ValueClass.ESTIMATED, store.fold().state.features.single { it.id.v == "sketch-cutout-1" }.valueClass)
+        rig.ok(UserEvent.OpenProject(id))
+        assertEquals(default, rig.state.sketch)
+        // the same number read from a photo is another statement, so saving it is a change
+        rig.ok(UserEvent.SaveSketch(default.copy(cornerAssumed = false)))
+        assertEquals(false, rig.state.sketch!!.cornerAssumed)
     }
 
     @Test fun resavingWritesNewRevisionsAndKeepsRemovedCutoutsAsRejected() = runTest {
@@ -70,6 +91,42 @@ class SketchSaveTest {
         val far = CaseSketch(400.0, listOf(CaseCutout(CutoutRole.PORT, 390.0, 0.0, 410.0, 10.0)))
         rig.ok(UserEvent.SaveSketch(far))
         assertEquals(far, rig.state.sketch)
+    }
+
+    @Test fun aTappedShapeSurvivesReopenAndRaisesTheMinimumReader() = runTest {
+        val rig = Rig(this)
+        val id = rig.createPlate()
+        rig.ok(UserEvent.SaveSketch(CaseSketch(9.0, listOf(cam))))
+        assertEquals("1.0", rig.reopen(id).manifestSnapshot.minReaderVersion, "boxes only: any 1.x reader may open it")
+        val ell = CaseCutout.polygon(CutoutRole.CAMERA, listOf(-45.0 to -25.0, -20.0 to -25.0, -20.0 to -15.0, -33.3 to -15.0, -33.3 to -5.0, -45.0 to -5.0).map { OutlinePointMm(it.first, it.second) })
+        val four = CaseCutout.polygon(CutoutRole.CAMERA, listOf(0.0 to -9.0, 9.0 to 0.0, 0.0 to 9.0, -9.0 to 0.0).map { OutlinePointMm(it.first, it.second) })
+        val sk = CaseSketch(9.0, listOf(ell, btn, four))
+        rig.ok(UserEvent.SaveSketch(sk))
+        assertEquals("no change", (rig.ok(UserEvent.SaveSketch(sk)) as CommandResult.Done).message)
+        rig.ok(UserEvent.CloseProject)
+        val store = rig.reopen(id)
+        assertEquals(emptyList(), store.verify().map { it.message })
+        assertEquals("1.3", store.manifestSnapshot.minReaderVersion)
+        val f = store.fold().state.features.filter { it.id.v == "sketch-cutout-1" }.maxBy { it.revision }
+        assertEquals("cutout-polygon:CAMERA", f.templateRole)
+        assertEquals(ValueClass.ESTIMATED, f.valueClass)
+        assertEquals(FeatureDecision.PROPOSED, f.decision)
+        rig.ok(UserEvent.OpenProject(id))
+        assertEquals(sk, rig.state.sketch, "the points come back in the order tapped, and four points are not read as a box")
+        rig.ok(UserEvent.SaveSketch(CaseSketch(9.0, listOf(cam))))
+        assertEquals(CaseSketch(9.0, listOf(cam)), rig.state.sketch, "a box can take the place of a shape")
+    }
+
+    @Test fun aShapeThatCrossesItselfIsNotSavedAndAnUnreadableOneIsReported() = runTest {
+        val rig = Rig(this)
+        rig.createPlate()
+        val crossed = CaseCutout.polygon(CutoutRole.CAMERA, listOf(0.0 to 0.0, 9.0 to 9.0, 9.0 to 0.0, 0.0 to 9.0).map { OutlinePointMm(it.first, it.second) })
+        val r = rig.send(UserEvent.SaveSketch(CaseSketch(9.0, listOf(crossed))))
+        assertTrue(r is CommandResult.Rejected && r.toString().contains("crosses or touches itself"), r.toString())
+        assertNull(rig.state.sketch)
+        val fs = SketchFeatures.revisions(CaseSketch(8.0, listOf(crossed)), emptyList(), io.github.bearyjd.metrologie.core.model.FrameRef.Part("p"))
+        for (damaged in listOf(fs.map { if (it.geometry != null) it.copy(templateRole = "cutout-polygon:DOOR") else it }, fs.map { it.copy(geometry = null) }))
+            assertTrue(SketchFeatures.current(damaged)!!.problems(150.0, 70.0).single().contains("not a number"))
     }
 
     private val plug = CaseBumpout(BumpoutKind.EDGE, -5.0, 20.0, 5.0, 25.0, 4.5)

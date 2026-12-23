@@ -15,6 +15,8 @@ include(":drivers:api", ":drivers:decoders")
 include(":project", ":session", ":geometry", ":export")
 include(":perception:api", ":perception:markeronly", ":perception:fiducial", ":perception:shape")
 include(":testing:fixtures")
+// JVM command-line tools
+include(":cli")
 // Android
 include(":drivers:android")
 include(":ui:design")

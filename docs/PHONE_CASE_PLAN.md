@@ -52,7 +52,7 @@ A phone does not fit the existing 126 x 126 mm stage (derived: roughly 160 x 75 
 
 | # | PR | Test |
 |---|---|---|
-| 1 | Land the Gemini client as is (generateContent); update `docs/sources/gemini-api-2026-12-13.md` with today's findings | `GeminiWireTest`; a check that foss/airgap merged manifests have no INTERNET and no `assist` classes |
+| 1 | Land the Gemini client as is (generateContent); update `docs/sources/gemini-api-2026-12-13.md` with today's findings | `GeminiWireTest`; a check that the `foss` merged manifest have no INTERNET and no `assist` classes |
 | 2 | "Phone case" start with typed size and the confirm screen, all flavours | State tests: implausible size blocked; priors are `USER_ASSUMPTION`; never "determined" |
 | 3 | arcore: key entry, per-upload consent, capture, downscale, EXIF strip, prefill the confirm screen | Re-encoded JPEG has no EXIF and a bounded long side; fake `PhoneAssist` failures map to messages; no call without consent |
 | 4 | Identification experiment on the owner's phones (front, back, angled), written to `docs/results/` | Name right or wrong; size error against the caliper |

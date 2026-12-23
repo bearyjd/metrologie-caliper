@@ -20,10 +20,10 @@ class BumpoutTest {
 
     @Test fun aCaseWithoutBumpoutsIsByteIdenticalToTheOneBuiltBeforeBumpoutsExisted() {
         // Hashes taken from the code on main before this change (same inputs, header "x").
-        assertEquals("a84a335581cc587ae9544b7a82d372e4f5489107060e1f68592da7469edfc3b8", sha(Stl.binary(CaseMesh.build(120.0, 70.0, 8.0), "x")))
+        assertEquals("a84a335581cc587ae9544b7a82d372e4f5489107060e1f68592da7469edfc3b8", sha(Stl.binary(CaseMesh.build(120.0, 70.0, 8.0, keepEdges = false), "x")))
         val cuts = listOf(CaseCutout(CutoutRole.CAMERA, -45.0, -25.0, -20.0, -5.0), CaseCutout(CutoutRole.BUTTON, 58.0, -10.0, 60.0, 5.0))
         val withEmpty = CaseSketch(9.0, cuts, emptyList())
-        assertEquals("ef7f134928e6cae86dc4bddc6f176148abf7c6b811eb23b83d254539ca91ea32", sha(Stl.binary(CaseMesh.build(120.0, 70.0, 8.0, withEmpty), "x")))
+        assertEquals("ef7f134928e6cae86dc4bddc6f176148abf7c6b811eb23b83d254539ca91ea32", sha(Stl.binary(CaseMesh.build(120.0, 70.0, 8.0, withEmpty, keepEdges = false), "x")))
         assertEquals(caseStlHeaderText(false), caseStlHeaderText(false, bumpout = false))
     }
 
@@ -138,10 +138,12 @@ class BumpoutTest {
     @Test fun theStlHeaderPutsTheBumpoutNoteFirstWithinTheEightyBytes() {
         val mesh = Mesh(doubleArrayOf(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0), intArrayOf(0, 1, 2))
         for (hit in listOf(true, false)) {
+            val sketch = Stl.binary(mesh, caseStlHeaderText(hit, sketched = true)).copyOfRange(0, 80).decodeToString()
+            assertTrue("ESTIMATED (PLACEHOLDER)" in sketch && sketch.trimEnd().endsWith("not print-verified") && hit == ("PARTLY SIMPLIFIED" in sketch), sketch)
             val text = caseStlHeaderText(hit, bumpout = true)
             assertTrue(4 + text.length <= 80, "fits: ${4 + text.length}")
             val header = Stl.binary(mesh, text).copyOfRange(0, 80).decodeToString()
-            assertTrue("BUMP-OUT ESTIMATED, margin ASSUMED" in header && header.trimEnd().endsWith("not print-verified"), header)
+            assertTrue("BUMP-OUT ESTIMATED (PLACEHOLDER)" in header && header.trimEnd().endsWith("not print-verified"), header)
             assertEquals(hit, "PARTLY SIMPLIFIED" in header, header)
             assertTrue(header.startsWith(if (hit) "bin PARTLY SIMPLIFIED" else "bin BUMP-OUT ESTIMATED"), header)
         }

@@ -33,10 +33,12 @@ public object CaseDesign {
 
 /**
  * Phone case as a triangle mesh built on the device (no OpenSCAD needed): the case is a signed-distance field (rounded-rectangle
- * shell minus pocket, screen opening and cut-outs) turned into a surface with naive surface nets. Resolution [stepMm] limits
- * detail: sharp inner edges are rounded by about one step. Coordinates match the OpenSCAD script: back on z = 0, corner at the origin.
+ * shell minus pocket, screen opening and cut-outs) turned into a surface with surface nets. Resolution [stepMm] limits
+ * detail; a cell with a sharp edge or corner in it gets its vertex on that edge ([Extract.sharpen]). Without that every edge was cut
+ * off by up to a step, which took 0.14 to 0.38 % off the volume (found by the export check, E6-6; the limit of AC-14 is 0.1 %). Coordinates match the OpenSCAD script: back on z = 0, corner at the origin.
  * [onProgress] gets a monotone 0..1 and may throw to abort: with [simplify] the field sampling covers 0 to [SIMPLIFY_START], the simplification stage
  * [SIMPLIFY_START] to just under 1 (an estimate of the share done, not a time), and 1 is sent once when the mesh is complete; without it sampling covers 0..1.
+ * [keepEdges] = false gives the edges cut off as before E6-6 (reference for tests).
  * [prune] = false samples every grid point (reference for tests). [simplifyBudgetMs] caps the wall time of the simplification: when it runs out the
  * partly simplified mesh (same shape, more triangles) is returned.
  * [stats], when given, is filled in by the simplification; [FlatSimplify.Stats.budgetHit] tells the caller the file is a partly simplified, non-reproducible variant.
@@ -61,7 +63,7 @@ public object CaseMesh {
         }
     }
 
-    private fun rrect(px: Double, py: Double, cx: Double, cy: Double, w: Double, h: Double, r: Double): Double {
+    internal fun rrect(px: Double, py: Double, cx: Double, cy: Double, w: Double, h: Double, r: Double): Double {
         val rr = max(0.01, min(r, min(w, h) / 2 - 0.01))
         val qx = abs(px - cx) - (w / 2 - rr); val qy = abs(py - cy) - (h / 2 - rr)
         val ox = max(qx, 0.0); val oy = max(qy, 0.0)
@@ -70,7 +72,7 @@ public object CaseMesh {
 
     private fun slab(d2: Double, z: Double, z0: Double, z1: Double): Double = max(d2, max(z0 - z, z - z1))
 
-    internal fun build(lengthMm: Double, widthMm: Double, thicknessMm: Double, sketch: CaseSketch? = null, stepMm: Double = 0.3, onProgress: ((Float) -> Unit)? = null, prune: Boolean = true, simplify: Boolean = true, simplifyBudgetMs: Long = SIMPLIFY_BUDGET_MS, stats: FlatSimplify.Stats? = null): Mesh {
+    internal fun build(lengthMm: Double, widthMm: Double, thicknessMm: Double, sketch: CaseSketch? = null, stepMm: Double = 0.3, onProgress: ((Float) -> Unit)? = null, prune: Boolean = true, simplify: Boolean = true, simplifyBudgetMs: Long = SIMPLIFY_BUDGET_MS, stats: FlatSimplify.Stats? = null, keepEdges: Boolean = true): Mesh {
         require(lengthMm > 0 && widthMm > 0 && thicknessMm > 0 && stepMm >= 0.1) { "sizes must be positive, step at least 0.1 mm" }
         sketch?.problems(lengthMm, widthMm)?.takeIf { it.isNotEmpty() }?.let { throw ExportRefused(it) }
         val fit = CaseDesign.FIT; val wall = CaseDesign.WALL; val lip = CaseDesign.LIP; val lipT = CaseDesign.LIP_T
@@ -81,9 +83,11 @@ public object CaseMesh {
         val cx = outL / 2; val cy = outW / 2
         val m = CaseDesign.CUT_MARGIN
         val cuts = ArrayList<Box>()
+        val shapes = ArrayList<CutoutPolygon.Opening>() // cut-outs tapped point by point (ADR-0019), through the floor
         sketch?.cutouts?.forEach { c ->
             val xa = cx - c.x1 - m; val xb = cx - c.x0 + m; val ya = cy - c.y1 - m; val yb = cy - c.y0 + m
-            if (c.role == CutoutRole.CAMERA) cuts += Box(xa, xb, ya, yb, -1.0, wall + 1)
+            if (c.isPolygon) shapes += CutoutPolygon.Opening(c, cx, cy, outlineRound(stepMm))
+            else if (c.role == CutoutRole.CAMERA) cuts += Box(xa, xb, ya, yb, -1.0, wall + 1)
             else {
                 val mx = (c.x0 + c.x1) / 2; val my = (c.y0 + c.y1) / 2
                 val dLeft = mx + lengthMm / 2; val dRight = lengthMm / 2 - mx; val dTop = my + widthMm / 2; val dBottom = widthMm / 2 - my
@@ -119,12 +123,19 @@ public object CaseMesh {
             d = max(d, -cav)
             d = max(d, -slab(rrect(x, y, cx, cy, cavL - 2 * lip, cavW - 2 * lip, max(0.01, corner + fit - lip)), z, wall - 0.01, totalH + 1))
             for (b in cuts) d = max(d, -b.sdf(x, y, z))
+            if (shapes.isNotEmpty()) {
+                // -slab(sd, z, -1, wall + 1) = min(-sd, inZ), so where d is at least inZ already the polygon need not be measured.
+                val inZ = min(z + 1, wall + 1 - z)
+                if (d < inZ) for (s in shapes) d = max(d, min(-s.sd(x, y), inZ))
+            }
             d
         }
-        val dense = surfaceNets(fn, -2 * stepMm - padLo, -2 * stepMm - padFront, -2 * stepMm, outL + 2 * stepMm + padHi, outW + 2 * stepMm + padBack, totalH + 2 * stepMm, stepMm, prune,
-            if (!simplify || onProgress == null) onProgress else { p -> onProgress(p * SIMPLIFY_START) })
+        val raw = surfaceNets(fn, -2 * stepMm - padLo, -2 * stepMm - padFront, -2 * stepMm, outL + 2 * stepMm + padHi, outW + 2 * stepMm + padBack, totalH + 2 * stepMm, stepMm, prune,
+            if (!simplify || onProgress == null) onProgress else { p -> onProgress(p * SIMPLIFY_START) }, keepEdges, wellComposed = shapes.isNotEmpty())
+        val dense = if (shapes.isEmpty()) raw else dropSlivers(raw, outlineRound(stepMm)) // without a tapped shape nothing here changes for a sketch of boxes (ADR-0019)
         if (!simplify) return dense
-        val slim = FlatSimplify.run(dense, budgetMs = simplifyBudgetMs, stats = stats, onProgress = onProgress?.let { cb -> { q -> cb(SIMPLIFY_START + (SIMPLIFY_DONE - SIMPLIFY_START) * q) } })
+        val slim = FlatSimplify.run(dense, budgetMs = simplifyBudgetMs, stats = stats, onProgress = onProgress?.let { cb -> { q -> cb(SIMPLIFY_START + (SIMPLIFY_DONE - SIMPLIFY_START) * q) } },
+            minArea2 = if (shapes.isEmpty()) FlatSimplify.MIN_AREA2 else FlatSimplify.MIN_AREA2_STL)
         onProgress?.invoke(1f)
         return slim
     }
@@ -153,7 +164,7 @@ public object CaseMesh {
      * it ([OutlinePlan]). Refuses with [ExportRefused] for anything [CaseOutline.problems] lists. Everything about the outline is ESTIMATED;
      * no fit is claimed and nothing has been printed. The parameters after [bumpouts] are those of [build].
      */
-    internal fun buildOutline(outline: CaseOutline, cutouts: List<CaseCutout> = emptyList(), bumpouts: List<CaseBumpout> = emptyList(), stepMm: Double = 0.3, onProgress: ((Float) -> Unit)? = null, prune: Boolean = true, simplify: Boolean = true, simplifyBudgetMs: Long = SIMPLIFY_BUDGET_MS, stats: FlatSimplify.Stats? = null): Mesh {
+    internal fun buildOutline(outline: CaseOutline, cutouts: List<CaseCutout> = emptyList(), bumpouts: List<CaseBumpout> = emptyList(), stepMm: Double = 0.3, onProgress: ((Float) -> Unit)? = null, prune: Boolean = true, simplify: Boolean = true, simplifyBudgetMs: Long = SIMPLIFY_BUDGET_MS, stats: FlatSimplify.Stats? = null, keepEdges: Boolean = true): Mesh {
         require(stepMm >= 0.1) { "step at least 0.1 mm" }
         val plan = OutlinePlan.of(outline, cutouts, bumpouts, stepMm)
         val fit = CaseDesign.FIT; val wall = CaseDesign.WALL; val lip = CaseDesign.LIP; val lipT = CaseDesign.LIP_T
@@ -195,7 +206,7 @@ public object CaseMesh {
             d
         }
         val dense = surfaceNets(fn, plan.minX - 2 * stepMm, plan.minY - 2 * stepMm, -2 * stepMm, plan.maxX + 2 * stepMm, plan.maxY + 2 * stepMm, totalH + 2 * stepMm, stepMm, prune,
-            if (!simplify || onProgress == null) onProgress else { q -> onProgress(q * SIMPLIFY_START) }).let { weldCoincident(it) }
+            if (!simplify || onProgress == null) onProgress else { q -> onProgress(q * SIMPLIFY_START) }, keepEdges).let { weldCoincident(it) }
         if (!simplify) return dense
         val slim = FlatSimplify.run(dense, budgetMs = simplifyBudgetMs, stats = stats, onProgress = onProgress?.let { cb -> { q -> cb(SIMPLIFY_START + (SIMPLIFY_DONE - SIMPLIFY_START) * q) } })
         onProgress?.invoke(1f)
@@ -242,16 +253,68 @@ public object CaseMesh {
         return Mesh(verts, tris.copyOf(nt))
     }
 
+    /** Which piece each vertex of [m] belongs to (triangles that share a vertex are one piece): the lowest vertex index of the piece. */
+    private fun pieceOf(m: Mesh): IntArray {
+        val parent = IntArray(m.vertexCount) { it }
+        fun find(i: Int): Int { var r = i; while (parent[r] != r) r = parent[r]; var c = i; while (parent[c] != r) { val nx = parent[c]; parent[c] = r; c = nx }; return r }
+        val t = m.triangles
+        for (k in t.indices step 3) for (o in 1..2) { val a = find(t[k]); val b = find(t[k + o]); if (a != b) parent[maxOf(a, b)] = minOf(a, b) }
+        return IntArray(m.vertexCount) { find(it) }
+    }
+
+    /** Number of pieces of [m] that do not touch each other; a printable case has one. */
+    internal fun pieces(m: Mesh): Int { val p = pieceOf(m); return m.triangles.map { p[it] }.toSet().size }
+
     /**
-     * Naive surface nets on [f] (negative inside) over the box from (x0,y0,z0) to (x1,y1,z1); the surface must not touch the box faces.
+     * Leaves out the loose slivers of a case with a tapped cut-out. Where an opening runs almost along a wall it leaves a strip of case that
+     * tapers to nothing; where the strip is thinner than the mesh step the grid catches it only here and there, and those crumbs float free.
+     * A piece other than the largest is left out when its mean thickness (twice its volume over its surface) is below [thinMm]. A thicker
+     * loose piece is kept, so that [polygonCaseMeshProblem] sees it and no file is written. Returns [m] itself when it is one piece.
+     */
+    internal fun dropSlivers(m: Mesh, thinMm: Double): Mesh {
+        val piece = pieceOf(m); val v = m.vertices; val t = m.triangles
+        val vol = DoubleArray(m.vertexCount); val area = DoubleArray(m.vertexCount) // at the index of the piece
+        // Volumes are summed about a corner of the piece itself, so a crumb far from the origin loses no digits.
+        for (k in t.indices step 3) {
+            val p = piece[t[k]]; val o = 3 * p; val a = 3 * t[k]; val b = 3 * t[k + 1]; val c = 3 * t[k + 2]
+            val ux = v[b] - v[a]; val uy = v[b + 1] - v[a + 1]; val uz = v[b + 2] - v[a + 2]
+            val wx = v[c] - v[a]; val wy = v[c + 1] - v[a + 1]; val wz = v[c + 2] - v[a + 2]
+            val nx = uy * wz - uz * wy; val ny = uz * wx - ux * wz; val nz = ux * wy - uy * wx
+            vol[p] += ((v[a] - v[o]) * nx + (v[a + 1] - v[o + 1]) * ny + (v[a + 2] - v[o + 2]) * nz) / 6
+            area[p] += sqrt(nx * nx + ny * ny + nz * nz) / 2
+        }
+        var main = -1
+        for (p in area.indices) if (area[p] > 0 && (main < 0 || vol[p] > vol[main])) main = p
+        val drop = BooleanArray(m.vertexCount) { p -> p != main && area[p] > 0 && 2 * abs(vol[p]) < thinMm * area[p] }
+        if (drop.none { it }) return m
+        val index = IntArray(m.vertexCount) { -1 }
+        val verts = DoubleArray(v.size); var nv = 0
+        for (i in index.indices) if (!drop[piece[i]]) { verts[3 * nv] = v[3 * i]; verts[3 * nv + 1] = v[3 * i + 1]; verts[3 * nv + 2] = v[3 * i + 2]; index[i] = nv++ }
+        val tris = IntArray(t.size); var nt = 0
+        for (i in t) if (index[i] >= 0) tris[nt++] = index[i]
+        return Mesh(verts.copyOf(3 * nv), tris.copyOf(nt))
+    }
+
+    /**
+     * Surface nets with sharp edges kept ([Extract.sharpen]) on [f] (negative inside) over the box from (x0,y0,z0) to (x1,y1,z1); the surface must not touch the box faces.
      * [f] must be 1-Lipschitz (a signed distance or a max/min of them; the rounded rectangle, boxes and slabs used here are).
      * With [prune] the grid is searched top-down in blocks: the field is read at a block's centre, and a block whose centre value
      * exceeds its half-diagonal cannot hold the surface, so none of its points is evaluated (they only get the sign). Blocks that may hold
      * it are split down to 2x2x2 cells, whose points are evaluated exactly (a point shared with a skipped block is evaluated once, exact
      * values win over signs). Every cell that holds a crossing lies in such a leaf, so the mesh is the one the unpruned grid gives.
      * [onProgress] gets 0..1 after each top-level block; it may throw to abort.
+     *
+     * With [wellComposed] the surface is always a closed manifold, however thin a part of the solid or a gap in it is. Surface nets put one
+     * vertex in a cell; where two sheets of the surface pass through one cell they share that vertex, and an edge or a vertex ends up
+     * used twice. That happens exactly where grid points inside the solid touch only across a diagonal: of a face of a cell, or of the cell
+     * itself (two opposite corners inside and six outside, or the reverse). A grid without such places is called well-composed, and
+     * the boundary of its inside points is a manifold (known from digital topology). So each such place is filled: the outside point
+     * nearest the solid is made part of it, and the cells around it are looked at again. Points only ever go in, so this ends. It moves the surface
+     * by at most about a step at that spot. Values within [SNAP] steps of 0 are also moved to that distance, so no vertex lies on the wall of
+     * its cell and no two vertices coincide. A cell with a filled point keeps the mean of its crossings ([Extract.sharpen] would read a field that
+     * does not know the point is filled). Off (the default) changes nothing for a case without a tapped shape.
      */
-    internal fun surfaceNets(f: Sdf, x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double, h: Double, prune: Boolean = true, onProgress: ((Float) -> Unit)? = null): Mesh {
+    internal fun surfaceNets(f: Sdf, x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double, h: Double, prune: Boolean = true, onProgress: ((Float) -> Unit)? = null, keepEdges: Boolean = true, wellComposed: Boolean = false): Mesh {
         val nx = ((x1 - x0) / h).toInt() + 2; val ny = ((y1 - y0) / h).toInt() + 2; val nz = ((z1 - z0) / h).toInt() + 2
         val sx1 = nx; val sxy = nx * ny
         // NaN = not read yet (counts as outside); +-SIGN = sign only, from a skipped block; anything else = exact value.
@@ -260,8 +323,16 @@ public object CaseMesh {
         // leaf blocks (cell ranges) that may hold the surface, packed as i, j, k, di, dj, dk
         var leaves = IntArray(6 * 4096); var nl = 0
         val half = h * 0.5
+        val snap = (SNAP * h).toFloat()
+        // A point on the surface up to rounding counts as outside, so a flat face that lies on a grid plane stays flat.
+        fun settle(a: Float): Float = if (!wellComposed || abs(a) >= snap) a else if (a < -1e-3f * snap) -snap else snap
         fun exact(i0: Int, j0: Int, k0: Int, i1: Int, j1: Int, k1: Int) {
-            for (k in k0..k1) for (j in j0..j1) { val row = k * sxy + j * sx1; for (i in i0..i1) { val a = v[row + i]; if (a.isNaN() || a >= sign || a <= -sign) v[row + i] = f.at(x0 + i * h, y0 + j * h, z0 + k * h).toFloat() } }
+            for (k in k0..k1) for (j in j0..j1) { val row = k * sxy + j * sx1; for (i in i0..i1) { val a = v[row + i]; if (a.isNaN() || a >= sign || a <= -sign) v[row + i] = settle(f.at(x0 + i * h, y0 + j * h, z0 + k * h).toFloat()) } }
+        }
+        fun leaf(i0: Int, j0: Int, k0: Int, di: Int, dj: Int, dk: Int) {
+            if (6 * (nl + 1) > leaves.size) leaves = leaves.copyOf(leaves.size * 2)
+            val o = 6 * nl++
+            leaves[o] = i0; leaves[o + 1] = j0; leaves[o + 2] = k0; leaves[o + 3] = di; leaves[o + 4] = dj; leaves[o + 5] = dk
         }
         fun visit(i0: Int, j0: Int, k0: Int, size: Int) {
             val i1 = minOf(i0 + size, nx - 1); val j1 = minOf(j0 + size, ny - 1); val k1 = minOf(k0 + size, nz - 1)
@@ -283,9 +354,7 @@ public object CaseMesh {
                 return
             }
             exact(i0, j0, k0, i1, j1, k1)
-            if (6 * (nl + 1) > leaves.size) leaves = leaves.copyOf(leaves.size * 2)
-            val o = 6 * nl++
-            leaves[o] = i0; leaves[o + 1] = j0; leaves[o + 2] = k0; leaves[o + 3] = di; leaves[o + 4] = dj; leaves[o + 5] = dk
+            leaf(i0, j0, k0, di, dj, dk)
         }
         val top = if (prune) 16 else maxOf(nx, ny, nz)
         val tnx = (nx - 1 + top - 1) / top; val tny = (ny - 1 + top - 1) / top; val tnz = (nz - 1 + top - 1) / top
@@ -295,17 +364,75 @@ public object CaseMesh {
             done++
             onProgress?.invoke(done.toFloat() / (tnx * tny * tnz))
         }
-        val ex = Extract(v, nx, ny, nz, x0, y0, z0, h)
+        if (wellComposed) {
+            val cx1 = nx - 1; val cy1 = ny - 1; val cz1 = nz - 1; val cxy = cx1 * cy1
+            val listed = BooleanArray(cxy * cz1) // cells that are in a leaf
+            var todo = IntArray(1 shl 16); var tn = 0
+            fun push(c: Int) { if (tn == todo.size) todo = todo.copyOf(tn * 2); todo[tn++] = c }
+            for (l in 0 until nl) {
+                val o = 6 * l
+                for (k in leaves[o + 2] until leaves[o + 2] + leaves[o + 5]) for (j in leaves[o + 1] until leaves[o + 1] + leaves[o + 4]) for (i in leaves[o] until leaves[o] + leaves[o + 3]) { val c = k * cxy + j * cx1 + i; listed[c] = true; push(c) }
+            }
+            while (tn > 0) {
+                val c = todo[--tn]; val i = c % cx1; val j = c / cx1 % cy1; val k = c / cxy
+                val base = k * sxy + j * sx1 + i
+                val fill = DiagonalFill.corner { q -> v[base + (q and 1) + (q shr 1 and 1) * sx1 + (q shr 2) * sxy] }
+                if (fill < 0) continue
+                val pi = i + (fill and 1); val pj = j + (fill shr 1 and 1); val pk = k + (fill shr 2)
+                v[pk * sxy + pj * sx1 + pi] = (-FILLED * h).toFloat()
+                for (ck in maxOf(0, pk - 1)..minOf(cz1 - 1, pk)) for (cj in maxOf(0, pj - 1)..minOf(cy1 - 1, pj)) for (ci in maxOf(0, pi - 1)..minOf(cx1 - 1, pi)) {
+                    val n = ck * cxy + cj * cx1 + ci
+                    if (!listed[n]) { listed[n] = true; exact(ci, cj, ck, ci + 1, cj + 1, ck + 1); leaf(ci, cj, ck, 1, 1, 1) }
+                    push(n)
+                }
+            }
+        }
+        val ex = Extract(f, v, nx, ny, nz, x0, y0, z0, h, keepEdges, wellComposed)
         for (l in 0 until nl) ex.cells(leaves, 6 * l)
         for (l in 0 until nl) ex.quads(leaves, 6 * l)
         return Mesh(ex.verts.copyOf(3 * ex.count), ex.tris.copyOf(ex.tn))
+    }
+
+    /** Least distance from 0 of a grid value in a well-composed grid, in steps (0.6 micrometres at the default step). */
+    private const val SNAP: Double = 0.002
+    /** A triangle whose doubled area, squared, is below this (in steps to the fourth power) counts as without area: 1e-4 steps high on a step wide. */
+    private const val FLAT: Double = 1e-8
+    /** Depth given to a grid point that is filled in, in steps. */
+    private const val FILLED: Double = 0.1
+
+    /** The places in one cell where the solid touches itself only across a diagonal (see [surfaceNets]). Corner q of a cell is at x = q and 1, y = q shr 1 and 1, z = q shr 2. */
+    private object DiagonalFill {
+        private val faces = intArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 4, 5, 2, 3, 6, 7, 0, 2, 4, 6, 1, 3, 5, 7) // a, b, c, d with a-d and b-c the diagonals
+
+        /** The outside corner to fill, or -1 when the cell has no such place. [at] gives the value at a corner, negative inside. */
+        inline fun corner(at: (Int) -> Float): Int {
+            var mask = 0
+            for (q in 0 until 8) if (at(q) < 0f) mask = mask or (1 shl q)
+            if (mask == 0 || mask == 255) return -1
+            for (f in 0 until 24 step 4) {
+                val a = faces[f]; val b = faces[f + 1]; val c = faces[f + 2]; val d = faces[f + 3]
+                val bits = (mask shr a and 1) or (mask shr b and 1 shl 1) or (mask shr c and 1 shl 2) or (mask shr d and 1 shl 3)
+                if (bits == 0b1001) return if (at(b) <= at(c)) b else c
+                if (bits == 0b0110) return if (at(a) <= at(d)) a else d
+            }
+            for (q in 0 until 4) {
+                val pair = (1 shl q) or (1 shl (7 - q))
+                if (mask == 255 - pair) return if (at(q) <= at(7 - q)) q else 7 - q
+                if (mask == pair) { // any of the six outside corners joins them after more filling: the one nearest the solid
+                    var best = -1
+                    for (p in 0 until 8) if (mask shr p and 1 == 0 && (best < 0 || at(p) < at(best))) best = p
+                    return best
+                }
+            }
+            return -1
+        }
     }
 
     /**
      * Vertex placement and quad emission over the leaf blocks. A class with one small method per leaf (rather than loops inside one big
      * function) so that a runtime that compiles by call count (Android's ART with a debug install) reaches compiled code early.
      */
-    private class Extract(val v: FloatArray, val nx: Int, val ny: Int, val nz: Int, val x0: Double, val y0: Double, val z0: Double, val h: Double) {
+    private class Extract(val f: Sdf, val v: FloatArray, val nx: Int, val ny: Int, val nz: Int, val x0: Double, val y0: Double, val z0: Double, val h: Double, val keepEdges: Boolean, val wellComposed: Boolean) {
         val sx1 = nx; val sxy = nx * ny
         val cx1 = nx - 1; val cxy = (nx - 1) * (ny - 1)
         val cell = IntArray((nx - 1) * (ny - 1) * (nz - 1)) { -1 }
@@ -319,6 +446,74 @@ public object CaseMesh {
         fun cells(leaves: IntArray, o: Int) {
             val bi = leaves[o]; val bj = leaves[o + 1]; val bk = leaves[o + 2]
             for (k in bk until bk + leaves[o + 5]) for (j in bj until bj + leaves[o + 4]) for (i in bi until bi + leaves[o + 3]) cell(i, j, k)
+        }
+
+        /** The vertex of the current cell, in cell units (0..1): the mean of the crossings, moved by [sharpen]. */
+        private var px = 0.0; private var py = 0.0; private var pz = 0.0
+        /** Crossing points (cell units) and unit normals of the current cell. */
+        private val cp = DoubleArray(36); private val cn = DoubleArray(36)
+
+        /** Whether the field is not linear over the cell, seen from its corner values: true for every cell an edge goes through more than marginally. */
+        private fun bent(base: Int): Boolean {
+            val v0 = v[base]; val gx = v[base + 1] - v0; val gy = v[base + sx1] - v0; val gz = v[base + sxy] - v0
+            val lim = (0.05 * h).toFloat()
+            return abs(v[base + co[3]] - v0 - gx - gy) > lim || abs(v[base + co[5]] - v0 - gx - gz) > lim ||
+                abs(v[base + co[6]] - v0 - gy - gz) > lim || abs(v[base + co[7]] - v0 - gx - gy - gz) > lim
+        }
+
+        private val fillValue = (-FILLED * h).toFloat()
+        /** Whether [surfaceNets] filled a corner of the cell. A point whose own value happens to be the same is taken for one; its cell then only keeps the mean. */
+        private fun filled(base: Int): Boolean { for (c in 0 until 8) if (v[base + co[c]] == fillValue) return true; return false }
+
+        private fun at(i: Int, j: Int, k: Int, x: Double, y: Double, z: Double): Double = f.at(x0 + (i + x) * h, y0 + (j + y) * h, z0 + (k + z) * h)
+
+        /**
+         * Dual contouring step for a cell with a sharp edge or corner: the vertex goes where the tangent planes at the crossings meet
+         * (least squares; along an edge, where the planes leave it free, it stays at the mean). Cells whose normals are all within
+         * about 37 degrees keep the mean, and so does a cell whose solution lies outside it: the vertex never leaves its cell, so the
+         * connections, and with them whether the surface is closed, are those of plain surface nets.
+         */
+        private fun sharpen(i: Int, j: Int, k: Int, base: Int, mask: Int) {
+            var n = 0
+            for (e in 0 until 12) {
+                val a = ea[e]; val b = eb[e]
+                if (((mask shr a) and 1) == ((mask shr b) and 1)) continue
+                val ax = cqx[a].toDouble(); val ay = cqy[a].toDouble(); val az = cqz[a].toDouble()
+                val dx = cqx[b] - ax; val dy = cqy[b] - ay; val dz = cqz[b] - az
+                // the zero on the cell edge; interpolation is exact unless a bend of the field lies on it, then bisect
+                val da = v[base + co[a]].toDouble(); val db = v[base + co[b]].toDouble()
+                var t = da / (da - db)
+                if (abs(at(i, j, k, ax + t * dx, ay + t * dy, az + t * dz)) > 1e-5) {
+                    var lo = 0.0; var hi = 1.0; val neg = da < 0
+                    repeat(16) { t = (lo + hi) / 2; if ((at(i, j, k, ax + t * dx, ay + t * dy, az + t * dz) < 0) == neg) lo = t else hi = t }
+                }
+                val x = ax + t * dx; val y = ay + t * dy; val z = az + t * dz
+                val d = 1e-4
+                val gx = at(i, j, k, x + d, y, z) - at(i, j, k, x - d, y, z); val gy = at(i, j, k, x, y + d, z) - at(i, j, k, x, y - d, z); val gz = at(i, j, k, x, y, z + d) - at(i, j, k, x, y, z - d)
+                val len = sqrt(gx * gx + gy * gy + gz * gz)
+                if (len < d * h) continue // on a ridge of the field, no normal
+                cp[3 * n] = x; cp[3 * n + 1] = y; cp[3 * n + 2] = z
+                cn[3 * n] = gx / len; cn[3 * n + 1] = gy / len; cn[3 * n + 2] = gz / len
+                n++
+            }
+            var least = 1.0
+            for (p in 0 until n) for (q in 0 until p) least = min(least, cn[3 * p] * cn[3 * q] + cn[3 * p + 1] * cn[3 * q + 1] + cn[3 * p + 2] * cn[3 * q + 2])
+            if (least > 0.8) return
+            // (N'N + w I) s = N'r for the step s from the mean; the small weight w only holds the directions no plane decides
+            val w = 1e-3
+            var xx = w; var yy = w; var zz = w; var xy = 0.0; var xz = 0.0; var yz = 0.0; var rx = 0.0; var ry = 0.0; var rz = 0.0
+            for (p in 0 until n) {
+                val nx = cn[3 * p]; val ny = cn[3 * p + 1]; val nz = cn[3 * p + 2]
+                val r = nx * (cp[3 * p] - px) + ny * (cp[3 * p + 1] - py) + nz * (cp[3 * p + 2] - pz)
+                xx += nx * nx; yy += ny * ny; zz += nz * nz; xy += nx * ny; xz += nx * nz; yz += ny * nz
+                rx += nx * r; ry += ny * r; rz += nz * r
+            }
+            val c0 = yy * zz - yz * yz; val c1 = xz * yz - xy * zz; val c2 = xy * yz - xz * yy
+            val det = xx * c0 + xy * c1 + xz * c2
+            val x = px + (c0 * rx + c1 * ry + c2 * rz) / det
+            val y = py + (c1 * rx + (xx * zz - xz * xz) * ry + (xy * xz - xx * yz) * rz) / det
+            val z = pz + (c2 * rx + (xy * xz - xx * yz) * ry + (xx * yy - xy * xy) * rz) / det
+            if (x in 0.0..1.0 && y in 0.0..1.0 && z in 0.0..1.0) { px = x; py = y; pz = z }
         }
 
         private fun cell(i: Int, j: Int, k: Int) {
@@ -335,7 +530,13 @@ public object CaseMesh {
                 sx += cqx[a] + t * (cqx[b] - cqx[a]); sy += cqy[a] + t * (cqy[b] - cqy[a]); sz += cqz[a] + t * (cqz[b] - cqz[a]); n++
             }
             if (3 * (count + 1) > verts.size) verts = verts.copyOf(verts.size * 2)
-            verts[3 * count] = x0 + (i + sx / n) * h; verts[3 * count + 1] = y0 + (j + sy / n) * h; verts[3 * count + 2] = z0 + (k + sz / n) * h
+            px = sx / n; py = sy / n; pz = sz / n
+            if (keepEdges && !(wellComposed && filled(base)) && bent(base)) {
+                sharpen(i, j, k, base, mask)
+                // Off the wall of the cell, so that the vertices of two cells never coincide (see [surfaceNets]).
+                if (wellComposed) { px = px.coerceIn(SNAP / 2, 1 - SNAP / 2); py = py.coerceIn(SNAP / 2, 1 - SNAP / 2); pz = pz.coerceIn(SNAP / 2, 1 - SNAP / 2) }
+            }
+            verts[3 * count] = x0 + (i + px) * h; verts[3 * count + 1] = y0 + (j + py) * h; verts[3 * count + 2] = z0 + (k + pz) * h
             cell[k * cxy + j * cx1 + i] = count++
         }
 
@@ -351,9 +552,33 @@ public object CaseMesh {
             }
         }
 
+        /** Dot product of the (unscaled) normals of triangles pqr and stu; negative when one is turned over against the other. */
+        private fun facing(p: Int, q: Int, r: Int, s: Int, t: Int, u: Int): Double {
+            fun n(a: Int, b: Int, c: Int, k: Int): Double {
+                val i = (k + 1) % 3; val j = (k + 2) % 3
+                return (verts[3 * b + i] - verts[3 * a + i]) * (verts[3 * c + j] - verts[3 * a + j]) - (verts[3 * b + j] - verts[3 * a + j]) * (verts[3 * c + i] - verts[3 * a + i])
+            }
+            return n(p, q, r, 0) * n(s, t, u, 0) + n(p, q, r, 1) * n(s, t, u, 1) + n(p, q, r, 2) * n(s, t, u, 2)
+        }
+
+        /** Square of twice the area of triangle pqr. */
+        private fun area2(p: Int, q: Int, r: Int): Double = facing(p, q, r, p, q, r)
+
         private fun quad(a: Int, b: Int, c: Int, d: Int, forward: Boolean) {
             if (a < 0 || b < 0 || c < 0 || d < 0) return
             if (tn + 6 > tris.size) tris = tris.copyOf(tris.size * 2)
+            // Three vertices moved onto one straight edge give a triangle without area; the other diagonal does not.
+            if (keepEdges && wellComposed && min(area2(a, b, c), area2(a, c, d)) < FLAT * h * h * h * h && min(area2(a, b, d), area2(b, c, d)) >= FLAT * h * h * h * h) {
+                tris[tn++] = a; tris[tn++] = if (forward) b else d; tris[tn++] = if (forward) d else b
+                tris[tn++] = b; tris[tn++] = if (forward) c else d; tris[tn++] = if (forward) d else c
+                return
+            }
+            // A vertex moved onto an edge can make the quad concave; the diagonal a-c would then turn one triangle over, and b-d does not.
+            if (keepEdges && facing(a, b, c, a, c, d) < 0 && facing(a, b, d, b, c, d) > 0) {
+                tris[tn++] = a; tris[tn++] = if (forward) b else d; tris[tn++] = if (forward) d else b
+                tris[tn++] = b; tris[tn++] = if (forward) c else d; tris[tn++] = if (forward) d else c
+                return
+            }
             if (forward) { tris[tn++] = a; tris[tn++] = b; tris[tn++] = c; tris[tn++] = a; tris[tn++] = c; tris[tn++] = d }
             else { tris[tn++] = a; tris[tn++] = d; tris[tn++] = c; tris[tn++] = a; tris[tn++] = c; tris[tn++] = b }
         }

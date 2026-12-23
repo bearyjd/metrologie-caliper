@@ -11,7 +11,27 @@ public enum class CutoutRole { CAMERA, BUTTON, PORT, SPEAKER }
  * A cut-out sketched on a photo of the phone's back, in millimetres from the phone's centre: x along the length (right in the
  * picture), y along the width (down in the picture), as the picture shows it. ESTIMATED from pixels, never measured.
  */
-public data class CaseCutout(val role: CutoutRole, val x0: Double, val y0: Double, val x1: Double, val y1: Double)
+public data class CaseCutout(
+    val role: CutoutRole, val x0: Double, val y0: Double, val x1: Double, val y1: Double,
+    /**
+     * Corners of a cut-out tapped point by point (ADR-0019), in the order tapped, same millimetres as the box; empty for a box.
+     * When not empty the box is the bounding box of these points: make one with [polygon]. Only a [CutoutRole.CAMERA] opening may have them.
+     */
+    val points: List<OutlinePointMm> = emptyList(),
+) {
+    public val isPolygon: Boolean get() = points.isNotEmpty()
+
+    /** The export id is hashed from this text (`ExportSuite.exportId`): for a box it is the text from before [points] existed, so no id changes. */
+    override fun toString(): String = "CaseCutout(role=$role, x0=$x0, y0=$y0, x1=$x1, y1=$y1${if (points.isEmpty()) "" else ", points=$points"})"
+
+    public companion object {
+        /** A cut-out through the tapped [points] with its bounding box. Whether the points make a usable shape is said by [CaseSketch.problems]. */
+        public fun polygon(role: CutoutRole, points: List<OutlinePointMm>): CaseCutout {
+            require(points.isNotEmpty()) { "a polygon cut-out needs points" }
+            return CaseCutout(role, points.minOf { it.x }, points.minOf { it.y }, points.maxOf { it.x }, points.maxOf { it.y }, points)
+        }
+    }
+}
 
 /** Where an attached plug stands out of the phone. Only [EDGE] is built (ADR-0017); [BACK] is kept so the data model can hold it, and is refused at export. */
 public enum class BumpoutKind { EDGE, BACK }
@@ -76,7 +96,7 @@ internal fun nearestSide(mx: Double, my: Double, lengthMm: Double, widthMm: Doub
  *    A box on the object touching the edge, a box across the edge, and a box only over the visible plug all meet it.
  * 2b. Near miss (step F7): a box that misses the edge by more than the slack and by at most [CaseSketch.EDGE_NEAR_MISS], on either
  *    side of it, is accepted too and read exactly as a box on the edge (the same edge, the same footprint), but the user is told
- *    so in a notice ([CaseSketch.nearMissNotice]). It is refused when another edge is about as near ([nearMissAmbiguous]): the
+ *    so in a notice ([PlugNearMiss]). It is refused when another edge is about as near ([nearMissAmbiguous]): the
  *    edge is never guessed. Beyond [CaseSketch.EDGE_NEAR_MISS] the box is refused as before.
  * 3. The footprint is the box's extent along the edge ([lo] to [hi]); it must stay on the edge (within the slack of its two ends).
  * 4. How far the box reaches past the edge is not used. How far the plug stands out is the typed number, never the picture.
@@ -162,8 +182,38 @@ internal fun nearMissAmbiguous(b: CaseBumpout, p: BumpPlacement, miss: Double, l
         d <= CaseSketch.EDGE_NEAR_MISS && q.lo >= -q.half - CaseSketch.EDGE_SLACK && q.hi <= q.half + CaseSketch.EDGE_SLACK && d < miss + CaseSketch.EDGE_SLACK
     }
 
-/** Corner radius, cut-outs and bump-outs read from a photo (docs/adr/0015, 0017). All ESTIMATED; the script labels them so. */
-public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseCutout>, val bumpouts: List<CaseBumpout> = emptyList()) {
+/**
+ * A bump-out box that missed the edge by a few millimetres and was read on the nearest edge all the same (rule 2b of [bumpPlacement]):
+ * the facts of the notice, so a screen can word it from its own string resources. [sentence] is the English text of the exported files.
+ */
+public data class PlugNearMiss(
+    /** Which bump-out, counted from 1. */
+    val number: Int,
+    /** How far the box missed the edge, in millimetres, already rounded for display ([CaseSketch.MM_DECIMALS]). */
+    val distanceMm: String,
+    /** The box lies on the object and ends short of the edge; otherwise it lies outside the object. */
+    val inside: Boolean,
+) {
+    /**
+     * The same sentence for the box and the outline case. It makes no claim: the footprint stays ESTIMATED from a drag, and whether
+     * the bulge is where the plug is has not been checked by anything. The app's `plug_notice_*` strings say the same (tested).
+     */
+    public val sentence: String get() =
+        "bump-out $number: the plug box was $distanceMm mm from the nearest edge (${if (inside) "it ended short of the edge" else "it lay outside the edge"}), " +
+            "so the bulge is built at that edge and the width of the box along the edge was used. Check that the case bulge is where the plug is. " +
+            "The place and width of the bulge are an estimate from a box dragged on a photo, not a measurement"
+}
+
+/** Corner radius, cut-outs and bump-outs read from a photo (docs/adr/0015, 0017). All ESTIMATED, except a radius with [cornerAssumed]; the script labels them so. */
+public data class CaseSketch(
+    val cornerRadiusMm: Double, val cutouts: List<CaseCutout>, val bumpouts: List<CaseBumpout> = emptyList(),
+    /** No rounding was found or tapped on the photo: [cornerRadiusMm] is a default the app took, ASSUMED and not an estimate. */
+    val cornerAssumed: Boolean = false,
+) {
+    /** The text goes into the export id ([ExportSuite.exportId]), so a sketch with an estimated radius keeps the text, and the id, it always had. */
+    override fun toString(): String =
+        "CaseSketch(cornerRadiusMm=$cornerRadiusMm, cutouts=$cutouts, bumpouts=$bumpouts" + (if (cornerAssumed) ", cornerAssumed=true)" else ")")
+
     /**
      * Reasons this sketch cannot be exported for a phone of [lengthMm] x [widthMm]; empty when fine. With [dimensionFree] (saving a sketch drawn
      * before the phone is measured) the checks that need the real phone size are skipped for bump-outs (on the phone, at an edge); the rest stay.
@@ -173,26 +223,52 @@ public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseC
     /**
      * What the user must be told about a sketch that IS exported for a phone of [lengthMm] x [widthMm]: for a bump-out box that
      * missed the edge by more than [EDGE_SLACK] and at most [EDGE_NEAR_MISS], that the bulge was built at the nearest edge all the
-     * same ([nearMissNotice]). Empty when there is nothing to say and when the sketch has [problems] (nothing is built then). A
+     * same ([PlugNearMiss.sentence]). Empty when there is nothing to say and when the sketch has [problems] (nothing is built then). A
      * notice is not an error and not a claim that the bulge is in the right place.
      */
-    public fun notices(lengthMm: Double, widthMm: Double): List<String> {
-        val notices = ArrayList<String>()
-        return if (check(lengthMm, widthMm, false, notices).isEmpty()) notices else emptyList()
+    public fun notices(lengthMm: Double, widthMm: Double): List<String> = nearMisses(lengthMm, widthMm).map { it.sentence }
+
+    /** The facts behind [notices], for a screen that words them itself. */
+    public fun nearMisses(lengthMm: Double, widthMm: Double): List<PlugNearMiss> {
+        val found = ArrayList<PlugNearMiss>()
+        return if (check(lengthMm, widthMm, false, found).isEmpty()) found else emptyList()
     }
 
-    private fun check(lengthMm: Double, widthMm: Double, dimensionFree: Boolean, notices: MutableList<String>?): List<String> = buildList {
+    /**
+     * What is wrong with a sketch whose tapped cut-out, together with the others, would cut a piece of the case loose on a phone of [lengthMm] x [widthMm]
+     * ([CutoutPolygon.cutsLoose]); null when nothing is, when the sketch has [problems], and for a sketch without a tapped shape. Not one
+     * of the [problems]: it depends on the phone's size, and a caliper reading can still change that after the sketch was
+     * saved. The app refuses such a sketch before the project is made and when the saved sketch is edited; an export then only leaves out the case STL and 3MF.
+     */
+    public fun looseProblem(lengthMm: Double, widthMm: Double): String? =
+        if (cutouts.none { it.isPolygon } || problems(lengthMm, widthMm).isNotEmpty() || !CutoutPolygon.cutsLoose(cutouts, cornerRadiusMm, lengthMm, widthMm)) null
+        else "cut-outs at the edge of the phone would together cut a piece of the case loose: move one of them, or keep the shape inside the edge"
+
+    private fun usableBox(c: CaseCutout): Boolean = !c.isPolygon && listOf(c.x0, c.y0, c.x1, c.y1).all { it.isFinite() } && c.x1 - c.x0 >= MIN_SIZE && c.y1 - c.y0 >= MIN_SIZE
+
+    private fun check(lengthMm: Double, widthMm: Double, dimensionFree: Boolean, nearMisses: MutableList<PlugNearMiss>?): List<String> = buildList {
         val halfShort = min(lengthMm, widthMm) / 2
         if (!(cornerRadiusMm.isFinite() && cornerRadiusMm in 0.0..halfShort)) add("corner radius ${Fmt.num(cornerRadiusMm)} mm is not between 0 and half the width")
         if (cutouts.size > MAX_CUTOUTS) add("more than $MAX_CUTOUTS cut-outs")
         cutouts.forEachIndexed { i, c ->
             val v = listOf(c.x0, c.y0, c.x1, c.y1)
+            if (c.isPolygon) CutoutPolygon.problem(c)?.let { add("cut-out ${i + 1} (${c.role}) $it"); return@forEachIndexed }
             when {
                 v.any { !it.isFinite() } -> add("cut-out ${i + 1} has a value that is not a number")
                 c.x1 - c.x0 < MIN_SIZE || c.y1 - c.y0 < MIN_SIZE -> add("cut-out ${i + 1} (${c.role}) is smaller than $MIN_SIZE mm")
                 abs((c.x0 + c.x1) / 2) > lengthMm / 2 || abs((c.y0 + c.y1) / 2) > widthMm / 2 -> add("cut-out ${i + 1} (${c.role}) is centred outside the phone")
                 c.x0 < -lengthMm / 2 - EDGE_SLACK || c.x1 > lengthMm / 2 + EDGE_SLACK || c.y0 < -widthMm / 2 - EDGE_SLACK || c.y1 > widthMm / 2 + EDGE_SLACK ->
                     add("cut-out ${i + 1} (${c.role}) sticks out of the phone by more than $EDGE_SLACK mm")
+            }
+        }
+        // A tapped shape next to another opening (ADR-0019). Boxes among themselves are not looked at: what they export must not change.
+        val shapes = cutouts.map { it.isPolygon && CutoutPolygon.problem(it) == null }
+        if (cutouts.size <= MAX_CUTOUTS) cutouts.forEachIndexed { i, a ->
+            for (j in i + 1 until cutouts.size) {
+                val b = cutouts[j]
+                if (a.role != CutoutRole.CAMERA || b.role != CutoutRole.CAMERA || !(shapes[i] || shapes[j]) || !(shapes[i] || usableBox(a)) || !(shapes[j] || usableBox(b))) continue
+                if (CutoutPolygon.tooClose(a, b))
+                    add("cut-outs ${i + 1} and ${j + 1} (${CutoutRole.CAMERA}) overlap or leave a strip of case thinner than ${Fmt.num(CutoutPolygon.MIN_STRIP_MM)} mm between them: tap one shape round both, or move them apart")
             }
         }
         if (bumpouts.size > MAX_BUMPOUTS) add("more than $MAX_BUMPOUTS bump-out")
@@ -222,7 +298,7 @@ public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseC
                             add("bump-out $n runs past the end of the edge it sits on by more than $EDGE_SLACK mm: a bump-out is built on one edge only, so move it away from the corner")
                         else -> refused = false
                     }
-                    if (nearMiss && !refused) notices?.add(nearMissNotice("bump-out $n", miss, inside = p.outer < 0))
+                    if (nearMiss && !refused) nearMisses?.add(nearMiss(n, miss, inside = p.outer < 0))
                 }
             }
             protrusionProblem("bump-out $n", b)?.let { add(it) }
@@ -296,16 +372,8 @@ public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseC
                 "$name: how far the plug stands out must be between ${Fmt.num(MIN_PROTRUSION)} and ${Fmt.num(MAX_PROTRUSION)} mm (typed ${Fmt.num(b.protrusionMm)}); below $MIN_PROTRUSION mm is inside the fit gap, above ${Fmt.num(MAX_PROTRUSION)} mm is more likely a typing slip (a missing decimal point, or another unit) than a plug"
         }
 
-        /**
-         * The notice for a dragged box that missed the edge by [mm] (more than [EDGE_SLACK], at most [EDGE_NEAR_MISS]) and was read on
-         * that edge all the same. [inside]: the box lies on the object and ends short of the edge; otherwise it lies outside the
-         * object. The same sentence for the box and the outline case, on the screen and in the export. It makes no claim: the
-         * footprint stays ESTIMATED from a drag, and whether the bulge is where the plug is has not been checked by anything.
-         */
-        internal fun nearMissNotice(name: String, mm: Double, inside: Boolean): String =
-            "$name: the plug box was ${Fmt.num(mm, MM_DECIMALS)} mm from the nearest edge (${if (inside) "it ended short of the edge" else "it lay outside the edge"}), " +
-                "so the bulge is built at that edge and the width of the box along the edge was used. Check that the case bulge is where the plug is. " +
-                "The place and width of the bulge are an estimate from a box dragged on a photo, not a measurement"
+        /** The notice for a dragged box that missed the edge by [mm] (more than [EDGE_SLACK], at most [EDGE_NEAR_MISS]) and was read on that edge all the same. */
+        internal fun nearMiss(number: Int, mm: Double, inside: Boolean): PlugNearMiss = PlugNearMiss(number, Fmt.num(mm, MM_DECIMALS), inside)
 
         /** The refusal for a near miss ([mm] from the edge nearest the box's centre) with another edge about as near. [where] as in [notAtAnEdge]. */
         internal fun nearMoreThanOneEdge(name: String, where: String, mm: Double): String =
@@ -359,7 +427,7 @@ public data class CaseSketch(val cornerRadiusMm: Double, val cutouts: List<CaseC
 
         /**
          * ASSUMED, no data behind the value: a bump-out box that misses the edge by more than [EDGE_SLACK] and by at most this many
-         * millimetres is still read on the nearest edge, and the user is told so ([nearMissNotice], step F7).
+         * millimetres is still read on the nearest edge, and the user is told so ([PlugNearMiss], step F7).
          *
          * Why there is a second band at all: on 2026-12-19 the owner dragged the box over the visible plug on the phone and it was
          * refused for being 5.2 mm from the edge. A finger drag on a photo misses by that much easily, and the tapped outline had

@@ -91,7 +91,7 @@ class TappedOutlineTest {
         val d = assertNotNull(sharp.derived)
         assertEquals(0.0, d.cornerRadiusMm); assertTrue(d.cornerRadiusAssumed, "no rounding tapped: the radius is the ASSUMED default, not an estimate")
         assertEquals(UncertaintyBasis.PLACEHOLDER, d.uncertainty.basis)
-        assertEquals(OutlineCasePlan.BoxCase(io.github.bearyjd.metrologie.export.CaseSketch(0.0, emptyList(), emptyList())), sharp.plan)
+        assertEquals(OutlineCasePlan.BoxCase(io.github.bearyjd.metrologie.export.CaseSketch(0.0, emptyList(), emptyList(), cornerAssumed = true)), sharp.plan)
 
         val round = PhotoOutline.evaluate(Taps.roundedBox, OutlineReadings(l, w, t))
         assertTrue(round.ready, round.problems.toString())
@@ -529,7 +529,7 @@ class TappedOutlineSessionTest {
         val scad = rig.exportFile(id, "_phone_case.scad").decodeToString()
         assertTrue(scad.contains("protrusion typed: 22.27 mm (ESTIMATED)") && scad.contains("TYPED from a caliper reading (not a captured reading)") && scad.contains("Nothing has been printed"), scad.take(1500))
         val stl = rig.exportFile(id, "_phone_case.stl")
-        assertTrue(stl.copyOfRange(0, 80).decodeToString().contains("BUMP-OUT ESTIMATED, margin ASSUMED"))
+        assertTrue(stl.copyOfRange(0, 80).decodeToString().contains("BUMP-OUT ESTIMATED (PLACEHOLDER)"))
         // the case is longer than the plain one by the typed number plus the ASSUMED clearance, at one end
         val mesh = assertNotNull(io.github.bearyjd.metrologie.export.Stl.parseBinary(stl))
         val lengthX = mesh.bounds().max.x - mesh.bounds().min.x
@@ -554,7 +554,7 @@ class TappedOutlineSessionTest {
         rig.ok(UserEvent.SaveTappedOutline(Taps.sharpBox))
         rig.ok(UserEvent.CloseProject)
         val m = rig.reopen(id).manifestSnapshot
-        assertEquals("1.2", m.minReaderVersion); assertEquals("1.2", ModelJson.FORMAT_VERSION)
+        assertEquals("1.2", m.minReaderVersion); assertEquals("1.4", ModelJson.FORMAT_VERSION)
         // What an older reader does with that manifest is pinned in the project module (StoreTest.aReaderOlderThanTheTappedOutlineFormatRefusesTheProject).
         rig.ok(UserEvent.OpenProject(id)) // this reader opens it
         assertEquals(Taps.sharpBox, rig.state.outline?.outline)
@@ -633,6 +633,15 @@ class TappedOutlineSessionTest {
         // a second export of the same state writes no second derived record
         rig.ok(UserEvent.OpenProject(id)); rig.ok(UserEvent.Export()); rig.ok(UserEvent.CloseProject)
         assertEquals(1, rig.reopen(id).fold().state.features.count { it.id.v == "tap-outline-derived" })
+    }
+
+    @Test fun aBoxTappedWithSharpCornersExportsItsRadiusAsAssumedNeverAsEstimated() = runTest {
+        val rig = Rig(this)
+        val id = rig.project(Taps.sharpBox)
+        rig.type(NeedKind.FIRST_SIDE, "150"); rig.type(NeedKind.SECOND_SIDE, "70"); rig.type(NeedKind.HEIGHT, "9")
+        rig.ok(UserEvent.Export())
+        val line = rig.exportFile(id, "_phone_case.scad").decodeToString().lines().single { it.startsWith("corner = ") }
+        assertTrue("ASSUMED" in line && "ESTIMATED" !in line, line)
     }
 
     @Test fun aReadingStaysOnTheEdgeItWasTakenOnOrIsTakenAgainNeverMovedToAnotherEdge() = runTest {

@@ -34,7 +34,7 @@ private fun capture(
     expected: Double? = null, placeholder: Boolean = true, choices: List<ItemChoice> = emptyList(),
 ) = CaptureView(
     CaptureId(id), MeasurementId("m-$id"), 1, status, attention, VerdictView.PLAUSIBLE, "8.02", 8.02, CaptureMethod.BUTTON_ON_INSTRUMENT,
-    InstrumentId("sim"), item?.let(::PlanItemId), item, choices, expected, Confirmation.PROPOSED, TimingQuality.FINE, placeholder, 0.5, null, null, 0L,
+    InstrumentId("sim"), item?.let(::PlanItemId), item, choices, expected, Confirmation.PROPOSED, TimingQuality.FINE, placeholder, 0.5, null, null, 0L, io.github.bearyjd.metrologie.core.model.ValueSource.INSTRUMENT,
 )
 
 private fun stateWith(rev: Long, vararg caps: CaptureView) = SessionViewState.EMPTY.copy(revision = rev, captures = caps.toList())
@@ -135,7 +135,10 @@ class GuidedMappingTest {
         val sus = GuidedMapping.confirmModel(capture("b", CaptureStatus.AWAITING_CONFIRMATION, "pi-1", Attention.SUSPICIOUS, expected = 5.0, placeholder = false), "text")
         assertEquals("5.00 mm", sus.expectedText)
         assertNotNull(sus.attentionText)
-        assertEquals("±0.500 mm", sus.sigmaText)
+        assertEquals("±1.000 mm (k = 2)", sus.sigmaText)
+        assertNull(sus.checkErrorText)
+        val checked = GuidedMapping.confirmModel(capture("b", CaptureStatus.AWAITING_CONFIRMATION, "pi-1", placeholder = false).copy(check = io.github.bearyjd.metrologie.session.CaptureCheckView("cal-0001", 0.0123)), null)
+        assertEquals("+0.012 mm", checked.checkErrorText)
 
         val tray = GuidedMapping.confirmModel(
             capture("c", CaptureStatus.NEEDS_ASSIGNMENT, null, Attention.UNASSIGNED, choices = listOf(ItemChoice(PlanItemId("pi-9"), "hole 2", 0.4))),

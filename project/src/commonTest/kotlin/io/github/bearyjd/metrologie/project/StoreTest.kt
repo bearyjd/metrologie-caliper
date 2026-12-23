@@ -41,9 +41,7 @@ class GoldenRoundTripTest {
             val store = ProjectStore.open(fs, root, testConfig())
             assertEquals(emptyList(), store.openNotes, g.name)
             val problems = store.verify()
-            // the golden builder does not persist ReadingGroups, so I-16 findings are expected and must match the validator on that state
-            val expected = ProjectValidator.validate(g.state.comparable()).map { Problem.InvariantViolated(it) }
-            assertEquals(expected, problems, g.name)
+            assertEquals(emptyList(), problems, g.name)
             val fold = store.fold()
             assertEquals(emptyList(), fold.quarantined, g.name)
             assertEquals(g.state.comparable(), fold.state.comparable(), g.name)
@@ -104,6 +102,27 @@ class GoldenRoundTripTest {
         assertContentEquals(byteArrayOf(1, 2, 3), store.readBlob("photos/a.jpg"))
         fs.write(root / "photos/a.jpg") { write(byteArrayOf(7, 7, 7)) }
         assertFailsWith<ProjectException> { store.readBlob("photos/a.jpg") }
+    }
+
+    @Test fun aBlobACrashLeftUnlistedIsAdoptedByTheSameBytesAndNeverOverwritten() = runTest {
+        val fs = fakeFs()
+        ProjectStore.create(fs, root, "p-crash", "crash", testConfig())
+        // The app died after the blob was renamed into place and before the manifest was written.
+        fs.createDirectories(root / "photos")
+        fs.write(root / "photos/a.jpg") { write(byteArrayOf(1, 2, 3)) }
+        val store = ProjectStore.open(fs, root, testConfig())
+        fs.write(root / "photos/b.jpg.tmp") { write(byteArrayOf(1)) }   // a write that failed while the project was open
+        assertEquals(listOf("photos/a.jpg"), store.unlistedPaths("photos"))
+        fs.delete(root / "photos/b.jpg.tmp")
+        assertFailsWith<ProjectException> { store.putBlob("photos/a.jpg", byteArrayOf(9)) }
+        assertFailsWith<ProjectException> { store.putBlob("photos/a.jpg", byteArrayOf(1, 2, 4)) }
+        assertContentEquals(byteArrayOf(1, 2, 3), fs.read(root / "photos/a.jpg") { readByteArray() }, "refused bytes change nothing")
+        assertEquals(emptyList(), store.blobs("photo"))
+
+        assertEquals(3L, store.putBlob("photos/a.jpg", byteArrayOf(1, 2, 3)).size)
+        assertEquals(emptyList(), store.unlistedPaths("photos"))
+        assertEquals(emptyList(), store.verify(includeInvariants = false))
+        assertContentEquals(byteArrayOf(1, 2, 3), ProjectStore.open(fs, root, testConfig()).readBlob("photos/a.jpg"))
     }
 
     @Test fun revisionHistoryUndoAndNamedCheckpoints() = runTest {
@@ -240,7 +259,7 @@ class RecoveryAndTamperTest {
         val fs = fakeFs()
         val store = ProjectStore.create(fs, root, "p-guard", "guard", testConfig())
         assertEquals("1.0", store.manifestSnapshot.minReaderVersion)
-        assertEquals("1.2", store.manifestSnapshot.formatVersion)
+        assertEquals("1.4", store.manifestSnapshot.formatVersion)
         store.requireReader("1.1")
         store.requireReader("1.0")   // never lowers
         assertEquals("1.1", store.manifestSnapshot.minReaderVersion)

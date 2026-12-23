@@ -26,8 +26,8 @@ internal object Fmt {
         }
     }
 
-    /** Replace characters that break a one-line comment or a DXF/CSV field. */
-    fun oneLine(s: String): String = s.replace('\r', ' ').replace('\n', ' ')
+    /** Replace characters that break a one-line comment or a DXF field: every control character and the Unicode line separators. */
+    fun oneLine(s: String): String = s.map { if (it.isISOControl() || it == '\u2028' || it == '\u2029') ' ' else it }.joinToString("")
 }
 
 /** Growable little-endian byte buffer. */

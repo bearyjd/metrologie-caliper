@@ -1,4 +1,7 @@
-plugins { id("metrologie.android.app") }
+plugins {
+    id("metrologie.android.app")
+    id("metrologie.depaudit")
+}
 
 android {
     namespace = "io.github.bearyjd.metrologie"
@@ -32,12 +35,21 @@ android {
             keyPassword = releaseKeyPass
         }
     }
+    // Reproducible release (BACKLOG E7-1; checked by scripts/reproducible-release). AGP otherwise adds a dependency list, encrypted
+    // for Google Play, to the signing block of a signed APK: nobody else can read it or rebuild it. It does not touch an unsigned APK.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
     buildTypes {
         // Minified (R8) and resource-shrunk release. Unsigned unless the four METROLOGIE_RELEASE_* variables are set.
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // META-INF/version-control-info.textproto depends on the checkout, not on the sources: it holds the commit in a normal
+            // clone and an error text in a git worktree (seen) or outside git. A release is identified by its tag and hash instead.
+            vcsInfo { include = false }
             if (signRelease) signingConfig = signingConfigs.getByName("release")
         }
         // Non-debuggable, debug-signed build for on-device timing only (debug builds run slower); not a release and not distributable.
@@ -85,4 +97,15 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(kotlin("test"))
     "testArcoreImplementation"(libs.kotlinx.serialization.json)
+}
+
+// UserDocsTest reads the user documents, so a change to them alone must re-run the unit tests.
+tasks.withType<Test>().configureEach {
+    inputs.files(rootProject.files("README.md", "docs/FIRST_DAY.md", "docs/INSTRUMENT_SUPPORT.md", "docs/CLAIMS.md"))
+        .withPropertyName("userDocs").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(rootProject.files("docs/VALUE_TEST.md", "docs/MVP.md")).withPropertyName("valueTestDocs").withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.dir(rootProject.file("docs/value-test")).withPropertyName("valueTestSheets").withPathSensitivity(PathSensitivity.RELATIVE)
+    val labelSources = listOf("app", "feature/export", "feature/guided", "feature/instruments", "feature/projects", "feature/viewfinder", "ui/design")
+        .map { "$it/src/main/res/values/strings.xml" }
+    inputs.files(rootProject.files(labelSources)).withPropertyName("userDocLabels").withPathSensitivity(PathSensitivity.RELATIVE)
 }

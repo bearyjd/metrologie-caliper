@@ -350,7 +350,8 @@ public class ProjectStore private constructor(
 
     /**
      * Writes an immutable blob (write-once, content hashed) and lists it in the manifest. Writing the same bytes to
-     * the same path again is a no-op; different bytes to an existing path throw. The manifest is checkpointed.
+     * the same path again is a no-op; different bytes to an existing path throw, whether the file is listed or not. An
+     * unlisted file with the same bytes is listed without being written again. The manifest is checkpointed.
      */
     public suspend fun putBlob(
         path: String, bytes: ByteArray, role: String? = null, mediaType: String? = null, refs: List<String> = emptyList(),
@@ -366,12 +367,20 @@ public class ProjectStore private constructor(
         }
         val lower = path.lowercase()
         if (files.keys.any { it.lowercase() == lower }) throw ProjectException("blob '$path' collides case-insensitively with an existing path")
-        if (fs.exists(root / path)) throw ProjectException("'$path' exists on disk but is not listed in the manifest")
+        // A crash between the rename of a blob and the manifest checkpoint leaves the file unlisted. The same bytes are adopted as
+        // they are; other bytes are refused, never overwritten.
+        val onDisk = fs.exists(root / path)
+        if (onDisk && !holds(path, bytes)) throw ProjectException("'$path' exists on disk but is not listed in the manifest")
         val (r, m) = inferRole(path)
-        fs.durableWrite(root / path, bytes)
+        if (!onDisk) fs.durableWrite(root / path, bytes)
         files[path] = describe(path, role ?: r, mediaType ?: m, refs, bytes, hash)
         checkpointLocked()
         BlobRef(path, hash, bytes.size.toLong())
+    }
+
+    private fun holds(path: String, bytes: ByteArray): Boolean {
+        val meta = fs.metadataOrNull(root / path) ?: return false
+        return meta.isRegularFile && meta.size == bytes.size.toLong() && fs.readBytes(root / path).contentEquals(bytes)
     }
 
     /** Reads a listed blob, verifying size and hash against the manifest. Throws [ProjectException] on mismatch. */
@@ -384,6 +393,9 @@ public class ProjectStore private constructor(
     }
 
     public fun blobs(role: String? = null): List<ManifestFile> = files.values.filter { role == null || it.role == role }
+
+    /** Files under [dir] that are on disk but not listed in the manifest, as a crash between a blob's rename and its checkpoint leaves them. Without half-written temp files. */
+    public fun unlistedPaths(dir: String): List<String> = fs.filesUnder(root, dir).filter { it !in files && !it.endsWith(ProjectPaths.TMP_SUFFIX) }
 
     /** Stores an exact template definition content-addressed (`templates/<sha256>.json`, I-20); returns the hash. */
     public suspend fun putTemplate(json: String): String {

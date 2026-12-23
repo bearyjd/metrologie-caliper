@@ -119,13 +119,13 @@ class Case3mfTest {
     }
 
     @Test fun theCaseStlIsByteForByteTheFileFromBeforeThe3mfExisted() {
-        // SHA-256 of the case STL in the bundle, taken on main at 31f9313 (before this change) with these inputs.
+        // SHA-256 of the case STL in the bundle, taken on main at 31f9313 (before this change) with these inputs. Since E6-6 the mesh keeps
+        // its sharp edges, which changed the case STL and nothing else: the pinned bytes are the ones of the mesh without them.
         val plain = ExportSuite.generate(model, ctx)
-        assertEquals("c70911fa432a85e4d81d2a6e70cb26b097e2c5325540842f812470ec472c741a", plain.file("${stem}_phone_case.stl").sha256)
-        val bump = ExportSuite.generate(model, ctx, options = ExportOptions(caseSketch = nearMiss), caseNotes = listOf("a note of the caller"))
-        assertEquals("70d5075cda126b311f1548fb65f78bf9fb79af189719cc35f44c9ccdc494373e", bump.file("${stem}_phone_case.stl").sha256)
-        val outline = ExportSuite.generate(model, ctx, caseOutline = ell, outlineOnly = true)
-        assertEquals("6479ccb11a03779143789bc0ecba44208ca917fd7f051d0cbe559b66f9b0454a", outline.file("${stem}_outline_case.stl").sha256)
+        assertEquals("c70911fa432a85e4d81d2a6e70cb26b097e2c5325540842f812470ec472c741a", sha(caseStlBeforeE66(block)))
+        assertTrue(plain.file("${stem}_phone_case.stl").sha256 != sha(caseStlBeforeE66(block)))
+        assertEquals("70d5075cda126b311f1548fb65f78bf9fb79af189719cc35f44c9ccdc494373e", sha(caseStlBeforeE66(block, nearMiss)))
+        assertEquals("6479ccb11a03779143789bc0ecba44208ca917fd7f051d0cbe559b66f9b0454a", sha(Stl.binary(CaseMesh.buildOutline(ell, keepEdges = false), caseStlHeaderText(false, outline = true))))
         // The whole old bundle is still in the new one. export.json lists the hash of every file, and OutlineCaseTest pins the header of
         // main at 023f01e for this input: with the one new entry taken out, today's header has that hash, so every other file is unchanged.
         val old = ExportSuite.generate(model, ExportContext("p", null, "0", createdWall = "2026-12-18T00:00:00Z"))
@@ -134,7 +134,7 @@ class Case3mfTest {
         assertEquals(1, entry.findAll(header).count(), header)
         // The id is the one thing besides the new entry that differs (next test); with the old id put back the header has its old hash.
         assertEquals("ex-327581625ab2", idBeforeCase3mf(model))
-        assertEquals("57cef17d7e3cddb78c28953b3f7c32b69cd462ea88ca490ace285b385e65c539", sha(entry.replace(header, "").replace(old.exportId, "ex-327581625ab2").encodeToByteArray()))
+        assertEquals("57cef17d7e3cddb78c28953b3f7c32b69cd462ea88ca490ace285b385e65c539", sha(withCaseStlBeforeE66(entry.replace(header, ""), old, caseStlBeforeE66(block)).replace(old.exportId, "ex-327581625ab2").encodeToByteArray()))
     }
 
     /**
@@ -355,6 +355,20 @@ class Case3mfTest {
             assertTrue(threeMf.size > part.size && part.size > 1000)
         }
     }
+}
+
+/** The phone-case STL of [b] as it was before E6-6, when the mesh still cut every edge off. */
+internal fun caseStlBeforeE66(b: PartGeometry.Block, sketch: CaseSketch? = null): ByteArray =
+    Stl.binary(CaseMesh.build(b.l, b.w, b.h, sketch, keepEdges = false),
+        // the header of that time, before a sketched case said PLACEHOLDER
+        if (sketch?.bumpouts?.isNotEmpty() == true) "BUMP-OUT ESTIMATED, margin ASSUMED; phone case mm; not print-verified" else caseStlHeaderText(false))
+
+/** The text of an `export.json` with the size and hash of the case STL put back to those of [old], so the pins from before E6-6 still check every other file. */
+internal fun withCaseStlBeforeE66(header: String, bundle: ExportBundle, old: ByteArray): String {
+    val now = bundle.files.single { it.path.endsWith("_phone_case.stl") }
+    fun entry(size: Int, sha: String) = "\"size\": $size,\n      \"sha256\": \"$sha\""
+    check(entry(now.bytes.size, now.sha256) in header) { header }
+    return header.replace(entry(now.bytes.size, now.sha256), entry(old.size, io.github.bearyjd.metrologie.core.model.Sha256.hex(old)))
 }
 
 /**

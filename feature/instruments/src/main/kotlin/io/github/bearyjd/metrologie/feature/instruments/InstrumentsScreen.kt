@@ -77,6 +77,22 @@ public fun InstrumentsScreen(
             message = if (r is CommandResult.Rejected) r.reasons.filter { it.isNotBlank() }.joinToString("; ").ifEmpty { null } else null
         }
     }
+    // Held by the screen, not by the card: a caliper that stops advertising must not take a half-typed table with it.
+    var checking by rememberSaveable { mutableStateOf<String?>(null) }
+    var draftFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var checkingProject by rememberSaveable { mutableStateOf<String?>(null) }
+    var draft by rememberSaveable(stateSaver = CheckDraftSaver) { mutableStateOf(CheckDraft.EMPTY) }
+    checking?.let { id ->
+        // The table belongs to the project it was opened in; without that project there is nothing to record it into.
+        if (state.project?.id == checkingProject) {
+            GaugeCheckScreen(
+                label = state.instruments.firstOrNull { it.id.v == id }?.label ?: id, draft = draft, onDraft = { draft = it },
+                onRecord = { send(UserEvent.RecordInstrumentCheck(InstrumentId(id), draft.toRequest())) },
+                onClose = { done -> checking = null; if (done) draft = CheckDraft.EMPTY }, modifier = modifier,
+            )
+            return
+        }
+    }
     val list = visibleInstruments(state.instruments, showSimulated)
     val refreshDesc = stringResource(R.string.instruments_refresh_description)
 
@@ -105,6 +121,11 @@ public fun InstrumentsScreen(
                 onConnect = { run(UserEvent.ConnectInstrument(i.id)) },
                 onDisconnect = { run(UserEvent.DisconnectInstrument(i.id)) },
                 onJaw = { run(UserEvent.DeclareJawMode(i.id, it)) },
+                // A half-typed table is kept for the same caliper and project only.
+                onCheck = {
+                    if (draftFor != i.id.v || checkingProject != state.project?.id) draft = CheckDraft.EMPTY
+                    draftFor = i.id.v; checkingProject = state.project?.id; checking = i.id.v
+                },
             )
         }
         item { PolicyCard(state.settings, onSelect = { run(UserEvent.SetConfirmationPolicy(it)) }) }
@@ -205,7 +226,7 @@ internal fun jawRes(m: ContactMode): Int = when (m) {
 }
 
 @Composable
-private fun InstrumentCard(i: InstrumentView, onConnect: () -> Unit, onDisconnect: () -> Unit, onJaw: (ContactMode) -> Unit) {
+private fun InstrumentCard(i: InstrumentView, onConnect: () -> Unit, onDisconnect: () -> Unit, onJaw: (ContactMode) -> Unit, onCheck: () -> Unit) {
     val link = stringResource(linkRes(i.link))
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -236,6 +257,8 @@ private fun InstrumentCard(i: InstrumentView, onConnect: () -> Unit, onDisconnec
                 }
             }
             if (i.connected) JawPicker(i, onJaw)
+            if (canOfferCheck(i)) CheckSection(i, onCheck)
+            else if (isHid(i)) Text(stringResource(R.string.check_no_identity), style = MaterialTheme.typography.bodySmall)
         }
     }
 }

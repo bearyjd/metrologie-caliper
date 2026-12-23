@@ -56,13 +56,14 @@ class OutlineCaseTest {
     }
 
     @Test fun withNoOutlineEveryOutputIsByteIdenticalToMainBeforeOutlinesExisted() {
-        // SHA-256 taken on main at 023f01e (before this change), same inputs, STL header "x".
+        // SHA-256 taken on main at 023f01e (before this change), same inputs, STL header "x". Since E6-6 the case mesh keeps its sharp edges;
+        // the pins are for the mesh without that step, and the bundle headers are compared with the old case STL put back.
         val cuts = listOf(CaseCutout(CutoutRole.CAMERA, -45.0, -25.0, -20.0, -5.0), CaseCutout(CutoutRole.BUTTON, 58.0, -10.0, 60.0, 5.0))
         val bump = listOf(CaseBumpout(BumpoutKind.EDGE, -5.0, 30.0, 5.0, 35.0, 4.0))
-        assertEquals("a84a335581cc587ae9544b7a82d372e4f5489107060e1f68592da7469edfc3b8", sha(Stl.binary(CaseMesh.build(120.0, 70.0, 8.0), "x")))
-        assertEquals("ef7f134928e6cae86dc4bddc6f176148abf7c6b811eb23b83d254539ca91ea32", sha(Stl.binary(CaseMesh.build(120.0, 70.0, 8.0, CaseSketch(9.0, cuts)), "x")))
-        assertEquals("ea333cbb87714a7f7d1eefd30f396b5b9730738ba880dd1071dc75f6650eed40", sha(Stl.binary(CaseMesh.build(120.0, 70.0, 8.0, CaseSketch(9.0, cuts, bump)), "x")))
-        assertEquals("03a793440834a3b2b379a8af9b502664b35869371a5dc655e3f662d3fb82b99f", sha(Stl.binary(CaseMesh.build(120.0, 70.0, 8.0, CaseSketch(0.0, emptyList())), "x")))
+        assertEquals("a84a335581cc587ae9544b7a82d372e4f5489107060e1f68592da7469edfc3b8", sha(Stl.binary(CaseMesh.build(120.0, 70.0, 8.0, keepEdges = false), "x")))
+        assertEquals("ef7f134928e6cae86dc4bddc6f176148abf7c6b811eb23b83d254539ca91ea32", sha(Stl.binary(CaseMesh.build(120.0, 70.0, 8.0, CaseSketch(9.0, cuts), keepEdges = false), "x")))
+        assertEquals("ea333cbb87714a7f7d1eefd30f396b5b9730738ba880dd1071dc75f6650eed40", sha(Stl.binary(CaseMesh.build(120.0, 70.0, 8.0, CaseSketch(9.0, cuts, bump), keepEdges = false), "x")))
+        assertEquals("03a793440834a3b2b379a8af9b502664b35869371a5dc655e3f662d3fb82b99f", sha(Stl.binary(CaseMesh.build(120.0, 70.0, 8.0, CaseSketch(0.0, emptyList()), keepEdges = false), "x")))
         val model = modelOf(GoldenProjects.block())
         val sk = CaseSketch(9.0, listOf(CaseCutout(CutoutRole.CAMERA, -10.0, -8.0, -4.0, -2.0)), listOf(CaseBumpout(BumpoutKind.EDGE, -5.0, 20.0, 5.0, 25.0, 4.5)))
         assertEquals("746909846b6bbafb3a051bc4f85d2aa56605ffe0910d0ab3014048b619c68b1b", sha(Scripts.phoneCaseOpenScad(model)!!.encodeToByteArray()))
@@ -76,22 +77,23 @@ class OutlineCaseTest {
         assertTrue(plain.exportId != "ex-327581625ab2" && plain.exportId == ExportSuite.exportId(model), plain.exportId)
         // The header lists one more entry and holds the new id. With that entry taken out and the old id put back it is the header of
         // main at 023f01e, so every file that existed then is byte for byte what it was.
-        fun asBeforeCase3mf(b: ExportBundle, oldId: String): ByteArray {
+        val block = PartGeometry.from(model) as PartGeometry.Block
+        fun asBeforeCase3mf(b: ExportBundle, oldId: String, sketch: CaseSketch?): ByteArray {
             val entry = Regex("""    \{\n      "path": "[^"]*_phone_case\.3mf",\n(      "[^\n]*\n)*?    },\n""")
             val text = b.file("export.json").bytes.decodeToString()
             assertEquals(1, entry.findAll(text).count(), text)
             assertEquals(1, text.split(b.exportId).size - 1, text)
-            return entry.replace(text, "").replace(b.exportId, oldId).encodeToByteArray()
+            return withCaseStlBeforeE66(entry.replace(text, ""), b, caseStlBeforeE66(block, sketch)).replace(b.exportId, oldId).encodeToByteArray()
         }
-        assertEquals("57cef17d7e3cddb78c28953b3f7c32b69cd462ea88ca490ace285b385e65c539", sha(asBeforeCase3mf(plain, "ex-327581625ab2")))
+        assertEquals("57cef17d7e3cddb78c28953b3f7c32b69cd462ea88ca490ace285b385e65c539", sha(asBeforeCase3mf(plain, "ex-327581625ab2", null)))
         val sketched = ExportSuite.generate(model, ctx, options = ExportOptions(caseSketch = sk))
         assertEquals("ex-e13bd27d7397", idBeforeCase3mf(model, ExportOptions(caseSketch = sk)))
         assertTrue(sketched.exportId != "ex-e13bd27d7397", sketched.exportId)
-        assertEquals("fcce0cf0ec050e1b37898fd1501c8aae115739fb17f8e8651981358caef5a621", sha(asBeforeCase3mf(sketched, "ex-e13bd27d7397")))
+        assertEquals("fcce0cf0ec050e1b37898fd1501c8aae115739fb17f8e8651981358caef5a621", sha(asBeforeCase3mf(sketched, "ex-e13bd27d7397", sk)))
         assertEquals("phone case, units mm, ASSUMED fit and wall, not verified on a print", caseStlHeaderText(false))
-        assertEquals("BUMP-OUT ESTIMATED, margin ASSUMED; phone case mm; not print-verified", caseStlHeaderText(false, true))
+        assertEquals("BUMP-OUT ESTIMATED (PLACEHOLDER); phone case mm; not print-verified", caseStlHeaderText(false, true))
         assertEquals("PARTLY SIMPLIFIED (time budget hit), ASSUMED fit, not print-verified", caseStlHeaderText(true))
-        assertEquals("PARTLY SIMPLIFIED; BUMP-OUT ESTIMATED, margin ASSUMED; not print-verified", caseStlHeaderText(true, true))
+        assertEquals("PARTLY SIMPLIFIED; BUMP-OUT ESTIMATED (PLACEHOLDER); not print-verified", caseStlHeaderText(true, true))
     }
 
     @Test fun signedDistanceToAPolygonIsExact() {
@@ -165,13 +167,16 @@ class OutlineCaseTest {
         // grid points, where the last bit of the two distance formulas decides which cell gets the vertex.
         val cuts = listOf(CaseCutout(CutoutRole.CAMERA, -45.0, -25.0, -20.0, -5.0), CaseCutout(CutoutRole.BUTTON, 58.0, -10.0, 60.0, 5.0), CaseCutout(CutoutRole.PORT, -8.0, 33.0, -2.0, 35.0))
         val bump = listOf(CaseBumpout(BumpoutKind.EDGE, 10.0, 30.0, 20.0, 35.0, 4.0))
-        for ((c, b) in listOf(emptyList<CaseCutout>() to emptyList<CaseBumpout>(), cuts to bump)) {
-            val box = CaseMesh.build(120.0, 70.0, 8.0, CaseSketch(0.0, c, b), simplify = false)
-            val poly = CaseMesh.buildOutline(rect(120.0, 70.0), c, b, simplify = false)
+        // The vertex distance is judged on the meshes without the sharp-edge step (E6-6): with it a vertex sits in the very corner of the box's
+        // top opening, which the outline case rounds with 0.45 mm on purpose.
+        for (sharp in listOf(false, true)) for ((c, b) in listOf(emptyList<CaseCutout>() to emptyList<CaseBumpout>(), cuts to bump)) {
+            val box = CaseMesh.build(120.0, 70.0, 8.0, CaseSketch(0.0, c, b), simplify = false, keepEdges = sharp)
+            val poly = CaseMesh.buildOutline(rect(120.0, 70.0), c, b, simplify = false, keepEdges = sharp)
             assertTrue(poly.validate().valid, poly.validate().problems.joinToString())
             val a = box.bounds(); val p = poly.bounds()
             for ((u, v) in listOf(a.min.x to p.min.x, a.max.x to p.max.x, a.min.y to p.min.y, a.max.y to p.max.y, a.min.z to p.min.z, a.max.z to p.max.z)) assertEquals(u, v, 0.02)
             assertEquals(box.signedVolume(), poly.signedVolume(), 1e-3 * box.signedVolume())
+            if (sharp) continue
             val there = maxNearestVertexDistance(box, poly); val back = maxNearestVertexDistance(poly, box)
             assertTrue(there < 0.3 && back < 0.3, "$there / $back")
         }

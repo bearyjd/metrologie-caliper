@@ -82,15 +82,15 @@ fun StatusLine(status: ModelStatus, statusText: String, counts: String, modifier
 
 // ------------------------------------------------------------------ chips
 
-/** Icon + text label for a plan-item status. */
+/** Icon + text label for a plan-item status. [tone] replaces the colour of the status when something else about the row forbids it. */
 @Composable
-fun StatusChip(kind: StatusKind, modifier: Modifier = Modifier) {
+fun StatusChip(kind: StatusKind, modifier: Modifier = Modifier, tone: Tone = kind.tone) {
     val colors = MetrologieTheme.colors
     val label = stringResource(kind.label)
     Row(modifier.semantics(mergeDescendants = true) { contentDescription = label }, verticalAlignment = Alignment.CenterVertically) {
-        GlyphIcon(kind.glyph, colors.of(kind.tone), size = 16.dp)
+        GlyphIcon(kind.glyph, colors.of(tone), size = 16.dp)
         Spacer(Modifier.size(4.dp))
-        Text(label, style = MaterialTheme.typography.labelMedium, color = colors.textOf(kind.tone, MaterialTheme.colorScheme.onSurfaceVariant))
+        Text(label, style = MaterialTheme.typography.labelMedium, color = colors.textOf(tone, MaterialTheme.colorScheme.onSurfaceVariant))
     }
 }
 
@@ -235,6 +235,8 @@ data class CaptureConfirmModel(
     val canConfirm: Boolean,
     /** True when the capture is already confirmed (offers Correct and Retake only). */
     val confirmed: Boolean,
+    /** Error a gauge-block check found at this length, signed, e.g. `+0.012 mm`; shown beside the value, which is not changed. */
+    val checkErrorText: String? = null,
 )
 
 private enum class SheetMode { NONE, CORRECT, ASSIGN }
@@ -281,6 +283,7 @@ fun CaptureConfirmSheet(
                 if (model.placeholderSigma) stringResource(R.string.confirm_placeholder_sigma) else model.sigmaText?.let { stringResource(R.string.confirm_sigma, it) } ?: "",
                 style = MaterialTheme.typography.bodySmall,
             )
+            model.checkErrorText?.let { Text(stringResource(R.string.confirm_check_error, it), style = MaterialTheme.typography.bodySmall) }
             model.autoConfirmInMs?.let { Text(stringResource(R.string.confirm_auto_in, it.toInt()), style = MaterialTheme.typography.bodySmall) }
 
             when (mode) {

@@ -15,6 +15,7 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
@@ -128,6 +129,22 @@ class ConstraintsTest {
         assertTrue(a2.isDetermined("d"))
     }
 
+    @Test fun whatReadingsShareDoesNotAverageDown() {
+        val one = plate.read("len_L", truth, unc = datasheet(0.05))
+        fun sigma(readings: List<Reading>, name: String = "L") = plate.analyse(readings).let { a ->
+            assertEquals(a.output(name)!!.uncertainty.standard, a.parameters.first { it.name == name }.posterior.sigma, 1e-12); a.output(name)!!.uncertainty.standard
+        }
+        fun repeats(n: Int, shared: Double) = List(n) { one.copy(id = MeasurementId("r$it"), sharedMm = shared) }
+        assertEquals(0.05 / 2, sigma(repeats(4, 0.0)), 1e-7)
+        for (n in listOf(1, 2, 9)) assertEquals(0.05, sigma(repeats(n, 0.05)), 1e-7, "all shared, $n readings")
+        assertEquals(0.05, sigma(repeats(1, 0.04)), 1e-7, "one reading keeps its whole budget")
+        assertEquals(0.04 + 0.01 / 2, sigma(repeats(4, 0.04)), 1e-7)
+        // In a quantity made of two readings the shared errors add with their worst signs.
+        val lig = listOf("dia_0_0", "pitch_lig_x_0_0").map { plate.read(it, truth, unc = datasheet(0.05)).copy(sharedMm = 0.05) }
+        assertEquals(0.10, plate.analyse(lig).output("pitch_x")!!.uncertainty.standard, 1e-7)
+        assertFailsWith<IllegalArgumentException> { one.copy(sharedMm = -0.01) }
+    }
+
     @Test fun extraSpanHalvesPitchSigma() {
         val base = listOf("dia_0_0", "pitch_lig_x_0_0").map { plate.read(it, truth) }
         val a = plate.analyse(base)
@@ -166,6 +183,27 @@ class ConstraintsTest {
         assertTrue(top.chiSquareWithout < 1e-9)
         // Without the outlier, consistent.
         assertEquals(ModelStatus.DETERMINED_UNVERIFIED, plate.analyse(readings.dropLast(1)).status)
+    }
+
+    @Test fun manySmallDisagreementsAreInconsistentAndNameASuspect() {
+        // Five pairs of readings, each off by z = 2.5 (0.106 mm at 0.03 mm sigma): no reading fails on its own, together they do.
+        val shaft = ConstraintModel.of(Templates.steppedShaft(5))
+        val tr = (1..5).flatMap { listOf("D_$it" to 20.0, "l_$it" to 20.0) }.toMap()
+        val rs = (1..5).flatMap { listOf(shaft.read("dia_$it", tr), shaft.read("dia_$it", tr, bias = 0.106 + 0.001 * it, id = "again$it")) }
+        assertTrue(shaft.analyse(rs.take(2)).consistent)
+        val a = shaft.analyse(rs)
+        assertEquals(ModelStatus.INCONSISTENT, a.status)
+        assertEquals(setOf("m-dia_5", "again5"), a.suspects.map { it.id.v }.toSet())
+    }
+
+    @Test fun oneBadPairAmongManyGoodOnesIsFlaggedThoughTheChiSquareTestPasses() {
+        val shaft = ConstraintModel.of(Templates.steppedShaft(8))
+        val tr = (1..8).flatMap { listOf("D_$it" to 20.0, "l_$it" to 20.0) }.toMap()
+        // Pair 3 is off by z = 4.2; the seven perfect pairs dilute it in the chi-square (17.6 on 8 degrees of freedom).
+        val a = shaft.analyse((1..8).flatMap { listOf(shaft.read("dia_$it", tr), shaft.read("dia_$it", tr, bias = if (it == 3) 0.178 else 0.0, id = "again$it")) })
+        assertTrue(a.chiSquare!!.pValue!! > a.options.falseAlarmRate)
+        assertEquals(ModelStatus.INCONSISTENT, a.status)
+        assertEquals(setOf("m-dia_3", "again3"), a.suspects.map { it.id.v }.toSet())
     }
 
     @Test fun failedAssumptionTestSuggestsRelaxingNotRetaking() {
