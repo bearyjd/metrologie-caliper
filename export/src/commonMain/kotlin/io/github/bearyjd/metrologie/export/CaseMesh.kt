@@ -43,6 +43,7 @@ public object CaseDesign {
  * partly simplified mesh (same shape, more triangles) is returned.
  * [stats], when given, is filled in by the simplification; [FlatSimplify.Stats.budgetHit] tells the caller the file is a partly simplified, non-reproducible variant.
  * [simplify] (default on) then removes vertices inside flat regions ([FlatSimplify], flat to 1e-3 mm, nothing moved); false gives the raw surface-nets mesh (reference for tests).
+ * A mesh in which two sheets of the surface meet (a cut-out near a wall can cause it) is not returned but built again with the closed-by-construction mesher ([closedCase]).
  * HYPOTHESIS: [stepMm] = 0.3 is fine for FDM; not checked on a print.
  */
 public object CaseMesh {
@@ -130,14 +131,87 @@ public object CaseMesh {
             }
             d
         }
-        val raw = surfaceNets(fn, -2 * stepMm - padLo, -2 * stepMm - padFront, -2 * stepMm, outL + 2 * stepMm + padHi, outW + 2 * stepMm + padBack, totalH + 2 * stepMm, stepMm, prune,
-            if (!simplify || onProgress == null) onProgress else { p -> onProgress(p * SIMPLIFY_START) }, keepEdges, wellComposed = shapes.isNotEmpty())
-        val dense = if (shapes.isEmpty()) raw else dropSlivers(raw, outlineRound(stepMm)) // without a tapped shape nothing here changes for a sketch of boxes (ADR-0019)
+        return closedCase(stepMm, simplify, simplifyBudgetMs, stats, onProgress, tapped = shapes.isNotEmpty()) { wellComposed, touch, progress ->
+            surfaceNets(fn, -2 * stepMm - padLo, -2 * stepMm - padFront, -2 * stepMm, outL + 2 * stepMm + padHi, outW + 2 * stepMm + padBack, totalH + 2 * stepMm, stepMm, prune, progress, keepEdges, wellComposed, touch, faceInside = shapes.isEmpty())
+        }
+    }
+
+    /** Set by [surfaceNets] without `wellComposed`: whether two sheets of the surface pass through one cell somewhere. The mesh is then not a manifold. */
+    internal class Touch { var found: Boolean = false }
+
+    /** One run of the mesher: with or without `wellComposed`, where to note a touch, and the progress callback. */
+    private fun interface Net { fun run(wellComposed: Boolean, touch: Touch?, onProgress: ((Float) -> Unit)?): Mesh }
+
+    /**
+     * The finished mesh of a case from the mesher [net]. Without a [tapped] shape the plain mesher comes first, and its mesh is returned as
+     * it is when it is a closed manifold, also after the rounding to 32 bits in an STL ([closedInStl]). It is not where a cut-out leaves a
+     * part of the case, or a gap in it, thinner than about a mesh step: two sheets of the surface then share a vertex or an edge, or two vertices
+     * end up on one spot. Then, and always with a tapped shape (ADR-0019), the case is meshed with `wellComposed`, which is closed by construction, and the crumbs
+     * of a strip that tapers to nothing are left out ([dropSlivers]). So a case that was closed before keeps its bytes. The second run
+     * takes the time of another case; the progress stands still until it has caught up, and the callback can still abort it.
+     */
+    private fun closedCase(stepMm: Double, simplify: Boolean, simplifyBudgetMs: Long, stats: FlatSimplify.Stats?, onProgress: ((Float) -> Unit)?, tapped: Boolean, net: Net): Mesh {
+        var top = 0f
+        val progress: ((Float) -> Unit)? = onProgress?.let { cb -> { p -> top = max(top, p); cb(top) } }
+        val sampling: ((Float) -> Unit)? = if (!simplify || progress == null) progress else { p -> progress(p * SIMPLIFY_START) }
+        val simplifying: ((Float) -> Unit)? = progress?.let { cb -> { q -> cb(SIMPLIFY_START + (SIMPLIFY_DONE - SIMPLIFY_START) * q) } }
+        if (!tapped) {
+            val touch = Touch()
+            val dense = net.run(false, touch, sampling)
+            if (!touch.found) {
+                val mesh = if (simplify) FlatSimplify.run(dense, budgetMs = simplifyBudgetMs, stats = stats, onProgress = simplifying) else dense
+                if (closedInStl(mesh)) { if (simplify) onProgress?.invoke(1f); return mesh }
+            }
+        }
+        val dense = dropSlivers(net.run(true, null, sampling), outlineRound(stepMm))
         if (!simplify) return dense
-        val slim = FlatSimplify.run(dense, budgetMs = simplifyBudgetMs, stats = stats, onProgress = onProgress?.let { cb -> { q -> cb(SIMPLIFY_START + (SIMPLIFY_DONE - SIMPLIFY_START) * q) } },
-            minArea2 = if (shapes.isEmpty()) FlatSimplify.MIN_AREA2 else FlatSimplify.MIN_AREA2_STL)
+        stats?.reset() // the first run's mesh is not used
+        val slim = FlatSimplify.run(dense, budgetMs = simplifyBudgetMs, stats = stats, onProgress = simplifying, minArea2 = FlatSimplify.MIN_AREA2_STL)
         onProgress?.invoke(1f)
         return slim
+    }
+
+    /**
+     * Whether [m] is a closed manifold with consistent winding once its vertices are rounded to 32 bits and those on one spot are one
+     * vertex, which is what a program that reads the STL sees. Triangles that collapse in the rounding are not counted, as such a program drops them.
+     * Looked at one vertex at a time: when the triangles round every vertex make a single cycle, every edge has exactly two triangles, one in each direction.
+     */
+    internal fun closedInStl(m: Mesh): Boolean {
+        val nv = m.vertexCount; val t = m.triangles
+        val p = FloatArray(3 * nv) { m.vertices[it].toFloat() + 0f } // + 0f: -0 and 0 are one place
+        var size = 16; while (size < 2 * nv) size *= 2
+        val table = IntArray(size) { -1 }; val same = IntArray(nv)
+        for (i in 0 until nv) {
+            var h = (p[3 * i].toRawBits() * 31 + p[3 * i + 1].toRawBits()) * 31 + p[3 * i + 2].toRawBits()
+            h *= -1640531535; h = (h xor (h ushr 15)) and (size - 1)
+            while (true) {
+                val o = table[h]
+                if (o < 0) { table[h] = i; same[i] = i; break }
+                if (p[3 * o] == p[3 * i] && p[3 * o + 1] == p[3 * i + 1] && p[3 * o + 2] == p[3 * i + 2]) { same[i] = o; break }
+                h = (h + 1) and (size - 1)
+            }
+        }
+        fun flat(k: Int): Boolean { val a = same[t[k]]; val b = same[t[k + 1]]; val c = same[t[k + 2]]; return a == b || b == c || a == c }
+        // The triangles round each vertex v, each as the edge (from, to) across from v.
+        val start = IntArray(nv + 1)
+        for (k in t.indices step 3) if (!flat(k)) for (c in 0..2) start[same[t[k + c]] + 1]++
+        for (i in 0 until nv) start[i + 1] += start[i]
+        if (start[nv] == 0) return false
+        val fill = start.copyOf(nv); val from = IntArray(start[nv]); val to = IntArray(start[nv])
+        for (k in t.indices step 3) if (!flat(k)) for (c in 0..2) { val at = fill[same[t[k + c]]]++; from[at] = same[t[k + (c + 1) % 3]]; to[at] = same[t[k + (c + 2) % 3]] }
+        for (v in 0 until nv) {
+            val s = start[v]; val e = start[v + 1]
+            if (s == e) continue
+            var cur = to[s]; var steps = 1
+            while (cur != from[s]) {
+                var next = -1
+                for (i in s until e) if (from[i] == cur) { if (next >= 0) return false; next = i }
+                if (next < 0 || ++steps > e - s) return false
+                cur = to[next]
+            }
+            if (steps != e - s) return false
+        }
+        return true
     }
 
     /**
@@ -205,18 +279,16 @@ public object CaseMesh {
             for (b in notches) d = max(d, -b.sdf(x, y, z))
             d
         }
-        val dense = surfaceNets(fn, plan.minX - 2 * stepMm, plan.minY - 2 * stepMm, -2 * stepMm, plan.maxX + 2 * stepMm, plan.maxY + 2 * stepMm, totalH + 2 * stepMm, stepMm, prune,
-            if (!simplify || onProgress == null) onProgress else { q -> onProgress(q * SIMPLIFY_START) }, keepEdges).let { weldCoincident(it) }
-        if (!simplify) return dense
-        val slim = FlatSimplify.run(dense, budgetMs = simplifyBudgetMs, stats = stats, onProgress = onProgress?.let { cb -> { q -> cb(SIMPLIFY_START + (SIMPLIFY_DONE - SIMPLIFY_START) * q) } })
-        onProgress?.invoke(1f)
-        return slim
+        return closedCase(stepMm, simplify, simplifyBudgetMs, stats, onProgress, tapped = false) { wellComposed, touch, progress ->
+            val m = surfaceNets(fn, plan.minX - 2 * stepMm, plan.minY - 2 * stepMm, -2 * stepMm, plan.maxX + 2 * stepMm, plan.maxY + 2 * stepMm, totalH + 2 * stepMm, stepMm, prune, progress, keepEdges, wellComposed, touch, faceInside = true)
+            if (wellComposed) m else weldCoincident(m)
+        }
     }
 
     /**
      * Joins vertices that sit on the same spot and drops the triangles that collapse. Surface nets give each cell one vertex; when a sharp
      * corner of the field lies exactly on a grid point, two neighbouring cells get the same position and the triangles between them have no
-     * area. A polygon outline has sharp corners (the box path has none and does not call this, so its bytes do not change). Only vertices
+     * area. A polygon outline has sharp corners (the box path does not call this, so its bytes do not change; [closedCase] looks after it). Only vertices
      * closer than 1e-8 mm in a triangle of zero area are joined; nothing else moves. Returns [m] itself when there is nothing to join.
      */
     internal fun weldCoincident(m: Mesh): Mesh {
@@ -269,7 +341,7 @@ public object CaseMesh {
      * Leaves out the loose slivers of a case with a tapped cut-out. Where an opening runs almost along a wall it leaves a strip of case that
      * tapers to nothing; where the strip is thinner than the mesh step the grid catches it only here and there, and those crumbs float free.
      * A piece other than the largest is left out when its mean thickness (twice its volume over its surface) is below [thinMm]. A thicker
-     * loose piece is kept, so that [polygonCaseMeshProblem] sees it and no file is written. Returns [m] itself when it is one piece.
+     * loose piece is kept, so that [caseMeshProblem] sees it and no file is written. Returns [m] itself when it is one piece.
      */
     internal fun dropSlivers(m: Mesh, thinMm: Double): Mesh {
         val piece = pieceOf(m); val v = m.vertices; val t = m.triangles
@@ -312,9 +384,10 @@ public object CaseMesh {
      * nearest the solid is made part of it, and the cells around it are looked at again. Points only ever go in, so this ends. It moves the surface
      * by at most about a step at that spot. Values within [SNAP] steps of 0 are also moved to that distance, so no vertex lies on the wall of
      * its cell and no two vertices coincide. A cell with a filled point keeps the mean of its crossings ([Extract.sharpen] would read a field that
-     * does not know the point is filled). Off (the default) changes nothing for a case without a tapped shape.
+     * does not know the point is filled). Off (the default) [touch], when given, says whether there was such a place.
+     * With [faceInside] a grid point on a face counts as inside, which keeps a strip of case exactly one step wide between two grid planes; without it the strip is gone.
      */
-    internal fun surfaceNets(f: Sdf, x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double, h: Double, prune: Boolean = true, onProgress: ((Float) -> Unit)? = null, keepEdges: Boolean = true, wellComposed: Boolean = false): Mesh {
+    internal fun surfaceNets(f: Sdf, x0: Double, y0: Double, z0: Double, x1: Double, y1: Double, z1: Double, h: Double, prune: Boolean = true, onProgress: ((Float) -> Unit)? = null, keepEdges: Boolean = true, wellComposed: Boolean = false, touch: Touch? = null, faceInside: Boolean = false): Mesh {
         val nx = ((x1 - x0) / h).toInt() + 2; val ny = ((y1 - y0) / h).toInt() + 2; val nz = ((z1 - z0) / h).toInt() + 2
         val sx1 = nx; val sxy = nx * ny
         // NaN = not read yet (counts as outside); +-SIGN = sign only, from a skipped block; anything else = exact value.
@@ -324,8 +397,9 @@ public object CaseMesh {
         var leaves = IntArray(6 * 4096); var nl = 0
         val half = h * 0.5
         val snap = (SNAP * h).toFloat()
-        // A point on the surface up to rounding counts as outside, so a flat face that lies on a grid plane stays flat.
-        fun settle(a: Float): Float = if (!wellComposed || abs(a) >= snap) a else if (a < -1e-3f * snap) -snap else snap
+        // A point on the surface up to rounding counts as outside (inside with [faceInside]), so a flat face that lies on a grid plane stays flat.
+        val edge = if (faceInside) 1e-3f * snap else -1e-3f * snap
+        fun settle(a: Float): Float = if (!wellComposed || abs(a) >= snap) a else if (a < edge) -snap else snap
         fun exact(i0: Int, j0: Int, k0: Int, i1: Int, j1: Int, k1: Int) {
             for (k in k0..k1) for (j in j0..j1) { val row = k * sxy + j * sx1; for (i in i0..i1) { val a = v[row + i]; if (a.isNaN() || a >= sign || a <= -sign) v[row + i] = settle(f.at(x0 + i * h, y0 + j * h, z0 + k * h).toFloat()) } }
         }
@@ -390,6 +464,7 @@ public object CaseMesh {
         val ex = Extract(f, v, nx, ny, nz, x0, y0, z0, h, keepEdges, wellComposed)
         for (l in 0 until nl) ex.cells(leaves, 6 * l)
         for (l in 0 until nl) ex.quads(leaves, 6 * l)
+        if (ex.touches) touch?.found = true
         return Mesh(ex.verts.copyOf(3 * ex.count), ex.tris.copyOf(ex.tn))
     }
 
@@ -403,6 +478,9 @@ public object CaseMesh {
     /** The places in one cell where the solid touches itself only across a diagonal (see [surfaceNets]). Corner q of a cell is at x = q and 1, y = q shr 1 and 1, z = q shr 2. */
     private object DiagonalFill {
         private val faces = intArrayOf(0, 1, 2, 3, 4, 5, 6, 7, 0, 1, 4, 5, 2, 3, 6, 7, 0, 2, 4, 6, 1, 3, 5, 7) // a, b, c, d with a-d and b-c the diagonals
+
+        /** For each pattern of inside corners (bit q for corner q), whether the cell has such a place. */
+        val touches = BooleanArray(256) { mask -> corner { q -> if (mask shr q and 1 == 1) -1f else 1f } >= 0 }
 
         /** The outside corner to fill, or -1 when the cell has no such place. [at] gives the value at a corner, negative inside. */
         inline fun corner(at: (Int) -> Float): Int {
@@ -438,6 +516,8 @@ public object CaseMesh {
         val cell = IntArray((nx - 1) * (ny - 1) * (nz - 1)) { -1 }
         var verts = DoubleArray(3 * 1024); var count = 0
         var tris = IntArray(3 * 4096); var tn = 0
+        /** Whether two sheets of the surface pass through one cell so far. */
+        var touches = false; private val touching = DiagonalFill.touches
         // corner offsets in the value grid, in the order of the original corner table
         val co = intArrayOf(0, 1, sx1, sx1 + 1, sxy, sxy + 1, sxy + sx1, sxy + sx1 + 1)
         val cqx = intArrayOf(0, 1, 0, 1, 0, 1, 0, 1); val cqy = intArrayOf(0, 0, 1, 1, 0, 0, 1, 1); val cqz = intArrayOf(0, 0, 0, 0, 1, 1, 1, 1)
@@ -521,6 +601,7 @@ public object CaseMesh {
             var mask = 0
             for (c in 0 until 8) if (v[base + co[c]] < 0f) mask = mask or (1 shl c)
             if (mask == 0 || mask == 255) return
+            if (touching[mask]) touches = true
             var sx = 0.0; var sy = 0.0; var sz = 0.0; var n = 0
             for (e in 0 until 12) {
                 val a = ea[e]; val b = eb[e]
