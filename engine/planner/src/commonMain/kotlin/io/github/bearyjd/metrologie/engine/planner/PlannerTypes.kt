@@ -51,6 +51,11 @@ public data class PlannerOptions(
     /** Upper bound on planned redundancy checks (assumption tests are separate). */
     val maxChecks: Int = 8,
     val maxRefinements: Int = 3,
+    /**
+     * Extra checks (stage 6) asked for on top of the others so that a wrong reading is likely enough to be flagged (AC-09).
+     * If this many are not enough, none is asked for and [PlanResult.weakerCheck] says so. ASSUMED: more is impractical (ADR-0022).
+     */
+    val maxExtraChecks: Int = 3,
     /** The previous next item is kept unless a same-stage competitor beats it by more than this fraction. */
     val hysteresis: Double = 0.15,
     /** Alternative strategies listed per key output an item touches (best sigma first). */
@@ -80,6 +85,15 @@ public data class PlanInput(
     /** Overrides the content-derived snapshot id. */
     val snapshotId: String? = null,
 )
+
+/** Why a wrong reading is more likely to go unnoticed on this part than AC-09 allows (ADR-0022). */
+public enum class WeakerCheck {
+    /** The part is determined and the planned extra checks would be enough, but they have not all been taken. */
+    EXTRA_CHECKS_OPEN,
+
+    /** Not even [PlannerOptions.maxExtraChecks] more checks than usual would be enough on this part. */
+    NOT_PRACTICAL,
+}
 
 /** Kind of [ConflictHint]. */
 public enum class ConflictKind { SUSPECT_READING, ASSUMPTION_MISFIT }
@@ -153,4 +167,6 @@ public data class PlanResult(
     val modeStrip: List<ModeGroup>,
     /** Parameters that no feasible technique can determine with the declared inventory (empty normally). */
     val unreachable: List<String>,
+    /** Non-null when the user must be warned that a wrong reading is more likely to go unnoticed. */
+    val weakerCheck: WeakerCheck? = null,
 )

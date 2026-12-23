@@ -28,7 +28,9 @@ Kotlin Multiplatform, `commonMain` only (jvm target). No `java.*`/`android.*`. P
    an export directory).
 4. **Banner.** `guidance.banner` is non-null whenever any uncertainty in play is PLACEHOLDER (ADR-0001). Show it
    persistently. With placeholder uncertainty the model stays DETERMINED_UNVERIFIED; no accuracy figure is claimed.
-5. **Display resolution is not accuracy.** `sigmaMm` on a capture is the uncertainty used; `placeholderUncertainty`
+5. **Weaker check.** `guidance.weakerCheck` is non-null when a wrong reading is more likely to go unnoticed on this part
+   (ADR-0022). Show it as it is; do not add a percentage.
+6. **Display resolution is not accuracy.** `sigmaMm` on a capture is the uncertainty used; `placeholderUncertainty`
    says whether it is a placeholder.
 
 ### Guidance

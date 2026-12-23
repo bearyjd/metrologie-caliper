@@ -154,6 +154,8 @@ public data class GuidanceState(
     val banner: String?,
     /** Why the model cannot be VERIFIED yet, in words. */
     val verifiedBlockers: List<String>,
+    /** Non-null when the user must be told that a wrong reading is more likely to go unnoticed on this part (AC-09, ADR-0022). */
+    val weakerCheck: String? = null,
 )
 
 public data class ModeGroupView(val jaw: ContactMode, val count: Int)

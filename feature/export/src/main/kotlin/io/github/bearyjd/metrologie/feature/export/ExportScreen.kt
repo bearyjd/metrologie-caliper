@@ -31,6 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -101,6 +102,11 @@ public fun ExportScreen(
                         reasons.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
                     }
                 }
+            }
+        }
+        state.guidance?.weakerCheck?.let { warning ->
+            item {
+                Card(Modifier.fillMaxWidth().testTag("weaker_check")) { Text(warning, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }
             }
         }
         if (placeholderWarningRequired(state)) {

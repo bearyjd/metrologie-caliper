@@ -31,6 +31,7 @@ import io.github.bearyjd.metrologie.core.model.isAccepted
 import io.github.bearyjd.metrologie.core.numerics.Matrix
 import io.github.bearyjd.metrologie.core.numerics.PivotedQr
 import io.github.bearyjd.metrologie.engine.constraints.Analysis
+import io.github.bearyjd.metrologie.engine.constraints.GrossErrorCheck
 import io.github.bearyjd.metrologie.engine.constraints.Reading
 import io.github.bearyjd.metrologie.engine.constraints.TechniqueDef
 import io.github.bearyjd.metrologie.engine.constraints.analyse
@@ -52,13 +53,15 @@ import kotlin.math.sqrt
  *    jaw-mode switch penalty in the effort;
  * 3. one test per active, untested assumption;
  * 4. redundancy checks that lift readings above the redundancy threshold;
- * 5. refinements toward declared accuracy targets (only if targets are given).
+ * 5. refinements toward declared accuracy targets (only if targets are given);
+ * 6. extra checks, only where the readings of the earlier stages leave a wrong reading too likely to go unnoticed
+ *    (AC-09) and at most [PlannerOptions.maxExtraChecks] more are enough. Otherwise [PlanResult.weakerCheck] is set.
  *
  * Rank and "determined" come from readings plus assumptions only. Priors enter the information-gain numbers only.
  */
 public object MeasurementPlanner {
     /** Recorded in every snapshot (I-19). */
-    public const val VERSION: String = "planner-0.1"
+    public const val VERSION: String = "planner-0.2"
 
     /** Produces the plan for [input]. */
     public fun plan(input: PlanInput): PlanResult = Run(input).execute()
@@ -66,6 +69,9 @@ public object MeasurementPlanner {
 
 private const val DET_TOL = 1e-9
 private const val RANK_GAIN_EPS = 1e-6
+
+/** Swapping extra checks gained less than half a point in the simulation, so it is only tried this close to the target. ASSUMED; it saves time on large plates. */
+private const val SWAP_REACH = 0.01
 
 /** A prior up to this multiple of the caliper range is still asked (it may be a loose guess); beyond it the part cannot be measured. */
 private const val UNDETERMINED_RANGE_SLACK = 1.25
@@ -215,16 +221,21 @@ internal class Run(val input: PlanInput) {
     fun execute(): PlanResult {
         val rows = ArrayList<DoubleArray>()
         val rowTech = ArrayList<String>()
+        val rowSigma = ArrayList<Double>()
         var mode: ContactMode? = null
         for (r in accepted + proposed) {
             val t = tmpl.technique(r.techniqueId)!!
             rows += whitenedRow(t, r.uncertainty.standard)
             rowTech += r.techniqueId
+            rowSigma += r.uncertainty.standard
         }
         (accepted + proposed).lastOrNull()?.let { mode = tmpl.technique(it.techniqueId)!!.jaw }
 
         val remaining = cands.filter { it.t.id !in capturedTech && it.t.id !in waivedTech && it.t.id !in waivedWithReadings }.toMutableList()
         val steps = ArrayList<Step>()
+        // Checks beyond maxChecks: today's plan leaves them out and a later plan asks for them, but the judgement below needs them.
+        val later = ArrayList<Step>()
+        var beyondCap = false
         val plannedTests = HashSet<String>()
         var checks = 0
         var refinements = 0
@@ -296,20 +307,24 @@ internal class Run(val input: PlanInput) {
                     e.pinned -> true
                     dof > 0 -> e.stage <= 2
                     e.stage == 3 -> true
-                    e.stage == 4 -> checks < o.maxChecks && e.coverage > 1e-9
+                    e.stage == 4 -> (beyondCap || checks < o.maxChecks) && e.coverage > 1e-9
                     e.stage == 5 -> refinements < o.maxRefinements
                     else -> false
                 }
             }
-            if (admissible.isEmpty()) break
+            if (admissible.isEmpty()) {
+                if (beyondCap || o.maxChecks == 0 || o.maxExtraChecks == 0 || evals.none { it.stage == 4 && it.coverage > 1e-9 }) break
+                beyondCap = true
+                continue
+            }
             val minStage = admissible.minOf { if (it.pinned) 0 else it.stage }
             val pool = admissible.filter { (if (it.pinned) 0 else it.stage) == minStage }
             var best = pool.maxWithOrNull(compareBy<Step> { it.score }.thenBy { -it.c.order })!!
-            if (steps.isEmpty() && !best.pinned) {
+            if (steps.isEmpty() && !beyondCap && !best.pinned) {
                 val prev = input.previousNext?.let { pid -> pool.firstOrNull { it.c.id == pid } }
                 if (prev != null && prev.stage == best.stage && prev.score * (1.0 + o.hysteresis) >= best.score) best = prev
             }
-            steps += best
+            if (beyondCap) later += best else steps += best
             when (best.stage) {
                 3 -> { plannedTests += best.c.t.id; testTechs[best.c.t.id]?.let { plannedTests += it } }
                 4 -> checks++
@@ -317,13 +332,118 @@ internal class Run(val input: PlanInput) {
             }
             rows += DoubleArray(n) { best.c.az[it] / best.c.sigma }
             rowTech += best.c.t.id
+            rowSigma += best.c.sigma
             mode = best.c.t.jaw
             remaining.remove(best.c)
             s = sim(rows)
         }
         val finalDof = n - s.rank
         val unreachable = if (finalDof > 0) (0 until n).filter { s.nullFrac[it] > DET_TOL }.map { model.parameters[it].name } else emptyList()
-        return assemble(steps, unreachable, finalDof)
+        var weaker: WeakerCheck? = null
+        val start = s.gramInv
+        if (finalDof == 0) {
+            val planned = start?.let { CheckSet(it, rows, rowSigma) }
+            if (planned == null || !planned.enough()) {
+                val extra = if (planned == null || o.maxChecks == 0) null else extraChecks(planned, remaining, mode)
+                if (extra == null) weaker = WeakerCheck.NOT_PRACTICAL
+                else {
+                    if (later.isEmpty()) steps += extra
+                    if (analysis.dof == 0) weaker = WeakerCheck.EXTRA_CHECKS_OPEN
+                }
+            }
+        }
+        return assemble(steps, unreachable, finalDof, weaker)
+    }
+
+    // ------------------------------------------------------------------ extra checks (stage 6)
+
+    /** Readings that determine the model, as the consistency test sees them. [p] is the inverse of the Gram matrix of [rows]. */
+    inner class CheckSet(val p: Matrix, val rows: List<DoubleArray>, val sigma: List<Double>) {
+        private val pRows = rows.map { mulVec(p, it) }
+        private val redundancy = DoubleArray(rows.size) { 1.0 - dot(rows[it], pRows[it]) }
+
+        /** Number of different residual tests, as in `RowAnalysis.distinctTests`. */
+        private val distinctTests: Int = run {
+            val kept = ArrayList<Int>()
+            for (i in rows.indices) if (redundancy[i] > GrossErrorCheck.CHECKED &&
+                kept.none { k -> abs(dot(rows[k], pRows[i])) >= (1.0 - 1e-7) * sqrt(redundancy[i] * redundancy[k]) }) kept += i
+            kept.size
+        }
+
+        val flagProbability: Double = GrossErrorCheck.flagProbability(redundancy, sigma.toDoubleArray(), distinctTests, o.estimator) ?: 0.0
+        fun enough(): Boolean = flagProbability >= o.estimator.grossErrorTarget
+
+        /** Variance of what the readings say [a] should be, in units of the candidate's own variance. */
+        fun variance(a: DoubleArray): Double = dot(a, mulVec(p, a))
+
+        /** The flag probability after adding [c], with one more distinct test (exact count only once the reading is in the set). */
+        fun flagProbabilityWith(c: Cand): Double {
+            val a = whitened(c)
+            val den = 1.0 + variance(a)
+            val r = DoubleArray(rows.size + 1) { i -> if (i < rows.size) redundancy[i] + dot(pRows[i], a).let { it * it } / den else 1.0 / den }
+            val s = DoubleArray(rows.size + 1) { i -> if (i < rows.size) sigma[i] else c.sigma }
+            return GrossErrorCheck.flagProbability(r, s, distinctTests + 1, o.estimator) ?: 0.0
+        }
+
+        fun plus(c: Cand): CheckSet {
+            val a = whitened(c)
+            val pa = mulVec(p, a)
+            val den = 1.0 + dot(a, pa)
+            val next = Matrix.zeros(n, n)
+            for (i in 0 until n) for (j in 0 until n) next[i, j] = p[i, j] - pa[i] * pa[j] / den
+            return CheckSet(next, rows + a, sigma + c.sigma)
+        }
+    }
+
+    private fun whitened(c: Cand) = DoubleArray(n) { c.az[it] / c.sigma }
+
+    /**
+     * The extra checks that make [from] strong enough, or null if [PlannerOptions.maxExtraChecks] are not enough. One check
+     * at a time: add the technique that raises the flag probability most, then, if that ends just short, swap single choices
+     * while that helps. Techniques already read are not repeated: in the simulation repeats mostly helped less
+     * (MEASUREMENT_PLANNER section 13), and one plan item holds one reading.
+     */
+    private fun extraChecks(from: CheckSet, candidates: List<Cand>, lastMode: ContactMode?): List<Step>? {
+        var chosen = emptyList<Cand>()
+        var set = from
+        while (!set.enough()) {
+            if (chosen.size >= o.maxExtraChecks || chosen.size == candidates.size) return null
+            val more = bestAddition(set, candidates, chosen)
+            chosen = chosen + more
+            set = set.plus(more)
+            var improved = chosen.size > 1 && set.flagProbability > o.estimator.grossErrorTarget - SWAP_REACH
+            while (improved && !set.enough()) {
+                improved = false
+                for (i in chosen.indices) {
+                    val rest = chosen.filterIndexed { k, _ -> k != i }
+                    val without = rest.fold(from) { cs, c -> cs.plus(c) }
+                    val c = bestAddition(without, candidates, rest)
+                    val swapped = without.plus(c)
+                    if (swapped.flagProbability > set.flagProbability + 1e-9) { chosen = rest + c; set = swapped; improved = true }
+                }
+            }
+        }
+        return describe(from, chosen, lastMode)
+    }
+
+    private fun bestAddition(set: CheckSet, candidates: List<Cand>, taken: List<Cand>): Cand =
+        candidates.filter { it !in taken }.maxWithOrNull(compareBy<Cand> { set.flagProbabilityWith(it) }.thenBy { -it.order })!!
+
+    private fun describe(from: CheckSet, chosen: List<Cand>, lastMode: ContactMode?): List<Step> {
+        var set = from
+        var mode = lastMode
+        return chosen.map { c ->
+            val v = set.variance(whitened(c))
+            val switched = mode != null && c.t.jaw != mode
+            set = set.plus(c)
+            mode = c.t.jaw
+            Step(
+                c, stage = 6, role = PlanRole.CHECK, rankGain = 0.0, infoGain = 0.5 * ln(1.0 + v), goalGain = 0.0, interp = 1.0,
+                cost = o.costs.perReading + (if (switched) o.costs.modeSwitch else 0.0) + c.t.riskWeight * o.costs.riskScale + o.costs.handling, score = 0.0,
+                switched = switched, dofBefore = 0, undetermined = emptySet(), newRedundancy = 1.0 / (1.0 + v),
+                detection = o.estimator.detectionLambda * c.sigma * sqrt(1.0 + v), predictedSigma = c.sigma * sqrt(v), coverage = 0.0, raisedTechniques = emptyList(), pinned = false,
+            )
+        }
     }
 
     // ------------------------------------------------------------------ assembly
@@ -353,7 +473,7 @@ internal class Run(val input: PlanInput) {
 
     val strategies by lazy { Alternatives(this) }
 
-    fun assemble(steps: List<Step>, unreachable: List<String>, finalDof: Int): PlanResult {
+    fun assemble(steps: List<Step>, unreachable: List<String>, finalDof: Int, weakerCheck: WeakerCheck?): PlanResult {
         val roles = roleOfCaptured()
         val flaggedIds = analysis.readings.filter { it.flagged }.map { it.id }.toSet()
         val items = ArrayList<PlannedMeasurement>()
@@ -468,7 +588,7 @@ internal class Run(val input: PlanInput) {
             templateHash = tmpl.hash, ledgerHeads = input.ledgerHeads, plannerVersion = MeasurementPlanner.VERSION,
             items = allItems, model = analysis.status, createdAt = input.createdAt,
         )
-        return PlanResult(snapshot, analysis, next, finalQueue, explanations, predicted, detection, inferred, completeness, conflicts, modeStrip, unreachable)
+        return PlanResult(snapshot, analysis, next, finalQueue, explanations, predicted, detection, inferred, completeness, conflicts, modeStrip, unreachable, weakerCheck)
     }
 
     // ------------------------------------------------------------------ conflicts
@@ -582,6 +702,7 @@ internal class Run(val input: PlanInput) {
             2 -> sb.append("Stage 2 (rank-increasing, coupled): determines ${c.touched.filter { it in st.undetermined }.joinToString { model.parameters[it].name }.ifEmpty { "a combination" }} given the parameters already determined; DOF ${st.dofBefore} -> $dofAfter. ")
             3 -> sb.append("Stage 3 (assumption test): adds no rank; tests '${testTechs[c.t.id] ?: "an assumption"}'. If it fails the planner proposes relaxing the assumption rather than retaking. ")
             4 -> sb.append("Stage 4 (redundancy check): adds no rank; raises the redundancy number of ${st.raisedTechniques.joinToString().ifEmpty { "the existing readings" }} toward ${o.estimator.redundancyThreshold}. ")
+            6 -> sb.append("Stage 6 (extra check): adds no rank; on this part a wrong reading is more likely to go unnoticed without it. ")
             else -> sb.append("Stage 5 (refinement): reduces the uncertainty of outputs that miss their target. ")
         }
         sb.append("Information gain ${fmt(st.infoGain, 2)} nats at placeholder sigma ${fmt(c.sigma, 3)} mm")

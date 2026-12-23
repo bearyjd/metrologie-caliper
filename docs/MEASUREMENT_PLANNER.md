@@ -105,7 +105,7 @@ Model status shown to the user:
 |---|---|
 | UNDER-CONSTRAINED | DOF > 0 (some parameter rests on the visual prior) |
 | DETERMINED, UNVERIFIED | DOF = 0, redundancy 0: exactly enough readings, no checks |
-| VERIFIED | DOF = 0, every active assumption group has at least one passed test, every captured reading has redundancy number above a threshold (or the user waived it), all target outputs meet the accuracy class (§7) |
+| VERIFIED | DOF = 0, every active assumption group has at least one passed test, every captured reading has redundancy number above a threshold (or the user waived it), a wrong reading is likely enough to be flagged (ADR-0022), all target outputs meet the accuracy class (§7) |
 | INCONSISTENT | Residual test fails (§6.4) |
 
 ## 5. Planned measurement record
@@ -214,7 +214,7 @@ score = (rankGainFlag * w_r + infoGain + goalGain)
         / (cost_time + cost_switch + cost_handling + cost_risk)
 ```
 
-Stages emerge naturally: (1) rank-increasing single-parameter readings (stock dimensions) which also establish the datum frame; (2) coupled readings whose other parameters are now determined; (3) redundant checks and assumption tests; (4) optional refinement. The same final set is obtained in any order (the final information matrix depends only on the set), so ordering changes early feedback, error detection and effort, not the end accuracy. This is a design claim; Experiment 9 should test that the staged order is easier to follow than raw D-optimal order.
+Stages emerge naturally: (1) rank-increasing single-parameter readings (stock dimensions) which also establish the datum frame; (2) coupled readings whose other parameters are now determined; (3) redundant checks and assumption tests; (4) optional refinement; (5) up to three extra checks where a wrong reading would otherwise be too likely to go unnoticed ([ADR-0022](adr/0022-extra-checks-and-weaker-check-warning.md); stage 6 in the code, which splits (3) in two). The same final set is obtained in any order (the final information matrix depends only on the set), so ordering changes early feedback, error detection and effort, not the end accuracy. This is a design claim; Experiment 9 should test that the staged order is easier to follow than raw D-optimal order.
 
 Effort terms (all PLAUSIBLE placeholders to calibrate in user testing): `cost_time` per reading; `cost_switch` for changing jaw mode or instrument; `cost_handling` for re-orienting the object or re-aiming the phone; `cost_risk` for techniques with high operator-dependence (inside jaws on small holes). Hysteresis: the current "next" item is kept unless a competitor beats it by a set margin or the user asks for a different one, so the viewfinder highlight does not jump after each reading.
 
@@ -359,7 +359,7 @@ Performance: for n = 30, 200 candidates, one replan is dominated by one SVD (abo
 - **Success criteria:** (a) for every template and 1000 random θ, minimal set size equals n and DOF falls by exactly one per independent reading in any order; (b) rank and DOF agree with an external oracle (NumPy SVD; libslvs/ezpz on the sketchable plate and L-bracket profiles) on 100% of generic cases; (c) with one injected gross error of 0.5 mm in a reading with redundancy above a set minimum, the planner flags it in at least 95% of trials at a false-alarm rate of at most 1%; (d) replan latency below 50 ms for n ≤ 30 on the target phone (to be measured); (e) in a small trial, at least 4 of 5 users complete the plate without asking which reading is next.
 - **Limitations:** no vision input; instrument σ are placeholders; user trial is tiny.
 - **Complexity:** medium (about 2-3 engineer-weeks), no external dependencies.
-- **Result for (a) and (c), JVM only (2026-12-22, DEMONSTRATED on synthetic readings, `EngineAcceptanceTest` and `PlannerAcceptanceTest`):** (a) holds for all eight templates, 1000 parameter sets each. (c) holds for the eight templates with their default assumptions, but **not** for plates whose holes do not share one diameter (`equal_diameter` off); see the next item. The false-alarm limit is applied to the whole set of readings, because fixed per-reading thresholds (|z| > 3.29 plus chi-square at 1%) gave about 2% on the plate. All sigmas are PLACEHOLDER, so none of this says how a real caliper behaves.
+- **Result for (a) and (c), JVM only (2026-12-22, DEMONSTRATED on synthetic readings, `EngineAcceptanceTest` and `PlannerAcceptanceTest`):** (a) holds for all eight templates, 1000 parameter sets each. (c) holds for the eight templates with their default assumptions, but **not** for randomly chosen readings on plates whose holes do not share one diameter (`equal_diameter` off); see the next two items. The false-alarm limit is applied to the whole set of readings, because fixed per-reading thresholds (|z| > 3.29 plus chi-square at 1%) gave about 2% on the plate. All sigmas are PLACEHOLDER, so none of this says how a real caliper behaves.
 - **Where (c) is not met (same tests and labels, 1000 trials per number of extra readings, one to six):** a second or third check reading does not close the gap; on a regular grid two extra readings are worse than one, because more readings are then suspect and each is tested more strictly.
 
   | Plate, `equal_diameter` off | 1 extra | 2 | 3 | 4 | 5 | 6 |
@@ -372,6 +372,93 @@ Performance: for n = 30, 200 candidates, one replan is dominated by one SVD (abo
   | 3x2, `centred_pattern` | 99.0% | 95.8% | 93.8% | 94.9% | 93.8% | 94.8% |
 
   Standard error is up to 1.2 points per cell. Every other sampled variant reaches at least 95% for each number of extra readings (lowest 95.2%, the 2x2 plate with only `centred_pattern`). Drawing the number of extra readings at random hides this: it gives 97.7% and 97.0% for the first two rows. Part of the cause is noise: with one or two extra readings on a regular grid, even a test told which reading to check would stay near or below 95% at 1% false alarms. With four or more it would exceed 95%, so there the shortfall comes from not knowing which reading is wrong and from the engine's stricter limit (0.5% for the whole set). Larger grids look worse: a one-off run on 3x3 with `regular_grid` (not in `check`) stayed below 95% up to six extra readings, lowest 81.0% at two. Grids above 3x3 were not sampled.
+- **Readings the planner chooses, and what extra ones add (2026-12-23, DEMONSTRATED on synthetic readings, `GrossErrorSimulationTest`; [ADR-0022](adr/0022-extra-checks-and-weaker-check-warning.md)).** The table above takes extra readings at random. Here every proposed reading is taken in turn, as in the app, and then extra ones are chosen.
+  - Set-up: every template and combination of assumptions, plates up to 4x3 holes, stepped shafts of 2 to 8 steps; 20 000 trials per cell; fixed seeds; PLACEHOLDER sigmas; the app's default instruments (no step mode). Rates are percent ± standard error. The limits are unchanged: 95% flagged, 1% false alarms. False alarms stayed at or below 0.62% with the readings now asked for, and at or below 1% in every cell.
+  - Reproduce with `./gradlew :engine:planner:jvmTest --tests '*GrossErrorSimulationTest*' -i`.
+  - **Chosen:** the unread technique that most raises the calculated chance of flagging a wrong reading. A dash means the calculation needs no more. **Repeat:** the least-checked reading again. **Needed:** how many chosen readings bring the calculated chance to 95%. That calculation is a lower bound, so it can ask for one reading that the simulation would not need.
+  - **Result:** 19 of the 74 variants are below 95% in the calculation with the readings asked for until now. One chosen reading is enough for 11 of them and three for 5. Three variants of the 4x3 plate need four or five; more than three is treated as impractical (ASSUMED), so the app asks for none there and shows the "weaker check" warning. Repeats help less at the first extra reading, and make long stepped shafts worse.
+
+  | Part: active assumptions | Planner today: readings | rate | +1 chosen | +2 | +3 | +1 repeat | +2 | +3 | Needed | Asked for now | rate now | Warning |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | plate 3x2: `regular_grid` | 18 | 90.9 ± 0.20 | 96.0 ± 0.14 | - | - | 91.8 ± 0.19 | 92.4 ± 0.19 | 95.4 ± 0.15 | 1 | 1 | 95.8 ± 0.14 | no |
+  | plate 3x2: none | 29 | 94.8 ± 0.16 | 96.6 ± 0.13 | - | - | 95.9 ± 0.14 | 96.6 ± 0.13 | 97.2 ± 0.12 | 1 | 1 | 96.9 ± 0.12 | no |
+  | plate 3x2: `regular_grid`, `centred_pattern` | 17 | 87.9 ± 0.23 | 95.8 ± 0.14 | - | - | 91.8 ± 0.19 | 94.9 ± 0.15 | 97.2 ± 0.12 | 1 | 1 | 95.5 ± 0.15 | no |
+  | plate 3x2: `centred_pattern` | 29 | 95.4 ± 0.15 | 96.8 ± 0.12 | - | - | 96.2 ± 0.14 | 96.9 ± 0.12 | 97.4 ± 0.11 | 1 | 1 | 96.8 ± 0.12 | no |
+  | plate 2x3: none | 29 | 94.8 ± 0.16 | 96.9 ± 0.12 | - | - | 95.8 ± 0.14 | 96.6 ± 0.13 | 97.3 ± 0.12 | 1 | 1 | 96.7 ± 0.13 | no |
+  | plate 2x3: `regular_grid`, `centred_pattern` | 18 | 93.5 ± 0.17 | 97.8 ± 0.10 | - | - | 96.2 ± 0.13 | 98.5 ± 0.09 | 99.1 ± 0.07 | 1 | 1 | 98.0 ± 0.10 | no |
+  | plate 2x3: `centred_pattern` | 29 | 95.3 ± 0.15 | 96.6 ± 0.13 | - | - | 96.0 ± 0.14 | 96.8 ± 0.12 | 97.2 ± 0.12 | 1 | 1 | 96.4 ± 0.13 | no |
+  | plate 3x3: `regular_grid` | 24 | 94.3 ± 0.16 | 97.2 ± 0.12 | - | - | 94.5 ± 0.16 | 95.1 ± 0.15 | 96.8 ± 0.13 | 1 | 1 | 97.3 ± 0.12 | no |
+  | plate 3x3: none | 39 | 92.3 ± 0.19 | 93.2 ± 0.18 | 94.5 ± 0.16 | 95.6 ± 0.14 | 92.7 ± 0.18 | 93.1 ± 0.18 | 93.7 ± 0.17 | 3 | 3 | 95.9 ± 0.14 | no |
+  | plate 3x3: `regular_grid`, `centred_pattern` | 23 | 93.8 ± 0.17 | 96.1 ± 0.14 | - | - | 94.4 ± 0.16 | 96.1 ± 0.14 | 97.6 ± 0.11 | 1 | 1 | 96.1 ± 0.14 | no |
+  | plate 3x3: `centred_pattern` | 39 | 92.2 ± 0.19 | 93.1 ± 0.18 | 94.4 ± 0.16 | 95.9 ± 0.14 | 92.7 ± 0.18 | 93.0 ± 0.18 | 93.7 ± 0.17 | 3 | 3 | 95.7 ± 0.14 | no |
+  | plate 4x3: `regular_grid` | 28 | 86.4 ± 0.24 | 91.1 ± 0.20 | 93.5 ± 0.17 | 95.0 ± 0.15 | 87.4 ± 0.24 | 89.5 ± 0.22 | 91.9 ± 0.19 | 3 | 3 | 95.3 ± 0.15 | no |
+  | plate 4x3: `equal_diameter` | 37 | 94.0 ± 0.17 | 94.2 ± 0.17 | 95.4 ± 0.15 | 96.4 ± 0.13 | 93.9 ± 0.17 | 94.4 ± 0.16 | 95.1 ± 0.15 | 3 | 3 | 96.3 ± 0.13 | no |
+  | plate 4x3: none | 51 | 91.4 ± 0.20 | 92.5 ± 0.19 | 93.4 ± 0.18 | 94.2 ± 0.17 | 91.9 ± 0.19 | 92.5 ± 0.19 | 92.7 ± 0.18 | 5 | 0 | 91.4 ± 0.20 | yes |
+  | plate 4x3: `regular_grid`, `centred_pattern` | 25 | 80.9 ± 0.28 | 86.9 ± 0.24 | 91.3 ± 0.20 | 93.8 ± 0.17 | 83.0 ± 0.27 | 85.8 ± 0.25 | 87.9 ± 0.23 | 4 | 0 | 80.9 ± 0.28 | yes |
+  | plate 4x3: `equal_diameter`, `centred_pattern` | 37 | 93.6 ± 0.17 | 94.2 ± 0.17 | 95.3 ± 0.15 | 96.2 ± 0.14 | 93.9 ± 0.17 | 94.5 ± 0.16 | 95.3 ± 0.15 | 3 | 3 | 96.3 ± 0.13 | no |
+  | plate 4x3: `centred_pattern` | 51 | 91.3 ± 0.20 | 92.5 ± 0.19 | 93.3 ± 0.18 | 94.3 ± 0.16 | 92.1 ± 0.19 | 92.1 ± 0.19 | 92.8 ± 0.18 | 5 | 0 | 91.3 ± 0.20 | yes |
+  | stepped_shaft_7 | 15 | 92.8 ± 0.18 | 98.2 ± 0.10 | - | - | 88.7 ± 0.22 | 88.9 ± 0.22 | 89.9 ± 0.21 | 1 | 1 | 98.2 ± 0.09 | no |
+  | stepped_shaft_8 | 17 | 89.4 ± 0.22 | 96.9 ± 0.12 | - | - | 83.9 ± 0.26 | 84.3 ± 0.26 | 85.2 ± 0.25 | 1 | 1 | 96.6 ± 0.13 | no |
+
+  | Other parts: active assumptions | Readings | Rate |
+  |---|---|---|
+  | plate 2x2: `equal_diameter`, `regular_grid` | 13 | 99.7 ± 0.04 |
+  | plate 2x2: `regular_grid` | 16 | 98.0 ± 0.10 |
+  | plate 2x2: `equal_diameter` | 18 | 99.7 ± 0.04 |
+  | plate 2x2: none | 22 | 99.0 ± 0.07 |
+  | plate 2x2: `equal_diameter`, `regular_grid`, `centred_pattern` | 12 | 99.6 ± 0.04 |
+  | plate 2x2: `regular_grid`, `centred_pattern` | 15 | 95.4 ± 0.15 |
+  | plate 2x2: `equal_diameter`, `centred_pattern` | 18 | 99.7 ± 0.04 |
+  | plate 2x2: `centred_pattern` | 22 | 99.2 ± 0.06 |
+  | block | 6 | 100.0 ± 0.00 |
+  | cylinder | 4 | 100.0 ± 0.00 |
+  | cylinder_hollow | 6 | 99.3 ± 0.06 |
+  | cylinder_hollow_blind | 7 | 99.5 ± 0.05 |
+  | stepped_shaft_3 | 7 | 99.9 ± 0.02 |
+  | l_bracket | 7 | 100.0 ± 0.00 |
+  | slot_plate: `centred_slot` | 10 | 99.4 ± 0.05 |
+  | slot_plate: none | 10 | 99.8 ± 0.03 |
+  | plate 1x1: `regular_grid` | 9 | 100.0 ± 0.01 |
+  | plate 1x1: none | 9 | 100.0 ± 0.01 |
+  | plate 1x1: `regular_grid`, `centred_pattern` | 9 | 100.0 ± 0.01 |
+  | plate 1x1: `centred_pattern` | 9 | 100.0 ± 0.01 |
+  | plate 2x1: `equal_diameter`, `regular_grid` | 11 | 99.9 ± 0.03 |
+  | plate 2x1: `regular_grid` | 12 | 99.8 ± 0.03 |
+  | plate 2x1: `equal_diameter` | 13 | 99.8 ± 0.03 |
+  | plate 2x1: none | 14 | 99.9 ± 0.03 |
+  | plate 2x1: `equal_diameter`, `regular_grid`, `centred_pattern` | 11 | 99.6 ± 0.04 |
+  | plate 2x1: `regular_grid`, `centred_pattern` | 11 | 99.1 ± 0.07 |
+  | plate 2x1: `equal_diameter`, `centred_pattern` | 13 | 99.8 ± 0.03 |
+  | plate 2x1: `centred_pattern` | 14 | 99.9 ± 0.03 |
+  | plate 3x1: `equal_diameter`, `regular_grid` | 13 | 99.5 ± 0.05 |
+  | plate 3x1: `regular_grid` | 14 | 98.8 ± 0.08 |
+  | plate 3x1: `equal_diameter` | 16 | 98.7 ± 0.08 |
+  | plate 3x1: none | 19 | 99.2 ± 0.06 |
+  | plate 3x1: `equal_diameter`, `regular_grid`, `centred_pattern` | 10 | 99.7 ± 0.04 |
+  | plate 3x1: `regular_grid`, `centred_pattern` | 13 | 99.5 ± 0.05 |
+  | plate 3x1: `equal_diameter`, `centred_pattern` | 16 | 98.7 ± 0.08 |
+  | plate 3x1: `centred_pattern` | 19 | 99.2 ± 0.06 |
+  | plate 3x2: `equal_diameter`, `regular_grid` | 14 | 99.2 ± 0.06 |
+  | plate 3x2: `equal_diameter` | 23 | 98.1 ± 0.10 |
+  | plate 3x2: `equal_diameter`, `regular_grid`, `centred_pattern` | 13 | 100.0 ± 0.01 |
+  | plate 3x2: `equal_diameter`, `centred_pattern` | 23 | 98.2 ± 0.09 |
+  | plate 2x3: `equal_diameter`, `regular_grid` | 14 | 99.1 ± 0.07 |
+  | plate 2x3: `regular_grid` | 19 | 95.5 ± 0.15 |
+  | plate 2x3: `equal_diameter` | 23 | 98.2 ± 0.09 |
+  | plate 2x3: `equal_diameter`, `regular_grid`, `centred_pattern` | 12 | 99.3 ± 0.06 |
+  | plate 2x3: `equal_diameter`, `centred_pattern` | 23 | 98.0 ± 0.10 |
+  | plate 3x3: `equal_diameter`, `regular_grid` | 14 | 98.2 ± 0.09 |
+  | plate 3x3: `equal_diameter` | 30 | 96.8 ± 0.13 |
+  | plate 3x3: `equal_diameter`, `regular_grid`, `centred_pattern` | 12 | 99.4 ± 0.06 |
+  | plate 3x3: `equal_diameter`, `centred_pattern` | 30 | 96.9 ± 0.12 |
+  | plate 4x3: `equal_diameter`, `regular_grid` | 15 | 95.8 ± 0.14 |
+  | plate 4x3: `equal_diameter`, `regular_grid`, `centred_pattern` | 13 | 100.0 ± 0.01 |
+  | stepped_shaft_2 | 5 | 100.0 ± 0.00 |
+  | stepped_shaft_4 | 9 | 99.3 ± 0.06 |
+  | stepped_shaft_5 | 11 | 98.1 ± 0.10 |
+  | stepped_shaft_6 | 13 | 95.7 ± 0.14 |
+
+  Every plate of the random table above now reaches 95% with the planner's readings: the two 2x2 plates without extra ones, the four 3x2 plates with one. Larger grids than 4x3 were not simulated; the app applies the same calculation to them. The rate is an average over the readings: on a plate that reaches 95%, single readings can still be flagged much less often.
 - **Go/no-go:** go if (a)-(c) hold. No-go on pure-Kotlin numerics if (b) shows unexplained rank disagreements; then fall back to Rust core via UniFFI.
 
 ### Experiment 10: determine whether a model is sufficiently constrained
