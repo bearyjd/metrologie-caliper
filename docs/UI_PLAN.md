@@ -125,7 +125,7 @@ Constraints: the provider screen exists only in the `arcore` flavour (ADR-0014);
 
 ## 6. Risks and unverified
 
-- No screenshot-test library is in the version catalog (VERIFIED). Which one works with AGP 9.2.0 is UNVERIFIED; fallback is previews plus semantics tests.
+- No screenshot-test library is in the version catalog (VERIFIED). Which one works with the pinned AGP (9.5.3) is UNVERIFIED; fallback is previews plus semantics tests.
 - Whether Compose BOM 2026.12.00 ships stable Material 3 Expressive APIs was not checked; the plan uses only plain Material 3. HYPOTHESIS that this already looks modern enough.
 - No 3D renderer exists in the repo (VERIFIED by search), and the phone case is OpenSCAD-only today; `Stl` and `PartGeometry.mesh` exist for templates. A Canvas software preview being smooth for a case mesh is PLAUSIBLE, unmeasured.
 - Model-listing endpoints for the three providers were not read; `Providers.kt` has only a default model per provider (VERIFIED).

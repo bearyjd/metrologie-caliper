@@ -16,6 +16,18 @@
       "matchUpdateTypes": ["major"],
       "matchDepNames": ["gradle", "com.android.*", "org.jetbrains.kotlin*"],
       "enabled": false
+    },
+    {
+      "description": "Python stays put in these two workflows: their hash-locked wheels (slvs, cadquery-ocp) are locked for 3.12. Move it by hand, together with the lock files",
+      "matchFileNames": [".github/workflows/oracles.yml", ".github/workflows/export-check.yml"],
+      "matchDepNames": ["python"],
+      "matchUpdateTypes": ["minor"],
+      "enabled": false
+    },
+    {
+      "description": "The -compat builds of kotlinx-datetime are a separate variant, not a newer release",
+      "matchPackageNames": ["org.jetbrains.kotlinx:kotlinx-datetime"],
+      "allowedVersions": "!/-compat$/"
     }
   ]
 }

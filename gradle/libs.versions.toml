@@ -1,19 +1,21 @@
 [versions]
-kotlin = "2.4.21"
-agp = "9.2.0"
+# 2026-12-23: Kotlin 2.5.0 lists Gradle up to 9.8.1 and AGP up to 9.4.1 as fully supported (kotlinlang.org, "Configure a
+# Gradle project"). Gradle 9.9.4 (the wrapper) and AGP 9.5.3 are above that; `check` and both flavours build with them.
+kotlin = "2.5.0"
+agp = "9.5.3"
 coroutines = "1.11.0"
 serialization = "1.13.0"
 datetime = "0.8.0"
 okio = "3.18.2"
-kable = "0.46.0"
+kable = "0.46.1"
 composeBom = "2026.12.00"
-activityCompose = "1.13.0"
+activityCompose = "1.13.1"
 lifecycle = "2.11.1"
 navigation = "2.10.2"
 # H1: 1.1.2 (the version Compose UI 1.13.1 asks for) throws "This input is not added to any dispatcher" when a back
 # gesture reports to a popup that has closed; 1.2.0 ignores the event. Present in Google Maven on 2026-12-20.
 navigationevent = "1.2.0"
-coreKtx = "1.19.1"
+coreKtx = "1.20.0"
 junit = "4.13.2"
 # Verified present in Google Maven (androidx/camera group-index) on 2026-12-07.
 camerax = "1.7.0"
