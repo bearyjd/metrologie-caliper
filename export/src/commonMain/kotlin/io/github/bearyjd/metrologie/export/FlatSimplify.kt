@@ -28,7 +28,7 @@ import kotlin.time.TimeSource
  */
 internal object FlatSimplify {
     /** What a run did (for tests and the benchmark print). */
-    class Stats { var rounds = 0; var removed = 0; var budgetHit = false }
+    class Stats { var rounds = 0; var removed = 0; var budgetHit = false; fun reset() { rounds = 0; removed = 0; budgetHit = false } }
 
     private const val MAX_DEGREE = 64
     /** No triangle with a doubled area (square mm) of this or less is made. */

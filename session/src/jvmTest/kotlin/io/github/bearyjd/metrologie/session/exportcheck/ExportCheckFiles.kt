@@ -85,6 +85,10 @@ internal object ExportCheckFiles {
             CaseCutout.polygon(CutoutRole.CAMERA, listOf(-72.0 to -30.0, -40.0 to -31.0, -39.0 to -18.0, -58.0 to -17.0, -57.0 to -4.0, -72.5 to -5.0).map { OutlinePointMm(it.first, it.second) }),
             CaseCutout.polygon(CutoutRole.CAMERA, listOf(-20.0 to -10.0, 4.0 to -4.0, -12.0 to 12.0).map { OutlinePointMm(it.first, it.second) }),
         ))),
+        // Boxes that end near the side and flush with the corner of the phone: the thin strips they leave gave a mesh that was not closed.
+        TemplateCase("block_edge_cutouts", "block", "block", phone, "T" to 10.0, CaseSketch(14.0, listOf(
+            CaseCutout(CutoutRole.CAMERA, -73.25, -30.0, -45.0, -8.0), CaseCutout(CutoutRole.CAMERA, 45.0, 8.0, 75.15, 36.05),
+        ))),
         TemplateCase("block_bumpout", "block", "block", phone, "T" to 10.0,
             CaseSketch(9.5, listOf(CaseCutout(CutoutRole.CAMERA, -70.0, -30.0, -45.0, -8.0)), listOf(CaseBumpout(BumpoutKind.EDGE, -7.0, 30.0, 6.0, 36.0, 6.5)))),
     )
