@@ -6,6 +6,7 @@ import io.github.bearyjd.metrologie.core.model.PlanItemId
 import io.github.bearyjd.metrologie.core.model.PlanStatus
 import io.github.bearyjd.metrologie.core.model.PlannedMeasurement
 import io.github.bearyjd.metrologie.engine.planner.ConflictKind
+import io.github.bearyjd.metrologie.engine.planner.WeakerCheck
 
 /** `PlanResult` + session state to [GuidanceState]. Pure; the UI never recomputes any of it. */
 internal object GuidanceMapper {
@@ -16,6 +17,13 @@ internal object GuidanceMapper {
     const val PARTLY_CHECKED_BANNER: String =
         "Some uncertainties are PLACEHOLDERS: a gauge-block check covers only outside readings sent by that caliper after the check, " +
             "within the block lengths. Nothing is claimed for the others."
+
+    const val WEAKER_CHECK_OPEN: String =
+        "Weaker check: a wrong reading is more likely to go unnoticed on this part until the extra checks in the plan are taken and confirmed."
+
+    const val WEAKER_CHECK: String =
+        "Weaker check: on this part a wrong reading is more likely to go unnoticed, even when every check in the plan is taken. " +
+            "Measure the dimensions that matter to you again yourself."
 
     fun build(doc: ProjectDoc, revision: Long, settling: Boolean): GuidanceState {
         val plan = doc.plan
@@ -88,6 +96,7 @@ internal object GuidanceMapper {
             active = active, settling = settling, queue = queue, completed = completed,
             modeStrip = plan.modeStrip.map { ModeGroupView(it.jaw, it.count) }, conflicts = conflicts, assumptions = assumptions,
             parameters = parameters, outputs = outputs, banner = if (!placeholder) null else if (doc.checks.isEmpty()) PLACEHOLDER_BANNER else PARTLY_CHECKED_BANNER, verifiedBlockers = c.verifiedBlockers,
+            weakerCheck = when (plan.weakerCheck) { null -> null; WeakerCheck.EXTRA_CHECKS_OPEN -> WEAKER_CHECK_OPEN; WeakerCheck.NOT_PRACTICAL -> WEAKER_CHECK },
         )
     }
 

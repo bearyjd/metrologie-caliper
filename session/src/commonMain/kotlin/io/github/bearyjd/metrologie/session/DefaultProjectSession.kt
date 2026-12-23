@@ -1411,7 +1411,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         }
         var ir = currentIr(d)
         var evidence = d.accepted()
-        var model = ExportBridge.model(ir, d.instance, evidence, policy, d.store.manifestSnapshot.synthetic).getOrElse { return refused(it) }
+        var model = ExportBridge.model(ir, d.instance, evidence, policy, d.store.manifestSnapshot.synthetic, d.plan.weakerCheck != null).getOrElse { return refused(it) }
         // What was derived from the taps for this export goes into the ledger before the files are made (ESTIMATED, PLACEHOLDER
         // uncertainty), so the export's ledger heads cover it. It is written only once the model has passed every check above, so a
         // refused export leaves no derived record. An export that fails or is cancelled after this point withdraws it (below).
@@ -1420,7 +1420,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             d.putFeature(derived, appActor, "derived from the taps and the readings for an export")
             try { ir = currentIr(d) } catch (e: Throwable) { withdrawDerived(d, derived); throw e }
             evidence = d.accepted()
-            model = ExportBridge.model(ir, d.instance, evidence, policy, d.store.manifestSnapshot.synthetic).getOrElse { e -> withdrawDerived(d, derived); return refused(e) }
+            model = ExportBridge.model(ir, d.instance, evidence, policy, d.store.manifestSnapshot.synthetic, d.plan.weakerCheck != null).getOrElse { e -> withdrawDerived(d, derived); return refused(e) }
         }
         val frames = if (req.readings) d.store.fold().state.rawFrames else emptyList()
         val targets = if (req.readings) d.readingTargets() else emptyMap()
@@ -1524,7 +1524,8 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
                 // What is in the folder: a file stored by an earlier export of the same id was kept, so its size and hash are the stored
                 // ones (export.json differs on every run: it holds the manifest hash and the time).
                 bundle.exportId, dir, bundle.files.map { f -> listed["$dir/${f.path}"]?.let { ExportFileView(f.path, f.level.name, it.size.toInt(), it.sha256) } ?: ExportFileView(f.path, f.level.name, f.bytes.size, f.sha256) },
-                placeholder, (listOfNotNull(model.statusLine(photoShape = sketched || tappedOutline), if (model.synthetic) io.github.bearyjd.metrologie.export.ExportModel.SYNTHETIC_STATEMENT else null, tappedNote) + bundle.warnings).filter { it.isNotBlank() }.joinToString("\n"),
+                placeholder, (listOfNotNull(model.statusLine(photoShape = sketched || tappedOutline), if (model.synthetic) io.github.bearyjd.metrologie.export.ExportModel.SYNTHETIC_STATEMENT else null,
+                    if (model.weakerCheck) io.github.bearyjd.metrologie.export.ExportModel.WEAKER_CHECK_STATEMENT else null, tappedNote) + bundle.warnings).filter { it.isNotBlank() }.joinToString("\n"),
             ),
         )
         return CommandResult.Done(bundle.exportId)

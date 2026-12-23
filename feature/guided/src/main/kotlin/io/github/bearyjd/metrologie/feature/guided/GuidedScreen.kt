@@ -252,6 +252,7 @@ private fun FocusPane(c: ScreenCtx, pending: CaptureView?, watched: CaptureId?, 
     val g = c.g
     ProgressHeader(c)
     g.banner?.let { PlaceholderLine(it) } // ADR-0001: above the fold, before anything is asked or confirmed
+    g.weakerCheck?.let { Text(it, Modifier.testTag("weaker_check"), style = MaterialTheme.typography.bodyMedium) } // ADR-0022
     rejection?.let { RejectionCard(it, dismissRejection) }
     NoticeCard(c)
     if ((g.status == ModelStatus.INCONSISTENT && g.conflicts.isEmpty()) || g.active == null) StatusLine(g.status, g.statusText, g.completeness.summary)

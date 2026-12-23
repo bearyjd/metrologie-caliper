@@ -69,6 +69,8 @@ public class ExportModel private constructor(
     public val policy: PlaceholderPolicy,
     /** Simulated data is in the project or behind a parameter: every output says so ([SYNTHETIC_STATEMENT]). */
     public val synthetic: Boolean,
+    /** A wrong reading is more likely to go unnoticed on this part (MVP AC-09, ADR-0022): the banner and `export.json` say so ([WEAKER_CHECK_STATEMENT]). */
+    public val weakerCheck: Boolean,
 ) {
     public fun param(name: String): ExportParam = params.firstOrNull { it.name == name }
         ?: throw ExportRefused(listOf("template '$templateId' needs parameter '$name' which the model does not contain"))
@@ -98,6 +100,7 @@ public class ExportModel private constructor(
         add(statusLine(photoShape))
         add("Units: millimetres. sigma = standard uncertainty (k = 1). Display resolution is not accuracy.")
         if (synthetic) add(SYNTHETIC_STATEMENT)
+        if (weakerCheck) add(WEAKER_CHECK_STATEMENT)
         if (hasPlaceholder) {
             add("WARNING: PLACEHOLDER uncertainty. The sigma of " + placeholderParams.joinToString(", ") { it.name } +
                 " rests on a PLACEHOLDER budget and is unverified; do not rely on these dimensions for fit or tolerance.")
@@ -115,6 +118,10 @@ public class ExportModel private constructor(
         public const val SYNTHETIC_STATEMENT: String =
             "SYNTHETIC DATA: this project holds simulated readings, which no instrument took. Parameters marked SIMULATED rest on them; do not use them as sizes of a real part."
 
+        /** What the human-readable files of an export with [weakerCheck] say. No percentage: none is known for a real caliper. */
+        public const val WEAKER_CHECK_STATEMENT: String =
+            "WARNING: WEAKER CHECK. The readings of this part check each other less well than usual, so a wrong reading is more likely to have gone unnoticed. Measure the dimensions that matter again."
+
         private val IDENTIFIER = Regex("[A-Za-z][A-Za-z0-9_]{0,31}")
         // Written into the first comment line of a script, where Python would obey "coding: <name>": no colon, '=' or space.
         private val MODEL_ID = Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -128,6 +135,7 @@ public class ExportModel private constructor(
          * when any parameter rests on placeholder uncertainty.
          *
          * [synthetic] is the project's own mark (manifest `synthetic`, I-14). The model is also synthetic when any of [measurements] is simulated.
+         * [weakerCheck] comes from the planner; it is not derivable from the [ir].
          */
         public fun from(
             ir: ModelIR,
@@ -135,6 +143,7 @@ public class ExportModel private constructor(
             measurements: List<Measurement> = emptyList(),
             policy: PlaceholderPolicy = PlaceholderPolicy.LABEL,
             synthetic: Boolean = false,
+            weakerCheck: Boolean = false,
         ): ExportModel {
             val byId = measurements.associateBy { it.id.v }
             val reasons = ArrayList<String>()
@@ -152,7 +161,7 @@ public class ExportModel private constructor(
                 assumptions = ir.assumptions.filter { it.active }.map { it.kind.name + " on " + it.targets.joinToString("/") { t -> t.name } + " (" + it.testStatus.name + ")" },
                 discrete = discrete, ledgerHeads = ir.ledgerHeads.entries.sortedBy { it.key }.associate { it.key to it.value }, estimatorVersion = ir.estimatorVersion,
                 geometryProgramHash = ir.geometryProgramHash, generatedAtWall = ir.generatedAt.wall.toString(), policy = policy,
-                synthetic = synthetic || measurements.any { it.isSimulated },
+                synthetic = synthetic || measurements.any { it.isSimulated }, weakerCheck = weakerCheck,
             )
             if (policy == PlaceholderPolicy.REFUSE && model.hasPlaceholder)
                 reasons += "parameters " + model.placeholderParams.joinToString(", ") { it.name } + " rest on PLACEHOLDER uncertainty (policy REFUSE)"

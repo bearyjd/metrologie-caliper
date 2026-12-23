@@ -253,7 +253,7 @@ class EngineAcceptanceTest {
      * The rate for each number of extra readings separately, one to six. The two tests above draw that number at random,
      * so sets with many extra readings average away the weak ones.
      *
-     * Every variant except [belowAc09] must reach 95% for every number. Those do not, and AC-09 is **not** met for them; the
+     * Every variant except [belowAc09] must reach 95% for every number. Those do not, and AC-09 is **not** met for them with random readings (the planner chooses better ones, ADR-0022); the
      * rates are printed and recorded in docs/MEASUREMENT_PLANNER.md, Experiment 9. 0.5 mm can be small against the noise of the sum it is checked through, and with several readings to
      * suspect each is tested more strictly. The printed ceiling is what a test told which reading to check would reach at
      * 1% false alarms: where it is below 95% the noise alone rules the criterion out, where it is above, it does not.

@@ -62,6 +62,47 @@ private fun input(m: ConstraintModel, rs: List<Reading>, options: PlannerOptions
     PlanInput(m, rs, stamp, decisions, prev, mapOf("readings" to "h1"), options)
 
 class PlannerTest {
+    /** ADR-0022: without the extra checks VERIFIED is withheld, whatever the uncertainties rest on; with them it is given. */
+    @Test fun verifiedNeedsTheExtraChecksOnAPlateThatIsWeaklyChecked() {
+        val profile = DatasheetProfile()
+        val m = ConstraintModel.of(Templates.plateWithHoles(3, 2)).withAssumption("equal_diameter", false)
+        val truth = plateTruth(3, 2) + ("L" to 101.0)
+        fun plan(taken: List<String>, maxExtra: Int) =
+            MeasurementPlanner.plan(input(m, taken.map { reading(m, it, truth, profile) }, PlannerOptions(sigmaProfile = profile, maxExtraChecks = maxExtra)))
+        val taken = mutableListOf<String>()
+        while (true) taken += (plan(taken, 0).next ?: break).technique.id
+        val before = plan(taken, 3)
+        assertEquals(ModelStatus.DETERMINED_UNVERIFIED, before.snapshot.model)
+        assertEquals(1, before.analysis.verifiedBlockers.size, before.analysis.verifiedBlockers.toString())
+        assertTrue(before.analysis.verifiedBlockers.single().startsWith("weaker check"))
+        assertEquals(PlanRole.CHECK, before.next?.role)
+        while (true) taken += (plan(taken, 3).next ?: break).technique.id
+        assertEquals(ModelStatus.VERIFIED, plan(taken, 3).snapshot.model)
+        assertEquals(null, plan(taken, 3).weakerCheck)
+    }
+
+    /** ADR-0022: a pin changes the order and is no reading, so it never ends the warning, whichever item is pinned and whether or not extra checks are practical. */
+    @Test fun pinningAnItemNeverEndsTheWeakerCheckWarning() {
+        val profile = DatasheetProfile()
+        val m = ConstraintModel.of(Templates.plateWithHoles(3, 2)).withAssumption("equal_diameter", false)
+        val truth = plateTruth(3, 2) + ("L" to 101.0)
+        for (maxExtra in listOf(0, 3)) {
+            fun plan(taken: List<String>, pins: List<PlanDecision> = emptyList()) =
+                MeasurementPlanner.plan(input(m, taken.map { reading(m, it, truth, profile) }, PlannerOptions(sigmaProfile = profile, maxExtraChecks = maxExtra), pins))
+            val taken = mutableListOf<String>()
+            var warned = 0
+            while (true) {
+                val now = plan(taken)
+                if (now.weakerCheck != null) for (item in now.queue) {
+                    warned++
+                    assertNotNull(plan(taken, listOf(PlanDecision(item.id, PlanDecisionKind.PIN_NEXT, null, user, stamp))).weakerCheck, "up to $maxExtra extra, ${taken.size} taken, pinned ${item.technique.id}")
+                }
+                taken += (now.next ?: break).technique.id
+            }
+            assertTrue(warned > 0)
+        }
+    }
+
     /** Regression (on-device walkthrough): a typed phone length above the 150 mm default range removed length from the plan. */
     @Test fun blockPlanAsksLengthWidthAndThicknessEvenWhenTheTypedLengthExceedsTheCaliperRange() {
         val priors = mapOf(

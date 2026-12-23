@@ -397,6 +397,7 @@ public object ExportHeader {
         )
         // Written only when true: a file without the key was made from no reading known to be simulated, or by a version before 2026-12-22.
         if (model.synthetic || measurements.any { it.isSimulated }) { header["synthetic"] = true; header["syntheticStatement"] = ExportModel.SYNTHETIC_STATEMENT }
+        if (model.weakerCheck) { header["weakerCheck"] = true; header["weakerCheckStatement"] = ExportModel.WEAKER_CHECK_STATEMENT }
         if (assumedCornerMm != null) header["caseCornerRadius"] = linkedMapOf<String, Any?>(
             "valueMm" to JsonOut.Raw(mm(assumedCornerMm)), "valueClass" to "ASSUMED",
             "statement" to "No corner rounding was found on the photo, so the case uses a default radius. It is neither estimated nor measured.",

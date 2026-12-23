@@ -84,6 +84,10 @@ public data class EstimatorOptions(
      * same test and it gets all of it. ASSUMED: half of the 1% that AC-09 allows, so that the limit is kept with margin.
      */
     val falseAlarmRate: Double = 0.005,
+    /** Size of the single wrong reading that the checks should catch (AC-09). */
+    val grossErrorMm: Double = 0.5,
+    /** VERIFIED needs [Analysis.flagProbability] to reach this, unless [redundancyWaived] (AC-09, ADR-0022). */
+    val grossErrorTarget: Double = 0.95,
     /** Every used reading needs a redundancy number above this (or [redundancyWaived]) for VERIFIED. */
     val redundancyThreshold: Double = 0.10,
     /** Multiplier of the standard deviation of a check's discrepancy giving its minimal detectable error. */
@@ -176,6 +180,8 @@ public class Analysis internal constructor(
     public val status: ModelStatus,
     public val verifiedBlockers: List<String>,
     public val accuracyTargetsMet: Boolean,
+    /** [GrossErrorCheck.flagProbability] of the readings used; null if nothing checks any of them. Not a property of a real caliper: do not show it. */
+    public val flagProbability: Double?,
     internal val nullFractions: DoubleArray,
 ) {
     /** Number of effective parameters. */
@@ -218,7 +224,7 @@ public class Analysis internal constructor(
             chiSquare = chiSquare, ledgerHeads = ledgerHeads, estimatorVersion = ESTIMATOR_VERSION, generatedAt = generatedAt,
         )
 
-    public companion object { public const val ESTIMATOR_VERSION: String = "constraints-0.2" }
+    public companion object { public const val ESTIMATOR_VERSION: String = "constraints-0.3" }
 }
 
 private class Row(val reading: Reading, val expr: Expr, val sigma: Double)
@@ -348,15 +354,9 @@ private fun analyseInternal(model: ConstraintModel, all: List<Reading>, o: Estim
     }
     val pValue = if (nu >= 1) chiSquareSurvival(chi2, nu) else Double.NaN
     // Two consistency tests share the false-alarm budget. A fixed per-reading threshold would add up over the readings.
-    val globalFails: Boolean
-    val readingLevel: Double
-    if (distinctTests <= 1) {
-        globalFails = pValue < o.falseAlarmRate
-        readingLevel = o.falseAlarmRate
-    } else {
-        globalFails = pValue < o.falseAlarmRate / 2.0
-        readingLevel = o.falseAlarmRate / 2.0 / distinctTests
-    }
+    val globalFails = pValue < (if (distinctTests <= 1) o.falseAlarmRate else o.falseAlarmRate / 2.0)
+    val readingLevel = o.readingLevel(distinctTests)
+    val flagProbability = if (m == 0) null else GrossErrorCheck.flagProbability(DoubleArray(m) { 1.0 - lev[it] }, DoubleArray(m) { rows[it].sigma }, distinctTests, o)
     val absZ = DoubleArray(m) { if (stdRes[it].isNaN()) 0.0 else abs(stdRes[it]) }
     val largestZ = absZ.maxOrNull() ?: 0.0
     val byReading = BooleanArray(m) { absZ[it] > 0.0 && chiSquareSurvival(absZ[it] * absZ[it], 1) < readingLevel }
@@ -503,6 +503,8 @@ private fun analyseInternal(model: ConstraintModel, all: List<Reading>, o: Estim
             val weak = diag.filter { it.redundancyNumber <= o.redundancyThreshold }.map { it.techniqueId }.distinct()
             blockers += "readings with redundancy number <= ${o.redundancyThreshold}: ${weak.joinToString()}"
         }
+        if (!o.redundancyWaived && flagProbability != null && flagProbability < o.grossErrorTarget)
+            blockers += "weaker check: a wrong reading is more likely to go unnoticed with these readings"
         reports.filter { it.active && it.status != AssumptionTestStatus.PASSED && it.status != AssumptionTestStatus.WAIVED }
             .forEach { blockers += "assumption '${it.id}' test is ${it.status}" }
         if (!targetsMet) blockers += "accuracy targets not met"
@@ -518,7 +520,7 @@ private fun analyseInternal(model: ConstraintModel, all: List<Reading>, o: Estim
 
     return Analysis(
         model, o, names, theta.toList(), post, states, model.eliminatedBy, outputs, diag, ignored, rank, chi, consistent, suspects,
-        reports, records, nonGeneric, converged, status, blockers, targetsMet, nullFractions,
+        reports, records, nonGeneric, converged, status, blockers, targetsMet, flagProbability, nullFractions,
     )
 }
 
