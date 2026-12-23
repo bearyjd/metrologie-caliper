@@ -10,11 +10,11 @@ Tested on the JVM and in CI only, with made-up readings, keyboards and serials. 
 |---|---|---|
 | #170 sharing and keyboards | A single shared export is a copy without the caliper's known serial; the stored export is unchanged. Only the keyboard-type caliper the user connects by name is recorded, not other keyboards | DEMONSTRATED in JVM tests. A keyboard-type caliper that was switched off must be connected again in the app; two keyboards with the same name are refused. **Projects recorded before this change can still hold keys of other keyboards, and so can packages made from them.** Remaining redaction gaps: [PROJECT_FORMAT.md](PROJECT_FORMAT.md) 9.3 and the list below |
 | #169 connecting and import | Connect works with no project open and carries over into the next project opened or created; a reading taken without a project is announced, not stored. L-bracket packages shared before #159 import with a warning. Devices and Export texts corrected | DEMONSTRATED in JVM session tests; the screens were not looked at. Switching from one open project to another still disconnects |
-| #171 case cut-outs | A box cut-out at the phone's edge gives a closed manifold mesh | DEMONSTRATED: 48 of 1,308 sampled sketches were faulty before, 0 after; only the case STL and 3MF of faulty cases change. **Export such a case again before printing it.** A repaired case is meshed twice; the time on a phone is not known |
-| #168 AC-09 | The planner asks for up to three extra check readings where that reaches 95 %; other parts get a "weaker check" warning and never become VERIFIED ([ADR-0022](adr/0022-extra-checks-and-weaker-check-warning.md), Proposed) | DEMONSTRATED on synthetic readings with PLACEHOLDER uncertainties, 74 combinations of part and assumptions: 19 fell short before; 16 now reach 95 %, three 4x3 plates get the warning. The limit of three is ASSUMED. Grids above 4x3 were not simulated |
+| #171 case cut-outs | A box cut-out at the phone's edge gives a closed manifold mesh; if one still fails the check, its STL and 3MF are left out with a warning. Some outline cases that were refused are now built | DEMONSTRATED in JVM tests on a smaller set (`CutoutEdgeMeshTest`). In a one-off run that is not in the repository, 48 of 1,308 made-up sketches were faulty before and 0 after. Only the case STL and 3MF of faulty cases, and their hashes in `export.json`, change. **Export such a case again before printing it.** A repaired case is meshed twice; the time on a phone is not known |
+| #168 AC-09 | The planner asks for up to three extra check readings where that reaches 95 %; other parts get a "weaker check" warning and never become VERIFIED ([ADR-0022](adr/0022-extra-checks-and-weaker-check-warning.md), Proposed) | DEMONSTRATED on synthetic readings with PLACEHOLDER uncertainties, 74 combinations of part and assumptions: 19 fell short before; 16 now reach 95 %, and three 4x3 plate variants still miss it and get the warning. The limit of three is ASSUMED. Grids above 4x3 were not simulated |
 | #139, #140 tools | Gradle 9.9.4, AGP 9.5.3, Kotlin 2.5.0, small library updates, upload-artifact v7. Python stays 3.12 in CI (no pinned `slvs` and `cadquery-ocp` wheels for 3.15) | All five CI checks pass. Kotlin's compatibility page lists full support only up to Gradle 9.8.1 and AGP 9.4.1 (VERIFIED 2026-12-23), so this combination is outside it |
 
-`main` now requires the checks `build`, `dco`, `export-check`, `oracles` and `compare` before a pull request merges (set 2026-12-23). Administrators can still bypass this.
+`main` now requires the checks `build`, `dco`, `export-check`, `oracles` and `compare` before a pull request merges (set 2026-12-23). Administrators can still bypass this, and a branch need not be up to date with `main`, so its checks may have run against an older `main`.
 
 ## Roadmap run of 2026-12-22 (PRs #142 to #166, all merged)
 
@@ -35,16 +35,16 @@ The status of every backlog story is in [BACKLOG.md](BACKLOG.md), "Status per st
 **Still open, and what it needs**
 
 - **Phone and caliper:** Exp 20 with gauge blocks, AC-01 to AC-04, AC-10, AC-19, a recorded raw log (V-1), and every screen added in this run.
-- **Slicer, CAD programs, printer:** Snapmaker Orca (AC-15), FreeCAD and LibreCAD (AC-16), the FreeCAD macro (E6-7, not offered in the app), a printed case. PR #141 (owner) records a PrusaSlicer import.
+- **Slicer, CAD programs, printer:** Snapmaker Orca (AC-15), FreeCAD and LibreCAD (AC-16), the FreeCAD macro (E6-7, not offered in the app), a printed case. PR #141 (owner; an open draft on 2026-12-23) records a PrusaSlicer import.
 - **People:** value test and usability trials (AC-11, AC-17, AC-18, AC-23; OQ-28), and a review of the user documents by someone other than the author (E7-2).
 - **Owner decisions:** for ADR-0022, the limit of three extra readings and that a part with the lasting warning cannot become VERIFIED; distribution, signing and developer registration (OQ-25); licence tiers (OQ-20); counsel (OQ-31, OQ-32); the E9-1 gate rule, before the value test.
 - **Dependency updates:** whether to keep Gradle and AGP above the range Kotlin 2.5.0 lists; `kotlinx-datetime` 0.9 (held at 0.8.0); compiler warnings under Kotlin 2.5.0.
 
 **Known defects, not fixed** (read in the code or reported by the PR that found them; not reproduced on a device)
 
-- **A project in which a confirmed reading was retaken or undone is rejected on import** (`I3_MEASURED_REQUIRES_CONFIRMED`, evidence superseded), for any template. Reproduced by the author of #169 with a plate and by its reviewer with an L-bracket.
-- A few unusual serials are still missed in a shared single file: a bare field that is only hexadecimal digits (the app writes no such field itself), a serial containing `; `, a control character or a no-break space (found in the review of #170).
-- No "weaker check" warning shows, on screen or in an export, while ordinary check readings are still open or unconfirmed. The STL, the readings files and the viewfinder overlay never carry it.
+- **A project in which a confirmed reading was retaken or undone can be rejected on import** (`I3_MEASURED_REQUIRES_CONFIRMED`, evidence superseded), for any template. Reproduced with a plate (PR #169). A confirmed reading corrected by typing probably has the same problem (read in the code, not run).
+- Besides the gaps in [PROJECT_FORMAT.md](PROJECT_FORMAT.md) 9.3, some serials are missed in a shared single file: a bare field of 8 or more hexadecimal digits, even in number (the app writes no such field itself), a serial containing `; `, a control character or a no-break space.
+- While a part's ordinary check readings are still open or unconfirmed, no "weaker check" warning shows if the full plan would be good enough, so an export made at that point carries none. Parts that cannot reach 95 % warn from the start. The STL, the readings files and the viewfinder overlay never carry it.
 - Dragged boxes that together cut a case into separate pieces are exported without a warning.
 
 ## Built and merged on `main` before that run (PRs up to #138)
@@ -343,7 +343,7 @@ If it still crashes: setting `android:enableOnBackInvokedCallback="false"` on `<
 
 ## Where to look
 
-[PROBLEM.md](PROBLEM.md) · [UI_PLAN.md](UI_PLAN.md) · [PHONE_CASE_PLAN.md](PHONE_CASE_PLAN.md) · [PHOTO_SKETCH_PLAN.md](PHOTO_SKETCH_PLAN.md) · [PHOTO_FIRST_DESIGN.md](PHOTO_FIRST_DESIGN.md) · ADRs 0014-0019 and 0021 · [results/](results/)
+[PROBLEM.md](PROBLEM.md) · [UI_PLAN.md](UI_PLAN.md) · [PHONE_CASE_PLAN.md](PHONE_CASE_PLAN.md) · [PHOTO_SKETCH_PLAN.md](PHOTO_SKETCH_PLAN.md) · [PHOTO_FIRST_DESIGN.md](PHOTO_FIRST_DESIGN.md) · ADRs 0014-0019, 0021 and 0022 · [results/](results/)
 
 ## Recommendations
 
