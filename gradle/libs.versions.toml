@@ -1,8 +1,9 @@
 [versions]
 # 2026-12-23: Kotlin 2.5.0 lists Gradle up to 9.8.1 and AGP up to 9.4.1 as fully supported (kotlinlang.org, "Configure a
-# Gradle project"). Gradle 9.9.4 (the wrapper) and AGP 9.5.3 are above that; `check` and both flavours build with them.
+# Gradle project"). Gradle (the wrapper) is 9.8.1 and AGP is 9.4.1, the top of that range; renovate.json keeps them there
+# while Kotlin is at 2.5.x. spikes/arcore-scale pins the same two versions.
 kotlin = "2.5.0"
-agp = "9.5.3"
+agp = "9.4.1"
 coroutines = "1.11.0"
 serialization = "1.13.0"
 datetime = "0.8.0"

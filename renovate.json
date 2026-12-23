@@ -28,6 +28,17 @@
       "description": "The -compat builds of kotlinx-datetime are a separate variant, not a newer release",
       "matchPackageNames": ["org.jetbrains.kotlinx:kotlinx-datetime"],
       "allowedVersions": "!/-compat$/"
+    },
+    {
+      "description": "Kotlin 2.5.0 fully supports Gradle only up to 9.8.1 (kotlinlang.org, Configure a Gradle project, read 2026-12-23). Lift or raise this when Kotlin leaves 2.5.x, or when that page lists a later Gradle for the 2.5.x in use",
+      "matchDatasources": ["gradle-version"],
+      "matchDepNames": ["gradle"],
+      "allowedVersions": "<=9.8.1"
+    },
+    {
+      "description": "Kotlin 2.5.0 fully supports AGP only up to 9.4.1 (same page, same date). Lift or raise this together with the Gradle rule above",
+      "matchDepNames": ["com.android.application", "com.android.library"],
+      "allowedVersions": "<=9.4.1"
     }
   ]
 }
