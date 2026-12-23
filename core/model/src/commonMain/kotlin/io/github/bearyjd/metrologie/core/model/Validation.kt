@@ -49,6 +49,17 @@ public data class ProjectState(
     /** Associations not superseded by a later revision. */
     public val liveAssociations: List<Association>
         get() { val dead = associations.mapNotNull { it.supersedes }.toSet(); return associations.filter { it.id !in dead } }
+
+    /**
+     * Boot ids whose time stamps go back within some ledger. The app's boot id is a boot count, so two phones can have the same one, and
+     * then their stamps are of two clocks. Every export and every import adds a line to `project-events`, so a change to a phone with an
+     * earlier clock shows there, whatever that phone wrote to the other ledgers.
+     */
+    internal val ambiguousBoots: Set<String> by lazy {
+        ledgerMarks.values.flatMap { marks ->
+            marks.mapNotNull { it.at }.groupBy { it.bootId }.filterValues { stamps -> stamps.zipWithNext().any { (a, b) -> b.bootNanos < a.bootNanos } }.keys
+        }.toSet()
+    }
 }
 
 /** True if this reading may be estimator evidence: accepted, not superseded and not an extremum/hold mode unless declared. */
@@ -67,7 +78,8 @@ public fun ProjectState.isModeDeclared(m: Measurement): Boolean =
  *
  * Redacted packages made before 2026-12-23 have new ledger lines but snapshots with the heads of the original, which name none of
  * them. For those it is the range the time stamps allow; only stamps of one boot are compared (I-9), so lines of another boot next to
- * the snapshot leave it open. In a project that was never redacted such heads prove nothing, and the whole ledger counts.
+ * the snapshot leave it open, and stamps of a boot id that two phones share say nothing ([ProjectState.ambiguousBoots]). In a
+ * project that was never redacted such heads prove nothing, and the whole ledger counts.
  */
 internal fun ProjectState.recordsAt(name: String, heads: Map<String, String>, at: ClockStamp, size: Int): IntRange {
     val marks = ledgerMarks[name].orEmpty()
@@ -75,8 +87,7 @@ internal fun ProjectState.recordsAt(name: String, heads: Map<String, String>, at
     if (head != null) marks.firstOrNull { it.hash == head }?.let { return it.records..it.records }
     else if (heads.any { (n, h) -> ledgerMarks[n].orEmpty().any { it.hash == h } }) return 0..0
     if (exportProfile == ExportProfile.FULL || marks.isEmpty()) return size..size
-    // The app's boot id is a boot count, so two phones can have the same one. Stamps that go back show it, and then say nothing.
-    if (marks.mapNotNull { it.at?.takeIf { a -> a.bootId == at.bootId } }.zipWithNext().any { (a, b) -> b.bootNanos < a.bootNanos }) return 0..size
+    if (at.bootId in ambiguousBoots) return 0..size
     val before = marks.indexOfLast { m -> m.at?.nanosSince(at)?.let { it < 0 } == true }
     val after = (before + 1..marks.lastIndex).firstOrNull { i -> marks[i].at?.nanosSince(at)?.let { it > 0 } == true } ?: marks.size
     fun records(lines: Int) = if (lines == 0) 0 else marks[lines - 1].records

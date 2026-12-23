@@ -132,6 +132,10 @@ internal object Folder {
             return out
         }
 
+        // Not folded, but its lines show when the project went to another phone.
+        val events = root / Ledgers.PROJECT_EVENTS.path
+        if (withMarks && fs.exists(events)) marks[Ledgers.PROJECT_EVENTS.name] = ScannedFile.scan(fs.readBytes(events)).entries.mapIndexed { i, e -> LedgerMark(e.hash, e.at, i + 1) }
+
         fun <T> files(dir: String, ser: KSerializer<T>): List<T> = fs.filesUnder(root, dir).filter { it.endsWith(".json") }.mapNotNull { rel ->
             try { ModelJson.json.decodeFromString(ser, fs.readBytes(root / rel).decodeToString()) }
             catch (ex: Exception) { quarantine += Problem.UndecodableRecord(rel, 0, rel, ex.message?.lineSequence()?.first().orEmpty()); null }

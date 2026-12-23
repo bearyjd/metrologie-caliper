@@ -77,10 +77,10 @@ class VerifyTest {
 
     private val ledger = "ledgers/measurements.jsonl"
 
-    /** Written by the app before 2026-12-23 (see `RetakenPackageTest`): readings retaken, undone and corrected, an item waived and unwaived. */
+    /** Written by the app before 2026-12-23 (see `RetakenPackageTest`): readings retaken, undone and corrected, an item waived and unwaived, and two phones with one boot id. */
     @Test fun packagesWithReplacedReadingsPass() {
         val files = File("../session/src/jvmTest/resources/from8486e59").listFiles()!!.filter { it.name.endsWith(".metrologie") }
-        assertEquals(7, files.size)
+        assertEquals(13, files.size)
         for (f in files) {
             val r = invoke("verify", f.path)
             assertEquals(Exit.OK, r.exit, "${f.name}: ${r.out}${r.err}")

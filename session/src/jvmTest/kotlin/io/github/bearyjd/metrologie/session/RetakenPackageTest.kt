@@ -201,6 +201,58 @@ class RetakenPackageTest {
         }
     }
 
+    /**
+     * Also written by 8486e59, on two phones with boot id 7. The first, 100 s after its start, measured once; the second, 1 s after its
+     * start, imported that, switched an assumption or waived an item, and shared. No ledger of readings or decisions has lines of both.
+     */
+    @Test fun packagesOfTwoPhonesWithOneBootIdAreImported() = runTest {
+        for (what in listOf("assumption", "waiver")) for (profile in ExportProfile.entries - ExportProfile.FULL) {
+            val name = "two-phones-$what-${profile.name.lowercase()}"
+            val b = History.device(this, 2)
+            val imp = b.import(fixture(name))
+            assertEquals("IMPORTED", imp.outcome, "$name: $imp")
+            assertEquals(emptyList(), imp.warnings, name)
+            b.ok(UserEvent.OpenProject(imp.projectId!!))
+            val c = History.device(this, 3)
+            assertEquals("IMPORTED", c.import(b.share(profile)).outcome, "$name, shared on")
+            assertEquals(b.readings(imp.projectId), c.readings(imp.projectId), name)
+        }
+    }
+
+    /** The first decision of an older package is made after the import, on a phone whose clock is behind; the stored plans keep heads that name no line. */
+    @Test fun anOlderPackageWorkedOnByAPhoneWithAnEarlierClockIsImported() = runTest {
+        for (profile in ExportProfile.entries - ExportProfile.FULL) {
+            val b = History.device(this, 2)
+            val id = b.import(fixture("plate-retaken-share")).projectId!!
+            assertTrue(b.reopen(id).fold().state.planDecisions.isEmpty())
+            b.ok(UserEvent.OpenProject(id))
+            History(b, Templates.byId(b.state.project!!.templateId!!)!!, 5).waive()
+            val imp = History.device(this, 3).import(b.share(profile))
+            assertEquals("IMPORTED", imp.outcome, "$profile: $imp")
+        }
+    }
+
+    @Test fun aWrongModelOrPlanOfTwoPhonesIsStillRefused() = runTest {
+        val b = History.device(this, 2)
+        val id = b.import(fixture("two-phones-waiver-share")).projectId!!
+        b.ok(UserEvent.OpenProject(id))
+        History(b, Templates.block(), 5).retake()
+        val bytes = b.share(ExportProfile.SHARE)
+        assertRefused("replaced reading", bytes, "is superseded") { s ->
+            val m = s.modelOn { it.confirmation.isAccepted }
+            s.putModelIr(m.copy(id = "ir-9000", ledgerHeads = s.heads()))
+        }
+        assertRefused("unconfirmed reading, old heads", bytes, "is PROPOSED, not confirmed") { s ->
+            val m = s.modelOn { it.confirmation.isAccepted }
+            val open = s.fold().state.measurements.first { it.confirmation == Confirmation.PROPOSED }.id
+            s.putModelIr(m.on(m.parameters.flatMap { it.evidence }.map { it.id }.toSet(), open).copy(id = "ir-9000"))
+        }
+        assertRefused("all waived, old heads", bytes, "plan status WAIVED is not derivable") { s ->
+            val p = s.fold().state.planSnapshots.minBy { it.id }
+            s.putPlanSnapshot(p.copy(id = "ps-9000", items = p.items.map { it.copy(status = PlanStatus.WAIVED) }))
+        }
+    }
+
     private fun fixture(name: String): ByteArray = assertNotNull(javaClass.getResourceAsStream("/from8486e59/$name.metrologie"), name).use { it.readBytes() }
 
     /** [bytes] changed through the store, so that every hash and checkpoint is right and only the invariants can object. */

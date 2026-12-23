@@ -35,6 +35,16 @@ class SnapshotMomentTest {
     /** Two phones with the same boot count wrote one ledger. */
     @Test fun stampsThatGoBackSayNothing() = assertEquals(0..3, state(at("7", 100), at("7", 200), at("7", 50)).moment(at("7", 150), "measurements" to "x"))
 
+    /** One phone wrote the whole ledger and the other made the snapshot: only the export and import lines show the change of phone. */
+    @Test fun aChangeOfPhoneCountsForEveryLedger() {
+        fun with(vararg events: ClockStamp) = three.copy(ledgerMarks = three.ledgerMarks + ("project-events" to events.mapIndexed { i, a -> LedgerMark("e$i", a, i + 1) }))
+        assertEquals(0..3, with(at("a", 5), at("a", 35), at("a", 1)).moment(at("a", 2), "measurements" to "x"))
+        assertEquals(0..3, with(at("a", 35), at("b", 7), at("a", 1)).moment(at("a", 2), "measurements" to "x"), "another phone in between")
+        assertEquals(3..3, with(at("a", 5), at("a", 35), at("a", 40)).moment(at("a", 50), "measurements" to "x"), "in order: the stamps count")
+        assertEquals(2..2, with(at("a", 5), at("b", 35), at("b", 1)).moment(at("a", 25), "measurements" to "x"), "another boot id")
+        assertEquals(2..2, with(at("a", 35), at("a", 1)).moment(at("a", 2), "measurements" to "h1"), "a known head needs no stamp")
+    }
+
     @Test fun anUnknownHeadOutsideARedactedPackageMeansToday() {
         val s = state(at("a", 10), at("a", 20), profile = ExportProfile.FULL)
         assertEquals(2..2, s.moment(at("a", 15), "measurements" to "x"))
