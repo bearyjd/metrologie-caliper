@@ -57,13 +57,13 @@ Checked against the code and tests (VERIFIED by reading; test results are DEMONS
 | E4-9 | Done | `PlannerTest` |
 | E4-10 | Done | AC-08, #149 |
 | E4-11 | Partly | Assumptions toggle and replan. Missing: a datum confirmation step, discrete choices stored as assumptions |
-| E4-12 | Partly | #149. AC-09 is not met for some plates with `equal_diameter` off; owner decision |
+| E4-12 | Built | #149, #168: up to three extra checks reach AC-09 on synthetic readings; three 4x3 plate variants get a "weaker check" warning instead (ADR-0022, Proposed) |
 | E4-13 | Done | #157. Runs on a GitHub runner, not in a container; blocks a merge only if the owner makes it a required check |
 | E4-14 | Not built | Needs a phone (AC-10) |
 | E4-15 | Partly | #166, SYNTHETIC logs only; needs a recorded session |
 | E4-16 | Not needed so far | GATE-E is not recorded; the oracles found no unexplained disagreement |
 | E5-1 | Partly | App, project list and settings; no first-launch statement |
-| E5-2 | Partly | Connect, live value and check summary; no zero-check step. Connect is refused with no project open (STATUS, known defects). Not run with a Sylvac |
+| E5-2 | Partly | Connect, live value and check summary; no zero-check step. Connect works with no project open (#169). Not run with a Sylvac |
 | E5-3 | Partly | Template picker and assumptions; no datum or instrument-inventory step |
 | E5-4, E5-5 | Built | AC-18 and AC-17 need people |
 | E5-6 | Built | Wording tested in JVM tests; the colour rule (AC-24) has no recorded review |
