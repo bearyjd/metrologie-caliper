@@ -27,6 +27,14 @@ class UserDocsTest {
         assertEquals(emptyList(), bold.filter { it !in known && it !in emphasis }.distinct())
     }
 
+    /** The Devices screen shows this note with no project open, where connecting works (session: ConnectWithoutProjectTest). */
+    @Test fun theDevicesNoteWithNoProjectOpenDoesNotSayConnectingNeedsOne() {
+        val xml = File(root, "feature/instruments/src/main/res/values/strings.xml").readText()
+        val note = Regex("<string name=\"instruments_open_project_note\">(.*?)</string>").find(xml)!!.groupValues[1]
+        assertTrue("connect only while a project is open" !in note, note)
+        assertTrue("saved only while a project is open" in note, note)
+    }
+
     @Test fun userDocsUseNoProhibitedClaim() {
         val prohibited = listOf(
             "professional", "industrial", "traceable", "\\bcalibrated\\b", "metrology-grade", "certified", "sub-0\\.01",

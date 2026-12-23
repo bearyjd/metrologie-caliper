@@ -4,7 +4,7 @@
     <string name="instruments_refresh">Search again</string>
     <string name="instruments_empty_title">No instruments found</string>
     <string name="instruments_empty_body">Switch the caliper on and press Search again. You can always type a reading by hand during a project. Bluetooth permission is only used to talk to your instrument and never to find your location.</string>
-    <string name="instruments_open_project_note">Instruments connect only while a project is open, and are disconnected when it is closed.</string>
+    <string name="instruments_open_project_note">You can connect without a project. A reading is saved only while a project is open. Closing a project, or switching to another, disconnects.</string>
     <string name="instruments_connect">Connect</string>
     <string name="instruments_disconnect">Disconnect</string>
     <string name="instruments_connect_description">Connect %1$s</string>
