@@ -121,9 +121,11 @@ class ConnectWithoutProjectTest {
         val rig = Rig(this)
         rig.createPlate()
         rig.connect()
+        rig.caliper.sample(); rig.run()
         rig.caliper.disconnect(); rig.run()
         val lost = rig.state.instruments.single { it.id == SIM }
         assertTrue(lost.connected && lost.link == LinkView.LOST)
+        assertFalse(rig.send(UserEvent.CaptureLive(SIM)).ok, "the last value before the loss is no reading")
         rig.connect()
         assertEquals(LinkView.READY, rig.state.instruments.single { it.id == SIM }.link)
         rig.press(60.12)
@@ -135,8 +137,9 @@ class ConnectWithoutProjectTest {
         val clock = ManualStampClock()
         val ids = listOf("hid-keyboard-7", "hid-keyboard-13").map(::InstrumentId)
         val keyboards = ids.associateWith { FakeInstrument(it, clock = clock, config = FakeConfig(session = it.v)) }
+        val present = ids.toMutableSet()
         val factory = object : InstrumentFactory {
-            override fun offers() = ids.map { InstrumentOffer(it, it.v, "hid-wedge", TransportKind.BLE_HID_KEYS) }
+            override fun offers() = present.map { InstrumentOffer(it, it.v, "hid-wedge", TransportKind.BLE_HID_KEYS) }
             override fun create(id: InstrumentId, recorder: RawFrameRecorder, scope: CoroutineScope): Instrument? = keyboards[id]
         }
         val rig = Rig(this, extraFactories = listOf(factory), clock = clock)
@@ -144,9 +147,12 @@ class ConnectWithoutProjectTest {
         rig.connect()
         rig.ok(UserEvent.ConnectInstrument(ids[0]))
         keyboards.getValue(ids[0]).disconnect(); rig.run()
+        present -= ids[0]
+        val refused = rig.send(UserEvent.ConnectInstrument(ids[0]))
+        assertTrue("connect its new entry" in refused.toString(), "$refused")
         assertEquals(LinkView.LOST, view(0).link)
         rig.ok(UserEvent.ConnectInstrument(ids[1]))
-        assertFalse(view(0).connected)
+        assertTrue(rig.state.instruments.none { it.id == ids[0] })
         assertEquals(LinkView.READY, view(1).link)
         assertTrue(rig.connected, "other instruments stay")
     }

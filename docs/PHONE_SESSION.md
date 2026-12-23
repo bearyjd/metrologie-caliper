@@ -19,8 +19,8 @@ Write down for each step: worked, failed, or looked wrong, with a screenshot. Pu
 4. If you have another external keyboard: open **Settings** > **Devices** > **Show raw input log** and type a few letters on it there, not Enter, Space or Tab (they could press a button), and not on **Measure**. Expected: lines with that keyboard's name saying it was not captured, without characters or key codes.
 5. With a project open and **Measure** showing, switch the caliper to inch and press once. Expected: a notice that it looks like inch mode and was not recorded. Switch back to mm.
 6. Switch the caliper off and on. Expected in **Settings** > **Devices**: **Connection lost**, and on Home: **No caliper connected. Tap to pair**.
-7. In a test project, before connecting again, open **Measure** (it should say that the caliper is not ready) and press the data button once. Expected: nothing appears in **Type a reading** and no reading is stored. If one is, write down what happens, then undo it. An app that was closed and opened again does not know the caliper yet, so there the number may still be typed.
-8. Tap the pill on Home, choose the caliper's new entry (the old one says **Lost**) and **Connect**. Expected: the old entry disappears. Do this every time the caliper has been off.
+7. In a test project, before connecting again, open **Measure** (it should say that the caliper is not ready) tap **Type a reading** so that the on-screen keyboard is open, and press the data button once. Expected: nothing appears in the field and no reading is stored. If one is, write down what happens, then undo it. An app that was closed and opened again does not know the caliper yet, so there the number may still be typed.
+8. Tap the pill on Home, choose the caliper's new entry (the old one says **Lost**) **Connect**, then **Done**. Do not press the data button before the sheet is closed. Expected: the old entry disappears. Do this every time the caliper has been off.
 
 ## 2. A project with corrections (about 20 min)
 

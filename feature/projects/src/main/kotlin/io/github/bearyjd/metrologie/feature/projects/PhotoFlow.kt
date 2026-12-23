@@ -625,7 +625,7 @@ private fun CaptureStep(
         else -> {
             OutlinedTextField(typed, { typed = it.take(10) }, label = { Text(stringResource(R.string.photo_cap_field)) }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth())
             SecondaryButton(stringResource(R.string.photo_cap_use_typed), enabled = !busy && typed.isNotBlank(), onClick = { onSend(listOf(UserEvent.EnterManualReading(typed.trim().replace(',', '.'), item))); typed = "" })
-            val caliper = state.instruments.firstOrNull { it.connected && InstrumentCapability.LENGTH_SOURCE in it.capabilities }
+            val caliper = state.instruments.firstOrNull { usable(it) && InstrumentCapability.LENGTH_SOURCE in it.capabilities }
             val live = caliper?.live
             if (caliper == null) Text(stringResource(R.string.photo_cap_no_caliper), style = MaterialTheme.typography.bodySmall)
             else {

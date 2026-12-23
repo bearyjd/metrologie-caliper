@@ -4,7 +4,7 @@ import io.github.bearyjd.metrologie.core.model.InstrumentCapability
 import io.github.bearyjd.metrologie.session.InstrumentView
 import io.github.bearyjd.metrologie.session.LinkView
 
-/** Plain logic of the wizard's caliper step (unit tested). Mirrors the connect rules of the Instruments screen. */
+/** Plain logic of the wizard's caliper step and the pairing sheet (unit tested). Unlike the Instruments screen, a lost instrument can be connected again without Disconnect. */
 
 internal const val STEP_NAME = 0
 internal const val STEP_SIZE = 1
