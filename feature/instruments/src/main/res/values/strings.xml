@@ -84,7 +84,7 @@
     <string name="instruments_hid_title">Keyboard calipers (HID)</string>
     <string name="instruments_hid_body">Some calipers pair with the phone as a Bluetooth keyboard and type each value when you press the data button.</string>
     <string name="instruments_hid_step_pair">Pair the caliper in Android Bluetooth settings first, as a keyboard.</string>
-    <string name="instruments_hid_step_press">Press the data button on the caliper to send a value. There is no live value for these calipers.</string>
+    <string name="instruments_hid_step_press">Switch the caliper on and connect the entry with its name. Only the keys of that keyboard are recorded; after it has been off, disconnect it here and connect it again. Press the data button on the caliper to send a value. There is no live value for these calipers.</string>
     <string name="instruments_hid_step_foreground">Keys are captured only while this app is in the foreground. If you switch away, presses are not recorded.</string>
     <string name="instruments_hid_step_confirm">A keyboard reading always waits for your confirmation, because a stray key press cannot be told from a measurement.</string>
     <string name="instruments_hid_unverified">Whether the GemRed I-DCB caliper acts as a keyboard or needs its own app mode has not been verified. Try it and see which behaviour you get.</string>
@@ -100,7 +100,7 @@
     <string name="instruments_inspector_body">Raw frames are stored with every reading before they are decoded. The raw input log below shows what the phone receives right now. Connecting an unknown Bluetooth device (this needs an open project) lists its services and notifications without decoding anything.</string>
 
     <string name="rawlog_title">Raw input log</string>
-    <string name="rawlog_body">Last key events (key code, scan code, device name), Bluetooth adverts with service UUIDs, GATT tables and the latest notification bytes. Kept in memory only. It includes device addresses: copy it only where you mean to.</string>
+    <string name="rawlog_body">Last key events (device name; key code and scan code only for the connected keyboard caliper), Bluetooth adverts with service UUIDs, GATT tables and the latest notification bytes. Kept in memory only. It includes device addresses: copy it only where you mean to.</string>
     <string name="rawlog_show">Show raw input log</string>
     <string name="rawlog_hide">Hide raw input log</string>
     <string name="rawlog_copy">Copy log</string>

@@ -1,0 +1,157 @@
+package io.github.bearyjd.metrologie.drivers.android
+
+import io.github.bearyjd.metrologie.core.model.InstrumentId
+import io.github.bearyjd.metrologie.core.model.Magnitude
+import io.github.bearyjd.metrologie.core.model.RawFrame
+import io.github.bearyjd.metrologie.drivers.api.AcquisitionEvent
+import io.github.bearyjd.metrologie.drivers.api.DecodedEvent
+import io.github.bearyjd.metrologie.drivers.api.InMemoryRawFrameRecorder
+import io.github.bearyjd.metrologie.drivers.api.Instrument
+import io.github.bearyjd.metrologie.drivers.api.LinkState
+import io.github.bearyjd.metrologie.drivers.api.ManualStampClock
+import io.github.bearyjd.metrologie.drivers.api.TransportException
+import io.github.bearyjd.metrologie.drivers.api.bytes
+import io.github.bearyjd.metrologie.drivers.decoders.DriverRegistry
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import org.junit.Test
+
+/** Whose keys are recorded while a keyboard-type caliper is connected. The keyboards are made up; no Android device list was read. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class KeyboardCaliperTest {
+    private val caliper = HidSourceInfo(7, "GR-CP", 0, 0, virtual = false, alphabetic = true, descriptor = "c")
+    private val mine = HidSourceInfo(9, "Logitech K380", 0x46d, 0xb342, virtual = false, alphabetic = true, descriptor = "k")
+
+    private class Keyboards(vararg k: HidSourceInfo) : HidKeyboards {
+        val list = k.toMutableList()
+        private var removed: (Int) -> Unit = {}
+        override fun present() = list.toList()
+        override fun watch(onRemoved: (deviceId: Int) -> Unit): () -> Unit { removed = onRemoved; return { removed = {} } }
+        fun remove(id: Int) { list.removeAll { it.deviceId == id }; removed(id) }
+    }
+
+    private inner class Phone(test: TestScope, vararg k: HidSourceInfo) {
+        val clock = ManualStampClock()
+        val log = RawInputLog(clock)
+        val sink = HidKeySink(clock, log)
+        val keyboards = Keyboards(*k)
+        val factory = HidWedgeInstrumentFactory(sink, keyboards, DriverRegistry.default(), clock, log)
+        val scope = CoroutineScope(UnconfinedTestDispatcher(test.testScheduler))
+        val recorder = InMemoryRawFrameRecorder()
+        val readings = ArrayList<String>()
+        val frames: List<RawFrame> get() = recorder.frames
+        val typed get() = frames.filter { it.kind.name == "KEY_DOWN" }.joinToString("") { it.bytes.decodeToString() }
+
+        /** A refused start leaves its timer running, as the session closes the instrument then. */
+        suspend fun refused(i: Instrument): String? = assertFailsWith<TransportException> { i.start() }.message.also { i.close() }
+
+        fun make(k: HidSourceInfo): Instrument {
+            val id = HidWedgeInstrumentFactory.idFor(k)
+            val i = assertNotNull(factory.create(id, recorder, scope))
+            scope.launch { i.events.collect { e -> ((e as? AcquisitionEvent.Decoded)?.event as? DecodedEvent.Reading)?.let { readings += (it.value!!.magnitude as Magnitude.Exact).d.toString() } } }
+            return i
+        }
+
+        fun press(k: HidSourceInfo, c: Char): Boolean {
+            clock.advanceMs(20)
+            val code = if (c == '\n') 66 else 7
+            val ch = if (c == '\n') 0 else c.code
+            return sink.handle(k, true, code, 28, ch).also { sink.handle(k, false, code, 28, ch) }
+        }
+    }
+
+    /** The timer of an instrument left open, also by a failed assertion, would keep virtual time running for ever. */
+    private fun phoneTest(body: suspend (phone: (Array<out HidSourceInfo>) -> Phone) -> Unit) = runTest {
+        val phones = ArrayList<Phone>()
+        try { body { k -> Phone(this, *k).also { phones += it } } } finally { phones.forEach { it.scope.cancel() } }
+    }
+
+    @Test fun onlyTheKeysOfTheConnectedKeyboardAreRecordedAndItsReadingsArriveComplete() = phoneTest { phone ->
+        val p = phone(arrayOf(mine, caliper))
+        assertEquals(listOf("Keyboard-type caliper: Logitech K380", "Keyboard-type caliper: GR-CP"), p.factory.offers().map { it.label })
+        val i = p.make(caliper)
+        i.start()
+        // A password typed on another keyboard while the caliper sends -14.54 and 25.00.
+        val secret = "hunter2 and more".iterator()
+        for (c in "-14.54\n25.00\n") {
+            assertTrue(p.press(caliper, c))
+            if (secret.hasNext()) assertFalse(p.press(mine, secret.next()), "left to the rest of the app")
+        }
+        i.close()
+        assertEquals("-14.5425.00", p.typed)
+        assertEquals(2 * "-14.54\n25.00\n".length, p.frames.size, "each key down and up")
+        assertEquals(listOf("-14.54", "25.00"), p.readings)
+        assertTrue(p.frames.none { "K380" in it.toString() })
+        assertFalse(p.press(caliper, '1'), "nothing is taken once it is disconnected")
+        assertEquals("-14.5425.00", p.typed)
+    }
+
+    @Test fun aKeyboardThatAppearsLaterIsNotRecorded() = phoneTest { phone ->
+        val p = phone(arrayOf(caliper))
+        val i = p.make(caliper); i.start()
+        p.keyboards.list += mine
+        assertFalse(p.press(mine, 'x'))
+        // Not even one that Android gives the same name, ids and descriptor.
+        val twin = caliper.copy(deviceId = 12)
+        p.keyboards.list += twin
+        assertFalse(p.press(twin, 'x'))
+        assertTrue(p.press(caliper, '1'))
+        assertEquals("1", p.typed)
+        i.close()
+    }
+
+    @Test fun aKeyboardThatWentAwayHasToBeConnectedAgain() = phoneTest { phone ->
+        val p = phone(arrayOf(caliper))
+        val first = p.make(caliper); first.start()
+        p.press(caliper, '1')
+        p.keyboards.remove(caliper.deviceId)
+        assertIs<LinkState.Lost>(first.status.value.link)
+        val back = caliper.copy(deviceId = 13)
+        p.keyboards.list += back
+        assertFalse(p.press(back, '2'), "Android gives no proof that it is the same one")
+        assertEquals("1", p.typed)
+        val second = p.make(back); second.start()
+        first.close()   // closing the lost one does not end the new one
+        assertTrue(p.press(back, '3'))
+        assertEquals("13", p.typed)
+        second.close()
+    }
+
+    @Test fun whatCannotBeToldApartIsNotConnected() = phoneTest { phone ->
+        for (twin in listOf(caliper.copy(deviceId = 8, descriptor = "other"), caliper.copy(deviceId = 8, name = "Other"))) {
+            val p = phone(arrayOf(caliper, twin))
+            assertEquals(HidWedgeInstrumentFactory.ALIKE, p.refused(p.make(caliper)))
+            assertFalse(p.press(caliper, '1') || p.press(twin, '1'))
+            assertTrue(p.frames.isEmpty())
+            p.keyboards.remove(8)
+            p.make(caliper).start()
+            assertTrue(p.press(caliper, '1'))
+        }
+        // The media keys of the caliper itself, listed as a device of their own, are no second keyboard.
+        val p = phone(arrayOf(caliper.copy(vendorId = 1), caliper.copy(deviceId = 8, vendorId = 1, alphabetic = false)))
+        p.make(caliper).start()
+        assertTrue(p.press(caliper.copy(vendorId = 1), '1'))
+    }
+
+    @Test fun withoutAKeyboardConnectingIsRefusedWithAReason() = phoneTest { phone ->
+        val p = phone(arrayOf(HidSourceInfo(-1, "Virtual", 0, 0, virtual = true, alphabetic = true)))
+        assertEquals(listOf(HidWedgeInstrumentFactory.ID), p.factory.offers().map { it.id })
+        val none = assertNotNull(p.factory.create(HidWedgeInstrumentFactory.ID, p.recorder, p.scope))
+        assertEquals(HidWedgeInstrumentFactory.NONE_PRESENT, p.refused(none))
+        assertEquals(HidWedgeInstrumentFactory.GONE, p.refused(p.make(caliper)))
+        assertNull(p.factory.create(InstrumentId("ble-7"), p.recorder, p.scope))
+        assertNull(p.factory.create(InstrumentId("hid-keyboard-x"), p.recorder, p.scope))
+    }
+}

@@ -106,6 +106,31 @@ class ScrubberMacTest {
         assertEquals(JsonPrimitive("3630"), s.obj(obj("channel" to "f2a25000-0000-1000-8000-00805f9b34fb", "bytesHex" to "3630"))["bytesHex"])
     }
 
+    @Test fun aShortOrPlainSerialIsFoundWhereTheTextSaysItIsOne() {
+        val s = Scrubber(false, null)
+        for (v in listOf("60", "A256", "PORT", "12345")) s.learn(obj("serial" to v))
+        s.learn(JsonObject(mapOf("make" to JsonPrimitive("Make"), "model" to JsonPrimitive("X1"), "serial" to JsonPrimitive("60"))))
+        for ((written, shared) in listOf(
+            "S/N 60" to "S/N instrument-1", "sn:60, 60 mm" to "sn:instrument-1, 60 mm", "Serial no. 60" to "Serial no. instrument-1",
+            "serial number is 60." to "serial number is instrument-1.", "Make X1 (60)" to "Make X1 (instrument-1)", "SNA256" to "SNinstrument-2",
+            "serial: port" to "serial: instrument-3", "S/N PORT" to "S/N instrument-3", "serial 12345" to "serial instrument-4", "serial=\"60\"" to "serial=\"instrument-1\"",
+        )) assertEquals(shared, s.text(written))
+        for (kept in listOf("60 mm", "(60)", "serial 600", "serial 60.5", "S/N 60a", "sensor 60", "serial port", "USB port", "sha256", "12345", "12345 mm")) assertEquals(kept, s.text(kept))
+    }
+
+    @Test fun aSerialIsFoundWhenItIsWrittenWithOtherSeparators() {
+        val s = Scrubber(false, null)
+        for (v in listOf("AB-1234", "CD5678X", "12345678", "00987654", "CAL0001", "1234-9876")) s.learn(obj("serial" to v))
+        for ((written, shared) in listOf(
+            "AB1234" to "instrument-1", "ab 1234" to "instrument-1", "x AB_1234, y" to "x instrument-1, y", "CD-5678-X" to "instrument-2", "cd 5678x" to "instrument-2",
+            "0012345678" to "instrument-3", "1234 5678" to "instrument-3", "123-456-78" to "123-456-78", "no 987654" to "no instrument-4", "CAL 0001" to "instrument-5",
+            "12349876" to "instrument-6", "1234 9876" to "instrument-6",
+        )) assertEquals(shared, s.text(written), written)
+        for (kept in listOf(
+            "AB-12345", "AB-123", "912345678", "123456789", "0.0012345678", "12 34 56 78", "12, 345678", "1234.5678", "1234.9876", "1234\n5678", "2026-12-22", "cal-0001", "m-0001", "CD 56 78X",
+        )) assertEquals(kept, s.text(kept), kept)
+    }
+
     @Test fun aSerialSeenOnlyInAFrameIsReplacedInTheLedgersToo() {
         val rw = RedactionRewrite(ExportOptions(ExportProfile.SHARE), Instant.fromEpochMilliseconds(0))
         rw.prepare(sequenceOf(obj("channel" to "2a25", "bytesHex" to "534e2d343200")))
