@@ -9,7 +9,6 @@ import io.github.bearyjd.metrologie.drivers.api.AcquisitionEvent
 import io.github.bearyjd.metrologie.drivers.api.DecodedEvent
 import io.github.bearyjd.metrologie.drivers.api.DecodingInstrument
 import io.github.bearyjd.metrologie.drivers.api.Hex
-import io.github.bearyjd.metrologie.drivers.api.HidDeviceInfo
 import io.github.bearyjd.metrologie.drivers.api.ManualStampClock
 import io.github.bearyjd.metrologie.drivers.decoders.HidWedgeDecoder
 import io.github.bearyjd.metrologie.drivers.decoders.KeyKind
@@ -79,32 +78,24 @@ class AndroidDriversTest {
         assertEquals(KeyKind.OTHER to null, KeyClassifier.classify(1, 1, 127))
     }
 
-    private val caliper = HidDeviceInfo("iGaging Caliper", 0x1234, 0x5678)
-    private val myKeyboard = HidDeviceInfo("Logitech K380", 0x046d, 0xb342)
+    private val caliper = HidSourceInfo(7, "iGaging Caliper", 0x1234, 0x5678, virtual = false, alphabetic = true, descriptor = "c")
+    private val myKeyboard = HidSourceInfo(8, "Logitech K380", 0x046d, 0xb342, virtual = false, alphabetic = true, descriptor = "k")
 
-    @Test fun deviceFilter() {
-        assertFalse(HidDeviceFilter().matches(caliper), "empty filter matches nothing")
-        assertTrue(HidDeviceFilter(nameContains = "caliper").matches(caliper))
-        assertFalse(HidDeviceFilter(nameContains = "caliper").matches(myKeyboard))
-        assertTrue(HidDeviceFilter(vendorId = 0x1234, productId = 0x5678).matches(caliper))
-        assertFalse(HidDeviceFilter(vendorId = 0x1234, productId = 0x9999).matches(caliper))
-        assertFalse(HidDeviceFilter(nameContains = "caliper").matches(null))
-    }
-
-    @Test fun sinkConsumesOnlyTheInstrumentKeyboardAndDropsRepeats() = runTest {
+    @Test fun sinkConsumesOnlyTheSelectedKeyboardAndDropsRepeats() = runTest {
         val clock = ManualStampClock()
-        val sink = HidKeySink(HidDeviceFilter(nameContains = "caliper"), clock)
+        val sink = HidKeySink(clock)
         val got = ArrayList<io.github.bearyjd.metrologie.drivers.decoders.KeyInput>()
-        val seen = ArrayList<Any>()
-        val j = launch(UnconfinedTestDispatcher(testScheduler)) { sink.keys.collect { got += it } }
-        val j2 = launch(UnconfinedTestDispatcher(testScheduler)) { sink.seen.collect { seen += it } }
+        val j = launch(UnconfinedTestDispatcher(testScheduler)) { sink.keysOf(caliper.deviceId).collect { got += it } }
+        assertFalse(sink.handle(caliper, true, 12, 6, '5'.code), "nothing is selected yet")
+        sink.select(caliper)
         assertFalse(sink.handle(myKeyboard, true, 12, 6, '5'.code), "user's own keyboard is not consumed")
         assertTrue(sink.handle(caliper, true, 12, 6, '5'.code))
         assertTrue(sink.handle(caliper, true, 12, 6, '5'.code, repeatCount = 1))
         assertTrue(sink.handle(caliper, false, 12, 6, '5'.code))
-        j.cancel(); j2.cancel()
+        sink.deselect(caliper.deviceId)
+        assertFalse(sink.handle(caliper, true, 12, 6, '5'.code))
+        j.cancel()
         assertEquals(2, got.size); assertTrue(got[0].down); assertFalse(got[1].down)
-        assertEquals(3 + 1, seen.size, "inspector sees every key including the other keyboard")
     }
 
     @Test fun permissionLogic() {
@@ -119,10 +110,10 @@ class AndroidDriversTest {
     /** HID sink -> transport -> real decoder -> reading, driven by virtual time (silence rule included). */
     @Test fun hidEndToEndThroughTransportAndDecoder() = runTest {
         val clock = ManualStampClock()
-        val sink = HidKeySink(HidDeviceFilter(nameContains = "caliper"), clock)
+        val sink = HidKeySink(clock).also { it.select(caliper) }
         val scope = CoroutineScope(UnconfinedTestDispatcher(testScheduler))
         val inst = DecodingInstrument(
-            InstrumentId("hid-1"), InstrumentType.CALIPER, DriverRef("hid-wedge", "hid.wedge/1", "0.1.0"), HidKeyTransport(sink.keys, "s1", InstrumentId("hid-1"), clock),
+            InstrumentId("hid-1"), InstrumentType.CALIPER, DriverRef("hid-wedge", "hid.wedge/1", "0.1.0"), HidKeyTransport(sink.keysOf(caliper.deviceId), "s1", InstrumentId("hid-1"), clock),
             HidWedgeDecoder(), clock, scope, setOf(InstrumentCapability.LENGTH_SOURCE, InstrumentCapability.BUTTON_CAPTURE), tickIntervalMs = 50,
         )
         val readings = ArrayList<DecodedEvent.Reading>()

@@ -70,13 +70,20 @@ object ShareFiles {
 
     const val PLACEHOLDER_SUFFIX = "_PLACEHOLDER"
 
-    /** Copies [source] to `<cache>/shares/<shareName>` (unique-ish via a timestamp directory) and returns it; older shares are pruned. */
-    fun stageForShare(cacheDir: File, source: File, placeholderLabelled: Boolean, wallMs: Long): File {
+    /**
+     * Where the copy of the exported file [name] goes: `<cache>/shares/stage-<ms>/<shareName>`; older shares are pruned. Only the place:
+     * the session writes the copy (`UserEvent.ShareExportFile`), because a stored export names the instrument with its serial.
+     */
+    fun newStagedFile(cacheDir: File, name: String, placeholderLabelled: Boolean, wallMs: Long): File {
         val shares = File(cacheDir, SHARES_DIR).also { it.mkdirs() }
         shares.listFiles()?.forEach { if (it.isDirectory && it.name.startsWith(STAGE_PREFIX) && wallMs - it.lastModified() > SHARE_RETENTION_MS) it.deleteRecursively() }
         val dir = File(shares, "$STAGE_PREFIX$wallMs").also { it.mkdirs() }
-        return File(dir, shareName(source.name, placeholderLabelled)).also { source.copyTo(it, overwrite = true) }
+        return File(dir, shareName(name, placeholderLabelled))
     }
+
+    /** Whether [file] is one of the copies made for sharing. Nothing else is ever handed to another app by [sendIntent]. */
+    fun isShareCopy(cacheDir: File, file: File): Boolean =
+        file.canonicalFile.path.startsWith(File(cacheDir, SHARES_DIR).canonicalFile.path + File.separator)
 
     const val STAGE_PREFIX = "stage-"
 
@@ -120,8 +127,9 @@ object ShareFiles {
 
     fun authority(context: Context) = context.packageName + ".fileprovider"
 
-    /** Chooser intent sending [file] (inside the app's `files/projects` or `cache/shares`) with a one-time read grant. */
+    /** Chooser intent sending [file] (a copy in `cache/shares`, see [isShareCopy]) with a one-time read grant. */
     fun sendIntent(context: Context, file: File, mime: String, title: String): Intent {
+        require(isShareCopy(context.cacheDir, file)) { "only a copy made for sharing may leave the app" }
         val uri: Uri = FileProvider.getUriForFile(context, authority(context), file)
         val send = Intent(Intent.ACTION_SEND)
             .setType(mime)

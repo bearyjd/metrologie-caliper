@@ -173,22 +173,16 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
             }
             context.startActivity(ShareFiles.sendIntent(context, file, ShareFiles.mimeFor(file.name), chooserBoard))
         }
+        // The one way a single exported file leaves the app (every share button of the Export and result screens): the session writes a
+        // copy without serials and addresses. When it cannot, nothing is shared; the stored file is never handed out.
         val shareExportFile: (ExportFileView) -> Unit = { f ->
-            val file = state.project?.id?.let { pid ->
-                state.export.last?.exportId?.let { eid -> ShareFiles.resolveExportFile(java.io.File(vm.filesDir, "projects"), pid, eid, f.path) }
-            }
-            if (file == null) Toast.makeText(context, R.string.share_file_missing, Toast.LENGTH_LONG).show()
-            else {
-                val labelled = state.export.last?.placeholderLabelled == true
-                scope.launch {
-                    // The copy is tens of MB for a case STL: off the main thread. On failure a PLACEHOLDER-labelled
-                    // geometry file is not shared under its unmarked name; other files are unaffected by renaming.
-                    val staged = withContext(Dispatchers.IO) {
-                        runCatching { ShareFiles.stageForShare(context.cacheDir, file, labelled, System.currentTimeMillis()) }.getOrNull()
-                    } ?: file.takeIf { ShareFiles.shareName(it.name, labelled) == it.name }
-                    if (staged == null) Toast.makeText(context, R.string.share_stage_failed, Toast.LENGTH_LONG).show()
-                    else context.startActivity(ShareFiles.sendIntent(context, staged, ShareFiles.mimeFor(staged.name), chooserFile))
+            val last = state.export.last
+            if (last != null) scope.launch {
+                val copy = withContext(Dispatchers.IO) {
+                    runCatching { ShareFiles.newStagedFile(context.cacheDir, f.path.substringAfterLast('/'), last.placeholderLabelled, System.currentTimeMillis()) }.getOrNull()
                 }
+                if (copy == null || !send(UserEvent.ShareExportFile(last.exportId, f.path, copy.toOkioPath())).ok) Toast.makeText(context, R.string.share_stage_failed, Toast.LENGTH_LONG).show()
+                else context.startActivity(ShareFiles.sendIntent(context, copy, ShareFiles.mimeFor(copy.name), chooserFile))
             }
         }
 
