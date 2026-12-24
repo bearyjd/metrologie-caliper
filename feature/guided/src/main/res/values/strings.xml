@@ -143,7 +143,7 @@
     <string name="review_source_simulated">simulated, not a measurement</string>
     <string name="review_source_imported">imported</string>
     <string name="review_source_other">not a caliper reading</string>
-    <string name="review_basis_placeholder">PLACEHOLDER, not measured</string>
+    <string name="review_basis_placeholder">PLACEHOLDER: an assumed uncertainty</string>
     <string name="review_basis_default">general default</string>
     <string name="review_basis_user">stated by you</string>
     <string name="review_basis_datasheet">from the data sheet</string>

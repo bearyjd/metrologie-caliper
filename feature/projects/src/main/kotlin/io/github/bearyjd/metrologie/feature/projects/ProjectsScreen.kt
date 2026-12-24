@@ -107,6 +107,8 @@ public fun ProjectsScreen(
     onPhotoClosed: () -> Unit = {},
     /** Called when "Photograph something" made its case files: the app shows the result screen. */
     onCaseMade: () -> Unit = {},
+    /** The dimensions whose readings "Photograph something" shows now; empty when it shows none or is closed. */
+    onPhotoReadingsShown: (Set<io.github.bearyjd.metrologie.core.model.PlanItemId>) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var message by remember { mutableStateOf<String?>(null) }
@@ -283,6 +285,7 @@ public fun ProjectsScreen(
             onDismiss = { showPhoto = false; onPhotoClosed() },
             onCancel = { onPhotoDraftChange(PhotoDraft.EMPTY); showPhoto = false; onPhotoClosed() },
             onMade = { onPhotoDraftChange(PhotoDraft.EMPTY); showPhoto = false; onCaseMade() },
+            onReadingsShown = onPhotoReadingsShown,
         )
     }
     val savedSketch = state.sketch

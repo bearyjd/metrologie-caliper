@@ -2,6 +2,7 @@ package io.github.bearyjd.metrologie.feature.projects
 
 import io.github.bearyjd.metrologie.export.CaseSketch
 import io.github.bearyjd.metrologie.export.ProtrusionStatus
+import io.github.bearyjd.metrologie.core.model.PlanItemId
 import io.github.bearyjd.metrologie.session.MarkKind
 import io.github.bearyjd.metrologie.session.NeedItem
 import io.github.bearyjd.metrologie.session.NeedKind
@@ -11,6 +12,7 @@ import io.github.bearyjd.metrologie.session.OutlineAdjustmentKind
 import io.github.bearyjd.metrologie.session.OutlineMark
 import io.github.bearyjd.metrologie.session.OutlinePoint
 import io.github.bearyjd.metrologie.session.OutlineShape
+import io.github.bearyjd.metrologie.session.OutlineView
 import io.github.bearyjd.metrologie.session.PhotoOutline
 import io.github.bearyjd.metrologie.session.TappedOutline
 import kotlin.math.abs
@@ -337,4 +339,13 @@ internal fun adjustmentNotice(a: OutlineAdjustmentInfo?): AdjustmentNotice? {
     val s = a.stretchPercent?.takeIf { it.isFinite() }
     return if (a.kind == OutlineAdjustmentKind.PER_AXIS && s != null) AdjustmentNotice(if (s >= 0) AdjustmentNoticeKind.STRETCHED else AdjustmentNoticeKind.SQUEEZED, pct(a.disagreementPercent), pct(s))
     else AdjustmentNotice(AdjustmentNoticeKind.BOX, pct(a.disagreementPercent), null)
+}
+
+/**
+ * The dimensions whose readings the readings step shows: all three in its list, one while that one is asked for ([capturing]), none
+ * while it asks how far a feature sticks out.
+ */
+internal fun photoShownItems(view: OutlineView, capturing: Int?): Set<PlanItemId> {
+    val need = capturing?.let { view.evaluation.needs.getOrNull(it) } ?: return setOfNotNull(view.firstItem, view.secondItem, view.heightItem)
+    return setOfNotNull(when (need.kind) { NeedKind.FIRST_SIDE -> view.firstItem; NeedKind.SECOND_SIDE -> view.secondItem; NeedKind.HEIGHT -> view.heightItem; NeedKind.STANDS_OUT -> null })
 }
