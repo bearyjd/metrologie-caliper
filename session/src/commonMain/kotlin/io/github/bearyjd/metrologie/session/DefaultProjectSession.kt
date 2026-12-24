@@ -1602,6 +1602,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             source = if (m.isSimulated) ValueSource.SIMULATED else m.source,
             check = m.calibrationRefs.firstNotNullOfOrNull { r -> d.checks.firstOrNull { InstrumentChecks.ref(it) == r } }
                 ?.let { c -> InstrumentChecks.errorAt(c, m.value.magnitude.asDouble)?.let { CaptureCheckView(c.id.v, it) } },
+            basis = m.uncertainty.basis, assumptions = m.assumptions,
         )
     }
 

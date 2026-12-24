@@ -86,6 +86,7 @@ class InstrumentCheckTest {
         // Neither the value nor the raw text moves: the error found is only shown.
         assertEquals(size.getValue(rig.guidance.completed.first { it.id == late.planItemId }.techniqueId.removePrefix("len_").take(1)), late.valueMm, 1e-9)
         assertEquals(check.id.v, late.check!!.id)
+        assertEquals(UncertaintyBasis.GAUGE_BLOCK_CHECK, late.basis, "what the table of readings says")
         assertEquals(check.zeroOffsetMm!! + check.scaleErrorPpm!! * 1e-6 * late.valueMm, late.check!!.errorMm, 1e-12)
         assertTrue(2 * m.uncertainty.standard > late.check!!.errorMm, "U of an uncorrected reading holds the error")
         assertEquals(GuidanceMapper.PARTLY_CHECKED_BANNER, rig.guidance.banner, "one reading is still a placeholder")
