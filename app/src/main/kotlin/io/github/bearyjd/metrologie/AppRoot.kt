@@ -87,6 +87,7 @@ private val RailWidth = 600.dp
 @Composable
 fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
     MetrologieTheme(highContrast = highContrast, dynamicColor = false) {
+    androidx.compose.runtime.CompositionLocalProvider(io.github.bearyjd.metrologie.ui.design.LocalKeyInterceptor provides vm::onKeyEvent) {
         val state by vm.state.collectAsStateWithLifecycle()
         var dest by rememberSaveable { mutableStateOf(Dest.HOME) }
         var confirmReplaceDraft by rememberSaveable { mutableStateOf(false) }
@@ -220,6 +221,26 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
             onDismiss = { showPairing = false; pairingError = null },
         )
 
+        // Asked over whatever is open: its keys are ignored until the user says what it is.
+        val unknownKeyboard by vm.unknownKeyboard.collectAsStateWithLifecycle()
+        unknownKeyboard?.let { k ->
+            io.github.bearyjd.metrologie.ui.design.AlertDialog(
+                onDismissRequest = vm::dismissUnknownKeyboard,
+                title = { Text(stringResource(R.string.unknown_keyboard_title, k.name?.ifBlank { null } ?: stringResource(R.string.unknown_keyboard_no_name))) },
+                text = { Text(stringResource(R.string.unknown_keyboard_body)) },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        vm.dismissUnknownKeyboard()
+                        scope.launch {
+                            val r = send(UserEvent.ConnectInstrument(io.github.bearyjd.metrologie.drivers.android.HidWedgeInstrumentFactory.idFor(k)))
+                            if (r is CommandResult.Rejected) Toast.makeText(context, r.reasons.joinToString("; "), Toast.LENGTH_LONG).show()
+                        }
+                    }) { Text(stringResource(R.string.unknown_keyboard_connect)) }
+                },
+                dismissButton = { androidx.compose.material3.TextButton(onClick = { vm.allowTyping(k) }) { Text(stringResource(R.string.unknown_keyboard_allow)) } },
+            )
+        }
+
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val rail = maxWidth >= RailWidth
             Scaffold(
@@ -291,6 +312,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                 }
             }
         }
+    }
     }
 }
 

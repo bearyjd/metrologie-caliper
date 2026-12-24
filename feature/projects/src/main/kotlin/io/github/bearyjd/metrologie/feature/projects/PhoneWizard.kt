@@ -35,7 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.window.Dialog
+import io.github.bearyjd.metrologie.ui.design.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.bearyjd.metrologie.core.model.InstrumentId
 import io.github.bearyjd.metrologie.export.CaseSketch
@@ -176,7 +176,6 @@ private fun ConnectError(refusal: ConnectRefusal?, selected: String?, action: Pa
  * Pairing bottom sheet opened from the Home caliper pill. Reuses the wizard's caliper step list and the same connect rules
  * (`pairingAction`); the Connect / Done button is pinned under the list, which scrolls. Closes itself once a caliper is connected and the user taps Done.
  */
-@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun CaliperPairingSheet(
     instruments: List<InstrumentView>,
@@ -187,11 +186,7 @@ fun CaliperPairingSheet(
     connectError: ConnectRefusal? = null,
 ) {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    androidx.compose.material3.ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        // Fully open from the start: half open, a longer list leaves the button below the edge of the screen.
-        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
-    ) {
+    io.github.bearyjd.metrologie.ui.design.FullBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(horizontal = Space.m).padding(bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.s)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.s)) {
                 CaliperStep(instruments, selected, { selected = it }, onScan, bluetoothPrompt, onTypeInstead = onDismiss)

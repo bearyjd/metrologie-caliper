@@ -62,8 +62,13 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     )
     private val hidFactory = HidWedgeInstrumentFactory(hidSink, AndroidHidKeyboards(app), registry, clock, rawLog)
 
-    /** From `Activity.dispatchKeyEvent`; true when the event came from the keyboard connected as the caliper and is consumed. */
+    /** From `Activity.dispatchKeyEvent` and from every dialog, sheet and menu (`LocalKeyInterceptor`); true when the event is consumed. */
     fun onKeyEvent(event: android.view.KeyEvent): Boolean = hidSink.onKeyEvent(event)
+
+    /** An external keyboard that typed numbers and is neither the caliper nor allowed to type (see [HidKeySink]). */
+    val unknownKeyboard get() = hidSink.unknown
+    fun dismissUnknownKeyboard() = hidSink.dismissUnknown()
+    fun allowTyping(keyboard: io.github.bearyjd.metrologie.drivers.android.HidSourceInfo) = hidSink.allowTyping(keyboard)
 
     /** Scanning and key capture are foreground-only. */
     fun setForeground(visible: Boolean) = bleFactory.setForeground(visible)

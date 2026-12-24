@@ -12,8 +12,12 @@ import io.github.bearyjd.metrologie.drivers.decoders.KeyInput
 import io.github.bearyjd.metrologie.drivers.decoders.KeyKind
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 
 /** What the Android adapter knows about a key's source device, as plain data (JVM-testable). */
 data class HidSourceInfo(
@@ -27,12 +31,14 @@ data class HidSourceInfo(
     val alphabetic: Boolean,
     /** `InputDevice.getDescriptor`. */
     val descriptor: String? = null,
+    /** `InputDevice.isExternal`: not built into the phone. */
+    val external: Boolean = true,
 )
 
 /** [d] as plain data, or null when it is not a keyboard-type source. */
 internal fun hidSourceOf(d: InputDevice): HidSourceInfo? =
     if ((d.sources and InputDevice.SOURCE_KEYBOARD) != InputDevice.SOURCE_KEYBOARD) null
-    else HidSourceInfo(d.id, d.name, d.vendorId, d.productId, d.isVirtual, d.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC, d.descriptor)
+    else HidSourceInfo(d.id, d.name, d.vendorId, d.productId, d.isVirtual, d.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC, d.descriptor, d.isExternal)
 
 /** The keyboards Android lists now. */
 interface HidKeyboards {
@@ -107,10 +113,14 @@ object KeyClassifier {
 /**
  * Foreground-activity key sink (ADR-0007 F1, option 1: no text field, no soft keyboard, no IME). Call
  * [onKeyEvent] from `Activity.dispatchKeyEvent` (or Compose `onPreviewKeyEvent`). Only the keys of a keyboard the user connected
- * as the caliper ([select]) are converted to [KeyInput], published on [keysOf] and consumed (return true); everything else, including
- * any other external keyboard, is left alone (return false) and published nowhere.
+ * as the caliper ([select]) are converted to [KeyInput], published on [keysOf] and consumed (return true); everything else is published
+ * nowhere and, but for the two cases below, left alone (return false).
  *
- * One exception: a keyboard that was the caliper earlier in this run of the app and is not now (it switched itself off and came back,
+ * An external keyboard the user has said nothing about may be a caliper that is not connected yet. The keys a caliper sends (digits, sign,
+ * decimal separator, Enter) are dropped and [unknown] asks the user, who connects it or lets it type ([allowTyping]). Its other keys work,
+ * so the question can be answered on the keyboard itself. How fast it types says nothing: one caliper took about 0.6 s for `0.00` and Enter.
+ *
+ * Second: a keyboard that was the caliper earlier in this run of the app and is not now (it switched itself off and came back,
  * or was disconnected) has its keys dropped: consumed, published nowhere. Left alone they would reach the focused text field, and a
  * number and Enter in **Type a reading** become a typed reading. Here a name or a descriptor in common is enough: dropping the keys of
  * a look-alike loses a key press, letting them through can store a wrong reading.
@@ -135,8 +145,33 @@ class HidKeySink(private val clock: StampClock, private val log: RawInputLog? = 
     private val everSelected = java.util.concurrent.CopyOnWriteArraySet<HidSourceInfo>()
     private val bus = MutableSharedFlow<Pair<Int, KeyInput>>(extraBufferCapacity = 1024)
 
+    private val typing = java.util.concurrent.CopyOnWriteArraySet<HidSourceInfo>()
+    private val asked = java.util.concurrent.CopyOnWriteArraySet<Int>()
+    /** Unknown keyboards whose last key was the F24 prefix: the space after it belongs to the reading, and could press a button. */
+    private val afterPrefix = java.util.concurrent.CopyOnWriteArraySet<Int>()
+    private val question = MutableStateFlow<HidSourceInfo?>(null)
+
+    /** The keyboard to ask the user about: keys of it were dropped and it is not known what it is. */
+    val unknown: StateFlow<HidSourceInfo?> = question.asStateFlow()
+
+    /** No answer: its keys stay dropped, and the next one asks again. */
+    fun dismissUnknown() { question.value = null }
+
+    /** The user says that [keyboard] is an ordinary one. Holds for this run of the app, also when it goes away and comes back. */
+    fun allowTyping(keyboard: HidSourceInfo) { typing += keyboard; clearQuestion(keyboard.deviceId) }
+
+    private fun clearQuestion(deviceId: Int) { question.update { if (it?.deviceId == deviceId) null else it } }
+    private fun mayType(s: HidSourceInfo) = typing.any { it.descriptor == s.descriptor && if (s.descriptor == null) it.deviceId == s.deviceId else it.name == s.name }
+
+    /** Whether to drop this key of a keyboard nobody has said anything about. */
+    private fun likeACalipers(s: HidSourceInfo, kind: KeyKind, ch: Char?, down: Boolean): Boolean {
+        val afterF24 = s.deviceId in afterPrefix
+        if (kind == KeyKind.F24) afterPrefix += s.deviceId else if (!down || ch != ' ') { if (kind != KeyKind.MODIFIER) afterPrefix -= s.deviceId }
+        return kind == KeyKind.F24 || kind == KeyKind.ENTER || ch != null && (ch in '0'..'9' || ch in ".,-+" || ch == ' ' && afterF24)
+    }
+
     /** From now on the keys of [keyboard], and of no other device, belong to an open keyboard instrument. */
-    fun select(keyboard: HidSourceInfo) { everSelected += keyboard; selected[keyboard.deviceId] = keyboard }
+    fun select(keyboard: HidSourceInfo) { typing.removeAll { it.deviceId == keyboard.deviceId || it.descriptor != null && it.descriptor == keyboard.descriptor }; clearQuestion(keyboard.deviceId); everSelected += keyboard; selected[keyboard.deviceId] = keyboard }
     fun deselect(deviceId: Int) { selected.remove(deviceId) }
 
     /** The keys of the selected keyboard [deviceId]. */
@@ -147,8 +182,8 @@ class HidKeySink(private val clock: StampClock, private val log: RawInputLog? = 
             (!it.name.isNullOrBlank() && it.name.equals(s.name, ignoreCase = true))
     }
 
-    /** A key whose device Android no longer lists: dropped when that device was the caliper, for its last keys can arrive after it went away. */
-    fun handleGone(deviceId: Int): Boolean = everSelected.any { it.deviceId == deviceId }
+    /** A key whose device Android no longer lists: dropped when that device was the caliper or may be one, for its last keys can arrive after it went away. */
+    fun handleGone(deviceId: Int): Boolean = everSelected.any { it.deviceId == deviceId } || deviceId in asked && typing.none { it.deviceId == deviceId }
 
     /** Android adapter. Returns true when the event is consumed: it was the caliper's, or it is dropped. */
     fun onKeyEvent(event: KeyEvent): Boolean {
@@ -164,8 +199,10 @@ class HidKeySink(private val clock: StampClock, private val log: RawInputLog? = 
         val reason = HidEligibility.ineligibleReason(source)
         val matched = reason == null && selected[source.deviceId]?.let { it.descriptor == source.descriptor } == true
         val dropped = reason == null && !matched && wasCaliper(source)
-        log?.hidKey(HidDeviceInfo(source.name, source.vendorId, source.productId, source.descriptor), key, matched, reason ?: if (dropped) DROPPED else null)
-        if (!matched) return dropped
+        val unknown = reason == null && !matched && !dropped && source.external && !mayType(source) && likeACalipers(source, kind, ch, down)
+        log?.hidKey(HidDeviceInfo(source.name, source.vendorId, source.productId, source.descriptor), key, matched, reason ?: if (dropped) DROPPED else null) // not that an unknown one was dropped: it would tell digits from letters
+        if (unknown) { asked += source.deviceId; question.update { it ?: source } }
+        if (!matched) return dropped || unknown
         if (!down || repeatCount == 0) bus.tryEmit(source.deviceId to key)
         return true
     }

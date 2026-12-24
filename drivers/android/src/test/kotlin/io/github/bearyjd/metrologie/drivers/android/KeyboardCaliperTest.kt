@@ -81,6 +81,7 @@ class KeyboardCaliperTest {
     @Test fun onlyTheKeysOfTheConnectedKeyboardAreRecordedAndItsReadingsArriveComplete() = phoneTest { phone ->
         val p = phone(arrayOf(mine, caliper))
         assertEquals(listOf("Keyboard-type caliper: Logitech K380", "Keyboard-type caliper: GR-CP"), p.factory.offers().map { it.label })
+        p.sink.allowTyping(mine)
         val i = p.make(caliper)
         i.start()
         // A password typed on another keyboard while the caliper sends -14.54 and 25.00.
@@ -133,7 +134,7 @@ class KeyboardCaliperTest {
     @Test fun theKeysOfACaliperThatIsNotConnectedAgainAreDropped() = phoneTest { phone ->
         val p = phone(arrayOf(mine, caliper))
         assertFalse(p.sink.handleGone(caliper.deviceId))
-        assertFalse(p.press(caliper, '1'), "never connected in this run: left to the app")
+        p.sink.allowTyping(mine)
         val i = p.make(caliper); i.start()
         p.keyboards.remove(caliper.deviceId)
         assertTrue(p.sink.handleGone(caliper.deviceId), "a key that arrives after its keyboard went away")
@@ -143,7 +144,7 @@ class KeyboardCaliperTest {
             for (k in same) for (c in "25.00\n") assertTrue(p.press(k, c), "$k")
             for (c in "ab\n") assertFalse(p.press(mine, c), "another keyboard still types")
             assertFalse(p.press(HidSourceInfo(-1, "GR-CP", 0, 0, virtual = true, alphabetic = true), '1'), "the on-screen keyboard still types")
-            assertFalse(p.press(HidSourceInfo(16, null, 0, 0, virtual = false, alphabetic = true), '1'), "no name and no descriptor in common")
+            assertFalse(p.press(HidSourceInfo(16, null, 0, 0, virtual = false, alphabetic = true), 'x'), "no name and no descriptor in common")
         }
         check()
         i.close()
@@ -158,7 +159,7 @@ class KeyboardCaliperTest {
         for (twin in listOf(caliper.copy(deviceId = 8, descriptor = "other"), caliper.copy(deviceId = 8, name = "Other"))) {
             val p = phone(arrayOf(caliper, twin))
             assertEquals(HidWedgeInstrumentFactory.ALIKE, p.refused(p.make(caliper)))
-            assertFalse(p.press(caliper, '1') || p.press(twin, '1'))
+            assertTrue(p.press(caliper, '1') && p.press(twin, '1'), "not recorded, and not typed either")
             assertTrue(p.frames.isEmpty())
             p.keyboards.remove(8)
             p.make(caliper).start()
@@ -178,5 +179,47 @@ class KeyboardCaliperTest {
         assertEquals(HidWedgeInstrumentFactory.GONE, p.refused(p.make(caliper)))
         assertNull(p.factory.create(InstrumentId("ble-7"), p.recorder, p.scope))
         assertNull(p.factory.create(InstrumentId("hid-keyboard-x"), p.recorder, p.scope))
+    }
+
+    /** Before this, a caliper that was never connected typed its number into **Type a reading** and its Enter stored it. */
+    @Test fun anUnknownKeyboardTypesNoNumbersUntilTheUserSaysWhatItIs() = phoneTest { phone ->
+        val p = phone(arrayOf(mine, caliper))
+        assertNull(p.sink.unknown.value)
+        for (c in "-25.00\n") assertTrue(p.press(caliper, c), "'$c'")
+        assertEquals(caliper, p.sink.unknown.value)
+        assertTrue(p.sink.handleGone(caliper.deviceId), "its last keys, when it switched off meanwhile")
+        // The question is answered on the keyboard too: letters, space and the navigation keys work.
+        for (c in "ab ") assertFalse(p.press(caliper, c), "'$c'")
+        assertTrue(p.press(mine, '1'))
+        assertEquals(caliper, p.sink.unknown.value, "one question at a time")
+        p.sink.dismissUnknown()
+        assertTrue(p.press(mine, '1'), "no answer, still dropped")
+        assertEquals(mine, p.sink.unknown.value)
+        p.sink.allowTyping(mine)
+        assertNull(p.sink.unknown.value)
+        for (c in "25.00\n") assertFalse(p.press(mine, c), "'$c'")
+        assertFalse(p.press(mine.copy(deviceId = 20), '1'), "allowed also after it went away and came back")
+        assertTrue(p.press(caliper, '1'))
+        // Connecting answers it as well, and takes back an answer given before.
+        p.sink.allowTyping(caliper)
+        val i = p.make(caliper); i.start()
+        assertNull(p.sink.unknown.value)
+        for (c in "25.00\n") assertTrue(p.press(caliper, c))
+        assertEquals(listOf("25.00"), p.readings)
+        i.close()
+        assertTrue(p.press(caliper, '1'))
+        assertTrue("char='1'" !in p.log.render().filter { "K380" in it }.joinToString())
+    }
+
+    @Test fun theSpaceAfterThePrefixIsDroppedAndNothingBuiltInIsAskedAbout() = phoneTest { phone ->
+        val p = phone(arrayOf(caliper))
+        assertTrue(p.sink.handle(caliper, true, 0, KeyClassifier.SCAN_F24, 0) && p.sink.handle(caliper, false, 0, KeyClassifier.SCAN_F24, 0))
+        assertTrue(p.press(caliper, ' '), "down and up")
+        assertFalse(p.press(caliper, ' '))
+        p.sink.dismissUnknown()
+        assertFalse(p.press(caliper.copy(deviceId = 30, external = false), '1'))
+        assertFalse(p.press(HidSourceInfo(-1, "Virtual", 0, 0, virtual = true, alphabetic = true), '1'))
+        assertFalse(p.press(HidSourceInfo(2, "gpio_keys", 1, 1, virtual = false, alphabetic = false), '\n'))
+        assertNull(p.sink.unknown.value)
     }
 }

@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import io.github.bearyjd.metrologie.ui.design.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -43,7 +43,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.window.Dialog
+import io.github.bearyjd.metrologie.ui.design.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.bearyjd.metrologie.export.CaseDesign
 import io.github.bearyjd.metrologie.export.CaseSketch

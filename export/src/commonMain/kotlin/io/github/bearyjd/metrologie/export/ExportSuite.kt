@@ -132,11 +132,16 @@ internal fun caseMeshFiles(stem: String, name: String, mesh: Mesh, stlHeader: St
 
 private const val NOT_CLOSED_IN_STL = "two parts of the surface touch once the coordinates are rounded for the STL"
 
+/** Says so when the case [mesh] is in more than one piece, or null. The files are still written: every piece is closed. */
+internal fun casePiecesNote(mesh: Mesh): String? = CaseMesh.pieces(mesh).takeIf { it > 1 }?.let {
+    "THE CASE IS IN $it SEPARATE PIECES: the cut-outs cut it apart, so it will not hold together as one part. Make a cut-out smaller or move it, then export again"
+}
+
 /**
  * Why the mesh of a phone case must not be written, or null when it is a closed manifold surface, also as the STL holds it, and, with a cut-out
  * [tapped] point by point (ADR-0019), in one piece. The two case mesh files are then left out with this warning (a triangle without area on a
  * straight edge leaves the surface closed and is no reason); the rest of the bundle, the case script included, is still written. A case of
- * dragged boxes that falls into pieces is written as it always was: every piece is closed, and nothing here says that they hang together.
+ * dragged boxes that falls into pieces is written, with [casePiecesNote].
  */
 internal fun caseMeshProblem(mesh: Mesh, tapped: Boolean): String? {
     val closed = CaseMesh.closedInStl(mesh)
@@ -280,7 +285,7 @@ public object ExportSuite {
             caseSketch != null && block != null -> caseSketch.notices(block.l, block.w)
             else -> emptyList()
         }
-        val allNotes = caseNotes + placementNotes
+        var allNotes = caseNotes + placementNotes
         warnings += placementNotes
         val partFiles = !(outlineOnly && caseOutline != null)
         if (!partFiles) warnings += "only the case around the tapped outline was written: the project's three readings are two outline edges and the height, so the template part (a block of those numbers) is not the object and no file of it is made"
@@ -302,6 +307,7 @@ public object ExportSuite {
             if (caseOutline != null) {
                 val simplifyStats = FlatSimplify.Stats()
                 val mesh = CaseMesh.buildOutline(caseOutline, outlineCuts, outlineBumps, onProgress = onProgress, stats = simplifyStats)
+                casePiecesNote(mesh)?.let { warnings += it; allNotes = allNotes + it }
                 // The STL and the 3MF come from this one mesh; one that is not a closed surface refuses the export and writes neither.
                 files += caseMeshFiles(stem, "outline_case", mesh, caseStlHeaderText(simplifyStats.budgetHit, outlineBumps.isNotEmpty(), outline = true, synthetic = model.synthetic),
                     case3mfMetadata(model, simplifyStats.budgetHit, outlineBumps.isNotEmpty(), outline = true, sketched = false, notes = allNotes), mustBeClosed = true)
@@ -312,6 +318,7 @@ public object ExportSuite {
                 // The time budget can cut the simplification short: same shape, more triangles, bytes differ from a full run. Say so in the files themselves.
                 val bump = caseSketch?.bumpouts?.isNotEmpty() == true
                 val meshProblem = caseMeshProblem(caseMesh, tapped = caseSketch?.cutouts?.any { it.isPolygon } == true)
+                if (meshProblem == null) casePiecesNote(caseMesh)?.let { warnings += it; allNotes = allNotes + it }
                 if (meshProblem != null) warnings += meshProblem
                 else files += caseMeshFiles(stem, "phone_case", caseMesh, caseStlHeaderText(simplifyStats.budgetHit, bump, sketched = caseSketch != null, synthetic = model.synthetic),
                     case3mfMetadata(model, simplifyStats.budgetHit, bump, outline = false, sketched = caseSketch != null, notes = allNotes, cornerAssumed = caseSketch?.cornerAssumed == true), mustBeClosed = false)

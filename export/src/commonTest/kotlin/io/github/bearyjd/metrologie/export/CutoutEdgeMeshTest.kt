@@ -113,6 +113,20 @@ class CutoutEdgeMeshTest {
         }
     }
 
+    @Test fun boxesThatCutTheCaseApartAreSaidSoInEveryPlace() {
+        // Dragged boxes on the 80.12 x 50.02 mm block: one takes the foot of the wall away, two buttons take the wall on both sides of its middle.
+        val foot = camera(-14.0, 14.0, 14.0, 27.5)
+        fun button(x0: Double, x1: Double) = CaseCutout(CutoutRole.BUTTON, x0, 24.0, x1, 26.0)
+        fun export(vararg c: CaseCutout) = ExportSuite.generate(modelOf(GoldenProjects.block()), ExportContext("p", null, "0", createdWall = "2026-12-24T00:00:00Z"), options = ExportOptions(caseSketch = CaseSketch(6.0, c.toList())))
+        val b = export(foot, button(-10.0, -5.0), button(5.0, 10.0))
+        assertTrue("IN 2 SEPARATE PIECES" in b.warnings.single(), "${b.warnings}")
+        assertTrue(b.files.any { it.path.endsWith("_phone_case.stl") }, "the files are written")
+        for (f in listOf(b.files.single { it.path.endsWith("_phone_case.3mf") }, b.file("export.json"))) assertTrue("IN 2 SEPARATE PIECES" in f.bytes.decodeToString(), f.path)
+        val whole = export(foot, button(-10.0, -5.0))
+        assertEquals(emptyList(), whole.warnings)
+        assertFalse("SEPARATE PIECES" in whole.file("export.json").bytes.decodeToString())
+    }
+
     @Test fun boxesAtTheEdgeThatWereClosedKeepTheirBytes() {
         fun sha(b: ByteArray) = java.security.MessageDigest.getInstance("SHA-256").digest(b).joinToString("") { "%02x".format(it) }
         // STL hashes taken on main at 9206c25. The first has two vertices on one spot before the simplification and none after it.

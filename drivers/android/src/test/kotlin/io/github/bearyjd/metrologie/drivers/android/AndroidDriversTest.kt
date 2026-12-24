@@ -86,8 +86,11 @@ class AndroidDriversTest {
         val sink = HidKeySink(clock)
         val got = ArrayList<io.github.bearyjd.metrologie.drivers.decoders.KeyInput>()
         val j = launch(UnconfinedTestDispatcher(testScheduler)) { sink.keysOf(caliper.deviceId).collect { got += it } }
-        assertFalse(sink.handle(caliper, true, 12, 6, '5'.code), "nothing is selected yet")
+        assertTrue(sink.handle(caliper, true, 12, 6, '5'.code), "nothing is selected yet: dropped, and asked about")
+        assertEquals(caliper, sink.unknown.value)
         sink.select(caliper)
+        assertNull(sink.unknown.value)
+        sink.allowTyping(myKeyboard)
         assertFalse(sink.handle(myKeyboard, true, 12, 6, '5'.code), "user's own keyboard is not consumed")
         assertTrue(sink.handle(caliper, true, 12, 6, '5'.code))
         assertTrue(sink.handle(caliper, true, 12, 6, '5'.code, repeatCount = 1))

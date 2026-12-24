@@ -9,7 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.AlertDialog
+import io.github.bearyjd.metrologie.ui.design.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
@@ -45,7 +45,7 @@ import io.github.bearyjd.metrologie.session.TemplateOption
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.material3.DropdownMenu
+import io.github.bearyjd.metrologie.ui.design.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.RoundedCornerShape
