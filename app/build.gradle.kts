@@ -103,7 +103,7 @@ dependencies {
 
 // UserDocsTest reads the user documents, so a change to them alone must re-run the unit tests.
 tasks.withType<Test>().configureEach {
-    inputs.files(rootProject.files("README.md", "docs/FIRST_DAY.md", "docs/INSTRUMENT_SUPPORT.md", "docs/CLAIMS.md"))
+    inputs.files(rootProject.files("README.md", "docs/FIRST_DAY.md", "docs/INSTRUMENT_SUPPORT.md", "docs/CLAIMS.md"), rootProject.fileTree("docs/releases"))
         .withPropertyName("userDocs").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(rootProject.files("docs/VALUE_TEST.md", "docs/MVP.md")).withPropertyName("valueTestDocs").withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.dir(rootProject.file("docs/value-test")).withPropertyName("valueTestSheets").withPathSensitivity(PathSensitivity.RELATIVE)

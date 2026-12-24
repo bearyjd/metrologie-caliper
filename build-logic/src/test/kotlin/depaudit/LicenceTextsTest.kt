@@ -27,9 +27,18 @@ class LicenceTextsTest {
     @Test fun `a missing text is a problem, except for a module without an archive`() {
         assertEquals(1, LicenceTexts.problems(listOf(apache), mapOf(apache.id to emptyMap()), emptyMap()).size)
         assertEquals(1, LicenceTexts.problems(listOf(mit), mapOf(mit.id to emptyMap()), shared).size)
-        val carried = mapOf(apache.id to emptyMap(), mit.id to mapOf("LICENSE" to "(c) M"))
+        val carried = mapOf(apache.id to emptyMap(), mit.id to mapOf("LICENSE" to "(c) M. Permission is hereby\n granted, free of charge"))
         assertEquals(emptyList<String>(), LicenceTexts.problems(listOf(apache, mit), carried, shared))
         assertEquals(emptyList<String>(), LicenceTexts.problems(listOf(mit), emptyMap(), shared))
+    }
+
+    @Test fun `each licence of a module needs its own text, the shared one does not stand in for it`() {
+        val both = Module("c", "lib", "1", listOf(PomLicence("Apache-2.0", ""), PomLicence("BSD-3-Clause", "")))
+        val apacheOnly = mapOf("LICENSE" to shared.getValue("Apache-2.0"))
+        assertEquals(1, LicenceTexts.problems(listOf(both), mapOf(both.id to apacheOnly), shared).size)
+        val withBsd = apacheOnly + ("added" to "(c) Y. Redistribution and use in source and binary forms")
+        assertEquals(emptyList<String>(), LicenceTexts.problems(listOf(both), mapOf(both.id to withBsd), shared))
+        assertTrue("(c) Y" in LicenceTexts.page("n", "l", listOf(both), mapOf(both.id to withBsd), shared))
     }
 
     @Test fun `the page has every text once and names who it is from`() {

@@ -1,6 +1,6 @@
 # Making a release
 
-Decided by the owner on 2026-12-24 (OQ-25): signed `foss` APKs on GitHub Releases, which [Obtainium](https://github.com/ImranR98/Obtainium) can follow; Google Play probably later. **Nothing has been released yet, and the release workflow has not run with a real key.**
+Decided by the owner on 2026-12-24 (OQ-25): signed `foss` APKs on GitHub Releases, which [Obtainium](https://github.com/ImranR98/Obtainium) can follow; Google Play probably later. What has been released is on [Releases](https://github.com/ventouxlabs/metrologie-caliper/releases). On 2026-12-24 the workflow had only run by hand, without a key.
 
 `.github/workflows/release.yml` runs on a tag `vX.Y.Z`. One job runs the checks and builds the unsigned APK; a second one signs it and puts it in a **draft** release. The key is only in the second job, which runs no build tool. The draft is published by hand.
 
@@ -64,7 +64,7 @@ A published tag is never moved. A bad release is followed by a higher version, b
 
 These are the ids of `foss`; `arcore` has `.arcore` after `metrologie` and the same names. Android treats them as separate apps with separate projects.
 
-To take projects along, first bring the old app up to date: packages of some older versions are refused on import ([STATUS.md](STATUS.md), "Known defects"). The last commit with the old id is `066c4351`; build its `foss` debug APK on the computer that built the installed one and install it with `adb install -r`. Then open each one in the old app, Library menu > **Share package** > **Full (private archive)** > **Write package**, and import the file in the new app. Check them there **before** removing the old app: uninstalling deletes its projects. If an import is refused, keep the old app.
+To take projects along, first bring the old app up to date: packages of some older versions are refused on import ([STATUS.md](STATUS.md), "Known defects"). The last commit with the old id is `066c4351`; build its `foss` debug APK on the computer that built the installed one and install it with `adb install -r`. Then, for each project in the old app: open it in the Library, go back to **Library**, then the menu on its card > **Share package** > **Full (private archive)** > **Write package**, and save the file outside the app in the share sheet that opens. Import the file in the new app. Check them there **before** removing the old app: uninstalling deletes its projects. If an import is refused, keep the old app.
 
 ## Google Play, not set up
 

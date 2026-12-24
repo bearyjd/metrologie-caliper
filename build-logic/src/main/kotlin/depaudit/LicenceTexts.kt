@@ -9,6 +9,14 @@ object LicenceTexts {
     /** Licences whose text is the same for everybody, so one copy serves. Others name their copyright holder and must come from the module. */
     val SHARED = setOf("Apache-2.0")
 
+    /** Words that are in every text of a licence, to tell which one a file is. A licence without an entry here never passes unseen. */
+    private val phrases = mapOf(
+        "MIT" to "Permission is hereby granted, free of charge",
+        "BSD-2-Clause" to "Redistribution and use in source and binary forms",
+        "BSD-3-Clause" to "Redistribution and use in source and binary forms",
+        "MPL-2.0" to "Mozilla Public License Version 2.0",
+    )
+
     private val fileName = Regex("(?i)(.*/)?(licen[cs]e|notice|copying)([-_.][^/]*)?")
     private val code = Regex("(?i).*\\.(class|kt|java|version|kotlin_module)")
 
@@ -26,12 +34,15 @@ object LicenceTexts {
 
     private fun isText(name: String) = fileName.matches(name) && !code.matches(name)
 
-    /** [carried]: per module id the texts in its archive; a module without an archive (a BOM) is not a key. [shared]: SPDX id to text. */
+    /** [carried]: per module id the texts in its archive and in `config/licences/modules`; a module without an archive (a BOM) is not a key. [shared]: SPDX id to text. */
     fun problems(modules: List<Module>, carried: Map<String, Map<String, String>>, shared: Map<String, String>): List<String> {
         val used = modules.flatMap { m -> m.licences.mapNotNull(Licences::spdx) }.toSortedSet()
         return used.filter { it in SHARED && shared[it].isNullOrBlank() }.map { "config/licences/$it.txt is missing" } +
-            modules.filter { m -> m.licences.any { Licences.spdx(it) !in SHARED } && m.id in carried && carried.getValue(m.id).values.all { it.isBlank() } }
-                .map { "${it.id}: its archive holds no licence text; ${it.licences.joinToString()} needs one that names the copyright holder" }
+            modules.filter { it.id in carried }.flatMap { m ->
+                m.licences.map { Licences.spdx(it) ?: "$it" }.distinct().filter { it !in SHARED }
+                    .filter { id -> phrases[id].let { p -> p == null || carried.getValue(m.id).values.none { p in normal(it) } } }
+                    .map { "${m.id}: no text of $it; put it in config/licences/modules/${m.group}_${m.name}.txt, with its copyright holder" }
+            }
     }
 
     fun page(notice: String, licence: String, modules: List<Module>, carried: Map<String, Map<String, String>>, shared: Map<String, String>): String = buildString {

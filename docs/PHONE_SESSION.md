@@ -7,7 +7,7 @@ Write down for each step: worked, failed, or looked wrong, with a screenshot. Pu
 ## 0. Before you start
 
 - Phone on USB with USB debugging allowed, the caliper in **mm mode** with a good battery, paired in Android's Bluetooth settings.
-- Keep a copy of each existing project first: open it, then Library menu > **Share package** > **Full (private archive)** > **Write package**, and save the file somewhere private.
+- Keep a copy of each existing project first: open it, go back to **Library**, then the menu on its card > **Share package** > **Full (private archive)** > **Write package**, and save the file somewhere private in the share sheet that opens.
 - Install: `. scripts/env.sh && ./gradlew :app:assembleFossDebug`, then `adb install -r app/build/outputs/apk/foss/debug/app-foss-debug.apk`. Since 2026-12-24 this is a separate app, **Métrologie debug**, without the projects of older builds; import the packages from the step above, and keep the old app if one is refused ([RELEASING.md](RELEASING.md)). If it refuses because of a different signing key, **do not uninstall**: that deletes the projects.
 - Note the phone model, the Android build and `git rev-parse --short HEAD`.
 

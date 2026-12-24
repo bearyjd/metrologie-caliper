@@ -40,7 +40,9 @@ class UserDocsTest {
             "professional", "industrial", "traceable", "\\bcalibrated\\b", "metrology-grade", "certified", "sub-0\\.01",
             "press[- ]fit", "bearing[- ]seat", "tight sliding fit", "\\bIT[7-9]\\b", "works with any", "reverse[- ]engineer any",
         ).map { Regex(it, RegexOption.IGNORE_CASE) }
-        val hits = listOf("README.md", "docs/FIRST_DAY.md", "docs/INSTRUMENT_SUPPORT.md", "docs/CLAIMS.md").flatMap { path ->
+        val releases = File(root, "docs/releases").listFiles().orEmpty().map { "docs/releases/${it.name}" }
+        assertTrue(releases.isNotEmpty())
+        val hits = (listOf("README.md", "docs/FIRST_DAY.md", "docs/INSTRUMENT_SUPPORT.md", "docs/CLAIMS.md") + releases).flatMap { path ->
             val text = File(root, path).readText()
             prohibited.filter { it.containsMatchIn(text) }.map { "$path: ${it.pattern}" }
         }

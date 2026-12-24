@@ -42,8 +42,11 @@ abstract class LicencePageTask : DefaultTask() {
         val used = found.flatMap { m -> m.licences.mapNotNull(Licences::spdx) }.toSet()
         val texts = shared.get().asFile.listFiles().orEmpty().filter { it.extension == "txt" && it.nameWithoutExtension in used }.associate { it.nameWithoutExtension to it.readText() }
         if (found.isEmpty() || carried.isEmpty()) throw GradleException("Licence page: no modules or no archives found; check how it reads the classpath.")
-        val problems = LicenceTexts.problems(found, carried, texts)
+        // What a module says it is under but does not carry the text of.
+        val added = shared.get().dir("modules").asFile.listFiles().orEmpty().associateBy { it.nameWithoutExtension }
+        val all = carried.mapValues { (id, own) -> own + id.split(":").let { added["${it[0]}_${it[1]}"] }?.let { mapOf(it.name to it.readText()) }.orEmpty() }
+        val problems = LicenceTexts.problems(found, all, texts)
         if (problems.isNotEmpty()) throw GradleException("Licence page:\n" + problems.joinToString("\n"))
-        output.get().asFile.resolve("licences.txt").writeText(LicenceTexts.page(notice.get().asFile.readText(), licence.get().asFile.readText(), found, carried, texts))
+        output.get().asFile.resolve("licences.txt").writeText(LicenceTexts.page(notice.get().asFile.readText(), licence.get().asFile.readText(), found, all, texts))
     }
 }
