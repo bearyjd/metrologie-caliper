@@ -35,7 +35,8 @@ import kotlinx.coroutines.launch
  */
 class DemoRig(clock: StampClock, @Suppress("unused") private val scope: CoroutineScope) {
     val instrumentId = InstrumentId("sim-caliper")
-    val caliper = FakeInstrument(instrumentId, clock = clock, config = FakeConfig(session = "demo-1", periodMs = 250))
+    // Frames are told apart by session and number, so two phones or two runs must not use the same session name.
+    val caliper = FakeInstrument(instrumentId, clock = clock, config = FakeConfig(session = "demo-${clock.now().wall.toEpochMilliseconds()}", periodMs = 250))
     val factory = SimulatedInstrumentFactory().also { it.add(caliper) }
 
     private val template = Templates.byId("plate_rect_holes_2x2")!!

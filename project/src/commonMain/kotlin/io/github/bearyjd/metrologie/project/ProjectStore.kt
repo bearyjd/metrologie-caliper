@@ -461,6 +461,19 @@ public class ProjectStore private constructor(
     internal suspend fun rebrand(newId: String, forkedFrom: io.github.bearyjd.metrologie.core.model.ForkedFrom): Unit =
         mutex.withLock { manifest = manifest.copy(projectId = newId, forkedFrom = forkedFrom); checkpointLocked() }
 
+    /**
+     * Limits the redaction record of an imported package to the readings that came with it, once: what is measured from now on was
+     * not redacted. With [measuredOn] the import was made by a version that did not do this, and the end is where the readings stop
+     * agreeing with the record.
+     */
+    internal suspend fun limitRedaction(measuredOn: Boolean): Unit = mutex.withLock {
+        val r = manifest.redaction?.takeIf { it.readingLimit == null } ?: return@withLock
+        val all = entries(Ledgers.MEASUREMENTS).size
+        val n = if (measuredOn) Folder.fold(fs, root, config.migrations, withMarks = true).state.entriesTrueTo(r) ?: all else all
+        manifest = manifest.copy(redaction = r.limitedTo(n))
+        checkpointLocked()
+    }
+
     /** SHA-256 of the exact bytes of `manifest.json` (the `manifest_hash` used by companion jobs). */
     public fun manifestSha256(): String = Sha256.hex(fs.readBytes(root / ProjectPaths.MANIFEST))
 

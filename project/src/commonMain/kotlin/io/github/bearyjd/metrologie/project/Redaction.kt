@@ -430,7 +430,8 @@ internal class RedactionRewrite(private val o: ExportOptions, private val now: I
     override fun manifestJson(o: JsonObject): JsonObject = scrub.obj(o)
 
     override fun manifest(m: ProjectManifest): ProjectManifest = m.copy(
-        redaction = Redaction(o.profile, now, removed.toList(), scrub.saltedUsed),
+        redaction = Redaction(o.profile, now, removed.toList(), scrub.saltedUsed,
+            earlier = m.redaction?.let { listOf(it.copy(earlier = emptyList())) + it.earlier }.orEmpty()),
         createdBy = if (o.redactDeviceIds) m.createdBy.copy(deviceModel = null) else m.createdBy,
         lastWrittenBy = if (o.redactDeviceIds) m.lastWrittenBy.copy(deviceModel = null) else m.lastWrittenBy,
     )
