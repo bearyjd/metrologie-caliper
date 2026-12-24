@@ -20,6 +20,6 @@ clone and a git worktree) and no dependency metadata block in a signed APK.
 
 - Only one machine image per run: the same operating system, JDK build, Android SDK, user, locale and time zone for both builds.
   It does not show that another machine, such as an F-Droid build server, produces the same bytes.
-- Only the unsigned APK. Nothing about a signed APK; signing and distribution are undecided (OQ-25).
+- Only the unsigned APK. Nothing about a signed APK; signing is a step of its own in the release workflow (`docs/RELEASING.md`).
 - Only `foss`, not `arcore`.
 - Dependencies are pinned by version, not by checksum, so it does not show that a later build downloads the same artifacts.

@@ -1,0 +1,127 @@
+name: Release
+
+# A tag vX.Y.Z on a commit of main builds the foss release APK, signs it and puts it in a DRAFT GitHub release. The owner looks at
+# the draft and publishes it by hand; before that nobody else can see it. Setup, once: docs/RELEASING.md.
+# Run by hand (Actions, Release, Run workflow) it builds and checks only: no key is used and no release is made.
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Runs the build and its plugins, and never sees the signing key.
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: The tag must be on main and have release notes
+        if: github.event_name == 'push'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$TAG is not on main" >&2; exit 1; }
+          [ -s "docs/releases/$TAG.md" ] || { echo "::error::docs/releases/$TAG.md is missing" >&2; exit 1; }
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # No Gradle cache: another workflow's run must not be able to change what is released.
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1" "build-tools;36.0.0"
+
+      - name: Tests, checks and the unsigned release APK
+        run: ./gradlew --no-daemon --no-build-cache check :app:assembleFossRelease
+
+      - name: The APK must fit the tag
+        env:
+          TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+        run: |
+          apk=app/build/outputs/apk/foss/release/app-foss-release-unsigned.apk
+          code_at() { git show "$1:app/build.gradle.kts" | sed -nE 's/^ *versionCode = ([0-9]+)$/\1/p'; }
+          previous=0
+          for t in $(git tag --list 'v*.*.*'); do
+            [ "$t" = "$TAG" ] && continue
+            code="$(code_at "$t")"
+            [ -n "$code" ] || { echo "::error::no version code found in $t" >&2; exit 1; }
+            [ "$code" -gt "$previous" ] && previous="$code"
+          done
+          if [ -z "$TAG" ]; then
+            TAG="v$(sed -nE 's/^ *versionName = "([^"]+)"$/\1/p' app/build.gradle.kts)"
+            previous=0
+            echo "run by hand: checked against $TAG, not against earlier releases"
+          fi
+          scripts/release/check-apk.sh "$apk" "$TAG" "$previous"
+          mkdir -p "$RUNNER_TEMP/unsigned"
+          cp "$apk" "$RUNNER_TEMP/unsigned/unsigned.apk"
+          # Turns the shortened names of a crash report back into real ones; it fits this build only.
+          gzip -9nc app/build/outputs/mapping/fossRelease/mapping.txt > "$RUNNER_TEMP/unsigned/mapping.txt.gz"
+          sha256sum "$RUNNER_TEMP/unsigned/unsigned.apk" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unsigned-release
+          path: ${{ runner.temp }}/unsigned/
+          if-no-files-found: error
+          retention-days: 7
+
+  # The only job with the key and with write access. It runs two scripts of this repository and no build tool.
+  sign:
+    needs: [build]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: unsigned-release
+          path: ${{ runner.temp }}/unsigned
+
+      - name: Sign
+        env:
+          TAG: ${{ github.ref_name }}
+          KEYSTORE_BASE64: ${{ secrets.METROLOGIE_KEYSTORE_BASE64 }}
+          METROLOGIE_RELEASE_STORE_PASSWORD: ${{ secrets.METROLOGIE_KEYSTORE_PASSWORD }}
+          METROLOGIE_RELEASE_KEY_ALIAS: ${{ secrets.METROLOGIE_KEY_ALIAS }}
+          METROLOGIE_RELEASE_KEY_PASSWORD: ${{ secrets.METROLOGIE_KEY_PASSWORD }}
+          METROLOGIE_CERT_SHA256: ${{ vars.METROLOGIE_CERT_SHA256 }}
+        run: |
+          [ -n "$KEYSTORE_BASE64" ] || { echo "::error::METROLOGIE_KEYSTORE_BASE64 is not set; see docs/RELEASING.md" >&2; exit 1; }
+          export METROLOGIE_RELEASE_KEYSTORE="$RUNNER_TEMP/release.keystore"
+          trap 'rm -f "$METROLOGIE_RELEASE_KEYSTORE"' EXIT
+          (umask 077; base64 -d <<<"$KEYSTORE_BASE64" > "$METROLOGIE_RELEASE_KEYSTORE")
+          mkdir -p "$RUNNER_TEMP/assets"
+          scripts/release/sign-apk.sh "$RUNNER_TEMP/unsigned/unsigned.apk" "$RUNNER_TEMP/assets/metrologie-$TAG.apk"
+          cp "$RUNNER_TEMP/unsigned/mapping.txt.gz" "$RUNNER_TEMP/assets/metrologie-$TAG-mapping.txt.gz"
+
+      - name: Create the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" --draft --verify-tag --title "Métrologie $TAG" --notes-file "docs/releases/$TAG.md" \
+            "$RUNNER_TEMP/assets/metrologie-$TAG.apk" "$RUNNER_TEMP/assets/metrologie-$TAG-mapping.txt.gz"

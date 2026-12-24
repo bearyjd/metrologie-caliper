@@ -7,7 +7,7 @@ android {
     namespace = "io.github.bearyjd.metrologie"
     compileSdk { version = release(37) { minorApiLevel = 1 } }
     defaultConfig {
-        applicationId = "io.github.bearyjd.metrologie"
+        applicationId = "com.ventouxlabs.metrologie" // fixed at the first release (OQ-24); the Kotlin packages keep their old name
         minSdk = 31
         targetSdk = 36
         versionCode = 1
@@ -52,6 +52,8 @@ android {
             vcsInfo { include = false }
             if (signRelease) signingConfig = signingConfigs.getByName("release")
         }
+        // An app of its own: a debug build cannot replace the signed release, and uninstalling that one would delete its projects.
+        getByName("debug") { applicationIdSuffix = ".debug" }
         // Non-debuggable, debug-signed build for on-device timing only (debug builds run slower); not a release and not distributable.
         create("profile") {
             initWith(getByName("debug"))

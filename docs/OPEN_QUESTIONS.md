@@ -15,8 +15,8 @@ Status: 2026-12-06. Numbered `OQ-n` (OQ-1 is the HID question referenced from `S
 | OQ-44 | Photo-assisted templates (ADR-0013): accept the ADR? Keep the reference photo inside the project, or discard it after the proposal? Plate or shaft proposals first (see OQ-21)? | Whether the feature starts; project format if photos are kept | Owner | No (after Phase 1 picture chooser) | Accept; discard the photo unless the user keeps it; plates first |
 | OQ-45 | Opt-in online assist (ADR-0014): accept sending a downscaled phone photo to Gemini (arcore flavour only) with a user-supplied API key? Use ARCore for a rough scale? | Whether the photo-first phone-case start ships | Before the arcore client is released |
 | OQ-23 | Which real parts and which accuracy tier do you need? | B-MVP | Before Phase 3 |
-| OQ-24 | Repo and project name: `metrologie-android` or `metrologie-caliper`? **RESOLVED 2026-12-06: keep `metrologie-caliper`** (owner). Package id and trademark/domain check still open (see detail table). | B-pub | Before first push |
-| OQ-25 | Distribution channels; willing to register with Google if required? | B-pub | Before first release |
+| OQ-24 | Repo and project name: `metrologie-android` or `metrologie-caliper`? **RESOLVED 2026-12-06: keep `metrologie-caliper`** (owner). Package id **DECIDED 2026-12-24:** `com.ventouxlabs.metrologie` (owner); the repository moved to `ventouxlabs` the same day. Trademark/domain check still open (see detail table). | B-pub | Before first push |
+| OQ-25 | Distribution channels; willing to register with Google if required? **PARTLY DECIDED 2026-12-24** (owner): GitHub Releases, for Obtainium, under `ventouxlabs`; Google Play "probably". Registration of this app with Google and F-Droid remain open ([RELEASING.md](RELEASING.md)). | B-pub | Before first release |
 | OQ-26 | Team size and weekly hours; coding agents used? | No (affects estimates) | Phase 1 start |
 
 ---

@@ -39,7 +39,7 @@ Not found: any F-Droid statement, on the pages read, of what F-Droid will do for
 
 - **GrapheneOS (PLAUSIBLE, not tested):** Google states the requirement for certified devices [2][3]. The two GrapheneOS pages read do not mention developer verification [16][17], and no page read says whether GrapheneOS counts as certified. The project's earlier reading that it does not, and so is not affected, stays PLAUSIBLE.
 - **F-Droid readiness of this repository (checked 2026-12-22):** AGPL-3.0-or-later, public repository, `foss` flavour. `./gradlew :app:dependencies --configuration fossReleaseRuntimeClasspath` listed no `com.google.android.gms`, `com.google.ar`, `com.google.mlkit` or `firebase` artifact. Missing: release tags (none), `fastlane` metadata (none), an F-Droid build recipe. The first commit is dated 2026-12-06, so the 6-month rule is not met before June 2027 unless an exception applies. F-Droid's scanner and build server have not been run on it.
-- **Whether to register** with Google, and under which account type, is the owner's decision (OQ-25). Nothing has been registered as part of this check.
+- **Channels:** decided on 2026-12-24, see [RELEASING.md](RELEASING.md). **Whether to register** this app with Google, and under which account type, is still the owner's decision (OQ-25). Nothing has been registered as part of this check.
 
 ## Installing with adb
 
@@ -64,7 +64,7 @@ These steps are taken from the pages and the build; they were not run on a phone
 
 1. Repeat this check before the first public APK, and in any case after January 2027.
 2. Keep adb documented as the path that needs no registration.
-3. Owner: decide OQ-25 (register or not) before publishing an APK. A limited distribution account caps installs at 50 devices, so it does not suit a public download.
+3. Owner: decide on registration (OQ-25) before publishing an APK. A limited distribution account caps installs at 50 devices, so it does not suit a public download.
 4. If F-Droid is wanted: add release tags and `fastlane` metadata, and plan the submission for no earlier than June 2027 unless an exception applies.
 
 ## Open questions / unverified

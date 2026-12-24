@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Told apart from the released app, next to which it can be installed. -->
+    <string name="app_name">Métrologie debug</string>
+</resources>

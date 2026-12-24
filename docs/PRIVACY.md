@@ -8,8 +8,10 @@ Evidence: the permission tables are **VERIFIED** against the built APKs by `./gr
 
 | Build | Application id | Network |
 |---|---|---|
-| `foss` | `io.github.bearyjd.metrologie` | Does not request `INTERNET`, so it cannot open network connections itself. |
-| `arcore` | `io.github.bearyjd.metrologie.arcore` | Requests `INTERNET`, used by the opt-in phone lookup below. Despite its name it links no ARCore, Google Play services or ML Kit library today. |
+| `foss` | `com.ventouxlabs.metrologie` | Does not request `INTERNET`, so it cannot open network connections itself. |
+| `arcore` | `com.ventouxlabs.metrologie.arcore` | Requests `INTERNET`, used by the opt-in phone lookup below. Despite its name it links no ARCore, Google Play services or ML Kit library today. |
+
+A debug build has `.debug` at the end of its id and is a separate app with its own projects.
 
 ## In both builds
 

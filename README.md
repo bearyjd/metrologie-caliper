@@ -38,6 +38,7 @@ The first release is a guided measurement notebook with a planner and exporter (
 | Which calipers work | [docs/INSTRUMENT_SUPPORT.md](docs/INSTRUMENT_SUPPORT.md) |
 | What the app claims and does not | [docs/CLAIMS.md](docs/CLAIMS.md) |
 | What the app stores, sends and may access | [docs/PRIVACY.md](docs/PRIVACY.md) |
+| How a release is made | [docs/RELEASING.md](docs/RELEASING.md) |
 | How to install it, and the F-Droid and developer-verification status | [docs/DISTRIBUTION.md](docs/DISTRIBUTION.md) |
 | The conclusions and the 23 answers | [docs/DECISION_MEMORANDUM.md](docs/DECISION_MEMORANDUM.md) |
 | How the research was done and where things are | [docs/RESEARCH.md](docs/RESEARCH.md) |
