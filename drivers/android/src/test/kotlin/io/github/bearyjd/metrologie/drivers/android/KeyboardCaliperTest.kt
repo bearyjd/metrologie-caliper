@@ -222,4 +222,24 @@ class KeyboardCaliperTest {
         assertFalse(p.press(HidSourceInfo(2, "gpio_keys", 1, 1, virtual = false, alphabetic = false), '\n'))
         assertNull(p.sink.unknown.value)
     }
+
+    @Test fun aKeyboardConnectedByMistakeCanBeLetGo() = phoneTest { phone ->
+        val p = phone(arrayOf(mine))
+        val i = p.make(mine); i.start(); i.close()
+        assertTrue(p.press(mine, 'x'))
+        assertNull(p.sink.unknown.value, "a letter asks nothing")
+        assertTrue(p.press(mine, '1'))
+        assertEquals(mine, p.sink.unknown.value)
+        p.sink.allowTyping(mine)
+        for (c in "x1\n") assertFalse(p.press(mine, c), "'$c'")
+        assertNull(p.sink.unknown.value)
+    }
+
+    /** Shift and 1, with Shift let go first: the key goes down as '!' and up as '1'. */
+    @Test fun aKeyGoesUpTheWayItWentDown() = phoneTest { phone ->
+        val p = phone(arrayOf(mine))
+        assertFalse(p.sink.handle(mine, true, 8, 2, '!'.code)); assertFalse(p.sink.handle(mine, false, 8, 2, '1'.code))
+        assertNull(p.sink.unknown.value)
+        assertTrue(p.sink.handle(mine, true, 8, 2, '1'.code)); assertTrue(p.sink.handle(mine, false, 8, 2, '!'.code))
+    }
 }

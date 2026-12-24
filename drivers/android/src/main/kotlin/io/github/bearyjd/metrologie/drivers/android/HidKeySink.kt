@@ -149,25 +149,33 @@ class HidKeySink(private val clock: StampClock, private val log: RawInputLog? = 
     private val asked = java.util.concurrent.CopyOnWriteArraySet<Int>()
     /** Unknown keyboards whose last key was the F24 prefix: the space after it belongs to the reading, and could press a button. */
     private val afterPrefix = java.util.concurrent.CopyOnWriteArraySet<Int>()
+    private val droppedDown = java.util.concurrent.CopyOnWriteArraySet<Triple<Int, Int, Int>>()
     private val question = MutableStateFlow<HidSourceInfo?>(null)
 
-    /** The keyboard to ask the user about: keys of it were dropped and it is not known what it is. */
+    /** The keyboard to ask the user about: numbers or Enter of it were dropped, and it is not known what it is or it was the caliper before. */
     val unknown: StateFlow<HidSourceInfo?> = question.asStateFlow()
 
     /** No answer: its keys stay dropped, and the next one asks again. */
     fun dismissUnknown() { question.value = null }
 
     /** The user says that [keyboard] is an ordinary one. Holds for this run of the app, also when it goes away and comes back. */
-    fun allowTyping(keyboard: HidSourceInfo) { typing += keyboard; clearQuestion(keyboard.deviceId) }
+    fun allowTyping(keyboard: HidSourceInfo) { everSelected.removeIf { looksLike(it, keyboard) }; typing += keyboard; clearQuestion(keyboard.deviceId) }
 
     private fun clearQuestion(deviceId: Int) { question.update { if (it?.deviceId == deviceId) null else it } }
     private fun mayType(s: HidSourceInfo) = typing.any { it.descriptor == s.descriptor && if (s.descriptor == null) it.deviceId == s.deviceId else it.name == s.name }
 
-    /** Whether to drop this key of a keyboard nobody has said anything about. */
-    private fun likeACalipers(s: HidSourceInfo, kind: KeyKind, ch: Char?, down: Boolean): Boolean {
+    /** Whether a caliper sends this key, going down. */
+    private fun likeACalipers(s: HidSourceInfo, kind: KeyKind, ch: Char?): Boolean {
         val afterF24 = s.deviceId in afterPrefix
-        if (kind == KeyKind.F24) afterPrefix += s.deviceId else if (!down || ch != ' ') { if (kind != KeyKind.MODIFIER) afterPrefix -= s.deviceId }
+        if (kind == KeyKind.F24) afterPrefix += s.deviceId else if (kind != KeyKind.MODIFIER) afterPrefix -= s.deviceId
         return kind == KeyKind.F24 || kind == KeyKind.ENTER || ch != null && (ch in '0'..'9' || ch in ".,-+" || ch == ' ' && afterF24)
+    }
+
+    /** A key goes up the way it went down: with Shift let go first its character is another one by then. */
+    private fun dropUnknown(s: HidSourceInfo, kind: KeyKind, ch: Char?, down: Boolean, keyCode: Int, scanCode: Int): Boolean {
+        val key = Triple(s.deviceId, keyCode, scanCode)
+        if (!down) return droppedDown.remove(key)
+        return likeACalipers(s, kind, ch).also { if (it) droppedDown += key else droppedDown -= key }
     }
 
     /** From now on the keys of [keyboard], and of no other device, belong to an open keyboard instrument. */
@@ -177,10 +185,9 @@ class HidKeySink(private val clock: StampClock, private val log: RawInputLog? = 
     /** The keys of the selected keyboard [deviceId]. */
     fun keysOf(deviceId: Int): Flow<KeyInput> = bus.filter { it.first == deviceId }.map { it.second }
 
-    private fun wasCaliper(s: HidSourceInfo) = everSelected.any {
-        it.deviceId == s.deviceId || (it.descriptor != null && it.descriptor == s.descriptor) ||
-            (!it.name.isNullOrBlank() && it.name.equals(s.name, ignoreCase = true))
-    }
+    private fun wasCaliper(s: HidSourceInfo) = everSelected.any { looksLike(it, s) }
+    private fun looksLike(a: HidSourceInfo, b: HidSourceInfo) = a.deviceId == b.deviceId || (a.descriptor != null && a.descriptor == b.descriptor) ||
+        (!a.name.isNullOrBlank() && a.name.equals(b.name, ignoreCase = true))
 
     /** A key whose device Android no longer lists: dropped when that device was the caliper or may be one, for its last keys can arrive after it went away. */
     fun handleGone(deviceId: Int): Boolean = everSelected.any { it.deviceId == deviceId } || deviceId in asked && typing.none { it.deviceId == deviceId }
@@ -199,9 +206,11 @@ class HidKeySink(private val clock: StampClock, private val log: RawInputLog? = 
         val reason = HidEligibility.ineligibleReason(source)
         val matched = reason == null && selected[source.deviceId]?.let { it.descriptor == source.descriptor } == true
         val dropped = reason == null && !matched && wasCaliper(source)
-        val unknown = reason == null && !matched && !dropped && source.external && !mayType(source) && likeACalipers(source, kind, ch, down)
+        val unknown = reason == null && !matched && !dropped && source.external && !mayType(source) && dropUnknown(source, kind, ch, down, keyCode, scanCode)
         log?.hidKey(HidDeviceInfo(source.name, source.vendorId, source.productId, source.descriptor), key, matched, reason ?: if (dropped) DROPPED else null) // not that an unknown one was dropped: it would tell digits from letters
-        if (unknown) { asked += source.deviceId; question.update { it ?: source } }
+        if (unknown) asked += source.deviceId
+        // Also of one that was the caliper: it is connected again from here, or let go if connecting it was a mistake.
+        if (down && source.external && (unknown || dropped && likeACalipers(source, kind, ch))) question.update { it ?: source }
         if (!matched) return dropped || unknown
         if (!down || repeatCount == 0) bus.tryEmit(source.deviceId to key)
         return true
