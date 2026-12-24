@@ -138,6 +138,21 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
         val unusedReading = state.unusedReading
         LaunchedEffect(unusedReading) { if (unusedReading != null) Toast.makeText(context, unusedReading.text, Toast.LENGTH_LONG).show() }
 
+        // A reading that goes into the open project while this screen does not show it: say so, and which project it is.
+        var photoShown by remember { mutableStateOf(io.github.bearyjd.metrologie.feature.projects.PhotoReadingsShown.NONE) }
+        val unseen = remember { UnseenReadings() }
+        val resources = androidx.compose.ui.platform.LocalResources.current
+        LaunchedEffect(state.project?.id, state.captures) {
+            val new = unseen.next(state) { showsReading(dest, photoShown, state.captures, it) }
+            if (new.isNotEmpty()) {
+                val title = state.project?.title.orEmpty()
+                val replaced = new.last().replaced?.valueText
+                val text = if (new.size > 1) resources.getString(R.string.readings_saved_unseen, new.size, title)
+                else resources.getString(unseenText(new.single()), *listOfNotNull(new.single().reading.valueText, title, replaced).toTypedArray())
+                Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+            }
+        }
+
         // Share: the session writes the package to the destination we handed out; then open the share sheet once.
         val lastShare = state.export.lastShare
         LaunchedEffect(lastShare) {
@@ -303,7 +318,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                                 }
                             }, onOpenLibrary = { dest = Dest.PROJECTS }, onPairCaliper = { showPairing = true }, modifier = body)
                             Dest.SETTINGS -> SettingsScreen(onOpen = { dest = it }, modifier = body)
-                            Dest.PROJECTS -> ProjectsScreen(state, send, draft = wizardDraft, onDraftChange = { wizardDraft = it }, bluetoothPrompt = { BluetoothPermissionBanner() }, openPhoneCase = launchPhoneCase, onPhoneCaseOpened = { launchPhoneCase = false }, onPhoneCaseClosed = { dest = phoneWizardCloseDest(phoneCaseFrom); phoneCaseFrom = null }, onOpenGuided = { dest = Dest.GUIDED }, onWizardFinished = { wizardRun = it }, photoDraft = photoDraft, onPhotoDraftChange = { photoDraft = it }, openPhoto = launchPhoto, onPhotoOpened = { launchPhoto = false }, onPhotoClosed = { dest = phoneWizardCloseDest(photoFrom); photoFrom = null }, onCaseMade = { dest = Dest.RESULT }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive, phoneAssist = remember { phoneAssistFor(context) })
+                            Dest.PROJECTS -> ProjectsScreen(state, send, draft = wizardDraft, onDraftChange = { wizardDraft = it }, bluetoothPrompt = { BluetoothPermissionBanner() }, openPhoneCase = launchPhoneCase, onPhoneCaseOpened = { launchPhoneCase = false }, onPhoneCaseClosed = { dest = phoneWizardCloseDest(phoneCaseFrom); phoneCaseFrom = null }, onOpenGuided = { dest = Dest.GUIDED }, onWizardFinished = { wizardRun = it }, photoDraft = photoDraft, onPhotoDraftChange = { photoDraft = it }, openPhoto = launchPhoto, onPhotoOpened = { launchPhoto = false }, onPhotoClosed = { dest = phoneWizardCloseDest(photoFrom); photoFrom = null }, onCaseMade = { dest = Dest.RESULT }, onPhotoReadingsShown = { photoShown = it }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive, phoneAssist = remember { phoneAssistFor(context) })
                             Dest.GUIDED -> GuidedScreen(state, send, modifier = body, onSeeCase = { dest = Dest.RESULT }, offerConnect = wizardRun != true, onReview = { reviewFrom = Dest.GUIDED; dest = Dest.REVIEW })
                             Dest.REVIEW -> io.github.bearyjd.metrologie.feature.guided.ReviewScreen(state, send, onBack = { dest = reviewFrom }, modifier = body)
                             Dest.CAMERA -> CameraDestination(state, body, shareBoard)

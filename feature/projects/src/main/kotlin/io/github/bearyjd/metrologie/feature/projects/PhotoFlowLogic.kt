@@ -2,6 +2,7 @@ package io.github.bearyjd.metrologie.feature.projects
 
 import io.github.bearyjd.metrologie.export.CaseSketch
 import io.github.bearyjd.metrologie.export.ProtrusionStatus
+import io.github.bearyjd.metrologie.core.model.PlanItemId
 import io.github.bearyjd.metrologie.session.MarkKind
 import io.github.bearyjd.metrologie.session.NeedItem
 import io.github.bearyjd.metrologie.session.NeedKind
@@ -11,6 +12,7 @@ import io.github.bearyjd.metrologie.session.OutlineAdjustmentKind
 import io.github.bearyjd.metrologie.session.OutlineMark
 import io.github.bearyjd.metrologie.session.OutlinePoint
 import io.github.bearyjd.metrologie.session.OutlineShape
+import io.github.bearyjd.metrologie.session.OutlineView
 import io.github.bearyjd.metrologie.session.PhotoOutline
 import io.github.bearyjd.metrologie.session.TappedOutline
 import kotlin.math.abs
@@ -337,4 +339,22 @@ internal fun adjustmentNotice(a: OutlineAdjustmentInfo?): AdjustmentNotice? {
     val s = a.stretchPercent?.takeIf { it.isFinite() }
     return if (a.kind == OutlineAdjustmentKind.PER_AXIS && s != null) AdjustmentNotice(if (s >= 0) AdjustmentNoticeKind.STRETCHED else AdjustmentNoticeKind.SQUEEZED, pct(a.disagreementPercent), pct(s))
     else AdjustmentNotice(AdjustmentNoticeKind.BOX, pct(a.disagreementPercent), null)
+}
+
+/** The readings "Photograph something" has on the screen: those of [items], and with [unassigned] those that belong to no dimension yet. */
+data class PhotoReadingsShown(val items: Set<PlanItemId>, val unassigned: Boolean) {
+    companion object { val NONE = PhotoReadingsShown(emptySet(), false) }
+}
+
+/**
+ * What the screen of [step] shows of the project's readings: the list and the last step all three sizes, an open question
+ * ([capturing]) its own, and while that has no reading also those without a dimension, which it offers. Asking how far a feature
+ * sticks out shows none. [view] is null while the open project is not the flow's own.
+ */
+internal fun photoReadingsShown(step: Int, view: OutlineView?, capturing: Int?): PhotoReadingsShown {
+    if (view == null || step < PHOTO_STEP_READINGS) return PhotoReadingsShown.NONE
+    val need = capturing?.takeIf { step == PHOTO_STEP_READINGS }?.let { view.evaluation.needs.getOrNull(it) }
+        ?: return PhotoReadingsShown(setOfNotNull(view.firstItem, view.secondItem, view.heightItem), false)
+    val item = when (need.kind) { NeedKind.FIRST_SIDE -> view.firstItem; NeedKind.SECOND_SIDE -> view.secondItem; NeedKind.HEIGHT -> view.heightItem; NeedKind.STANDS_OUT -> null }
+    return if (item == null) PhotoReadingsShown.NONE else PhotoReadingsShown(setOf(item), need.state == NeedState.MISSING)
 }

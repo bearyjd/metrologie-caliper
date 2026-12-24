@@ -280,4 +280,24 @@ class PhotoFlowLogicTest {
         assertNull(adjustmentNotice(OutlineAdjustmentInfo(OutlineAdjustmentKind.PER_AXIS, Double.NaN, 1.0, true)))
         assertEquals(AdjustmentNoticeKind.BOX, adjustmentNotice(OutlineAdjustmentInfo(OutlineAdjustmentKind.PER_AXIS, 6.6, Double.NaN, true))!!.kind)
     }
+
+    @Test fun theListShowsAllThreeReadingsAndAQuestionOnlyItsOwn() {
+        fun id(v: String) = io.github.bearyjd.metrologie.core.model.PlanItemId(v)
+        val o = TappedOutline(1000, 1000, listOf(100.0 to 100.0, 800.0 to 100.0, 800.0 to 500.0, 100.0 to 500.0).map { OutlinePoint(it.first, it.second) })
+        val e = PhotoOutline.evaluate(o, io.github.bearyjd.metrologie.session.OutlineReadings())
+        val v = io.github.bearyjd.metrologie.session.OutlineView(o, e.copy(needs = e.needs + NeedItem(NeedKind.STANDS_OUT, NeedState.MISSING, markIndex = 0)), id("a"), id("b"), id("h"))
+        val all = PhotoReadingsShown(setOf(id("a"), id("b"), id("h")), false)
+        assertEquals(all, photoReadingsShown(PHOTO_STEP_READINGS, v, null))
+        assertEquals("the last step lists them too", all, photoReadingsShown(PHOTO_STEP_MAKE, v, 0))
+        for (step in listOf(PHOTO_STEP_PHOTO, PHOTO_STEP_TAP)) assertEquals(PhotoReadingsShown.NONE, photoReadingsShown(step, v, null))
+        assertEquals("another project is open", PhotoReadingsShown.NONE, photoReadingsShown(PHOTO_STEP_READINGS, null, null))
+        val own = mapOf(NeedKind.FIRST_SIDE to "a", NeedKind.SECOND_SIDE to "b", NeedKind.HEIGHT to "h", NeedKind.STANDS_OUT to null)
+        assertEquals(own.keys, v.evaluation.needs.map { it.kind }.toSet())
+        v.evaluation.needs.forEachIndexed { i, n ->
+            val item = own[n.kind]
+            assertEquals("${n.kind}, no reading: one without a place is offered", if (item == null) PhotoReadingsShown.NONE else PhotoReadingsShown(setOf(id(item)), true), photoReadingsShown(PHOTO_STEP_READINGS, v, i))
+            val taken = v.copy(evaluation = v.evaluation.copy(needs = v.evaluation.needs.map { it.copy(state = NeedState.NOT_CONFIRMED) }))
+            if (item != null) assertEquals(PhotoReadingsShown(setOf(id(item)), false), photoReadingsShown(PHOTO_STEP_READINGS, taken, i))
+        }
+    }
 }

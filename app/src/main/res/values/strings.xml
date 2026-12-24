@@ -45,6 +45,13 @@
 
     <string name="nav_review">All readings</string>
 
+    <!-- A caliper reading stored while the screen does not show it. Value first: Android shows two lines. -->
+    <string name="reading_saved_unseen">%1$s mm saved, not confirmed, in “%2$s”</string>
+    <string name="reading_saved_replaced">%1$s mm saved instead of %3$s mm, not confirmed, in “%2$s”</string>
+    <string name="reading_saved_timed">%1$s mm saved, confirmed by the timer, in “%2$s”</string>
+    <string name="reading_saved_timed_replaced">%1$s mm saved instead of %3$s mm, confirmed by the timer, in “%2$s”</string>
+    <string name="readings_saved_unseen">%1$d readings saved in “%2$s”</string>
+
     <!-- A keyboard that typed numbers and is not known. -->
     <string name="unknown_keyboard_title">Is “%1$s” your caliper?</string>
     <string name="unknown_keyboard_no_name">keyboard without a name</string>

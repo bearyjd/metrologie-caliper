@@ -130,6 +130,8 @@ internal fun PhotoFlow(
     onCancel: () -> Unit,
     /** The case files were made: the caller shows the result screen. */
     onMade: () -> Unit,
+    /** Which readings are on the screen now; [PhotoReadingsShown.NONE] when the flow leaves. */
+    onReadingsShown: (PhotoReadingsShown) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var step by rememberSaveable { mutableIntStateOf(photoResumeStep(draft)) }
@@ -180,6 +182,9 @@ internal fun PhotoFlow(
     }
 
     val view = state.outline?.takeIf { state.project?.id == projectId }
+    val shown = photoReadingsShown(step, view, capturing)
+    val tellShown by rememberUpdatedState(onReadingsShown)
+    DisposableEffect(shown) { tellShown(shown); onDispose { tellShown(PhotoReadingsShown.NONE) } }
     Dialog(
         onDismissRequest = { if (capturing != null) capturing = null else onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
