@@ -118,7 +118,7 @@ object KeyClassifier {
  *
  * An external keyboard the user has said nothing about may be a caliper that is not connected yet. The keys a caliper sends (digits, sign,
  * decimal separator, Enter) are dropped and [unknown] asks the user, who connects it or lets it type ([allowTyping]). Its other keys work,
- * so the question can be answered on the keyboard itself. How fast it types says nothing: one caliper took about 0.6 s for `0.00` and Enter.
+ * so the question can be answered on the keyboard itself (not on one that was the caliper, see below). How fast it types says nothing: one caliper took about 0.6 s for `0.00` and Enter.
  *
  * Second: a keyboard that was the caliper earlier in this run of the app and is not now (it switched itself off and came back,
  * or was disconnected) has its keys dropped: consumed, published nowhere. Left alone they would reach the focused text field, and a
@@ -159,7 +159,7 @@ class HidKeySink(private val clock: StampClock, private val log: RawInputLog? = 
     fun dismissUnknown() { question.value = null }
 
     /** The user says that [keyboard] is an ordinary one. Holds for this run of the app, also when it goes away and comes back. */
-    fun allowTyping(keyboard: HidSourceInfo) { everSelected.removeIf { looksLike(it, keyboard) }; typing += keyboard; clearQuestion(keyboard.deviceId) }
+    fun allowTyping(keyboard: HidSourceInfo) { everSelected.removeIf { !selected.containsKey(it.deviceId) && looksLike(it, keyboard) }; typing += keyboard; clearQuestion(keyboard.deviceId) }
 
     private fun clearQuestion(deviceId: Int) { question.update { if (it?.deviceId == deviceId) null else it } }
     private fun mayType(s: HidSourceInfo) = typing.any { it.descriptor == s.descriptor && if (s.descriptor == null) it.deviceId == s.deviceId else it.name == s.name }
@@ -171,10 +171,11 @@ class HidKeySink(private val clock: StampClock, private val log: RawInputLog? = 
         return kind == KeyKind.F24 || kind == KeyKind.ENTER || ch != null && (ch in '0'..'9' || ch in ".,-+" || ch == ' ' && afterF24)
     }
 
-    /** A key goes up the way it went down: with Shift let go first its character is another one by then. */
-    private fun dropUnknown(s: HidSourceInfo, kind: KeyKind, ch: Char?, down: Boolean, keyCode: Int, scanCode: Int): Boolean {
+    /** A key repeats and goes up the way it went down: with Shift let go first its character is another one by then. */
+    private fun dropUnknown(s: HidSourceInfo, kind: KeyKind, ch: Char?, down: Boolean, keyCode: Int, scanCode: Int, repeatCount: Int): Boolean {
         val key = Triple(s.deviceId, keyCode, scanCode)
         if (!down) return droppedDown.remove(key)
+        if (repeatCount > 0) return key in droppedDown
         return likeACalipers(s, kind, ch).also { if (it) droppedDown += key else droppedDown -= key }
     }
 
@@ -206,7 +207,7 @@ class HidKeySink(private val clock: StampClock, private val log: RawInputLog? = 
         val reason = HidEligibility.ineligibleReason(source)
         val matched = reason == null && selected[source.deviceId]?.let { it.descriptor == source.descriptor } == true
         val dropped = reason == null && !matched && wasCaliper(source)
-        val unknown = reason == null && !matched && !dropped && source.external && !mayType(source) && dropUnknown(source, kind, ch, down, keyCode, scanCode)
+        val unknown = reason == null && !matched && !dropped && source.external && !mayType(source) && dropUnknown(source, kind, ch, down, keyCode, scanCode, repeatCount)
         log?.hidKey(HidDeviceInfo(source.name, source.vendorId, source.productId, source.descriptor), key, matched, reason ?: if (dropped) DROPPED else null) // not that an unknown one was dropped: it would tell digits from letters
         if (unknown) asked += source.deviceId
         // Also of one that was the caliper: it is connected again from here, or let go if connecting it was a mistake.

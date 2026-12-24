@@ -242,4 +242,23 @@ class KeyboardCaliperTest {
         assertNull(p.sink.unknown.value)
         assertTrue(p.sink.handle(mine, true, 8, 2, '1'.code)); assertTrue(p.sink.handle(mine, false, 8, 2, '!'.code))
     }
+
+    @Test fun allowingALookAlikeKeepsTheConnectedCalipersLastKeysOut() = phoneTest { phone ->
+        val p = phone(arrayOf(caliper))
+        p.make(caliper).start()
+        val twin = caliper.copy(deviceId = 12, descriptor = "other")
+        p.keyboards.list += twin
+        assertTrue(p.press(twin, '1'))
+        p.sink.allowTyping(twin)
+        p.keyboards.remove(caliper.deviceId)
+        assertTrue(p.sink.handleGone(caliper.deviceId))
+    }
+
+    @Test fun aHeldKeyRepeatsTheWayItWentDown() = phoneTest { phone ->
+        val p = phone(arrayOf(caliper))
+        p.sink.handle(caliper, true, 0, KeyClassifier.SCAN_F24, 0); p.sink.handle(caliper, false, 0, KeyClassifier.SCAN_F24, 0)
+        for (n in 0..2) assertTrue(p.sink.handle(caliper, true, 62, 57, ' '.code, repeatCount = n), "$n")
+        assertTrue(p.sink.handle(caliper, false, 62, 57, ' '.code))
+        for (n in 0..2) assertFalse(p.sink.handle(caliper, true, 62, 57, ' '.code, repeatCount = n), "$n")
+    }
 }
