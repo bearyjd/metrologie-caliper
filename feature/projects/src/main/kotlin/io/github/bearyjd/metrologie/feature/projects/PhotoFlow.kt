@@ -130,8 +130,8 @@ internal fun PhotoFlow(
     onCancel: () -> Unit,
     /** The case files were made: the caller shows the result screen. */
     onMade: () -> Unit,
-    /** The dimensions whose readings are on the screen now; empty on the steps that show none and when the flow leaves. */
-    onReadingsShown: (Set<PlanItemId>) -> Unit = {},
+    /** Which readings are on the screen now; [PhotoReadingsShown.NONE] when the flow leaves. */
+    onReadingsShown: (PhotoReadingsShown) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var step by rememberSaveable { mutableIntStateOf(photoResumeStep(draft)) }
@@ -182,9 +182,9 @@ internal fun PhotoFlow(
     }
 
     val view = state.outline?.takeIf { state.project?.id == projectId }
-    val shownItems = if (step == PHOTO_STEP_READINGS && view != null) photoShownItems(view, capturing) else emptySet()
+    val shown = photoReadingsShown(step, view, capturing)
     val tellShown by rememberUpdatedState(onReadingsShown)
-    DisposableEffect(shownItems) { tellShown(shownItems); onDispose { tellShown(emptySet()) } }
+    DisposableEffect(shown) { tellShown(shown); onDispose { tellShown(PhotoReadingsShown.NONE) } }
     Dialog(
         onDismissRequest = { if (capturing != null) capturing = null else onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),

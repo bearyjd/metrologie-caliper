@@ -7,6 +7,7 @@ import io.github.bearyjd.metrologie.core.model.MeasurementId
 import io.github.bearyjd.metrologie.core.model.PlanItemId
 import io.github.bearyjd.metrologie.core.model.TimingQuality
 import io.github.bearyjd.metrologie.core.model.ValueSource
+import io.github.bearyjd.metrologie.feature.projects.PhotoReadingsShown
 import io.github.bearyjd.metrologie.session.Attention
 import io.github.bearyjd.metrologie.session.CaptureId
 import io.github.bearyjd.metrologie.session.CaptureStatus
@@ -29,7 +30,7 @@ class UnseenReadingsTest {
     private fun state(project: String?, vararg c: CaptureView) =
         SessionViewState.EMPTY.copy(captures = c.toList(), project = project?.let { ProjectListItem(it, "Bracket", "block", "", false) })
 
-    private fun UnseenReadings.ids(s: SessionViewState, shown: Boolean = false) = next(s) { shown }.map { it.id.v }
+    private fun UnseenReadings.ids(s: SessionViewState, shown: Boolean = false) = next(s) { shown }.map { it.reading.id.v }
 
     @Test fun aNewReadingIsNamedOnceAndWhatAProjectHeldWhenOpenedIsNot() {
         val u = UnseenReadings()
@@ -38,7 +39,8 @@ class UnseenReadingsTest {
         assertEquals(listOf("b"), u.ids(state("p", capture("a"), capture("b"))))
         assertEquals(emptyList(), u.ids(state("p", capture("a"), capture("b"))))
         assertEquals(listOf("c", "d"), u.ids(state("p", capture("b"), capture("c"), capture("d", item = null))), "also one that belongs to no dimension")
-        assertEquals(emptyList(), u.ids(state("q", capture("z"))), "another project was opened")
+        assertEquals(emptyList(), u.ids(state("q")), "another project was opened")
+        assertEquals(listOf("a"), u.ids(state("q", capture("a"))), "ids start again in every project")
     }
 
     @Test fun aReadingThatWasShownIsNotNamedLaterAndNorIsOneThatComesBack() {
@@ -50,19 +52,35 @@ class UnseenReadingsTest {
         assertEquals(emptyList(), u.ids(state("p", capture("a"))), "undo brought it back")
     }
 
-    @Test fun typedAndConfirmedReadingsAreNotNamed() {
+    @Test fun readingsMadeOnTheScreenAreNotNamedButOneTheTimerConfirmedIs() {
         val u = UnseenReadings()
         u.ids(state("p"))
-        assertEquals(emptyList(), u.ids(state("p", capture("a", method = CaptureMethod.MANUAL_ENTRY), capture("b", CaptureStatus.CONFIRMED))))
+        assertEquals(listOf("c"), u.ids(state(
+            "p", capture("a", CaptureStatus.CONFIRMED, method = CaptureMethod.MANUAL_ENTRY), capture("b", CaptureStatus.CONFIRMED, method = CaptureMethod.STREAM_USER_TAP),
+            capture("c", CaptureStatus.CONFIRMED, method = CaptureMethod.BUTTON_ON_INSTRUMENT),
+        )))
+    }
+
+    @Test fun aReadingThatTakesThePlaceOfAnUnconfirmedOneSaysWhich() {
+        val u = UnseenReadings()
+        fun replaced(vararg c: CaptureView) = u.next(state("p", *c)) { false }.single().replaced?.id?.v
+        u.ids(state("p", capture("a"), capture("l", item = "length")))
+        assertEquals("a", replaced(capture("l", item = "length"), capture("b")))
+        assertEquals(null, replaced(capture("l", item = "length"), capture("b"), capture("c", item = null)))
+        assertEquals(null, replaced(capture("l", item = "length"), capture("b"), capture("d", item = "width")), "c is gone, but it was of no dimension")
     }
 
     @Test fun onlyScreensThatShowTheReadingKeepQuiet() {
-        val height = capture("a"); val none = capture("b", item = null)
-        for (d in Dest.entries) assertEquals(d == Dest.GUIDED || d == Dest.REVIEW, showsReading(d, emptySet(), height), "$d")
-        val items = setOf(PlanItemId("height"))
-        assertTrue(showsReading(Dest.PROJECTS, items, height))
-        assertFalse(showsReading(Dest.PROJECTS, items, none))
-        assertFalse(showsReading(Dest.PROJECTS, setOf(PlanItemId("length")), height))
-        assertFalse(showsReading(Dest.HOME, items, height))
+        val height = capture("a"); val none = capture("b", item = null); val both = listOf(height, none)
+        for (d in Dest.entries) assertEquals(d == Dest.GUIDED || d == Dest.REVIEW, showsReading(d, PhotoReadingsShown.NONE, both, height), "$d")
+        assertTrue(showsReading(Dest.REVIEW, PhotoReadingsShown.NONE, both, none))
+        assertFalse(showsReading(Dest.GUIDED, PhotoReadingsShown.NONE, both, none), "Measure still shows the other one")
+        assertTrue(showsReading(Dest.GUIDED, PhotoReadingsShown.NONE, listOf(none), none))
+        val open = PhotoReadingsShown(setOf(PlanItemId("height")), unassigned = true)
+        assertTrue(showsReading(Dest.PROJECTS, open, both, height))
+        assertTrue(showsReading(Dest.PROJECTS, open, both, none))
+        assertFalse(showsReading(Dest.PROJECTS, open.copy(unassigned = false), both, none))
+        assertFalse(showsReading(Dest.PROJECTS, PhotoReadingsShown(setOf(PlanItemId("length")), true), both, height))
+        assertFalse(showsReading(Dest.HOME, open, both, height))
     }
 }

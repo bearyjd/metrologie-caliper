@@ -139,13 +139,20 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
         LaunchedEffect(unusedReading) { if (unusedReading != null) Toast.makeText(context, unusedReading.text, Toast.LENGTH_LONG).show() }
 
         // A reading that goes into the open project while this screen does not show it: say so, and which project it is.
-        var photoItems by remember { mutableStateOf(emptySet<io.github.bearyjd.metrologie.core.model.PlanItemId>()) }
+        var photoShown by remember { mutableStateOf(io.github.bearyjd.metrologie.feature.projects.PhotoReadingsShown.NONE) }
         val unseen = remember { UnseenReadings() }
         LaunchedEffect(state.project?.id, state.captures) {
-            val new = unseen.next(state) { showsReading(dest, photoItems, it) }
+            val new = unseen.next(state) { showsReading(dest, photoShown, state.captures, it) }
             if (new.isNotEmpty()) {
                 val title = state.project?.title.orEmpty()
-                val text = if (new.size == 1) context.getString(R.string.reading_saved_unseen, new.single().valueText, title) else context.getString(R.string.readings_saved_unseen, new.size, title)
+                val (c, replaced) = new.last()
+                val text = when {
+                    new.size > 1 -> context.getString(R.string.readings_saved_unseen, new.size, title)
+                    // Confirmed by the timer, or about to be: "not confirmed" would be wrong a moment later.
+                    c.status == io.github.bearyjd.metrologie.session.CaptureStatus.CONFIRMED || c.autoConfirmInMs != null -> context.getString(R.string.reading_saved_timed, c.valueText, title)
+                    replaced != null -> context.getString(R.string.reading_saved_replaced, c.valueText, title, replaced.valueText)
+                    else -> context.getString(R.string.reading_saved_unseen, c.valueText, title)
+                }
                 Toast.makeText(context, text, Toast.LENGTH_LONG).show()
             }
         }
@@ -315,7 +322,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                                 }
                             }, onOpenLibrary = { dest = Dest.PROJECTS }, onPairCaliper = { showPairing = true }, modifier = body)
                             Dest.SETTINGS -> SettingsScreen(onOpen = { dest = it }, modifier = body)
-                            Dest.PROJECTS -> ProjectsScreen(state, send, draft = wizardDraft, onDraftChange = { wizardDraft = it }, bluetoothPrompt = { BluetoothPermissionBanner() }, openPhoneCase = launchPhoneCase, onPhoneCaseOpened = { launchPhoneCase = false }, onPhoneCaseClosed = { dest = phoneWizardCloseDest(phoneCaseFrom); phoneCaseFrom = null }, onOpenGuided = { dest = Dest.GUIDED }, onWizardFinished = { wizardRun = it }, photoDraft = photoDraft, onPhotoDraftChange = { photoDraft = it }, openPhoto = launchPhoto, onPhotoOpened = { launchPhoto = false }, onPhotoClosed = { dest = phoneWizardCloseDest(photoFrom); photoFrom = null }, onCaseMade = { dest = Dest.RESULT }, onPhotoReadingsShown = { photoItems = it }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive, phoneAssist = remember { phoneAssistFor(context) })
+                            Dest.PROJECTS -> ProjectsScreen(state, send, draft = wizardDraft, onDraftChange = { wizardDraft = it }, bluetoothPrompt = { BluetoothPermissionBanner() }, openPhoneCase = launchPhoneCase, onPhoneCaseOpened = { launchPhoneCase = false }, onPhoneCaseClosed = { dest = phoneWizardCloseDest(phoneCaseFrom); phoneCaseFrom = null }, onOpenGuided = { dest = Dest.GUIDED }, onWizardFinished = { wizardRun = it }, photoDraft = photoDraft, onPhotoDraftChange = { photoDraft = it }, openPhoto = launchPhoto, onPhotoOpened = { launchPhoto = false }, onPhotoClosed = { dest = phoneWizardCloseDest(photoFrom); photoFrom = null }, onCaseMade = { dest = Dest.RESULT }, onPhotoReadingsShown = { photoShown = it }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive, phoneAssist = remember { phoneAssistFor(context) })
                             Dest.GUIDED -> GuidedScreen(state, send, modifier = body, onSeeCase = { dest = Dest.RESULT }, offerConnect = wizardRun != true, onReview = { reviewFrom = Dest.GUIDED; dest = Dest.REVIEW })
                             Dest.REVIEW -> io.github.bearyjd.metrologie.feature.guided.ReviewScreen(state, send, onBack = { dest = reviewFrom }, modifier = body)
                             Dest.CAMERA -> CameraDestination(state, body, shareBoard)
