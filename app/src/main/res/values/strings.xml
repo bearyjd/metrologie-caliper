@@ -44,6 +44,14 @@
     <string name="import_read_failed">Could not read the selected file.</string>
 
     <string name="nav_review">All readings</string>
+    <string name="nav_licences">Licences and source code</string>
+    <string name="settings_about">About</string>
+    <string name="licences_app">Métrologie %1$s is free software under the GNU Affero General Public License, version 3 or later. It comes without any warranty.</string>
+    <string name="licences_source">Source code: %1$s</string>
+    <string name="licences_open">Open in the browser</string>
+    <string name="licences_no_browser">No app can open the address.</string>
+    <string name="licences_unreadable">The licence texts could not be read. They are at the address above.</string>
+    <string name="source_address" translatable="false">https://github.com/ventouxlabs/metrologie-caliper</string>
 
     <!-- A caliper reading stored while the screen does not show it. Value first: Android shows two lines. -->
     <string name="reading_saved_unseen">%1$s mm saved, not confirmed, in “%2$s”</string>

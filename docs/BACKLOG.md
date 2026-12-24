@@ -31,7 +31,7 @@ Checked against the code and tests (VERIFIED by reading; test results are DEMONS
 | E1-2 | Partly | #153, #160. Missing: licence-direction rule and ARCore, Bluetooth and native containment rules |
 | E1-3 | Done | #143. Finds wording, not paraphrases |
 | E1-4 | Done | `dco.yml`, `CONTRIBUTING.md` |
-| E1-5 | Partly | Application `LICENSE`, `NOTICE` and generated listing (#153). Other tiers need OQ-20; licence texts and NOTICE files of dependencies are not reproduced |
+| E1-5 | Partly | Application `LICENSE`, `NOTICE` and generated listing (#153). Other tiers need OQ-20; licence texts and NOTICE files of dependencies are in the app (Settings > Licences and source code), collected by the build |
 | E2-1 | Done | Replay and simulated instrument live in `:drivers:api` |
 | E2-2 | Built | Checked against the published example and synthetic frames; AC-01 and AC-03 need a Sylvac |
 | E2-3 | Partly | Kable transport with reconnect; no raw `BluetoothGatt` implementation. AC-02 needs hardware |

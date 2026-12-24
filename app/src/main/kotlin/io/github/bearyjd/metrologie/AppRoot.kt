@@ -71,7 +71,8 @@ internal enum class Dest(val label: Int, val glyph: Glyph) {
     EXPORT(R.string.nav_export, Glyph.SHIELD_CHECK),
     RESULT(R.string.nav_export, Glyph.SHIELD_CHECK),
     COMPARE(R.string.nav_compare, Glyph.EMPTY_CIRCLE),
-    REVIEW(R.string.nav_review, Glyph.EMPTY_CIRCLE);
+    REVIEW(R.string.nav_review, Glyph.EMPTY_CIRCLE),
+    LICENCES(R.string.nav_licences, Glyph.EMPTY_CIRCLE);
 
     /** The tab that is highlighted while this destination is shown: tools belong to Settings. */
     val tab: Dest get() = when (this) { HOME, PROJECTS, SETTINGS -> this; GUIDED, RESULT, REVIEW -> PROJECTS; else -> SETTINGS }
@@ -110,7 +111,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
         // The table of readings is a look aside: coming back continues the same run.
         androidx.compose.runtime.LaunchedEffect(dest) { if (dest != Dest.GUIDED && dest != Dest.REVIEW) wizardRun = null }
         var reviewFrom by rememberSaveable { mutableStateOf(Dest.EXPORT) }
-        BackHandler(enabled = dest != Dest.HOME) { dest = when (dest) { Dest.REVIEW -> reviewFrom; Dest.GUIDED -> { wizardRun = null; Dest.PROJECTS }; Dest.RESULT, Dest.COMPARE -> Dest.EXPORT; else -> Dest.HOME } }
+        BackHandler(enabled = dest != Dest.HOME) { dest = when (dest) { Dest.REVIEW -> reviewFrom; Dest.GUIDED -> { wizardRun = null; Dest.PROJECTS }; Dest.RESULT, Dest.COMPARE -> Dest.EXPORT; Dest.LICENCES -> Dest.SETTINGS; else -> Dest.HOME } }
         val send: suspend (io.github.bearyjd.metrologie.session.UserEvent) -> io.github.bearyjd.metrologie.session.CommandResult = vm::send
         // While a print is compared, a connected caliper's readings are of the print: the session captures none of them. Keyed on the
         // destination, so a rotation does not open the gate for a moment, and any way out of the screen closes the comparison.
@@ -321,6 +322,7 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
                             Dest.PROJECTS -> ProjectsScreen(state, send, draft = wizardDraft, onDraftChange = { wizardDraft = it }, bluetoothPrompt = { BluetoothPermissionBanner() }, openPhoneCase = launchPhoneCase, onPhoneCaseOpened = { launchPhoneCase = false }, onPhoneCaseClosed = { dest = phoneWizardCloseDest(phoneCaseFrom); phoneCaseFrom = null }, onOpenGuided = { dest = Dest.GUIDED }, onWizardFinished = { wizardRun = it }, photoDraft = photoDraft, onPhotoDraftChange = { photoDraft = it }, openPhoto = launchPhoto, onPhotoOpened = { launchPhoto = false }, onPhotoClosed = { dest = phoneWizardCloseDest(photoFrom); photoFrom = null }, onCaseMade = { dest = Dest.RESULT }, onPhotoReadingsShown = { photoShown = it }, modifier = body, shareDestination = shareDestination, pickImportArchive = pickImportArchive, phoneAssist = remember { phoneAssistFor(context) })
                             Dest.GUIDED -> GuidedScreen(state, send, modifier = body, onSeeCase = { dest = Dest.RESULT }, offerConnect = wizardRun != true, onReview = { reviewFrom = Dest.GUIDED; dest = Dest.REVIEW })
                             Dest.REVIEW -> io.github.bearyjd.metrologie.feature.guided.ReviewScreen(state, send, onBack = { dest = reviewFrom }, modifier = body)
+                            Dest.LICENCES -> LicencesScreen(modifier = body)
                             Dest.CAMERA -> CameraDestination(state, body, shareBoard)
                             Dest.INSTRUMENTS -> InstrumentsScreen(state, send, modifier = body, rawLog = vm.rawLog.lines, onClearRawLog = vm.rawLog::clear)
                             Dest.EXPORT -> ExportScreen(state, send, modifier = body, onShare = shareExportFile, caseMesh = caseMesh, onShowResult = { dest = Dest.RESULT }, onComparePrint = { dest = Dest.COMPARE }, onReview = { reviewFrom = Dest.EXPORT; dest = Dest.REVIEW })

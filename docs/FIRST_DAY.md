@@ -6,7 +6,7 @@ Before you start: **nothing made by this app has been printed.** Uncertainties a
 
 ## 1. Install
 
-There is no download yet. Build from source (see the [README](../README.md#build)) and install the `foss` debug APK with `adb`. The phone needs Android 12 or later. A debug build shows a demo bar at the top (**Demo mode (debug build)**, with **Start demo project** and **Simulate next reading**): it makes simulated readings, and a project that uses them is marked synthetic. You do not need it.
+Download the APK from [Releases](https://github.com/ventouxlabs/metrologie-caliper/releases) and open it, or add `https://github.com/ventouxlabs/metrologie-caliper` to Obtainium. While that page is empty, build from source (see the [README](../README.md#build)) and install the `foss` debug APK with `adb`. The phone needs Android 12 or later. A debug build shows a demo bar at the top (**Demo mode (debug build)**, with **Start demo project** and **Simulate next reading**): it makes simulated readings, and a project that uses them is marked synthetic. You do not need it.
 
 ## 2. The three tabs
 
