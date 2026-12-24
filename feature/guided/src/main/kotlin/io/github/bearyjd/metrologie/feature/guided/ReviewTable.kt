@@ -1,6 +1,7 @@
 package io.github.bearyjd.metrologie.feature.guided
 
 import androidx.annotation.StringRes
+import io.github.bearyjd.metrologie.core.model.ModelStatus
 import io.github.bearyjd.metrologie.core.model.UncertaintyBasis
 import io.github.bearyjd.metrologie.core.model.ValueClass
 import io.github.bearyjd.metrologie.core.model.ValueSource
@@ -24,38 +25,52 @@ internal data class ReviewReading(
     /** Name of the caliper, when it is known now. */
     val instrument: String?,
     @param:StringRes val status: Int,
+    /** Named in a conflict: it does not agree with another reading, or with an assumption. */
+    val disagrees: Boolean,
 )
 
-/** One size of the model. [determined] false: the number is only a starting guess. */
-internal data class ReviewSize(val name: String, val label: String, val valueText: String, val valueClass: ValueClass, val uncertaintyText: String?, val placeholder: Boolean, val determined: Boolean)
+/** One determined size of the model. [valueClass] is null in a project with simulated readings: the model calls those MEASURED, and nothing was. */
+internal data class ReviewSize(val name: String, val label: String, val valueText: String, val valueClass: ValueClass?, val uncertaintyText: String?, @param:StringRes val basis: Int)
 
 internal data class ReviewTable(
     val readings: List<ReviewReading>,
     val sizes: List<ReviewSize>,
-    /** The project's template sizes are not the object's (an outline that is not a box): [sizes] is empty and the screen says why. */
-    val sizesAreOutline: Boolean,
+    /** Labels of the sizes no reading determines yet. The model holds a starting value for them, which is not shown: it says nothing about the part. */
+    val missing: List<String>,
+    /** The readings of every conflict, in the order of `GuidanceState.conflicts`. */
+    val disagreements: List<List<GuidedMapping.SuspectReading>>,
     val confirmed: Int,
 ) {
     /** Readings that wait for the user; none of them counts. */
     val open: Int get() = readings.size - confirmed
 
     companion object {
-        fun of(s: SessionViewState): ReviewTable {
+        /** The words for a template's label in this project, the same as on the screen where the reading was asked for. */
+        fun words(s: SessionViewState): (String) -> String {
             val phoneCase = usesPhoneCaseWords(s.project?.templateId)
             val plate = s.guidance?.let { GuidedMapping.shapeFor(s.project?.templateId, it) } is io.github.bearyjd.metrologie.ui.design.DiagramShape.Plate
-            val outline = s.outline?.takeIf { it.evaluation.shape !is OutlineShape.Box }
-            fun plain(label: String) = GuidedMapping.plainLabel(label, phoneCase, plate).replaceFirstChar { it.uppercase() }
+            val outline = s.outline
+            // The sides of a tapped outline are called A and B there; "length" and "width" are the template's words.
+            if (outline != null) {
+                val side = if (outline.evaluation.shape is OutlineShape.Box) "side" else "edge"
+                return { GuidedMapping.plainLabel(it).replace(lengthWord, "$side A").replace(widthWord, "$side B").replaceFirstChar { c -> c.uppercase() } }
+            }
+            return { GuidedMapping.plainLabel(it, phoneCase, plate).replaceFirstChar { c -> c.uppercase() } }
+        }
+
+        private val lengthWord = Regex("\\blength\\b", RegexOption.IGNORE_CASE)
+        private val widthWord = Regex("\\bwidth\\b", RegexOption.IGNORE_CASE)
+
+        fun of(s: SessionViewState): ReviewTable {
+            val words = words(s)
+            val g = s.guidance
+            val conflicts = g?.conflicts.orEmpty()
+            val disagreeing = conflicts.flatMap { it.captureIds }.toSet()
             val readings = s.captures.map { c ->
                 val confirmed = c.status == CaptureStatus.CONFIRMED
                 ReviewReading(
                     capture = c,
-                    label = when {
-                        c.planItemId == null -> null
-                        // The template calls the two sides length and width; on an outline they are two of its edges.
-                        outline != null && c.planItemId == outline.firstItem -> "Side A"
-                        outline != null && c.planItemId == outline.secondItem -> "Side B"
-                        else -> c.itemLabel?.let(::plain)
-                    },
+                    label = c.itemLabel?.takeIf { c.planItemId != null }?.let(words),
                     valueClass = if (confirmed && c.source.canBeMeasured) ValueClass.MEASURED else null,
                     uncertaintyText = expanded(c.sigmaMm) ?: "?",
                     basis = basisRes(if (c.placeholderUncertainty) UncertaintyBasis.PLACEHOLDER else c.basis),
@@ -66,15 +81,25 @@ internal data class ReviewTable(
                         CaptureStatus.AWAITING_CONFIRMATION -> R.string.review_status_unconfirmed
                         CaptureStatus.NEEDS_ASSIGNMENT -> R.string.review_status_unassigned
                     },
+                    disagrees = c.id in disagreeing,
                 )
             }
-            val g = s.guidance
-            val placeholder = g?.banner != null
-            val names = g?.parameters.orEmpty().map { it.name }.toSet()
-            val sizes = if (g == null || outline != null) emptyList() else
-                g.parameters.map { ReviewSize(it.name, plain(it.label), ValueFormat.mm(it.valueMm, 3), it.valueClass, if (it.determined) expanded(it.sigmaMm) else null, placeholder, it.determined) } +
-                    g.outputs.filter { it.name !in names }.map { ReviewSize(it.name, plain(it.label), ValueFormat.mm(it.valueMm, 3), it.valueClass, if (it.determined) expanded(it.sigmaMm) else null, it.placeholder, it.determined) }
-            return ReviewTable(readings, sizes, outline != null, readings.count { it.capture.status == CaptureStatus.CONFIRMED })
+            // The outputs only: the model's parameters repeat them and hold helpers without a name.
+            val outputs = g?.outputs.orEmpty()
+            val simulated = s.project?.synthetic == true || s.captures.any { it.source == ValueSource.SIMULATED }
+            val sizes = outputs.filter { it.determined }.map {
+                ReviewSize(
+                    it.name, words(it.label), ValueFormat.mm(it.valueMm, 3), if (simulated) null else it.valueClass,
+                    // The uncertainty supposes that the readings agree.
+                    if (g?.status == ModelStatus.INCONSISTENT) null else expanded(it.sigmaMm),
+                    basisRes(if (it.placeholder) UncertaintyBasis.PLACEHOLDER else it.basis),
+                )
+            }
+            return ReviewTable(
+                readings, sizes, outputs.filter { !it.determined }.map { words(it.label) },
+                conflicts.map { k -> k.captureIds.mapNotNull { id -> readings.firstOrNull { it.capture.id == id } }.map { GuidedMapping.SuspectReading(it.capture.id, it.label ?: "reading", it.capture.valueText, it.capture.valueMm) } },
+                readings.count { it.capture.status == CaptureStatus.CONFIRMED },
+            )
         }
 
         /** U = 2 sigma; null when there is none to state. */

@@ -139,7 +139,7 @@
     <string name="review_status_unassigned">Not assigned, not used</string>
     <string name="review_from">From: %1$s</string>
     <string name="review_source_caliper">caliper</string>
-    <string name="review_source_typed">typed by you</string>
+    <string name="review_source_typed">typed</string>
     <string name="review_source_simulated">simulated, not a measurement</string>
     <string name="review_source_imported">imported</string>
     <string name="review_source_other">not a caliper reading</string>
@@ -151,8 +151,11 @@
     <string name="review_basis_check">from a gauge-block check</string>
     <string name="review_check_error">The check found an error of %1$s mm at this length; it is not applied.</string>
     <string name="review_assumed">Assumed: %1$s</string>
-    <string name="review_size_open">Not measured yet</string>
-    <string name="review_synthetic">Simulated project, not a measurement</string>
-    <string name="review_outline">The outline itself is tapped on a photo: ESTIMATED, not measured. Only the readings above are measurements.</string>
+    <string name="review_missing">Not measured yet</string>
+    <string name="review_disagrees">Does not agree with the others</string>
+    <string name="review_no_uncertainty">No uncertainty is given while the readings disagree.</string>
+    <string name="review_corrected">Corrected by typing. The earlier value is kept in the project.</string>
+    <string name="review_synthetic">Simulated, not a measurement</string>
+    <string name="review_outline">The outline, its rounding and what was marked on it are tapped on a photo: ESTIMATED, not measured. How far a feature sticks out is typed there and is not in this list.</string>
     <string name="review_sketch">The corner radius and cut-outs come from a photo sketch: ESTIMATED or ASSUMED, not measured.</string>
 </resources>

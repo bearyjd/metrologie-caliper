@@ -15,4 +15,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(project(":engine:constraints"))
     testImplementation(kotlin("test"))
+    testImplementation(project(":drivers:api")) // the clock of a real session
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation("com.squareup.okio:okio-fakefilesystem:${libs.versions.okio.get()}")
 }

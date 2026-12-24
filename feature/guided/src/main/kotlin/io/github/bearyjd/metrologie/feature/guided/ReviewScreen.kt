@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -29,11 +30,15 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import io.github.bearyjd.metrologie.core.model.PlanItemId
 import io.github.bearyjd.metrologie.session.CommandResult
+import io.github.bearyjd.metrologie.session.ConflictKindView
 import io.github.bearyjd.metrologie.session.SessionViewState
 import io.github.bearyjd.metrologie.session.UserEvent
+import io.github.bearyjd.metrologie.ui.design.AssignChoice
 import io.github.bearyjd.metrologie.ui.design.CaptureConfirmSheet
+import io.github.bearyjd.metrologie.ui.design.MetrologieTheme
 import io.github.bearyjd.metrologie.ui.design.PlaceholderBanner
 import io.github.bearyjd.metrologie.ui.design.ProvenanceChip
+import io.github.bearyjd.metrologie.ui.design.StatusLine
 import io.github.bearyjd.metrologie.ui.design.ValueFormat
 import kotlinx.coroutines.launch
 
@@ -44,16 +49,21 @@ import kotlinx.coroutines.launch
 @Composable
 fun ReviewScreen(state: SessionViewState, send: suspend (UserEvent) -> CommandResult, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val table = remember(state) { ReviewTable.of(state) }
-    val phoneCase = usesPhoneCaseWords(state.project?.templateId)
-    val plate = state.guidance?.let { GuidedMapping.shapeFor(state.project?.templateId, it) } is io.github.bearyjd.metrologie.ui.design.DiagramShape.Plate
+    val words = remember(state) { ReviewTable.words(state) }
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
+    // Shown under the card it is about, which stays open: a refused correction must not look like an accepted one.
     var refusal by remember { mutableStateOf<List<String>>(emptyList()) }
     val scope = rememberCoroutineScope()
     val fire: (UserEvent) -> Unit = { e ->
-        opened = null
-        scope.launch { refusal = (send(e) as? CommandResult.Rejected)?.reasons?.filter { it.isNotBlank() }.orEmpty() }
+        scope.launch {
+            when (val r = send(e)) {
+                is CommandResult.Rejected -> refusal = r.reasons.filter { it.isNotBlank() }
+                is CommandResult.Done -> { refusal = emptyList(); opened = null }
+            }
+        }
     }
-    LazyColumn(modifier.padding(horizontal = 16.dp).testTag("review"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val g = state.guidance
+    LazyColumn(modifier.imePadding().padding(horizontal = 16.dp).testTag("review"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             TextButton(onClick = onBack) { Text(stringResource(R.string.review_back)) }
             Text(stringResource(R.string.review_title), style = MaterialTheme.typography.headlineSmall)
@@ -67,33 +77,51 @@ fun ReviewScreen(state: SessionViewState, send: suspend (UserEvent) -> CommandRe
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
-        state.guidance?.banner?.let { item { PlaceholderBanner(it) } }
-        state.guidance?.weakerCheck?.let { item { Text(it, style = MaterialTheme.typography.bodyMedium) } }
-        if (refusal.isNotEmpty()) item { refusal.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) } }
+        // The same words as on Measure: determined is not verified, and readings that disagree are named.
+        if (g != null && table.readings.isNotEmpty()) item { StatusLine(g.status, g.statusText, g.completeness.summary) }
+        g?.conflicts.orEmpty().forEachIndexed { i, k ->
+            item {
+                val rs = table.disagreements[i]
+                val named = rs.map { stringResource(R.string.conflict_reading, it.label, it.valueText) }.joinToString("; ")
+                val spread = GuidedMapping.spreadText(rs)
+                Text(
+                    when {
+                        k.kind != ConflictKindView.SUSPECT_READING || rs.size < 2 -> k.message
+                        spread != null -> stringResource(R.string.conflict_plain_two, named, spread)
+                        else -> stringResource(R.string.conflict_plain_many, named)
+                    },
+                    color = MetrologieTheme.colors.conflictText, style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+        }
+        g?.banner?.let { item { PlaceholderBanner(it) } }
+        g?.weakerCheck?.let { item { Text(it, style = MaterialTheme.typography.bodyMedium) } }
         if (table.readings.isNotEmpty()) item { Heading(R.string.review_readings) }
         items(table.readings, key = { "r-" + it.capture.id.v }) { r ->
             val c = r.capture
             Column(Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { opened = if (opened == c.id.v) null else c.id.v }.padding(vertical = 4.dp)) {
+                Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { refusal = emptyList(); opened = if (opened == c.id.v) null else c.id.v }.padding(vertical = 4.dp)) {
                     Top(r.label ?: stringResource(R.string.review_no_label), if (r.valueClass == null) "? ${c.valueText} mm" else "${c.valueText} mm")
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         r.valueClass?.let { ProvenanceChip(it) }
                         Text(stringResource(r.status), style = MaterialTheme.typography.labelLarge)
                     }
+                    if (r.disagrees) Text(stringResource(R.string.review_disagrees), style = MaterialTheme.typography.labelLarge, color = MetrologieTheme.colors.conflictText)
                     Small(r.uncertaintyText + ", " + stringResource(r.basis))
                     Small(stringResource(R.string.review_from, listOfNotNull(stringResource(r.source), r.instrument).joinToString(": ")))
                     c.check?.let { Small(stringResource(R.string.review_check_error, (if (it.errorMm > 0) "+" else "") + ValueFormat.mm(it.errorMm, 3))) }
                     if (c.assumptions.isNotEmpty()) Small(stringResource(R.string.review_assumed, c.assumptions.joinToString("; ")))
-                    c.note?.takeIf { it.isNotBlank() }?.let { Small(it) }
+                    if (c.note?.startsWith("corrected by typing") == true) Small(stringResource(R.string.review_corrected))
                 }
-                if (opened == c.id.v) key(c.id.v, c.revision) {
+                if (opened == c.id.v) key(c.id.v) {
                     CaptureConfirmSheet(
-                        GuidedMapping.confirmModel(c, GuidedMapping.attentionRes(c.attention)?.let { stringResource(it) }, phoneCase, plate).copy(itemLabel = r.label),
+                        GuidedMapping.confirmModel(c, GuidedMapping.attentionRes(c.attention)?.let { stringResource(it) }).copy(itemLabel = r.label, choices = c.choices.map { AssignChoice(it.id.v, words(it.label)) }),
                         onConfirm = { fire(UserEvent.ConfirmCapture(c.id)) },
                         onCorrect = { fire(UserEvent.CorrectCapture(c.id, it)) },
                         onRetake = { fire(UserEvent.RetakeCapture(c.id)) },
                         onAssign = { fire(UserEvent.AssignCapture(c.id, PlanItemId(it))) },
                     )
+                    refusal.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
                 }
                 HorizontalDivider()
             }
@@ -101,22 +129,22 @@ fun ReviewScreen(state: SessionViewState, send: suspend (UserEvent) -> CommandRe
         if (table.sizes.isNotEmpty()) item { Heading(R.string.review_sizes) }
         items(table.sizes, key = { "s-" + it.name }) { z ->
             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Top(z.label, ValueFormat.forClass(z.valueText, "mm", z.valueClass))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ProvenanceChip(z.valueClass)
-                    if (!z.determined) Text(stringResource(R.string.review_size_open), style = MaterialTheme.typography.labelLarge)
-                }
-                z.uncertaintyText?.let { Small(if (z.placeholder) it + ", " + stringResource(R.string.review_basis_placeholder) else it) }
-                if (state.project?.synthetic == true) Small(stringResource(R.string.review_synthetic))
+                Top(z.label, z.valueClass?.let { ValueFormat.forClass(z.valueText, "mm", it) } ?: "${z.valueText} mm")
+                if (z.valueClass != null) ProvenanceChip(z.valueClass) else Text(stringResource(R.string.review_synthetic), style = MaterialTheme.typography.labelLarge)
+                Small(z.uncertaintyText?.let { it + ", " + stringResource(z.basis) } ?: stringResource(R.string.review_no_uncertainty))
                 HorizontalDivider()
             }
         }
-        if (table.sizesAreOutline) item { Text(stringResource(R.string.review_outline), style = MaterialTheme.typography.bodyMedium) }
-        val assumed = state.guidance?.assumptions.orEmpty().filter { it.active }
-        if (assumed.isNotEmpty() && !table.sizesAreOutline) item {
-            Heading(R.string.review_assumptions)
-            assumed.forEach { Text("• " + GuidedMapping.plainLabel(it.label, phoneCase, plate), style = MaterialTheme.typography.bodyMedium) }
+        if (table.missing.isNotEmpty()) item {
+            Heading(R.string.review_missing)
+            table.missing.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
         }
+        val assumed = state.guidance?.assumptions.orEmpty().filter { it.active }
+        if (assumed.isNotEmpty() ) item {
+            Heading(R.string.review_assumptions)
+            assumed.forEach { Text("• " + words(it.label), style = MaterialTheme.typography.bodyMedium) }
+        }
+        if (state.outline != null) item { Text(stringResource(R.string.review_outline), Modifier.padding(bottom = 16.dp), style = MaterialTheme.typography.bodyMedium) }
         if (state.sketch != null) item { Text(stringResource(R.string.review_sketch), Modifier.padding(bottom = 16.dp), style = MaterialTheme.typography.bodyMedium) }
     }
 }
