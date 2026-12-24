@@ -154,7 +154,6 @@
     <string name="review_missing">Not measured yet</string>
     <string name="review_disagrees">Does not agree with the others</string>
     <string name="review_no_uncertainty">No uncertainty is given while the readings disagree.</string>
-    <string name="review_corrected">Corrected by typing. The earlier value is kept in the project.</string>
     <string name="review_synthetic">Simulated, not a measurement</string>
     <string name="review_outline">The outline, its rounding and what was marked on it are tapped on a photo: ESTIMATED, not measured. How far a feature sticks out is typed there and is not in this list.</string>
     <string name="review_sketch">The corner radius and cut-outs come from a photo sketch: ESTIMATED or ASSUMED, not measured.</string>

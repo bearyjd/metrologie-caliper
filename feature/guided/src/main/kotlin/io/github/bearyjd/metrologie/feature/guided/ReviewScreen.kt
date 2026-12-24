@@ -29,6 +29,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import io.github.bearyjd.metrologie.core.model.PlanItemId
+import io.github.bearyjd.metrologie.session.CaptureStatus
 import io.github.bearyjd.metrologie.session.CommandResult
 import io.github.bearyjd.metrologie.session.ConflictKindView
 import io.github.bearyjd.metrologie.session.SessionViewState
@@ -55,10 +56,11 @@ fun ReviewScreen(state: SessionViewState, send: suspend (UserEvent) -> CommandRe
     var refusal by remember { mutableStateOf<List<String>>(emptyList()) }
     val scope = rememberCoroutineScope()
     val fire: (UserEvent) -> Unit = { e ->
+        val card = opened
         scope.launch {
             when (val r = send(e)) {
-                is CommandResult.Rejected -> refusal = r.reasons.filter { it.isNotBlank() }
-                is CommandResult.Done -> { refusal = emptyList(); opened = null }
+                is CommandResult.Rejected -> if (opened == card) refusal = r.reasons.filter { it.isNotBlank() }
+                is CommandResult.Done -> if (opened == card) { refusal = emptyList(); opened = null }
             }
         }
     }
@@ -111,7 +113,7 @@ fun ReviewScreen(state: SessionViewState, send: suspend (UserEvent) -> CommandRe
                     Small(stringResource(R.string.review_from, listOfNotNull(stringResource(r.source), r.instrument).joinToString(": ")))
                     c.check?.let { Small(stringResource(R.string.review_check_error, (if (it.errorMm > 0) "+" else "") + ValueFormat.mm(it.errorMm, 3))) }
                     if (c.assumptions.isNotEmpty()) Small(stringResource(R.string.review_assumed, c.assumptions.joinToString("; ")))
-                    if (c.note?.startsWith("corrected by typing") == true) Small(stringResource(R.string.review_corrected))
+                    if (c.status != CaptureStatus.CONFIRMED) GuidedMapping.attentionRes(c.attention)?.let { Text(stringResource(it), style = MaterialTheme.typography.bodySmall, color = MetrologieTheme.colors.conflictText) }
                 }
                 if (opened == c.id.v) key(c.id.v) {
                     CaptureConfirmSheet(
@@ -140,7 +142,7 @@ fun ReviewScreen(state: SessionViewState, send: suspend (UserEvent) -> CommandRe
             table.missing.forEach { Text("• $it", style = MaterialTheme.typography.bodyMedium) }
         }
         val assumed = state.guidance?.assumptions.orEmpty().filter { it.active }
-        if (assumed.isNotEmpty() ) item {
+        if (assumed.isNotEmpty()) item {
             Heading(R.string.review_assumptions)
             assumed.forEach { Text("• " + words(it.label), style = MaterialTheme.typography.bodyMedium) }
         }
