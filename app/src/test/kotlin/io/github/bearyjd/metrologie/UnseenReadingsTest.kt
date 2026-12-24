@@ -70,6 +70,16 @@ class UnseenReadingsTest {
         assertEquals(null, replaced(capture("l", item = "length"), capture("b"), capture("d", item = "width")), "c is gone, but it was of no dimension")
     }
 
+    @Test fun theMessageSaysWhetherItIsConfirmedAndWhetherItReplacedOne() {
+        val open = capture("a"); val old = capture("o")
+        assertEquals(R.string.reading_saved_unseen, unseenText(UnseenReadings.Unseen(open, null)))
+        assertEquals(R.string.reading_saved_replaced, unseenText(UnseenReadings.Unseen(open, old)))
+        for (c in listOf(open.copy(autoConfirmInMs = 900), open.copy(status = CaptureStatus.CONFIRMED))) {
+            assertEquals(R.string.reading_saved_timed, unseenText(UnseenReadings.Unseen(c, null)))
+            assertEquals(R.string.reading_saved_timed_replaced, unseenText(UnseenReadings.Unseen(c, old)))
+        }
+    }
+
     @Test fun onlyScreensThatShowTheReadingKeepQuiet() {
         val height = capture("a"); val none = capture("b", item = null); val both = listOf(height, none)
         for (d in Dest.entries) assertEquals(d == Dest.GUIDED || d == Dest.REVIEW, showsReading(d, PhotoReadingsShown.NONE, both, height), "$d")

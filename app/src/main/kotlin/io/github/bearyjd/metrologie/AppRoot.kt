@@ -141,18 +141,14 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
         // A reading that goes into the open project while this screen does not show it: say so, and which project it is.
         var photoShown by remember { mutableStateOf(io.github.bearyjd.metrologie.feature.projects.PhotoReadingsShown.NONE) }
         val unseen = remember { UnseenReadings() }
+        val resources = androidx.compose.ui.platform.LocalResources.current
         LaunchedEffect(state.project?.id, state.captures) {
             val new = unseen.next(state) { showsReading(dest, photoShown, state.captures, it) }
             if (new.isNotEmpty()) {
                 val title = state.project?.title.orEmpty()
-                val (c, replaced) = new.last()
-                val text = when {
-                    new.size > 1 -> context.getString(R.string.readings_saved_unseen, new.size, title)
-                    // Confirmed by the timer, or about to be: "not confirmed" would be wrong a moment later.
-                    c.status == io.github.bearyjd.metrologie.session.CaptureStatus.CONFIRMED || c.autoConfirmInMs != null -> context.getString(R.string.reading_saved_timed, c.valueText, title)
-                    replaced != null -> context.getString(R.string.reading_saved_replaced, c.valueText, title, replaced.valueText)
-                    else -> context.getString(R.string.reading_saved_unseen, c.valueText, title)
-                }
+                val replaced = new.last().replaced?.valueText
+                val text = if (new.size > 1) resources.getString(R.string.readings_saved_unseen, new.size, title)
+                else resources.getString(unseenText(new.single()), *listOfNotNull(new.single().reading.valueText, title, replaced).toTypedArray())
                 Toast.makeText(context, text, Toast.LENGTH_LONG).show()
             }
         }

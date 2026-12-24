@@ -1,5 +1,6 @@
 package io.github.bearyjd.metrologie
 
+import androidx.annotation.StringRes
 import io.github.bearyjd.metrologie.core.model.CaptureMethod
 import io.github.bearyjd.metrologie.feature.guided.GuidedMapping
 import io.github.bearyjd.metrologie.feature.projects.PhotoReadingsShown
@@ -45,4 +46,17 @@ internal fun showsReading(dest: Dest, photo: PhotoReadingsShown, captures: List<
     Dest.GUIDED -> c.status == CaptureStatus.CONFIRMED || c.id == GuidedMapping.pendingCapture(captures)?.id
     Dest.PROJECTS -> if (c.planItemId == null) photo.unassigned else c.planItemId in photo.items
     else -> false
+}
+
+/** The message for one reading: value (1), project (2) and, when it took the place of another one, that value (3). */
+@StringRes
+internal fun unseenText(u: UnseenReadings.Unseen): Int {
+    // Confirmed by the timer, or about to be: "not confirmed" would be wrong a moment later.
+    val timed = u.reading.status == CaptureStatus.CONFIRMED || u.reading.autoConfirmInMs != null
+    return when {
+        timed && u.replaced != null -> R.string.reading_saved_timed_replaced
+        timed -> R.string.reading_saved_timed
+        u.replaced != null -> R.string.reading_saved_replaced
+        else -> R.string.reading_saved_unseen
+    }
 }
