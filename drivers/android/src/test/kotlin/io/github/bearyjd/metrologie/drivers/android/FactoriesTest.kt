@@ -76,6 +76,8 @@ class FactoriesTest {
         assertNull(HidEligibility.ineligibleReason(caliperSrc))
         assertNotNull(HidEligibility.ineligibleReason(imeSrc))
         assertNotNull(HidEligibility.ineligibleReason(gpioSrc))
+        // As a Pixel 8 Pro lists its own buttons: an underscore, and ids that are not zero.
+        assertNotNull(HidEligibility.ineligibleReason(HidSourceInfo(4, "gpio_keys", 1, 1, virtual = false, alphabetic = false)))
         assertNotNull(HidEligibility.ineligibleReason(HidSourceInfo(3, "mystery", 0, 0, virtual = false, alphabetic = false)))
         assertNotNull(HidEligibility.ineligibleReason(HidSourceInfo(-1, "x", 1, 1, virtual = false, alphabetic = true)))
     }

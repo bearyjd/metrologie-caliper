@@ -62,7 +62,7 @@ class AndroidHidKeyboards(context: Context) : HidKeyboards {
 /**
  * Which key sources can be the caliper at all. The on-screen keyboard (virtual, device id -1) and the phone's own key
  * sources (volume/power/"gpio-keys"-style devices) never are. The name and id heuristics for internal sources are a
- * HYPOTHESIS: ignored events are logged with their reason (RawInputLog) so a wrong exclusion is visible on Thursday.
+ * HYPOTHESIS; seen on one Pixel 8 Pro (2026-12-23): "gpio_keys" with ids 1/1 and "goodix_fingerprint". Ignored events are logged with their reason (RawInputLog) so a wrong exclusion is visible on Thursday.
  */
 object HidEligibility {
     private val internalNames = listOf("gpio-keys", "qpnp", "uinput", "virtual", "fingerprint", "pwrkey", "volume")
@@ -71,7 +71,7 @@ object HidEligibility {
     fun ineligibleReason(s: HidSourceInfo): String? = when {
         s.virtual -> "virtual device (on-screen keyboard)"
         s.deviceId < 0 -> "no physical device"
-        internalNames.any { s.name?.contains(it, ignoreCase = true) == true } -> "internal key source"
+        internalNames.any { s.name?.replace('_', '-')?.contains(it, ignoreCase = true) == true } -> "internal key source"
         s.vendorId == 0 && s.productId == 0 && !s.alphabetic -> "internal key source (no vendor/product id, not a keyboard type)"
         else -> null
     }

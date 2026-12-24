@@ -41,7 +41,7 @@ class ConnectWithoutProjectTest {
 
         rig.press(before)
         val told = assertNotNull(rig.state.unusedReading, "a reading with no project is not dropped without a word")
-        assertTrue("77.77" in told.text && "no project is open" in told.text, told.text)
+        assertEquals("Reading not saved, no project is open: 77.77 mm", told.text, "short enough for the two lines Android shows")
         assertTrue(told in rig.state.notices)
         assertNull(rig.state.project, "a reading creates no project")
         assertFalse(rig.fs.exists(rig.root) && rig.fs.list(rig.root).isNotEmpty(), "and writes nothing")

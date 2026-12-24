@@ -295,8 +295,9 @@ internal class AcquisitionPipeline(private val host: PipelineHost) {
         rt.live = sample
         if (!host.hasOpenProject) {
             // Nothing is stored and no project is made for it; the user must not believe it was kept.
-            val what = if (r.valid && exact != null) " $exact" + if (r.value?.dimension == Dimension.LENGTH) " mm" else "" else ""
-            host.unusedReading("${rt.offer.label}: reading$what not used and not saved, because no project is open")
+            // Short, and the point first: Android shows two lines of it.
+            val what = if (r.valid && exact != null) ": $exact" + if (r.value?.dimension == Dimension.LENGTH) " mm" else "" else ""
+            host.unusedReading("Reading not saved, no project is open$what")
             host.publish(); return
         }
         if (!r.valid || r.value == null) { host.notice(NoticeLevel.WARN, "${rt.offer.label}: the instrument reported no valid reading"); host.publish(); return }

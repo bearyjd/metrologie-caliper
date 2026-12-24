@@ -200,15 +200,15 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
         }
 
         var showPairing by rememberSaveable { mutableStateOf(false) }
+        var pairingError by remember(showPairing) { mutableStateOf<String?>(null) }
         if (showPairing) CaliperPairingSheet(
             instruments = state.instruments,
             onScan = { scope.launch { send(UserEvent.RefreshInstruments) } },
             onConnect = { id ->
-                scope.launch {
-                    val r = send(UserEvent.ConnectInstrument(id))
-                    if (r is CommandResult.Rejected) Toast.makeText(context, r.reasons.joinToString("; "), Toast.LENGTH_LONG).show()
-                }
+                pairingError = null
+                scope.launch { pairingError = (send(UserEvent.ConnectInstrument(id)) as? CommandResult.Rejected)?.reasons?.joinToString("; ") }
             },
+            connectError = pairingError,
             bluetoothPrompt = { BluetoothPermissionBanner() },
             onDismiss = { showPairing = false },
         )
