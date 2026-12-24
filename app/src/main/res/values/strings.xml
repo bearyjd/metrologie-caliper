@@ -43,6 +43,13 @@
     <string name="share_stage_failed">Could not prepare the copy for sharing. Nothing was shared.</string>
     <string name="import_read_failed">Could not read the selected file.</string>
 
+    <!-- A keyboard that typed numbers and is not known. -->
+    <string name="unknown_keyboard_title">Is “%1$s” your caliper?</string>
+    <string name="unknown_keyboard_no_name">keyboard without a name</string>
+    <string name="unknown_keyboard_body">It typed a number or Enter. The app ignored that: a caliper that is not connected here would enter readings without any check. Connect it and take the reading again, or let it type if it is an ordinary keyboard.</string>
+    <string name="unknown_keyboard_connect">Connect caliper</string>
+    <string name="unknown_keyboard_allow">Ordinary keyboard</string>
+
     <!-- Debug demo mode. -->
     <string name="demo_title">Demo mode (debug build)</string>
     <string name="demo_start">Start demo project</string>
