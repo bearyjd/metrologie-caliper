@@ -52,15 +52,15 @@ fun ReviewScreen(state: SessionViewState, send: suspend (UserEvent) -> CommandRe
     val table = remember(state) { ReviewTable.of(state) }
     val words = remember(state) { ReviewTable.words(state) }
     var opened by rememberSaveable { mutableStateOf<String?>(null) }
-    // Shown under the card it is about, which stays open: a refused correction must not look like an accepted one.
-    var refusal by remember { mutableStateOf<List<String>>(emptyList()) }
+    // The reading it is about and the reasons. Shown under that reading, whose card stays open: a refused correction must not look like an accepted one.
+    var refusal by remember { mutableStateOf<Pair<String, List<String>>?>(null) }
     val scope = rememberCoroutineScope()
     val fire: (UserEvent) -> Unit = { e ->
-        val card = opened
+        val card = opened.orEmpty()
         scope.launch {
             when (val r = send(e)) {
-                is CommandResult.Rejected -> if (opened == card) refusal = r.reasons.filter { it.isNotBlank() }
-                is CommandResult.Done -> if (opened == card) { refusal = emptyList(); opened = null }
+                is CommandResult.Rejected -> refusal = card to r.reasons.filter { it.isNotBlank() }
+                is CommandResult.Done -> if (opened == card) { refusal = null; opened = null }
             }
         }
     }
@@ -102,7 +102,7 @@ fun ReviewScreen(state: SessionViewState, send: suspend (UserEvent) -> CommandRe
         items(table.readings, key = { "r-" + it.capture.id.v }) { r ->
             val c = r.capture
             Column(Modifier.fillMaxWidth()) {
-                Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { refusal = emptyList(); opened = if (opened == c.id.v) null else c.id.v }.padding(vertical = 4.dp)) {
+                Column(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable { refusal = null; opened = if (opened == c.id.v) null else c.id.v }.padding(vertical = 4.dp)) {
                     Top(r.label ?: stringResource(R.string.review_no_label), if (r.valueClass == null) "? ${c.valueText} mm" else "${c.valueText} mm")
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         r.valueClass?.let { ProvenanceChip(it) }
@@ -123,8 +123,8 @@ fun ReviewScreen(state: SessionViewState, send: suspend (UserEvent) -> CommandRe
                         onRetake = { fire(UserEvent.RetakeCapture(c.id)) },
                         onAssign = { fire(UserEvent.AssignCapture(c.id, PlanItemId(it))) },
                     )
-                    refusal.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
                 }
+                refusal?.takeIf { it.first == c.id.v }?.second?.forEach { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
                 HorizontalDivider()
             }
         }
