@@ -131,6 +131,8 @@ fun GuidedScreen(
     onSeeCase: () -> Unit = {},
     /** False when the user chose to type the numbers: the ask card then does not offer to connect a caliper. */
     offerConnect: Boolean = true,
+    /** Opens the table of all readings. */
+    onReview: (() -> Unit)? = null,
 ) {
     val held = remember { Holder(state) }
     if (state.revision >= held.v.revision) held.v = state
@@ -170,7 +172,7 @@ fun GuidedScreen(
             if (hasCaseFiles(held.v.export.last?.files?.map { it.path }.orEmpty())) onSeeCase()
         }
     }
-    val ctx = ScreenCtx(s, g, fire, audible, { audible = it }, offerConnect = offerConnect, seeCase = {
+    val ctx = ScreenCtx(s, g, fire, audible, { audible = it }, offerConnect = offerConnect, review = onReview, seeCase = {
         scope.launch {
             when (val r = send(UserEvent.Export(ExportRequest()))) {
                 is CommandResult.Rejected -> rejection = r.reasons.filter { it.isNotBlank() }.ifEmpty { listOf("The case could not be made.") }
@@ -212,6 +214,7 @@ private class ScreenCtx(
     val seeCase: () -> Unit,
     /** False when the user chose to type the numbers: no "Connect" button on the ask card. */
     val offerConnect: Boolean = true,
+    val review: (() -> Unit)? = null,
 ) {
     /** Phone-case wording: the block template's "height" is the case's thickness (Length / Width / Thickness everywhere). */
     val phoneCase: Boolean get() = usesPhoneCaseWords(s.project?.templateId)
@@ -406,6 +409,7 @@ private fun Diagram(c: ScreenCtx) {
 /** Status, plan, typed entry and settings: available, but not competing with the current step. */
 @Composable
 private fun MoreSection(c: ScreenCtx) {
+    if (c.s.captures.isNotEmpty()) c.review?.let { TextButton(it, Modifier.heightIn(min = 48.dp).testTag("review_open")) { Text(stringResource(R.string.review_open)) } }
     var open by rememberSaveable { mutableStateOf(false) }
     TextButton({ open = !open }, Modifier.heightIn(min = 48.dp).testTag("more_toggle")) {
         Text(stringResource(if (open) R.string.more_hide else R.string.more_show))

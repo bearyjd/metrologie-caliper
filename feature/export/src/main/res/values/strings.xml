@@ -88,4 +88,5 @@
     <string name="compare_same">%1$s mm, no difference at 0.001 mm</string>
     <string name="compare_not_usable">Cannot use this: %1$s</string>
     <string name="compare_back">Back to export</string>
+    <string name="export_review">Check all readings</string>
 </resources>

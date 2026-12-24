@@ -43,6 +43,8 @@
     <string name="share_stage_failed">Could not prepare the copy for sharing. Nothing was shared.</string>
     <string name="import_read_failed">Could not read the selected file.</string>
 
+    <string name="nav_review">All readings</string>
+
     <!-- A keyboard that typed numbers and is not known. -->
     <string name="unknown_keyboard_title">Is “%1$s” your caliper?</string>
     <string name="unknown_keyboard_no_name">keyboard without a name</string>

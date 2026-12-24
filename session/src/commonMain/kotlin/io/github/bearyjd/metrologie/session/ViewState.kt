@@ -344,6 +344,10 @@ public data class CaptureView(
     val source: ValueSource,
     /** Non-null when the uncertainty comes from a gauge-block check. */
     val check: CaptureCheckView? = null,
+    /** What [sigmaMm] rests on: the weakest part of its budget. */
+    val basis: UncertaintyBasis = UncertaintyBasis.PLACEHOLDER,
+    /** What was taken for granted to read the value, in the decoder's words, e.g. `unit assumed mm (not stated)`. */
+    val assumptions: List<String> = emptyList(),
 )
 
 // ---------------------------------------------------------------- export

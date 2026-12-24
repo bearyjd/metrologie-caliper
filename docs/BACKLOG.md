@@ -67,7 +67,7 @@ Checked against the code and tests (VERIFIED by reading; test results are DEMONS
 | E5-3 | Partly | Template picker and assumptions; no datum or instrument-inventory step |
 | E5-4, E5-5 | Built | AC-18 and AC-17 need people |
 | E5-6 | Built | Wording tested in JVM tests; the colour rule (AC-24) has no recorded review |
-| E5-7 | Partly | Readings can be opened and corrected on the Measure screen; there is no single review table with class, U and basis |
+| E5-7 | Built | **All readings** on Measure and **Check all readings** on Export: every reading with class, U (k = 2), basis, source and whether it is confirmed, the sizes worked out from them, correct and retake. Missing: temperature and other conditions (the app records none) and a reason typed for a correction. The logic is unit-tested, the screen is not |
 | E5-8 | Partly | Live preview with a schematic list; no photo with drawn dimensions |
 | E5-9 | Done | #165; not for a printed case; not seen on a device |
 | E5-10 | Partly | No recorded pass over the failure paths |

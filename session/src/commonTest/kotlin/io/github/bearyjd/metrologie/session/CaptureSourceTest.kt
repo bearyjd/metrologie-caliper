@@ -16,6 +16,8 @@ class CaptureSourceTest {
         rig.tick(1500)
         rig.ok(UserEvent.EnterManualReading("12.34"))
         assertEquals(listOf(ValueSource.SIMULATED, ValueSource.MANUAL_ENTRY), rig.state.captures.map { it.source })
+        // What the table of readings says about each number comes from the stored record.
+        for (c in rig.state.captures) { assertEquals(io.github.bearyjd.metrologie.core.model.UncertaintyBasis.PLACEHOLDER, c.basis); assertEquals(true, c.placeholderUncertainty) }
     }
 
     @Test fun aDeterminedValueNamesTheReadingItCameFrom() = runTest {

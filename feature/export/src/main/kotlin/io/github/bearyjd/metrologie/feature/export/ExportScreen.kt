@@ -64,6 +64,7 @@ public fun ExportScreen(
     caseMesh: Mesh? = null,
     onShowResult: () -> Unit = {},
     onComparePrint: () -> Unit = {},
+    onReview: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var selection by remember { mutableStateOf(ExportSelection()) }
@@ -104,6 +105,7 @@ public fun ExportScreen(
                 }
             }
         }
+        if (state.captures.isNotEmpty()) item { OutlinedButton(onClick = onReview) { Text(stringResource(R.string.export_review)) } }
         state.guidance?.weakerCheck?.let { warning ->
             item {
                 Card(Modifier.fillMaxWidth().testTag("weaker_check")) { Text(warning, Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium) }

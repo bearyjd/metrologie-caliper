@@ -122,4 +122,37 @@
     <string name="rejected_title">Not done</string>
     <string name="rejected_dismiss">Dismiss</string>
     <string name="notice_title">Notice</string>
+
+    <!-- All readings in one table. -->
+    <string name="review_open">All readings</string>
+    <string name="review_back">Back</string>
+    <string name="review_title">All readings</string>
+    <string name="review_none">No readings yet.</string>
+    <string name="review_all_confirmed">%1$d confirmed, none open. Tap a reading to change it.</string>
+    <string name="review_some_open">%1$d confirmed, %2$d not used yet. Tap a reading to confirm or change it.</string>
+    <string name="review_readings">Readings</string>
+    <string name="review_sizes">Sizes worked out from them</string>
+    <string name="review_assumptions">Taken for granted</string>
+    <string name="review_no_label">No dimension chosen</string>
+    <string name="review_status_confirmed">Confirmed</string>
+    <string name="review_status_unconfirmed">Not confirmed, not used</string>
+    <string name="review_status_unassigned">Not assigned, not used</string>
+    <string name="review_from">From: %1$s</string>
+    <string name="review_source_caliper">caliper</string>
+    <string name="review_source_typed">typed by you</string>
+    <string name="review_source_simulated">simulated, not a measurement</string>
+    <string name="review_source_imported">imported</string>
+    <string name="review_source_other">not a caliper reading</string>
+    <string name="review_basis_placeholder">PLACEHOLDER, not measured</string>
+    <string name="review_basis_default">general default</string>
+    <string name="review_basis_user">stated by you</string>
+    <string name="review_basis_datasheet">from the data sheet</string>
+    <string name="review_basis_repeat">from repeated readings</string>
+    <string name="review_basis_check">from a gauge-block check</string>
+    <string name="review_check_error">The check found an error of %1$s mm at this length; it is not applied.</string>
+    <string name="review_assumed">Assumed: %1$s</string>
+    <string name="review_size_open">Not measured yet</string>
+    <string name="review_synthetic">Simulated project, not a measurement</string>
+    <string name="review_outline">The outline itself is tapped on a photo: ESTIMATED, not measured. Only the readings above are measurements.</string>
+    <string name="review_sketch">The corner radius and cut-outs come from a photo sketch: ESTIMATED or ASSUMED, not measured.</string>
 </resources>
