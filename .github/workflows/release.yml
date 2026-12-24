@@ -1,7 +1,8 @@
 name: Release
 
 # A tag vX.Y.Z on a commit of main builds the foss release APK, signs it and puts it in a DRAFT GitHub release. The owner looks at
-# the draft and publishes it by hand; before that nobody else can see it. Setup, once: docs/RELEASING.md.
+# the draft and publishes it by hand; before that only people with write access see it. Setup, once: docs/RELEASING.md.
+# GitHub runs this file as it is in the tagged commit, so the checks below catch mistakes. What protects the key is the environment.
 # Run by hand (Actions, Release, Run workflow) it builds and checks only: no key is used and no release is made.
 
 on:
@@ -100,12 +101,21 @@ jobs:
           name: unsigned-release
           path: ${{ runner.temp }}/unsigned
 
-      - name: Sign
+      # A second run would otherwise leave two drafts under one tag.
+      - name: There must be no release or draft for this tag yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          found="$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.tag_name == env.TAG) | .html_url')"
+          [ -z "$found" ] || { echo "::error::there is one already, delete the draft first: $found" >&2; exit 1; }
+
+      - name: Sign, and check the signed APK
         env:
           TAG: ${{ github.ref_name }}
           KEYSTORE_BASE64: ${{ secrets.METROLOGIE_KEYSTORE_BASE64 }}
           METROLOGIE_RELEASE_STORE_PASSWORD: ${{ secrets.METROLOGIE_KEYSTORE_PASSWORD }}
-          METROLOGIE_RELEASE_KEY_ALIAS: ${{ secrets.METROLOGIE_KEY_ALIAS }}
+          METROLOGIE_RELEASE_KEY_ALIAS: metrologie # not a secret
           METROLOGIE_RELEASE_KEY_PASSWORD: ${{ secrets.METROLOGIE_KEY_PASSWORD }}
           METROLOGIE_CERT_SHA256: ${{ vars.METROLOGIE_CERT_SHA256 }}
         run: |
@@ -115,6 +125,8 @@ jobs:
           (umask 077; base64 -d <<<"$KEYSTORE_BASE64" > "$METROLOGIE_RELEASE_KEYSTORE")
           mkdir -p "$RUNNER_TEMP/assets"
           scripts/release/sign-apk.sh "$RUNNER_TEMP/unsigned/unsigned.apk" "$RUNNER_TEMP/assets/metrologie-$TAG.apk"
+          # Again, on a clean machine and on the file users get. The version code was compared in the first job.
+          scripts/release/check-apk.sh "$RUNNER_TEMP/assets/metrologie-$TAG.apk" "$TAG"
           cp "$RUNNER_TEMP/unsigned/mapping.txt.gz" "$RUNNER_TEMP/assets/metrologie-$TAG-mapping.txt.gz"
 
       - name: Create the draft release
