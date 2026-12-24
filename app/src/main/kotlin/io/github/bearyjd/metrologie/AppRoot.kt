@@ -200,17 +200,24 @@ fun AppRoot(highContrast: Boolean, vm: SessionViewModel = viewModel()) {
         }
 
         var showPairing by rememberSaveable { mutableStateOf(false) }
-        var pairingError by remember(showPairing) { mutableStateOf<String?>(null) }
+        var pairingError by remember { mutableStateOf<io.github.bearyjd.metrologie.feature.projects.ConnectRefusal?>(null) }
         if (showPairing) CaliperPairingSheet(
             instruments = state.instruments,
             onScan = { scope.launch { send(UserEvent.RefreshInstruments) } },
             onConnect = { id ->
                 pairingError = null
-                scope.launch { pairingError = (send(UserEvent.ConnectInstrument(id)) as? CommandResult.Rejected)?.reasons?.joinToString("; ") }
+                scope.launch {
+                    val r = send(UserEvent.ConnectInstrument(id))
+                    if (r is CommandResult.Rejected) {
+                        val why = r.reasons.joinToString("; ")
+                        // The sheet may be closed by now; then a toast has to do.
+                        if (showPairing) pairingError = io.github.bearyjd.metrologie.feature.projects.ConnectRefusal(id.v, why) else Toast.makeText(context, why, Toast.LENGTH_LONG).show()
+                    }
+                }
             },
             connectError = pairingError,
             bluetoothPrompt = { BluetoothPermissionBanner() },
-            onDismiss = { showPairing = false },
+            onDismiss = { showPairing = false; pairingError = null },
         )
 
         BoxWithConstraints(Modifier.fillMaxSize()) {

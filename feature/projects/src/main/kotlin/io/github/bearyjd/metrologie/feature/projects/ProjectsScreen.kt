@@ -234,13 +234,13 @@ public fun ProjectsScreen(
         )
     }
     if (showPhone) {
-        var connectError by remember { mutableStateOf<String?>(null) }
+        var connectError by remember { mutableStateOf<ConnectRefusal?>(null) }
         PhoneWizard(
             assist = phoneAssist,
             instruments = state.instruments,
             onScan = { run(UserEvent.RefreshInstruments) },
             // The wizard covers this screen's message line, so it shows a refusal itself.
-            onConnect = { id -> connectError = null; run(UserEvent.ConnectInstrument(id)) { r -> connectError = (r as? CommandResult.Rejected)?.reasons?.joinToString("; ") } },
+            onConnect = { id -> connectError = null; run(UserEvent.ConnectInstrument(id)) { r -> if (r is CommandResult.Rejected) connectError = ConnectRefusal(id.v, r.reasons.joinToString("; ")) } },
             connectError = connectError,
             bluetoothPrompt = bluetoothPrompt,
             onDismiss = { showPhone = false; onPhoneCaseClosed() },

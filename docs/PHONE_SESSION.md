@@ -1,6 +1,6 @@
 # Phone and caliper session: checklist
 
-Written 2026-12-23 from the code; **no step below has been run on a phone.** It covers what changed since #142 and what only hardware can show, and it assumes the fix for importing projects with retaken readings is on `main` (STATUS, known defects). The first-contact steps (pairing, key codes, camera board) are in [THURSDAY_RUNBOOK.md](THURSDAY_RUNBOOK.md), how to use the app in [FIRST_DAY.md](FIRST_DAY.md). Bold words are labels on screen.
+Written 2026-12-23 from the code; **no step below has been run with a real caliper.** Parts of section 1 (steps 1, 2, 5, 6 and 8) were tried on 2026-12-23 with a keyboard emulated on a Pixel 8 Pro (STATUS); do them again with the caliper. It covers what changed since #142 and what only hardware can show, and it assumes the fix for importing projects with retaken readings is on `main` (STATUS, known defects). The first-contact steps (pairing, key codes, camera board) are in [THURSDAY_RUNBOOK.md](THURSDAY_RUNBOOK.md), how to use the app in [FIRST_DAY.md](FIRST_DAY.md). Bold words are labels on screen.
 
 Write down for each step: worked, failed, or looked wrong, with a screenshot. Put the outcome in a new file `docs/results/<date>-<what>.md`. Leave out serial numbers and Bluetooth addresses.
 

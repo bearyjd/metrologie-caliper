@@ -202,6 +202,9 @@ internal class InstrumentRuntime(
 ) {
     val jobs = ArrayList<Job>()
     var live: LiveSample? = null
+    /** [live] came over the connection that stands now. A value from before a loss is not offered again when the link comes back. */
+    var liveIsCurrent: Boolean = false
+    val currentLive: LiveSample? get() = live.takeIf { liveIsCurrent }
     var declaredJaw: ContactMode? = null
     var link: LinkState = LinkState.Idle
     var battery: Int? = null
@@ -254,6 +257,7 @@ internal class AcquisitionPipeline(private val host: PipelineHost) {
             }
             is AcquisitionEvent.Link -> {
                 rt.link = e.state
+                rt.liveIsCurrent = false
                 if (e.state is LinkState.Lost || e.state is LinkState.Reconnecting || e.state == LinkState.Closed || e.state == LinkState.Idle) rt.recorder.closeSessions()
                 host.publish()
             }
@@ -277,7 +281,7 @@ internal class AcquisitionPipeline(private val host: PipelineHost) {
         val exact = (r.value?.magnitude as? Magnitude.Exact)?.d
         val sample = LiveSample(exact, r.display, r.resolution, r.mode, r.at, r.frames, r.kind, r.valid, r.value?.dimension, r.assumptions)
         if (r.kind == ReadingKind.LIVE) {
-            rt.live = sample
+            rt.live = sample; rt.liveIsCurrent = true
             val dim = r.value?.dimension
             if (dim != null && dim != Dimension.LENGTH) {
                 // An angle (or other non-length) stream must never reach the length-only stable-reading rule or a capture.
@@ -292,7 +296,7 @@ internal class AcquisitionPipeline(private val host: PipelineHost) {
             if (host.hasOpenProject && host.options.autoStableCapture && rt.streams) feedStable(rt, r, sample)
             return
         }
-        rt.live = sample
+        rt.live = sample; rt.liveIsCurrent = true
         if (!host.hasOpenProject) {
             // Nothing is stored and no project is made for it; the user must not believe it was kept.
             // Short, and the point first: Android shows two lines of it.

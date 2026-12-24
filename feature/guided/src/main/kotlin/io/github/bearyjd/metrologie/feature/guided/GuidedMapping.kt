@@ -163,7 +163,7 @@ object GuidedMapping {
 
     /** The instrument whose live value and jaw declaration the screen shows: connected with a live value first, and one whose link is lost only when no other is connected. */
     fun primaryInstrument(state: SessionViewState): InstrumentView? =
-        state.instruments.filter { it.connected && it.link == LinkView.READY }.let { ready -> ready.firstOrNull { it.live != null } ?: ready.firstOrNull() }
+        state.instruments.filter { it.connected && it.link == LinkView.READY }.let { ready -> ready.firstOrNull(::showsLive) ?: ready.firstOrNull() }
             ?: state.instruments.firstOrNull { it.connected && it.live != null }
             ?: state.instruments.firstOrNull { it.connected }
             ?: state.instruments.firstOrNull()

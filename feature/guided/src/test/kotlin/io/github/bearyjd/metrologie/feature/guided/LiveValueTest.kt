@@ -6,6 +6,7 @@ import io.github.bearyjd.metrologie.core.model.TransportKind
 import io.github.bearyjd.metrologie.session.InstrumentView
 import io.github.bearyjd.metrologie.session.LinkView
 import io.github.bearyjd.metrologie.session.LiveReading
+import io.github.bearyjd.metrologie.session.SessionViewState
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -28,5 +29,11 @@ class LiveValueTest {
         for (l in LinkView.entries - LinkView.READY) check(shown = false, capture = false, inst(link = l))
         check(shown = false, capture = false, inst(connected = false))
         check(shown = false, capture = false, null)
+    }
+
+    @Test fun theLastPressOfAKeyboardDoesNotHideALiveValue() {
+        val keyboard = inst(streams = false, kind = "BUTTON"); val streaming = inst()
+        for (all in listOf(listOf(keyboard, streaming), listOf(streaming, keyboard)))
+            assertEquals(streaming, GuidedMapping.primaryInstrument(SessionViewState.EMPTY.copy(instruments = all)))
     }
 }

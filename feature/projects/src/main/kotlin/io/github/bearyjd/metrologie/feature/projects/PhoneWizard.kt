@@ -67,7 +67,7 @@ internal fun PhoneWizard(
     onDraftChange: (WizardDraft) -> Unit = {},
     /** Cancel button: the caller clears the draft and closes. System Back / outside tap is [onDismiss] and keeps the draft. */
     onCancel: () -> Unit = onDismiss,
-    connectError: String? = null,
+    connectError: ConnectRefusal? = null,
 ) {
     // Everything entered, the sketch's geometry too, is one value saved by its own encode/decode, so a rotation loses none of it.
     var entry by rememberSaveable(stateSaver = listSaver<WizardDraft, String>(save = { it.encode() }, restore = { WizardDraft.decode(it) })) { mutableStateOf(draft.copy(step = resumeStep(draft.step))) }
@@ -128,7 +128,7 @@ internal fun PhoneWizard(
                 }
                 Column(Modifier.padding(vertical = Space.m), verticalArrangement = Arrangement.spacedBy(Space.s)) {
                     if (step == STEP_CALIPER) {
-                        ConnectError(connectError)
+                        ConnectError(connectError, selected, pairingAction(instruments, selected))
                         when (pairingAction(instruments, selected)) {
                             PairingAction.NEXT -> PrimaryButton(stringResource(R.string.wiz_next), onClick = { goTo(nextStep(step, connected)) })
                             PairingAction.WAIT -> PrimaryButton(stringResource(R.string.wiz_connecting), onClick = {}, enabled = false)
@@ -163,10 +163,13 @@ fun MeasureHeader(fromWizard: Boolean, onBack: () -> Unit, modifier: Modifier = 
     }
 }
 
-/** Why the last Connect was refused, next to the button. Not a toast: Android cuts those off after two lines. */
+/** Why connecting [id] was refused. */
+data class ConnectRefusal(val id: String, val text: String)
+
+/** Shown next to the button, for the entry it is about. Not a toast: Android cuts those off after two lines. */
 @Composable
-private fun ConnectError(text: String?) {
-    if (text != null) Text(text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+private fun ConnectError(refusal: ConnectRefusal?, selected: String?, action: PairingAction) {
+    if (refusal != null && refusal.id == selected && action != PairingAction.WAIT && action != PairingAction.NEXT) Text(refusal.text, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
 }
 
 /**
@@ -181,15 +184,19 @@ fun CaliperPairingSheet(
     onConnect: (InstrumentId) -> Unit,
     bluetoothPrompt: @Composable () -> Unit,
     onDismiss: () -> Unit,
-    connectError: String? = null,
+    connectError: ConnectRefusal? = null,
 ) {
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
-    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onDismiss) {
+    androidx.compose.material3.ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        // Fully open from the start: half open, a longer list leaves the button below the edge of the screen.
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
+    ) {
         Column(Modifier.padding(horizontal = Space.m).padding(bottom = Space.l), verticalArrangement = Arrangement.spacedBy(Space.s)) {
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.s)) {
                 CaliperStep(instruments, selected, { selected = it }, onScan, bluetoothPrompt, onTypeInstead = onDismiss)
             }
-            ConnectError(connectError)
+            ConnectError(connectError, selected, pairingAction(instruments, selected))
             when (pairingAction(instruments, selected)) {
                 PairingAction.NEXT -> PrimaryButton(stringResource(R.string.sheet_done), onClick = onDismiss)
                 PairingAction.WAIT -> PrimaryButton(stringResource(R.string.wiz_connecting), onClick = {}, enabled = false)
