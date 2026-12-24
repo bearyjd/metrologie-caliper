@@ -171,7 +171,7 @@ class HidKeySink(private val clock: StampClock, private val log: RawInputLog? = 
     }
 
     /** From now on the keys of [keyboard], and of no other device, belong to an open keyboard instrument. */
-    fun select(keyboard: HidSourceInfo) { typing.removeAll { it.deviceId == keyboard.deviceId || it.descriptor != null && it.descriptor == keyboard.descriptor }; clearQuestion(keyboard.deviceId); everSelected += keyboard; selected[keyboard.deviceId] = keyboard }
+    fun select(keyboard: HidSourceInfo) { typing.removeIf { it.deviceId == keyboard.deviceId || it.descriptor != null && it.descriptor == keyboard.descriptor }; clearQuestion(keyboard.deviceId); everSelected += keyboard; selected[keyboard.deviceId] = keyboard }
     fun deselect(deviceId: Int) { selected.remove(deviceId) }
 
     /** The keys of the selected keyboard [deviceId]. */
