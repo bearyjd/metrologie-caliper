@@ -531,11 +531,11 @@ private fun AskCard(c: ScreenCtx, step: NextStep) {
             )
         }
     }
-    if (inst?.live != null) {
+    if (inst != null && GuidedMapping.showsLive(inst)) {
         LiveReadingCard(
             GuidedMapping.liveModel(inst, null),
             settling = g.settling,
-            captureEnabled = ready && !blocked,
+            captureEnabled = GuidedMapping.canCaptureLive(inst) && !blocked,
             onCapture = { c.fire(UserEvent.CaptureLive(inst.id)) },
         )
     }

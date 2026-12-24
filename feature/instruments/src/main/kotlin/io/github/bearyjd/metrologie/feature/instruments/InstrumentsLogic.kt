@@ -43,7 +43,7 @@ internal enum class LiveKind {
 
 internal fun liveKind(i: InstrumentView): LiveKind = when {
     isHid(i) || InstrumentCapability.LIVE_STREAM !in i.capabilities -> if (i.connected || i.link == LinkView.READY) LiveKind.BUTTON_ONLY else LiveKind.OFFLINE
-    !i.connected -> LiveKind.OFFLINE
+    !i.connected || i.link != LinkView.READY -> LiveKind.OFFLINE   // a value from before a loss is not live
     i.live != null -> LiveKind.STREAMING
     else -> LiveKind.WAITING
 }

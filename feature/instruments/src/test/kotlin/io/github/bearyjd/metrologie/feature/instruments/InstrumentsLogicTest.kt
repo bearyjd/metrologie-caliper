@@ -46,6 +46,7 @@ class InstrumentsLogicTest {
 
     @Test fun streamingShowsLiveValueOnlyWhenOneExists() {
         assertEquals(LiveKind.STREAMING, liveKind(inst(live = LiveReading("1.0", "mm", 0, "s"))))
+        assertEquals(LiveKind.OFFLINE, liveKind(inst(link = LinkView.LOST, live = LiveReading("1.0", "mm", 0, "s"))))
         assertEquals(LiveKind.WAITING, liveKind(inst()))
         assertEquals(LiveKind.OFFLINE, liveKind(inst(connected = false, link = LinkView.IDLE)))
     }

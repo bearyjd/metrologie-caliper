@@ -109,7 +109,6 @@ public fun ProjectsScreen(
     onCaseMade: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
-    val context = androidx.compose.ui.platform.LocalContext.current
     var message by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var showNew by remember { mutableStateOf(false) }
@@ -235,12 +234,14 @@ public fun ProjectsScreen(
         )
     }
     if (showPhone) {
+        var connectError by remember { mutableStateOf<ConnectRefusal?>(null) }
         PhoneWizard(
             assist = phoneAssist,
             instruments = state.instruments,
             onScan = { run(UserEvent.RefreshInstruments) },
-            // The wizard covers this screen's message line, so a refusal is a toast.
-            onConnect = { id -> run(UserEvent.ConnectInstrument(id)) { r -> if (r is CommandResult.Rejected) android.widget.Toast.makeText(context, r.reasons.joinToString("; "), android.widget.Toast.LENGTH_LONG).show() } },
+            // The wizard covers this screen's message line, so it shows a refusal itself.
+            onConnect = { id -> connectError = null; run(UserEvent.ConnectInstrument(id)) { r -> if (r is CommandResult.Rejected) connectError = ConnectRefusal(id.v, r.reasons.joinToString("; ")) } },
+            connectError = connectError,
             bluetoothPrompt = bluetoothPrompt,
             onDismiss = { showPhone = false; onPhoneCaseClosed() },
             draft = draft,

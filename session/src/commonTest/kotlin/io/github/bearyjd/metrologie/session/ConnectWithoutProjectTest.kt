@@ -41,7 +41,7 @@ class ConnectWithoutProjectTest {
 
         rig.press(before)
         val told = assertNotNull(rig.state.unusedReading, "a reading with no project is not dropped without a word")
-        assertTrue("77.77" in told.text && "no project is open" in told.text, told.text)
+        assertEquals("Reading not saved, no project is open: 77.77 mm", told.text, "short enough for the two lines Android shows")
         assertTrue(told in rig.state.notices)
         assertNull(rig.state.project, "a reading creates no project")
         assertFalse(rig.fs.exists(rig.root) && rig.fs.list(rig.root).isNotEmpty(), "and writes nothing")
@@ -130,6 +130,27 @@ class ConnectWithoutProjectTest {
         assertEquals(LinkView.READY, rig.state.instruments.single { it.id == SIM }.link)
         rig.press(60.12)
         assertEquals(1, rig.state.captures.size, "one connection, so one capture per press")
+    }
+
+    /** A Bluetooth caliper reconnects by itself. What it showed before the loss is not where the jaws are now. */
+    @Test fun aValueFromBeforeAReconnectIsNotLive() = runTest {
+        val rig = Rig(this)
+        fun view() = rig.state.instruments.single { it.id == SIM }
+        rig.createPlate()
+        rig.connect()
+        rig.caliper.setTrueValueMm(60.12); rig.caliper.sample(); rig.run()
+        assertEquals("60.12", view().live?.text)
+        rig.caliper.disconnect(); rig.run()
+        rig.caliper.setTrueValueMm(12.34)
+        rig.caliper.connect(); rig.run()   // the same instrument, not a new Connect
+        assertEquals(LinkView.READY, view().link)
+        assertNull(view().live)
+        assertFalse(rig.send(UserEvent.CaptureLive(SIM)).ok)
+        assertEquals(emptyList(), rig.state.captures)
+        rig.caliper.sample(); rig.run()
+        assertEquals("12.34", view().live?.text)
+        rig.ok(UserEvent.CaptureLive(SIM))
+        assertEquals(listOf(12.34), rig.state.captures.map { it.valueMm })
     }
 
     /** A keyboard comes back under another id. Its old entry goes once one is connected, and only then. */

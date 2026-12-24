@@ -1,5 +1,6 @@
 package io.github.bearyjd.metrologie.feature.guided
 
+import io.github.bearyjd.metrologie.core.model.InstrumentCapability
 import io.github.bearyjd.metrologie.core.model.ContactMode
 import io.github.bearyjd.metrologie.core.model.PlanItemId
 import io.github.bearyjd.metrologie.core.model.PlanRole
@@ -162,10 +163,17 @@ object GuidedMapping {
 
     /** The instrument whose live value and jaw declaration the screen shows: connected with a live value first, and one whose link is lost only when no other is connected. */
     fun primaryInstrument(state: SessionViewState): InstrumentView? =
-        state.instruments.filter { it.connected && it.link == LinkView.READY }.let { ready -> ready.firstOrNull { it.live != null } ?: ready.firstOrNull() }
+        state.instruments.filter { it.connected && it.link == LinkView.READY }.let { ready -> ready.firstOrNull(::showsLive) ?: ready.firstOrNull() }
             ?: state.instruments.firstOrNull { it.connected && it.live != null }
             ?: state.instruments.firstOrNull { it.connected }
             ?: state.instruments.firstOrNull()
+
+    /** Only a streaming caliper that is ready has a live value. The last press of a keyboard-type one, or a value from before a loss, is none. */
+    fun showsLive(i: InstrumentView?): Boolean =
+        i != null && i.connected && i.link == LinkView.READY && i.live != null && InstrumentCapability.LIVE_STREAM in i.capabilities
+
+    /** The session captures only a value the caliper streamed, not one it sent on a press. */
+    fun canCaptureLive(i: InstrumentView?): Boolean = showsLive(i) && i?.live?.kind == "LIVE"
 
     fun liveModel(i: InstrumentView?, uncertaintyText: String?): LiveReadingModel =
         LiveReadingModel(

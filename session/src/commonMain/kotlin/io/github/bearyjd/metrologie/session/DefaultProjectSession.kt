@@ -402,7 +402,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
             InstrumentView(
                 id = o.id, label = o.label, driverId = o.driverId, transport = o.transport, connected = rt != null,
                 link = linkView(link), linkText = linkText(link), battery = rt?.battery, capabilities = rt?.instrument?.capabilities.orEmpty(),
-                live = rt?.live?.takeIf { it.valid && it.value != null }?.let { LiveReading(it.value.toString(), canonicalUnit(it.dimension ?: Dimension.LENGTH), it.at.bootNanos, it.kind.name) },
+                live = rt?.currentLive?.takeIf { it.valid && it.value != null }?.let { LiveReading(it.value.toString(), canonicalUnit(it.dimension ?: Dimension.LENGTH), it.at.bootNanos, it.kind.name) },
                 declaredJaw = rt?.declaredJaw, simulated = o.transport == TransportKind.SIMULATED || o.driverId == "sim",
                 check = doc?.checks?.lastOrNull { it.instrument == o.id && InstrumentChecks.isOneDevice(o.transport) }?.let(InstrumentChecks::view),
                 canRecordCheck = InstrumentChecks.isOneDevice(o.transport) && doc?.store?.latest(Ledgers.INSTRUMENTS, o.id.v) != null,
@@ -1151,7 +1151,7 @@ internal class DefaultProjectSession(private val cfg: SessionConfig) : ProjectSe
         if (comparingPrint) return CommandResult.Rejected(COMPARING_PRINT)
         val rt = runtimes[id] ?: return CommandResult.Rejected("${id.v} is not connected")
         if (rt.link != LinkState.Ready) return CommandResult.Rejected("${rt.offer.label} is not ready; its last value is not a reading")
-        val s = rt.live?.takeIf { it.kind == io.github.bearyjd.metrologie.drivers.api.ReadingKind.LIVE && it.valid && it.value != null }
+        val s = rt.currentLive?.takeIf { it.kind == io.github.bearyjd.metrologie.drivers.api.ReadingKind.LIVE && it.valid && it.value != null }
             ?: return CommandResult.Rejected("no live value from ${rt.offer.label}")
         if (s.dimension != io.github.bearyjd.metrologie.core.model.Dimension.LENGTH) return CommandResult.Rejected("the live value of ${rt.offer.label} is not a length; only lengths can be captured")
         if (!rt.recorder.ensurePersisted(s.frames)) return CommandResult.Rejected("the raw frame of that value was not recorded")
