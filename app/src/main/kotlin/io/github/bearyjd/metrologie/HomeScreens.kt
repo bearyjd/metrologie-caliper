@@ -109,5 +109,8 @@ internal fun SettingsScreen(onOpen: (Dest) -> Unit, modifier: Modifier = Modifie
             SettingsRow(stringResource(d.label), onClick = { onOpen(d) })
             HorizontalDivider()
         }
+        SectionLabel(stringResource(R.string.settings_about))
+        SettingsRow(stringResource(Dest.LICENCES.label), onClick = { onOpen(Dest.LICENCES) })
+        HorizontalDivider()
     }
 }

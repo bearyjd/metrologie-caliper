@@ -4,6 +4,7 @@ import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
 import depaudit.ApkAuditTask
 import depaudit.DependencyAuditTask
+import depaudit.LicencePageTask
 import depaudit.ResolvedClasspath
 
 val dependencyAudit = tasks.register("dependencyAudit") {
@@ -30,6 +31,16 @@ extensions.configure<ApplicationAndroidComponentsExtension> {
             output = layout.buildDirectory.dir("reports/dependency-audit/${variant.name}")
         }
         dependencyAudit.configure { dependsOn(audit) }
+
+        val page = tasks.register<LicencePageTask>("licencePage$suffix") {
+            modules = classpath.modules
+            archives.from(classpath.archives.artifactFiles)
+            owners = classpath.owners
+            notice = rootProject.layout.projectDirectory.file("NOTICE")
+            licence = rootProject.layout.projectDirectory.file("LICENSE")
+            shared = rootProject.layout.projectDirectory.dir("config/licences")
+        }
+        checkNotNull(variant.sources.assets).addGeneratedSourceDirectory(page, LicencePageTask::output)
 
         val apk = tasks.register<ApkAuditTask>("apkAudit$suffix") {
             apks = variant.artifacts.get(SingleArtifact.APK)

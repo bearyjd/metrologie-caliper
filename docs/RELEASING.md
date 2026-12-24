@@ -44,7 +44,7 @@ Do this yourself, on your own computer: whoever has the key can publish updates 
 ## Each release
 
 1. Repeat the check in [DISTRIBUTION.md](DISTRIBUTION.md) (developer verification).
-2. In one pull request: raise `versionCode` by one and set `versionName` in `app/build.gradle.kts`; write `docs/releases/vX.Y.Z.md`, which becomes the text of the release. It says what was tested and what was not, and claims no accuracy or fit that was not measured (AGENTS.md).
+2. In one pull request: raise `versionCode` by one (the first release keeps 1) and set `versionName` in `app/build.gradle.kts`; write `docs/releases/vX.Y.Z.md`, which becomes the text of the release. It says what was tested and what was not, and claims no accuracy or fit that was not measured (AGENTS.md).
 3. After the merge, tag that commit of `main`: `git tag v0.1.0 <commit> && git push origin v0.1.0`. Approve the signing job when GitHub asks.
 4. Install the APK of the draft on a phone, open it and update from the previous release. Then publish the draft.
    - Obtainium leaves out releases marked **pre-release** unless the user turns on **Include prereleases** (VERIFIED in its source, `lib/app_sources/github.dart`, read 2026-12-24).

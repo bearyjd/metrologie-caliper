@@ -50,6 +50,12 @@ class ResolvedClasspath(private val configuration: Configuration, private val de
         (unresolved + others + files).distinct().sorted()
     }
 
+    /** The JARs and AARs of the external modules. */
+    val archives = configuration.incoming.artifactView { componentFilter { it is ModuleComponentIdentifier } }.artifacts
+
+    /** Path of each of [archives] to the id of its module. */
+    val owners: Provider<Map<String, String>> = archives.resolvedArtifacts.map { all -> all.associate { it.file.path to it.id.componentIdentifier.coordinates() } }
+
     private fun ResolvedComponentResult.externalDependencies() = dependencies.filterIsInstance<ResolvedDependencyResult>()
         .filter { !it.isConstraint }.map { it.selected.id }.filterIsInstance<ModuleComponentIdentifier>().map { it.coordinates() }.distinct().sorted()
 

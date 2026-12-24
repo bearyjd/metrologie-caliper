@@ -69,7 +69,12 @@ object DependencyAudit {
         appendLine("Third-party modules in $app $version")
         appendLine()
         appendLine("Generated from the resolved runtime classpath and the licence each module declares in its Maven POM. Platforms (BOMs) and")
-        appendLine("metadata-only modules are included. Licence texts and NOTICE files are not reproduced here.")
+        appendLine("metadata-only modules are included. The licence texts and NOTICE files are on the Licences page of the app.")
+        append(byLicence(modules))
+    }
+
+    /** The modules grouped by the licence they declare. */
+    fun byLicence(modules: List<Module>): String = buildString {
         val byLicence = modules.sortedBy { it.id }.groupBy { m ->
             m.licences.map { Licences.spdx(it) ?: "UNKNOWN ($it)" }.distinct().sorted().joinToString(" and ").ifEmpty { "UNKNOWN (none declared)" }
         }

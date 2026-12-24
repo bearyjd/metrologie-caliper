@@ -43,7 +43,7 @@ Not found: any F-Droid statement, on the pages read, of what F-Droid will do for
 
 ## Installing with adb
 
-This is the only install path today: there is no download. It needs a computer with the [Android SDK platform tools](https://developer.android.com/tools/adb) and the build setup in the [README](../README.md#build), and a phone with Android 12 or later.
+This works without a release. It needs a computer with the [Android SDK platform tools](https://developer.android.com/tools/adb) and the build setup in the [README](../README.md#build), and a phone with Android 12 or later.
 
 1. On the phone, open **Settings > About phone > Build number** (the Pixel location [18]) and tap it seven times; **Developer options** appears [18].
 2. In Developer options, turn on **USB debugging** [18].

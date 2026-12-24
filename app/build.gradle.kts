@@ -11,7 +11,7 @@ android {
         minSdk = 31
         targetSdk = 36
         versionCode = 1
-        versionName = "0.0.1-phase0b"
+        versionName = "0.1.0"
     }
     flavorDimensions += "spatial"
     productFlavors {
