@@ -250,6 +250,9 @@ class KeyboardCaliperTest {
         p.keyboards.list += twin
         assertTrue(p.press(twin, '1'))
         p.sink.allowTyping(twin)
+        for (c in "a1\n") assertFalse(p.press(twin, c), "the answer holds while the caliper is connected")
+        assertNull(p.sink.unknown.value)
+        assertTrue(p.press(caliper, '1')); assertEquals("1", p.typed)
         p.keyboards.remove(caliper.deviceId)
         assertTrue(p.sink.handleGone(caliper.deviceId))
     }
@@ -260,5 +263,6 @@ class KeyboardCaliperTest {
         for (n in 0..2) assertTrue(p.sink.handle(caliper, true, 62, 57, ' '.code, repeatCount = n), "$n")
         assertTrue(p.sink.handle(caliper, false, 62, 57, ' '.code))
         for (n in 0..2) assertFalse(p.sink.handle(caliper, true, 62, 57, ' '.code, repeatCount = n), "$n")
+        assertTrue(p.sink.handle(caliper, true, 66, 28, 10, repeatCount = 3), "already held when the app came to the front")
     }
 }

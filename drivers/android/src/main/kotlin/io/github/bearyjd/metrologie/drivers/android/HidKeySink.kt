@@ -145,11 +145,14 @@ class HidKeySink(private val clock: StampClock, private val log: RawInputLog? = 
     private val everSelected = java.util.concurrent.CopyOnWriteArraySet<HidSourceInfo>()
     private val bus = MutableSharedFlow<Pair<Int, KeyInput>>(extraBufferCapacity = 1024)
 
+    /** Device ids of [everSelected]; allowing a look-alike to type does not take the caliper's own out. */
+    private val caliperIds = java.util.concurrent.CopyOnWriteArraySet<Int>()
     private val typing = java.util.concurrent.CopyOnWriteArraySet<HidSourceInfo>()
     private val asked = java.util.concurrent.CopyOnWriteArraySet<Int>()
     /** Unknown keyboards whose last key was the F24 prefix: the space after it belongs to the reading, and could press a button. */
     private val afterPrefix = java.util.concurrent.CopyOnWriteArraySet<Int>()
-    private val droppedDown = java.util.concurrent.CopyOnWriteArraySet<Triple<Int, Int, Int>>()
+    /** Keys that are down now, and whether they were dropped. */
+    private val held = java.util.concurrent.ConcurrentHashMap<Triple<Int, Int, Int>, Boolean>()
     private val question = MutableStateFlow<HidSourceInfo?>(null)
 
     /** The keyboard to ask the user about: numbers or Enter of it were dropped, and it is not known what it is or it was the caliper before. */
@@ -159,7 +162,7 @@ class HidKeySink(private val clock: StampClock, private val log: RawInputLog? = 
     fun dismissUnknown() { question.value = null }
 
     /** The user says that [keyboard] is an ordinary one. Holds for this run of the app, also when it goes away and comes back. */
-    fun allowTyping(keyboard: HidSourceInfo) { everSelected.removeIf { !selected.containsKey(it.deviceId) && looksLike(it, keyboard) }; typing += keyboard; clearQuestion(keyboard.deviceId) }
+    fun allowTyping(keyboard: HidSourceInfo) { everSelected.removeIf { looksLike(it, keyboard) }; caliperIds -= keyboard.deviceId; typing += keyboard; clearQuestion(keyboard.deviceId) }
 
     private fun clearQuestion(deviceId: Int) { question.update { if (it?.deviceId == deviceId) null else it } }
     private fun mayType(s: HidSourceInfo) = typing.any { it.descriptor == s.descriptor && if (s.descriptor == null) it.deviceId == s.deviceId else it.name == s.name }
@@ -174,13 +177,13 @@ class HidKeySink(private val clock: StampClock, private val log: RawInputLog? = 
     /** A key repeats and goes up the way it went down: with Shift let go first its character is another one by then. */
     private fun dropUnknown(s: HidSourceInfo, kind: KeyKind, ch: Char?, down: Boolean, keyCode: Int, scanCode: Int, repeatCount: Int): Boolean {
         val key = Triple(s.deviceId, keyCode, scanCode)
-        if (!down) return droppedDown.remove(key)
-        if (repeatCount > 0) return key in droppedDown
-        return likeACalipers(s, kind, ch).also { if (it) droppedDown += key else droppedDown -= key }
+        if (!down) return held.remove(key) == true
+        if (repeatCount > 0) held[key]?.let { return it }
+        return likeACalipers(s, kind, ch).also { held[key] = it }
     }
 
     /** From now on the keys of [keyboard], and of no other device, belong to an open keyboard instrument. */
-    fun select(keyboard: HidSourceInfo) { typing.removeIf { it.deviceId == keyboard.deviceId || it.descriptor != null && it.descriptor == keyboard.descriptor }; clearQuestion(keyboard.deviceId); everSelected += keyboard; selected[keyboard.deviceId] = keyboard }
+    fun select(keyboard: HidSourceInfo) { typing.removeIf { it.deviceId == keyboard.deviceId || it.descriptor != null && it.descriptor == keyboard.descriptor }; clearQuestion(keyboard.deviceId); caliperIds += keyboard.deviceId; everSelected += keyboard; selected[keyboard.deviceId] = keyboard }
     fun deselect(deviceId: Int) { selected.remove(deviceId) }
 
     /** The keys of the selected keyboard [deviceId]. */
@@ -191,7 +194,7 @@ class HidKeySink(private val clock: StampClock, private val log: RawInputLog? = 
         (!a.name.isNullOrBlank() && a.name.equals(b.name, ignoreCase = true))
 
     /** A key whose device Android no longer lists: dropped when that device was the caliper or may be one, for its last keys can arrive after it went away. */
-    fun handleGone(deviceId: Int): Boolean = everSelected.any { it.deviceId == deviceId } || deviceId in asked && typing.none { it.deviceId == deviceId }
+    fun handleGone(deviceId: Int): Boolean = deviceId in caliperIds || deviceId in asked && typing.none { it.deviceId == deviceId }
 
     /** Android adapter. Returns true when the event is consumed: it was the caliper's, or it is dropped. */
     fun onKeyEvent(event: KeyEvent): Boolean {
