@@ -467,10 +467,10 @@ public class ProjectStore private constructor(
      * agreeing with the record.
      */
     internal suspend fun limitRedaction(measuredOn: Boolean): Unit = mutex.withLock {
-        val r = manifest.redaction?.takeIf { it.coversReadings == null } ?: return@withLock
+        val r = manifest.redaction?.takeIf { it.readingLimit == null } ?: return@withLock
         val all = entries(Ledgers.MEASUREMENTS).size
         val n = if (measuredOn) Folder.fold(fs, root, config.migrations, withMarks = true).state.entriesTrueTo(r) ?: all else all
-        manifest = manifest.copy(redaction = r.copy(coversReadings = n))
+        manifest = manifest.copy(redaction = r.limitedTo(n))
         checkpointLocked()
     }
 

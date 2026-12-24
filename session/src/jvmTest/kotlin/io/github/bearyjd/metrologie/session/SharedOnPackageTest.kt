@@ -16,6 +16,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import okio.Path
 import okio.Path.Companion.toPath
@@ -59,7 +60,18 @@ class SharedOnPackageTest {
         fs.write(dir / ProjectPaths.MANIFEST_SHA256) { writeUtf8(Sha256.hex(bytes) + "\n") }
     }
 
-    private fun JsonObject.asBefore() = JsonObject(this - "coversReadings" - "earlier")
+    private fun Rig.edited(bytes: ByteArray, edit: (JsonObject) -> JsonObject): ByteArray {
+        val dir = "/work".toPath()
+        fs.write(archive) { write(bytes) }
+        fs.createDirectories(dir)
+        ZipArchiveCodec.extract(fs, archive, dir, ImportLimits())
+        editRedaction(dir, edit)
+        ZipArchiveCodec.write(fs, dir, fs.listRecursively(dir).filter { fs.metadata(it).isRegularFile }.map { it.relativeTo(dir).toString() }.toList(), archive)
+        fs.deleteRecursively(dir)
+        return fs.read(archive) { readByteArray() }
+    }
+
+    private fun JsonObject.asBefore() = JsonObject(this - "coversReadings" - "coversReadingsOf" - "earlier")
 
     private suspend fun TestScope.redacted(profile: ExportProfile): ByteArray =
         History.record(this, Templates.block(), "retaken and left open").first.rig.share(profile)
@@ -120,6 +132,28 @@ class SharedOnPackageTest {
         }
     }
 
+    /** An app that does not know the limit redacts the project and copies the old limit into its new record (seen with commit a2a9b3aa). */
+    @Test fun aLimitCopiedIntoAnotherRecordIsIgnored() = runTest {
+        for (profile in ExportProfile.entries - ExportProfile.FULL) {
+            val (b, id) = received(2, redacted(profile), "$profile")
+            val old = b.manifest(id).redaction!!
+            b.measureOn()
+            val c = History.device(this, 3)
+            fun stale(o: JsonObject) = JsonObject(o + ("coversReadings" to JsonPrimitive(old.coversReadings)) + ("coversReadingsOf" to JsonPrimitive(old.at.toString())) - "earlier")
+            val bytes = c.edited(b.share(profile), ::stale)
+            val imp = c.import(bytes)
+            assertEquals("IMPORTED", imp.outcome, "$profile: $imp")
+            assertEquals(c.readings(id).size, c.manifest(id).redaction!!.readingLimit, "$profile")
+        }
+        // and it hides nothing: a serial after the old limit is still found
+        val (b, _) = received(2, redacted(ExportProfile.SHARE), "SHARE")
+        b.measureOn()
+        val d = History.device(this, 4)
+        val imp = d.import(d.edited(b.share(ExportProfile.FULL)) { JsonObject(it + ("coversReadingsOf" to JsonPrimitive("2020-01-01T00:00:00Z"))) })
+        assertEquals("REJECTED", imp.outcome, "$imp")
+        assertTrue(imp.warnings.any { "a serial is present" in it }, "$imp")
+    }
+
     /** The record is still held to what it covers, and a frame that no redaction left out is still missed. */
     @Test fun aFalseRecordIsStillRefused() = runTest {
         val cases = listOf<Triple<ExportProfile, String, (JsonObject) -> JsonObject>>(
@@ -132,14 +166,7 @@ class SharedOnPackageTest {
             b.measureOn()
             val bytes = b.share(ExportProfile.FULL)
             val c = History.device(this, 3)
-            val dir = "/work".toPath()
-            c.fs.write(archive) { write(bytes) }
-            c.fs.createDirectories(dir)
-            ZipArchiveCodec.extract(c.fs, archive, dir, ImportLimits())
-            c.editRedaction(dir, edit)
-            ZipArchiveCodec.write(c.fs, dir, c.fs.listRecursively(dir).filter { c.fs.metadata(it).isRegularFile }.map { it.relativeTo(dir).toString() }.toList(), archive)
-            c.send(UserEvent.ImportPackage(archive))
-            val imp = assertNotNull(c.state.export.lastImport)
+            val imp = c.import(c.edited(bytes, edit))
             assertEquals("REJECTED", imp.outcome, "$profile, $reason: $imp")
             assertTrue(imp.warnings.any { reason in it }, "$profile, $reason: $imp")
         }

@@ -53,9 +53,9 @@ public data class ProjectState(
     /** The redaction this project came from and those before it. */
     private val redactions: List<Redaction> get() = manifest?.redaction?.let { listOf(it) + it.earlier }.orEmpty()
 
-    /** The revisions of readings that [r] speaks for ([Redaction.coversReadings] counts ledger entries, of which some may hold no reading). */
+    /** The revisions of readings that [r] speaks for ([Redaction.readingLimit] counts ledger entries, of which some may hold no reading). */
     internal fun coveredBy(r: Redaction): List<Measurement> {
-        val entries = r.coversReadings ?: return measurements
+        val entries = r.readingLimit ?: return measurements
         val marks = ledgerMarks["measurements"]
         return measurements.take(if (entries <= 0) 0 else if (marks == null) entries else marks.getOrNull(entries - 1)?.records ?: measurements.size)
     }
@@ -66,7 +66,7 @@ public data class ProjectState(
     }
 
     /**
-     * For a project that was imported before [Redaction.coversReadings] existed: the number of ledger entries up to the first reading
+     * For a project that was imported before [Redaction.readingLimit] existed: the number of ledger entries up to the first reading
      * that contradicts [r], which must have been taken after the import. Null when nothing contradicts it.
      */
     public fun entriesTrueTo(r: Redaction): Int? {
@@ -588,7 +588,7 @@ public object ProjectValidator {
         // A claim must be true of the content it speaks for, also one of an earlier redaction.
         for (r in listOf(red) + red.earlier) {
             val covered = s.coveredBy(r)
-            val frames = if (r.coversReadings == null) s.rawFrames
+            val frames = if (r.readingLimit == null) s.rawFrames
                 else covered.flatMap { it.raw?.frameRefs.orEmpty() }.toSet().let { cited -> s.rawFrames.filter { it.ref in cited } }
             contradictions(r, covered, frames).forEach { (subject, message) -> out += v(Invariant.I21_REDACTION_RECORDED, subject ?: s.projectId, message) }
         }

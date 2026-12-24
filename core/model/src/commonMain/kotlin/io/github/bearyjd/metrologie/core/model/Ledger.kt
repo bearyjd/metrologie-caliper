@@ -144,9 +144,19 @@ public data class Redaction(
      * redacted: all of them. An import sets it, because what is measured afterwards was never redacted.
      */
     val coversReadings: Int? = null,
+    /**
+     * The [at] of the record [coversReadings] was set for. An app that does not know these fields copies them into the record of its
+     * own redaction, where they mean nothing.
+     */
+    @Serializable(with = InstantSerializer::class) val coversReadingsOf: Instant? = null,
     /** Records of earlier redactions, newest first: what they removed is still missing. Their own [earlier] is empty. */
     val earlier: List<Redaction> = emptyList(),
-)
+) {
+    /** [coversReadings] if it was set for this record; null: the record speaks for everything. */
+    public val readingLimit: Int? get() = coversReadings?.takeIf { coversReadingsOf == at }
+
+    public fun limitedTo(readings: Int): Redaction = copy(coversReadings = readings, coversReadingsOf = at)
+}
 
 /** `manifest.json` (PROJECT_FORMAT 4.1). Unknown extension data lives in [extensions]. */
 @Serializable
