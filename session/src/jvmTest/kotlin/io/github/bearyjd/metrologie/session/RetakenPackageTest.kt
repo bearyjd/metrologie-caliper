@@ -187,13 +187,8 @@ class RetakenPackageTest {
             val h = History(b, Templates.byId(b.state.project!!.templateId!!)!!, 5)
             h.measure(); h.retake(); h.measure()
             assertEquals(readings.filterIsInstance<Measurement>(), b.readings(id).filterIsInstance<Measurement>().take(readings.count { it is Measurement }), name)
-            // Sharing a redacted project on with more in it than it came with is a known defect of its own (I-2, I-21; docs/STATUS.md).
-            val profiles = when {
-                name.endsWith("full") -> ExportProfile.entries
-                name.endsWith("data_only") -> listOf(ExportProfile.DATA_ONLY)
-                else -> ExportProfile.entries - ExportProfile.FULL
-            }
-            for (profile in profiles) {
+            assertNoProblems(b.problems(id))
+            for (profile in ExportProfile.entries) {
                 val c = History.device(this, 3)
                 val onward = c.import(b.share(profile))
                 assertEquals("IMPORTED", onward.outcome, "$name, $profile: $onward")

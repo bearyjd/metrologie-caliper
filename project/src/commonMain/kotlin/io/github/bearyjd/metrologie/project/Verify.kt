@@ -1,6 +1,5 @@
 package io.github.bearyjd.metrologie.project
 
-import io.github.bearyjd.metrologie.core.model.ExportProfile
 import io.github.bearyjd.metrologie.core.model.Invariant
 import io.github.bearyjd.metrologie.core.model.LedgerCheckpoint
 import io.github.bearyjd.metrologie.core.model.LedgerEntry
@@ -86,9 +85,7 @@ internal object Verifier {
         if (includeInvariants) {
             val fold = Folder.fold(fs, root, migrations, withMarks = true)
             out += fold.quarantined
-            var violations = ProjectValidator.validate(fold.state)
-            if (fold.state.exportProfile == ExportProfile.DATA_ONLY)   // raw frames are removed by definition (I-21)
-                violations = violations.filterNot { it.invariant == Invariant.I2_RAW_FIRST && it.message.startsWith("raw frame ") }
+            val violations = ProjectValidator.validate(fold.state)
             // The newest model may be from before the last change of the readings (a crash between the two): said, not refused.
             fold.state.modelIRs.maxByOrNull { it.id }?.let { newest ->
                 val today = ProjectValidator.i3(ProjectState(fold.state.projectId, measurements = fold.state.measurements, modelIRs = listOf(newest)))

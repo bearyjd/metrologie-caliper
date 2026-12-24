@@ -618,7 +618,7 @@ Enforced in the `:session` command handlers and re-checked by a validator on imp
 | I-18 | **HID readings are low-trust by construction.** `TimingQuality.COARSE`, confirmation default `PROPOSED`, no automatic spatial association. |
 | I-19 | **Plan items are derived, decisions are stored.** `PlannedMeasurement` is reproducible from (template, ledgers, options, planner version); only `PlanDecision` entries are authoritative; `PlanItemId` is stable. |
 | I-20 | **Self-contained.** The exact template JSON, `ModelIR` and calibration records used by any derived result are in the project, referenced by content hash; no result depends on an app-bundled template version. |
-| I-21 | **Redaction is recorded.** A Share export that removes EXIF, serials or MAC addresses writes a `redaction` record naming what was removed (LICENSING_AND_PRIVACY §7.6). |
+| I-21 | **Redaction is recorded.** A Share export that removes EXIF, serials or MAC addresses writes a `redaction` record naming what was removed (LICENSING_AND_PRIVACY §7.6). After an import it speaks only for the readings that came with the package (PROJECT_FORMAT §9.3). |
 
 ---
 

@@ -117,7 +117,8 @@ internal object Stager {
 public class ProjectPackager(private val fs: FileSystem, private val codec: ArchiveCodec, private val config: StoreConfig) {
 
     /**
-     * Exports [store] to [dest]. FULL copies every file verbatim. Other profiles stage a redacted copy (new blobs, re-chained
+     * Exports [store] to [dest]. FULL copies every file verbatim. A redaction record from an earlier import stays, with the
+     * readings it covers. Other profiles stage a redacted copy (new blobs, re-chained
      * ledgers, `redaction` recorded in the manifest) and never modify the source project, except for appending an `export`
      * event to its `project-events` ledger.
      */
@@ -125,6 +126,7 @@ public class ProjectPackager(private val fs: FileSystem, private val codec: Arch
         store.sealRawSegments()
         val pre = store.verify(includeInvariants = false).errors
         if (pre.isNotEmpty()) throw ProjectException("refusing to export a project with integrity errors: ${pre.first().subject}: ${pre.first().message}", pre)
+        store.limitRedaction(measuredOn = true)
         val before = store.manifestSha256()
         store.appendEvent("export", JsonObject(mapOf("profile" to JsonPrimitive(options.profile.name), "sourceManifestSha256" to JsonPrimitive(before))))
         store.checkpoint()
@@ -205,6 +207,7 @@ public class ProjectPackager(private val fs: FileSystem, private val codec: Arch
             }
         }
         val store = ProjectStore.open(fs, tmp, config)
+        store.limitRedaction(measuredOn = false)
         if (forked != null) store.rebrand(finalId, forked)
         store.appendEvent("import", JsonObject(mapOf(
             "sourceManifestSha256" to JsonPrimitive(read.sha256), "appVersion" to JsonPrimitive(config.tool.appVersion),

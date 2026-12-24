@@ -50,6 +50,32 @@ public data class ProjectState(
     public val liveAssociations: List<Association>
         get() { val dead = associations.mapNotNull { it.supersedes }.toSet(); return associations.filter { it.id !in dead } }
 
+    /** The redaction this project came from and those before it. */
+    private val redactions: List<Redaction> get() = manifest?.redaction?.let { listOf(it) + it.earlier }.orEmpty()
+
+    /** The revisions of readings that [r] speaks for ([Redaction.coversReadings] counts ledger entries, of which some may hold no reading). */
+    internal fun coveredBy(r: Redaction): List<Measurement> {
+        val entries = r.coversReadings ?: return measurements
+        val marks = ledgerMarks["measurements"]
+        return measurements.take(if (entries <= 0) 0 else if (marks == null) entries else marks.getOrNull(entries - 1)?.records ?: measurements.size)
+    }
+
+    /** Frames that a redaction left out: those cited by the readings it speaks for. */
+    internal val framesLeftOut: Set<RawFrameRef> by lazy {
+        redactions.filter { RAW_FRAMES in it.removed }.flatMap { r -> coveredBy(r).flatMap { it.raw?.frameRefs.orEmpty() } }.toSet()
+    }
+
+    /**
+     * For a project that was imported before [Redaction.coversReadings] existed: the number of ledger entries up to the first reading
+     * that contradicts [r], which must have been taken after the import. Null when nothing contradicts it.
+     */
+    public fun entriesTrueTo(r: Redaction): Int? {
+        val frames = rawFrames.associateBy { it.ref }
+        val first = measurements.indexOfFirst { m -> ProjectValidator.contradictions(r, listOf(m), m.raw?.frameRefs.orEmpty().mapNotNull(frames::get)).isNotEmpty() }
+        if (first < 0) return null
+        return ledgerMarks["measurements"]?.indexOfFirst { it.records > first }?.takeIf { it >= 0 } ?: first
+    }
+
     /**
      * Boot ids whose time stamps go back within some ledger. The app's boot id is a boot count, so two phones can have the same one, and
      * then their stamps are of two clocks. Every export and every import adds a line to `project-events`, so a change to a phone with an
@@ -165,7 +191,7 @@ public object ProjectValidator {
     // ---------------------------------------------------------------- I-2
     public fun i2(s: ProjectState): List<Violation> {
         val out = mutableListOf<Violation>()
-        val frames = s.rawFrames.map { it.ref }.toSet()
+        val frames = s.rawFrames.map { it.ref }.toSet() + s.framesLeftOut
         for (m in s.measurements) {
             val raw = m.raw
             when (m.source) {
@@ -559,14 +585,27 @@ public object ProjectValidator {
             else -> emptyList()
         }
         required.filterNot { it in red.removed }.forEach { out += v(Invariant.I21_REDACTION_RECORDED, s.projectId, "redaction does not name '$it'") }
-        // A claim must be true of the content.
-        if ("instrument.serial" in red.removed) s.measurements.mapNotNull { it.instrument?.serial }.filterNot { it.startsWith("instrument-") }
-            .forEach { out += v(Invariant.I21_REDACTION_RECORDED, it, "redaction claims serials removed but a serial is present") }
-        if ("ble.mac" in red.removed) {
-            if (s.rawFrames.any { f -> f.meta.values.any { macLike.containsMatchIn(it) } } || s.measurements.any { macLike.containsMatchIn(it.instrument?.id?.v ?: "") })
-                out += v(Invariant.I21_REDACTION_RECORDED, s.projectId, "redaction claims MAC addresses removed but one is present")
+        // A claim must be true of the content it speaks for, also one of an earlier redaction.
+        for (r in listOf(red) + red.earlier) {
+            val covered = s.coveredBy(r)
+            val frames = if (r.coversReadings == null) s.rawFrames
+                else covered.flatMap { it.raw?.frameRefs.orEmpty() }.toSet().let { cited -> s.rawFrames.filter { it.ref in cited } }
+            contradictions(r, covered, frames).forEach { (subject, message) -> out += v(Invariant.I21_REDACTION_RECORDED, subject ?: s.projectId, message) }
         }
-        if ("raw.frames" in red.removed && s.rawFrames.isNotEmpty()) out += v(Invariant.I21_REDACTION_RECORDED, s.projectId, "redaction claims raw frames removed but frames are present")
+        return out
+    }
+
+    /** What in [measurements] and [frames] contradicts [r], as subject (null: the project) and message. */
+    internal fun contradictions(r: Redaction, measurements: List<Measurement>, frames: List<RawFrame>): List<Pair<String?, String>> {
+        val out = mutableListOf<Pair<String?, String>>()
+        if ("instrument.serial" in r.removed) measurements.mapNotNull { it.instrument?.serial }.filterNot { it.startsWith("instrument-") }
+            .forEach { out += it to "redaction claims serials removed but a serial is present" }
+        if ("ble.mac" in r.removed &&
+            (frames.any { f -> f.meta.values.any { macLike.containsMatchIn(it) } } || measurements.any { macLike.containsMatchIn(it.instrument?.id?.v ?: "") }))
+            out += null to "redaction claims MAC addresses removed but one is present"
+        if (RAW_FRAMES in r.removed && frames.isNotEmpty()) out += null to "redaction claims raw frames removed but frames are present"
         return out
     }
 }
+
+private const val RAW_FRAMES = "raw.frames"

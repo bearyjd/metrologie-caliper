@@ -94,7 +94,7 @@ Rules: a path never contains `..`, never begins with `/`, never contains a symli
 | `ledgers` | object | Per ledger: `{file, entries, headSeq, headHash}` as of the last **checkpoint** (§7.3) |
 | `files` | array | One entry per non-ledger file: `{path, size, sha256, role, mediaType, sealed, createdAt, refs}` |
 | `derivedLayers` | array | `{jobId, path, producedBy, inputsManifestSha256, stale}` |
-| `redaction` | object or null | What a Share export removed (§9.3) |
+| `redaction` | object or null | What a Share export removed, and for how many readings that holds (§9.3) |
 | `encryption` | object or null | Reserved: FUTURE passphrase-encrypted bundle parameters |
 | `extensions` | object | Namespaced `x-` extension data; preserved on rewrite |
 
@@ -251,6 +251,8 @@ A serial the project knows from an instrument is found in free text as follows.
 These are not found: a serial shorter than four characters, one with no digit, or an all-digit one shorter than six, when nothing says it is a serial; one of four or five characters directly next to a letter or digit; one whose first or last digit continues a longer number other than by zeros before it; one inside a hash, a UUID, a time stamp or a text that is only a decimal number; one written like the app's own record ids (`cal-0001` for `CAL0001`); and one written in another way than those above.
 
 **A single exported file** is shared as a copy with the same replacements and the same aliases (`ExportFileShare`, 2026-12-23). In JSON only text values change, in CSV only fields, in an STL only the 80 header bytes; numbers, order and layout stay. In scripts and drawings a serial of digits is not looked for in the digits beside a decimal point. A 3MF with an identifier in its metadata is refused (the app writes none there). A changed `export.json` lists `instrument.serial` and `ble.mac` under `redactions`; the file hashes in it are those of the stored files. The stored export is never rewritten.
+
+**What a record speaks for** (since 2026-12-24). A project imported from a redacted package keeps the record, but what is measured in it afterwards was never redacted. So the import adds `coversReadings` to the record: the number of entries, from the first, of the `measurements` ledger that came with the package. It is null in a package as it was redacted, where the record speaks for everything. Verification checks the claims on the covered readings and the raw frames they cite, and accepts a missing raw frame only if a covered reading of a record with `raw.frames` cites it. A FULL package of such a project carries the record with its limit, so it holds the new readings unredacted. Redacting it again writes a new record for everything and keeps the previous ones in `earlier`, newest first, because what they removed is still missing. For a project imported before this rule the limit is set when it is next shared: the entries before the first reading that contradicts the record. Readers from before this rule ignore both fields and refuse such packages as they did.
 
 Redaction never edits the source project; it produces a new archive with its own manifest and hashes. Where redaction changes bytes (photos), a new blob is created and the sidecar records the original hash so a holder of the original can prove the relationship.
 
