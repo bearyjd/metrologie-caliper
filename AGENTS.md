@@ -13,7 +13,7 @@ Phase 0 research is complete (`docs/DECISION_MEMORANDUM.md`). **On 2026-12-07 th
 ./gradlew check :app:assembleFossDebug # all unit tests, architecture checks, debug APK
 ```
 
-Gradle 9.8.1, AGP 9.4.1, Kotlin 2.5.0, compileSdk 37.1, minSdk 31. Domain modules are Kotlin Multiplatform with only the `jvm()` target and convention plugin `metrologie.kmp` (fails `check` if `commonMain` imports `android.`, `java.` or `javax.`). Android modules use `metrologie.android.library|compose`. Kotlin package root: `io.github.bearyjd.metrologie` (provisional application id, OQ-24).
+Gradle 9.8.1, AGP 9.4.1, Kotlin 2.5.0, compileSdk 37.1, minSdk 31. Domain modules are Kotlin Multiplatform with only the `jvm()` target and convention plugin `metrologie.kmp` (fails `check` if `commonMain` imports `android.`, `java.` or `javax.`). Android modules use `metrologie.android.library|compose`. Kotlin package root: `io.github.bearyjd.metrologie` (the application id is `com.ventouxlabs.metrologie`, OQ-24).
 
 Current status and the problem statement: `docs/STATUS.md` and `docs/PROBLEM.md`.
 

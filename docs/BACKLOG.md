@@ -78,7 +78,7 @@ Checked against the code and tests (VERIFIED by reading; test results are DEMONS
 | E6-6 | Partly | #144. FreeCAD is not in the job |
 | E6-7 | Partly | Macro written, never run in FreeCAD and not offered in the app |
 | E6-8 | Done | `export.json` and the level shown on the Export screen; SYNTHETIC label #164 |
-| E7-1 | Partly | #156, reproducible unsigned build. Signing, F-Droid metadata and channels need OQ-25 |
+| E7-1 | Partly | #156, reproducible unsigned build; signed release workflow ([RELEASING.md](RELEASING.md)), not yet run with a key. No release, no F-Droid metadata |
 | E7-2 | Partly | #142. Review by someone other than the author has not happened |
 | E7-3 | Done | #147; the protocol has not been used |
 | E7-4 | Partly | #146, computation only; no capture in the app, no study |
