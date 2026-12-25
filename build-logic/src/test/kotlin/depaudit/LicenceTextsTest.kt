@@ -36,7 +36,9 @@ class LicenceTextsTest {
         val both = Module("c", "lib", "1", listOf(PomLicence("Apache-2.0", ""), PomLicence("BSD-3-Clause", "")))
         val apacheOnly = mapOf("LICENSE" to shared.getValue("Apache-2.0"))
         assertEquals(1, LicenceTexts.problems(listOf(both), mapOf(both.id to apacheOnly), shared).size)
-        val withBsd = apacheOnly + ("added" to "(c) Y. Redistribution and use in source and binary forms")
+        val twoClause = "(c) Y. Redistribution and use in source and binary forms"
+        assertEquals(1, LicenceTexts.problems(listOf(both), mapOf(both.id to apacheOnly + ("added" to twoClause)), shared).size)
+        val withBsd = apacheOnly + ("added" to "$twoClause. Neither the name of Y")
         assertEquals(emptyList<String>(), LicenceTexts.problems(listOf(both), mapOf(both.id to withBsd), shared))
         assertTrue("(c) Y" in LicenceTexts.page("n", "l", listOf(both), mapOf(both.id to withBsd), shared))
     }

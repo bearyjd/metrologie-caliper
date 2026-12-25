@@ -38,7 +38,7 @@ Write down for each step: worked, failed, or looked wrong, with a screenshot. Pu
 | Tapped camera shape | **Make a phone case**, with length and width typed; at **Cut-outs** take a photo, tap the four corners, then **Camera** > **Tap a shape**, five or more points, **Finish shape** | Tapping, **Undo last point**, the drawn shape |
 | Kept sketch | Same step, after **Finish shape**: **Back**, forward, then rotate or fold the phone | The finished markings are still there. The photo and an unfinished shape are not kept |
 | Cut-out at the edge | Same step: a camera box that touches the phone's edge, not more than 3 mm past it | After measuring, the export makes an STL. Note the time |
-| Saved sketch | Measured case project open, Library menu > **View or change the sketch** | Change a number, **Save changes**, export again: the case has changed |
+| Saved sketch | Measured case project open, menu on its card in the Library > **View or change the sketch** | Change a number, **Save changes**, export again: the case has changed |
 | Compare a print | A fully measured plate open, **Settings** > **Compare print to model** | Readings typed there do not change the part |
 | Weaker check | Library menu > **Other part** > plate with holes, 4 by 3, **Create**, then **Plan and status** > **Assumptions**, all off | The warning is there at once on Measure. No need to measure it (51 readings) |
 
