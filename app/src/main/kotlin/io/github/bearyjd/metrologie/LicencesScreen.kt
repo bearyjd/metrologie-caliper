@@ -44,12 +44,15 @@ internal fun LicencesScreen(modifier: Modifier = Modifier) {
         val shown = text
         if (shown == null) item { Text(stringResource(R.string.licences_unreadable), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyMedium) }
         else items(shown) { p ->
-            // The titles the build writes, so that a screen reader can jump between them.
-            val title = p.startsWith("FROM ") || (p.length < 60 && p.trimStart() == p && p.any(Char::isLetter) && p == p.uppercase())
+            val title = isTitle(p)
             Text(p, if (title) Modifier.padding(horizontal = 16.dp).semantics { heading() } else Modifier.padding(horizontal = 16.dp), style = if (title) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall)
         }
     }
 }
+
+/** The titles the build writes (`LicenceTexts.page`), so that a screen reader can jump between them. */
+internal fun isTitle(paragraph: String): Boolean = paragraph.startsWith("FROM ") || paragraph.startsWith("LICENCE TEXT: ") ||
+    (paragraph.length < 60 && paragraph.trimStart() == paragraph && paragraph.any(Char::isLetter) && paragraph == paragraph.uppercase())
 
 /** Split at blank lines, so that only what is on the screen is laid out. */
 internal fun paragraphs(text: String): List<String> = text.split(Regex("\\n[ \\t]*\\n")).map { it.trim('\n') }.filter { it.isNotBlank() }

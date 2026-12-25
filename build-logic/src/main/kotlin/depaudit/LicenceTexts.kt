@@ -13,7 +13,7 @@ object LicenceTexts {
     private val phrases = mapOf(
         "MIT" to "Permission is hereby granted, free of charge",
         "BSD-2-Clause" to "Redistribution and use in source and binary forms",
-        "BSD-3-Clause" to "Redistribution and use in source and binary forms",
+        "BSD-3-Clause" to "Neither the name",
         "MPL-2.0" to "Mozilla Public License Version 2.0",
     )
 
@@ -41,7 +41,10 @@ object LicenceTexts {
             modules.filter { it.id in carried }.flatMap { m ->
                 m.licences.map { Licences.spdx(it) ?: "$it" }.distinct().filter { it !in SHARED }
                     .filter { id -> phrases[id].let { p -> p == null || carried.getValue(m.id).values.none { p in normal(it) } } }
-                    .map { "${m.id}: no text of $it; put it in config/licences/modules/${m.group}_${m.name}.txt, with its copyright holder" }
+                    .map {
+                        if (it !in phrases) "${m.id}: no phrase to recognise $it by; add one to LicenceTexts.phrases"
+                        else "${m.id}: no text of $it; put it in config/licences/modules/${m.group}_${m.name}.txt, with its copyright holder"
+                    }
             }
     }
 
